@@ -306,24 +306,26 @@ unchanged; these add the review matrix and the axe gate on top of it.
 - `FocusOrder.stories.tsx`: TextInput + Button focus-order stories (web
   react-native-web real DOM) for the phase QA journey 3.
 
-### CI step (NOT wired — .github/ is governance and out of scope for agents)
+### CI job (non-required)
 
-**This gate is manual today, and that is deliberate.** `pnpm a11y` is a
-standalone script: it is not in `pnpm check` (it needs a browser and a
-built Storybook, so it cannot run in the docs-only check or on every
-commit), and wiring it into `.github/workflows/ci.yml` is a governance
-change that needs a recorded owner yes. Until that approval lands, the
-gate catches regressions only when someone runs `pnpm a11y` by hand — the
-PR says so plainly rather than presenting the gate as landed.
+The job now exists in `.github/workflows/ci.yml` as `a11y`, named
+"Storybook a11y (not required)". It is not a required check; branch
+protection requires only "Secret scan (trufflehog)" and "Docs checks".
+It installs dependencies, caches Playwright browsers, installs Chromium,
+builds Storybook, then runs `pnpm a11y`. Exit 1 is a serious/critical axe
+violation. Exit 2 is no build, no stories or a crash, never an axe violation.
+`pnpm a11y` is still standalone and stays out of `pnpm check`: it needs a
+browser and a built Storybook. The browser cache key carries the playwright
+pin; bump the key when that pin changes.
 
-The proposed CI step (owner approval required), after the existing
-`pnpm storybook:build` job:
+Preconditions before the job can become required:
 
-    pnpm a11y   # fails on any serious/critical axe violation over the build
-
-`pnpm a11y` needs the Playwright Chromium cache present (it reuses
-`~/.cache/ms-playwright`); CI should run `npx playwright install chromium`
-once (or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`) before the step.
+- Explain the one uncaptured exit-2 run.
+- Consider disabling addon-a11y's automatic run in the CI canvas. It races
+  the runner; an axe-busy retry exists.
+- Replace networkidle with bounded readiness.
+- Add a ListRow story with an explicit label.
+- Add a deliberately failing a11y case.
 
 ### Gates kept green
 
