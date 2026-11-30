@@ -64,3 +64,34 @@ jobs:
         run: pnpm deps:check
       - name: Dependency audit (prod, high and above)
         run: pnpm audit --prod --audit-level high
+
+  # Not a required check: branch protection requires only "Secret scan (trufflehog)"
+  # and "Docs checks". Exit 1 = serious/critical axe violation or a story render
+  # failure; exit 2 = no build, no stories or a crash, never an axe violation.
+  a11y:
+    name: Storybook a11y (not required)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          # Bump this key when the playwright pin in root package.json changes (1.65.1).
+          key: playwright-${{ runner.os }}-1.65.1
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Build Storybook (pnpm a11y needs apps/storybook/dist)
+        run: pnpm storybook:build
+      - name: Storybook a11y gate
+        run: pnpm a11y
