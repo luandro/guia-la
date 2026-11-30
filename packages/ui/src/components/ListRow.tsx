@@ -37,11 +37,12 @@ export type ListRowProps = {
   trailingAccessibilityLabel?: string;
   /**
    * Accessibility text for the `below` slot (content under the description,
-   * e.g. trust-marker badges) on a pressable row. It is appended to the
-   * explicit name when that name is built — for an icon-only trailing
-   * (`trailingAccessibilityLabel`) or for `below` itself — so content that
-   * sits under the description is still spoken. The default path (no
-   * explicit label) is unchanged: RNW composes the name from the children.
+   * e.g. trust-marker badges) on a pressable row. By itself it does NOT build
+   * an explicit name: the below content is already a child, so
+   * react-native-web composes it into the name together with the trailing's
+   * own visible text (a Chip). It is only appended to an explicit name when
+   * one is built for an icon-only trailing (`trailingAccessibilityLabel`),
+   * so those badges/markers are not lost when the name is hand-built.
    * Ignored when `accessibilityLabel` is set (caller wins).
    */
   belowAccessibilityLabel?: string;

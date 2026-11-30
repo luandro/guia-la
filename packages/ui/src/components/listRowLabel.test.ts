@@ -77,4 +77,29 @@ describe("listRowPressableLabel", () => {
       "Praia do Farol Lighthouse beach, verified, Showing original (Português), Machine translated",
     );
   });
+
+  it("returns undefined for belowAccessibilityLabel alone so the trailing's visible text stays in the composed name", () => {
+    // A pressable row with a text-bearing trailing (a Chip) plus only
+    // belowAccessibilityLabel must NOT get an explicit name: that replaces
+    // RNW's children-composed name and the Chip's visible words are never
+    // spoken (WCAG 2.5.3 Label in Name). The below content is already a
+    // child, so RNW composes it together with the trailing text.
+    expect(
+      listRowPressableLabel({
+        title: "Praia do Farol",
+        description: "Lighthouse beach",
+        belowAccessibilityLabel:
+          "Showing original (Português), Machine translated",
+      }),
+    ).toBeUndefined();
+  });
+
+  it("still lets a caller's label win when only belowAccessibilityLabel is set", () => {
+    expect(
+      listRowPressableLabel({
+        accessibilityLabel: "Open translation details",
+        belowAccessibilityLabel: "Machine translated",
+      }),
+    ).toBe("Open translation details");
+  });
 });
