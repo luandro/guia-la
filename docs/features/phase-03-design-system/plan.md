@@ -313,7 +313,8 @@ The job now exists in `.github/workflows/ci.yml` as `a11y`, named
 protection requires only "Secret scan (trufflehog)" and "Docs checks".
 It installs dependencies, caches Playwright browsers, installs Chromium,
 builds Storybook, then runs `pnpm a11y`. Exit 1 is a serious/critical axe
-violation. Exit 2 is no build, no stories or a crash, never an axe violation.
+violation or a story render failure. Exit 2 is no build, no stories or a
+crash, never an axe violation.
 `pnpm a11y` is still standalone and stays out of `pnpm check`: it needs a
 browser and a built Storybook. The browser cache key carries the playwright
 pin; bump the key when that pin changes.

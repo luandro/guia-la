@@ -66,8 +66,8 @@ jobs:
         run: pnpm audit --prod --audit-level high
 
   # Not a required check: branch protection requires only "Secret scan (trufflehog)"
-  # and "Docs checks". Exit 1 = serious/critical axe violation; exit 2 = no build,
-  # no stories or a crash, never an axe violation.
+  # and "Docs checks". Exit 1 = serious/critical axe violation or a story render
+  # failure; exit 2 = no build, no stories or a crash, never an axe violation.
   a11y:
     name: Storybook a11y (not required)
     runs-on: ubuntu-latest
