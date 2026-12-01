@@ -8,6 +8,11 @@ import {
 import { navigationThemeFor } from "@/lib/navigation-theme";
 import { getAppConfig } from "@/config/runtime";
 
+// PR 04-5 canary demo (reverted in the next commit): proves the bundle scan
+// fails the gate when a secret-shaped string reaches the exported bundle.
+(globalThis as Record<string, unknown>).__guialaCanary =
+  "GUIALA_CANARY_" + "DEMO0000PR38TEST";
+
 /**
  * Root layout (kept from the template's shape, demo tabs replaced by the
  * Places journey — task 02-9). Screens render their own localized titles,
