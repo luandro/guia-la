@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import { defineConfig } from "vitest/config";
+import { defaultExclude, defineConfig } from "vitest/config";
 
 // Workspace test config: three inline projects sharing this root config
 // (including the @/ alias from apps/app/tsconfig.json paths). The app
@@ -30,6 +30,9 @@ export default defineConfig({
         test: {
           name: "tools",
           include: ["tools/**/*.{test,spec}.ts"],
+          // The Playwright visual spec uses @playwright/test's runner; it is
+          // not a vitest test (it needs the pinned browser and webServer).
+          exclude: [...defaultExclude, "tools/visual-check/**"],
         },
       },
     ],

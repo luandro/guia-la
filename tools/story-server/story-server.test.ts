@@ -1,0 +1,151 @@
+import { createServer, request as httpRequest } from "node:http";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { startStoryServer } from "./story-server.mjs";
+
+/**
+ * The shared static server used by both phase-03 gates. These pin the
+ * behaviour `pnpm a11y` relied on when the server lived inline in
+ * a11y-check.mjs: serve the built Storybook from disk, keep traversal
+ * inside the root (PR #20 sibling-prefix bug), and hand back an
+ * address that Playwright's webServer can also use via the CLI.
+ */
+
+let base: string;
+let root: string;
+
+beforeAll(() => {
+  base = mkdtempSync(join(tmpdir(), "story-server-"));
+  root = join(base, "dist");
+  mkdirSync(join(root, "assets"), { recursive: true });
+  writeFileSync(
+    join(root, "index.html"),
+    "<!doctype html><title>story server</title>",
+  );
+  writeFileSync(
+    join(root, "assets", "theme.css"),
+    "body { color: rebeccapurple; }",
+  );
+  // The original bug: a sibling whose name shares the root's prefix was
+  // served because containment used startsWith(root).
+  const sibling = join(base, "dist-other");
+  mkdirSync(sibling, { recursive: true });
+  writeFileSync(join(sibling, "secret.txt"), "SIBLING SECRET");
+  writeFileSync(join(base, "secret.txt"), "PARENT SECRET");
+});
+
+afterAll(() => {
+  rmSync(base, { recursive: true, force: true });
+});
+
+/** fetch() normalises `/..`, so send the raw path over the wire instead. */
+function rawGet(
+  url: string,
+  path: string,
+): Promise<{ status: number; body: string }> {
+  const parsed = new URL(url);
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      {
+        hostname: parsed.hostname,
+        port: Number(parsed.port),
+        path,
+        method: "GET",
+      },
+      (response) => {
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => {
+          body += chunk;
+        });
+        response.on("end", () =>
+          resolve({ status: response.statusCode ?? 0, body }),
+        );
+      },
+    );
+    request.on("error", reject);
+    request.end();
+  });
+}
+
+/** Pick a port that is free right now for the fixed-port case. */
+async function freePort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const { port } = probe.address() as AddressInfo;
+  await new Promise<void>((resolve, reject) =>
+    probe.close((error) => (error ? reject(error) : resolve())),
+  );
+  return port;
+}
+
+describe("startStoryServer", () => {
+  it("serves index.html at / and nested assets with a content type", async () => {
+    const server = await startStoryServer({ root });
+    try {
+      const index = await fetch(server.url);
+      expect(index.status).toBe(200);
+      expect(index.headers.get("content-type")).toContain("text/html");
+      expect(await index.text()).toContain("<title>story server</title>");
+
+      const asset = await fetch(`${server.url}/assets/theme.css`);
+      expect(asset.status).toBe(200);
+      expect(asset.headers.get("content-type")).toContain("text/css");
+      expect(await asset.text()).toContain("rebeccapurple");
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("returns 404 for a missing file", async () => {
+    const server = await startStoryServer({ root });
+    try {
+      const missing = await fetch(`${server.url}/does-not-exist.js`);
+      expect(missing.status).toBe(404);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("refuses raw and encoded traversal without leaking a file outside root", async () => {
+    const server = await startStoryServer({ root });
+    try {
+      for (const path of [
+        "/../secret.txt",
+        "/%2e%2e/secret.txt",
+        "/../dist-other/secret.txt",
+        "/%2e%2e%2fdist-other%2fsecret.txt",
+      ]) {
+        const response = await rawGet(server.url, path);
+        expect([403, 404]).toContain(response.status);
+        expect(response.body).not.toContain("SECRET");
+      }
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("resolves to {url, port, close} with an ephemeral port on 127.0.0.1", async () => {
+    const server = await startStoryServer({ root, port: 0 });
+    expect(server.port).toBeGreaterThan(0);
+    expect(server.url).toBe(`http://127.0.0.1:${server.port}`);
+    expect(typeof server.close).toBe("function");
+    expect((await fetch(server.url)).status).toBe(200);
+    await server.close();
+    await expect(fetch(server.url)).rejects.toThrow();
+  });
+
+  it("binds the fixed port and host when supplied", async () => {
+    const port = await freePort();
+    const server = await startStoryServer({ root, port, host: "127.0.0.1" });
+    expect(server.port).toBe(port);
+    expect(server.url).toBe(`http://127.0.0.1:${port}`);
+    expect((await fetch(server.url)).status).toBe(200);
+    await server.close();
+  });
+});

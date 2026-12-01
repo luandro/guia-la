@@ -11,7 +11,7 @@
 // a human noticing on a phone.
 //
 // How it works:
-//   1. serves apps/storybook/dist with a tiny static file server (no deps);
+//   1. serves apps/storybook/dist with the shared tools/story-server module;
 //   2. launches the installed Chromium (Playwright), no browser download —
 //      uses the binary in the Playwright cache via PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
 //      or the first chromium-* build it finds under ~/.cache/ms-playwright;
@@ -29,17 +29,16 @@
 // temporarily add a <img> without alt to a story, run with --grep, see the
 // "image-alt" serious violation fail, then revert.
 
-import { createServer } from "node:http";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, extname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
 
+import { startStoryServer } from "../story-server/story-server.mjs";
 import { withAxeBusyRetry } from "./axe-busy-retry.mjs";
-import { escapesRoot } from "./static-server-path.mjs";
 import { storyRenderFailure } from "./story-render.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -60,52 +59,6 @@ const storybookDir = resolve(
 );
 const grepArg = argValue("--grep", null);
 const grep = grepArg ? new RegExp(grepArg) : null;
-
-// --- static file server ---------------------------------------------------
-const MIME = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".woff2": "font/woff2",
-  ".woff": "font/woff",
-  ".ico": "image/x-icon",
-};
-
-function startServer(root) {
-  const server = createServer((req, res) => {
-    const urlPath = decodeURIComponent((req.url ?? "/").split("?")[0]);
-    let filePath = join(root, urlPath === "/" ? "index.html" : urlPath);
-    // Containment against a real path boundary, not a string prefix: a
-    // sibling such as <root>-other/x starts with the same characters as
-    // <root> and used to be served (PR #20 review).
-    if (escapesRoot(root, filePath)) {
-      res.writeHead(403).end("forbidden");
-      return;
-    }
-    if (existsSync(filePath) && statSync(filePath).isDirectory()) {
-      filePath = join(filePath, "index.html");
-    }
-    if (!existsSync(filePath)) {
-      res.writeHead(404).end("not found");
-      return;
-    }
-    res.setHeader(
-      "Content-Type",
-      MIME[extname(filePath)] ?? "application/octet-stream",
-    );
-    res.end(readFileSync(filePath));
-  });
-  return new Promise((resolvePromise) => {
-    server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address();
-      resolvePromise({ server, port });
-    });
-  });
-}
 
 // --- chromium discovery (no download) -------------------------------------
 function findChromium() {
@@ -152,7 +105,7 @@ async function run() {
     process.exit(2);
   }
 
-  const { server, port } = await startServer(storybookDir);
+  const { port, close } = await startStoryServer({ root: storybookDir });
   const origin = `http://127.0.0.1:${port}`;
   const browser = await chromium.launch({
     ...(executablePath ? { executablePath } : {}),
@@ -243,7 +196,7 @@ async function run() {
     }
   } finally {
     await browser.close();
-    await new Promise((r) => server.close(r));
+    await close();
   }
 
   const renderFailures = findings.filter(
