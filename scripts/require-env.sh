@@ -9,6 +9,15 @@ if [ "$#" -eq 0 ]; then
   exit 2
 fi
 
+# Validate every name before any expansion: bash evaluates code inside an
+# array subscript during ${!name}, so a name like x[$(cmd)] would run cmd.
+for name in "$@"; do
+  if ! [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+    echo "require-env: invalid name (expected [A-Za-z_][A-Za-z0-9_]*)" >&2
+    exit 2
+  fi
+done
+
 missing=0
 present=0
 for name in "$@"; do
