@@ -8,6 +8,8 @@ dist/
 .expo/
 coverage/
 *.tsbuildinfo
+test-results/
+playwright-report/
 
 
 # Secrets never committed (matches the .claude/settings.json deny rules)

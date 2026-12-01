@@ -204,6 +204,35 @@ codex gpt-6.2-sol "CHANGE" (96). Their changes are folded in below.
   the revert passes. A story that renders nothing also fails. Both runs are
   quoted in the PR.
 
+### Implementation notes (where it differs from the decisions above)
+
+- **Rootless Docker:** `--user <host uid:gid>` maps to an unmapped subuid
+  on a rootless daemon and cannot write the bind mount (the Storybook build
+  failed with `EACCES`). `scripts/visual.sh` detects rootless and runs as
+  container `0:0`, which maps back to the host user. On a rootful daemon it
+  passes the host uid:gid. Either way, written files are owned by the host
+  user.
+- **pnpm in the image:** the image ships Node 26 without corepack, so the
+  script runs the pinned `packageManager` pnpm through `npx`. Storybook is
+  built inside the container (Node 26). The repo's own gates still use the
+  `.nvmrc` Node.
+- **Vitest:** the `tools` project excludes `tools/visual-check/**`, because
+  the spec runs under Playwright's runner, not vitest.
+- **Readiness:** navigation waits for `load`, not `networkidle`. The
+  explicit story-content wait (15 s bound) is the readiness signal.
+
+### Evidence (2026-12-01)
+
+- 90 baselines, 2.7M.
+- The junior ran `pnpm visual` 3 times with zero diffs:
+  `90 passed (2.4m)`, `(2.2m)`, `(2.5m)`.
+- After the `load` change, the orchestrator ran it again: `90 passed (1.4m)`.
+- Red, 1px padding change in `Card.tsx`: `7 failed`. One failure message:
+  "Expected an image 358px by 82px, received 358px by 84px".
+- Red, a story rendering null: "story rendered nothing
+  (#storybook-root has no content)", `1 failed`.
+- Green after the revert: `90 passed`.
+
 ## Pending owner sign-off
 
 - [ ] Visual sign-off of the `cotijuba` preset (light and dark).
