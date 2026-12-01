@@ -158,7 +158,9 @@ describe("decide: the native path filter", () => {
 
   it("matches every exported pattern", () => {
     for (const pattern of NATIVE_PATH_PATTERNS) {
-      const sample = pattern.replace("**", "example/file.ts").replace("*", "x");
+      const sample = pattern
+        .replace(/\*\*/g, "example/file.ts")
+        .replace(/\*/g, "x");
       expect(isNativePath(sample), pattern).toBe(true);
     }
   });
