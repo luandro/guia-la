@@ -125,85 +125,50 @@ interface Workflow {
 }
 
 /**
- * Minimal reader for the YAML subset these workflow files use (no `yaml`
- * dependency is installed). It records the trigger names under a top-level
- * `on:` key and the `type`/`params` of each job under `jobs:`.
+ * Reads a workflow with the real YAML parser (review of PR #39), so flow
+ * mappings, quoted, explicit or tagged keys cannot hide a trigger or a job.
  */
 function parseWorkflow(text: string): Workflow {
-  const triggers: string[] = [];
-  const jobs: BuildJob[] = [];
-  let inOn = false;
-  let inJobs = false;
-  let current: BuildJob | null = null;
-  let inParams = false;
-
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.replace(/\t/g, "  ");
-    const trimmed = line.trim();
-    if (trimmed === "" || trimmed.startsWith("#")) continue;
-    const indent = line.length - line.trimStart().length;
-
-    if (indent === 0) {
-      inOn = false;
-      inJobs = false;
-      current = null;
-      inParams = false;
-
-      const on = /^on:\s*(.*)$/.exec(trimmed);
-      if (on !== null) {
-        inOn = true;
-        const inline = on[1].trim();
-        if (inline !== "") {
-          triggers.push(
-            ...inline
-              .replace(/^\[/, "")
-              .replace(/\]$/, "")
-              .split(",")
-              .map((entry) => entry.trim())
-              .filter((entry) => entry !== ""),
-          );
-        }
-      }
-      if (/^jobs:\s*$/.test(trimmed)) inJobs = true;
-      continue;
-    }
-
-    if (inOn) {
-      triggers.push(trimmed.replace(/:\s*$/, ""));
-      continue;
-    }
-    if (!inJobs) continue;
-
-    const job = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line);
-    if (job !== null) {
-      current = { name: job[1] };
-      jobs.push(current);
-      inParams = false;
-      continue;
-    }
-    if (current === null) continue;
-
-    if (/^ {4}params:\s*$/.test(line)) {
-      inParams = true;
-      continue;
-    }
-    if (/^ {4}\S/.test(line)) {
-      inParams = false;
-    }
-
-    const entry = /^ +([A-Za-z0-9_-]+):\s*(.+?)\s*$/.exec(line);
-    if (entry === null) continue;
-    const [, key, value] = entry;
-    if (inParams) {
-      if (key === "platform") current.platform = value;
-      if (key === "profile") current.profile = value;
-    } else if (key === "type") {
-      current.type = value;
-    }
-  }
-
+  const doc = (parseYaml(text) ?? {}) as {
+    on?: unknown;
+    jobs?: Record<string, { type?: unknown; params?: Record<string, unknown> }>;
+  };
+  const on = doc.on;
+  const triggers =
+    typeof on === "string"
+      ? [on]
+      : Array.isArray(on)
+        ? on.map(String)
+        : on !== null && typeof on === "object"
+          ? Object.keys(on)
+          : [];
+  const jobs: BuildJob[] = Object.entries(doc.jobs ?? {}).map(
+    ([name, job]) => ({
+      name,
+      type: typeof job?.type === "string" ? job.type : undefined,
+      platform:
+        typeof job?.params?.platform === "string"
+          ? job.params.platform
+          : undefined,
+      profile:
+        typeof job?.params?.profile === "string"
+          ? job.params.profile
+          : undefined,
+    }),
+  );
   return { triggers, jobs };
 }
+
+describe("parseWorkflow", () => {
+  it("reads flow-mapping jobs and their params", () => {
+    const workflow = parseWorkflow(
+      "name: x\njobs:\n  a: {type: build, params: {platform: ios, profile: p}}\n",
+    );
+    expect(workflow.jobs).toEqual([
+      { name: "a", type: "build", platform: "ios", profile: "p" },
+    ]);
+  });
+});
 
 function readWorkflows(): { file: string; workflow: Workflow }[] {
   const files = readdirSync(workflowsDir).filter(

@@ -79,6 +79,18 @@ describe("scripts/require-env.sh", () => {
     },
   );
 
+  it("never prints a value even under bash -x tracing", () => {
+    const value = "trace-value-that-must-not-be-echoed-3c9e";
+    const result = spawnSync("bash", ["-x", script, "GUIA_LA_TRACED_NAME"], {
+      encoding: "utf8",
+      env: { ...baseEnv, GUIA_LA_TRACED_NAME: value },
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).not.toContain(value);
+    expect(result.stderr).not.toContain(value);
+  });
+
   it("rejects an invalid name with exit 2 before expanding it", () => {
     const marker = join(tmpdir(), `require-env-${process.pid}-${Date.now()}`);
     const result = run([`x[$(touch ${marker})]`]);
