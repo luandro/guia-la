@@ -6,7 +6,8 @@
 # /work; all node_modules trees are named volumes, so the container's native
 # binaries never mix with the host's. The host uid:gid is used for the test
 # run, so baselines and build output written back to /work stay owned by the
-# caller.
+# caller. Named volumes are keyed by the repo path so concurrent worktrees do
+# not share node_modules.
 #
 #   pnpm visual          compare only (--update-snapshots=none)
 #   pnpm visual:update   rewrite baselines (--update-snapshots=all)
@@ -38,14 +39,18 @@ PNPM_VERSION="$(node -p "JSON.parse(require('node:fs').readFileSync('package.jso
 
 # Root node_modules plus one volume per workspace package: pnpm creates a
 # node_modules tree for every workspace project. Volumes keep those trees
-# container-native across runs and them from leaking into the host checkout.
-VOLUME_NAMES=(guia-la-visual-node-modules)
+# container-native across runs and keep them from leaking into the host
+# checkout. Docker volumes are daemon-wide, so without a path key two
+# worktrees would share and relink the same trees. Key every name with the
+# first 8 hex chars of sha256 of the absolute repo path.
+WORKTREE_KEY="$(printf '%s' "$PWD" | sha256sum | cut -c1-8)"
+VOLUME_NAMES=("guia-la-visual-${WORKTREE_KEY}-node-modules")
 MOUNT_TARGETS=(/work/node_modules)
 for manifest in apps/*/package.json packages/*/package.json tools/*/package.json; do
   [[ -f "$manifest" ]] || continue
   package_dir="${manifest%/package.json}"
   slug="${package_dir//\//-}"
-  VOLUME_NAMES+=("guia-la-visual-${slug}-node-modules")
+  VOLUME_NAMES+=("guia-la-visual-${WORKTREE_KEY}-${slug}-node-modules")
   MOUNT_TARGETS+=("/work/${package_dir}/node_modules")
 done
 

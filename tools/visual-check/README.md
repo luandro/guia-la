@@ -30,7 +30,8 @@ host-level rendering differences.
 `scripts/visual.sh` builds Storybook and runs Playwright inside that image.
 `node_modules` lives in named Docker volumes owned by the host uid:gid, so
 the container's native binaries never mix with the host's and written files
-are not root-owned.
+are not root-owned. Volume names include a short hash of the repo path, so
+two worktrees running at once do not share and relink the same trees.
 
 ## Threshold policy
 
@@ -58,6 +59,19 @@ fails too. Playwright writes the actual and diff images under
 
 Open the actual image next to the committed PNG in `__screenshots__/` to see
 what moved. The test output names the story id and reports the pixel count.
+
+## Orphan baselines
+
+The `baseline set matches the story set` test runs in both compare and update
+modes. It names every `*.png` in `__screenshots__/` whose story id is missing
+from the built Storybook index — an orphaned or undiscovered story would
+otherwise have its committed baseline go unchecked. A story that is present
+but has no baseline already fails in that story's own test, so only the orphan
+direction needs this check.
+
+`--update-snapshots` never deletes files. When a story is removed or renamed,
+delete its old PNG from `tools/visual-check/__screenshots__/` by hand in the
+same PR; `pnpm visual:update` will not do it for you.
 
 ## Updating baselines
 

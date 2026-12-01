@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -38,6 +38,26 @@ const storyIds = Object.values(index.entries)
 if (storyIds.length === 0) {
   throw new Error(`visual: ${indexPath} lists zero stories`);
 }
+
+// Tests are registered from the built index, so a story that discovery drops
+// would leave its committed baseline unchecked. Check the other direction in
+// both modes. Playwright's --update-snapshots never deletes files, so an
+// orphan has to be removed by hand.
+test("baseline set matches the story set", () => {
+  const baselines = readdirSync(join(here, "__screenshots__")).filter((file) =>
+    file.endsWith(".png"),
+  );
+  const storyIdSet = new Set(storyIds);
+  const orphans = baselines.filter(
+    (file) => !storyIdSet.has(file.replace(/\.png$/, "")),
+  );
+
+  expect(
+    orphans,
+    `visual: baseline(s) with no story: ${orphans.join(", ")}. ` +
+      "--update-snapshots never deletes files; delete the PNG(s) by hand.",
+  ).toEqual([]);
+});
 
 // Hide scrollbars without changing layout: `display: none` on the scrollbar
 // pseudo-element removes it from the capture, while the content box stays

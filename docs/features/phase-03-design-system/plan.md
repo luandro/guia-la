@@ -220,6 +220,16 @@ codex gpt-6.2-sol "CHANGE" (96). Their changes are folded in below.
   the spec runs under Playwright's runner, not vitest.
 - **Readiness:** navigation waits for `load`, not `networkidle`. The
   explicit story-content wait (15 s bound) is the readiness signal.
+- **Orphan baselines (PR #26 review):** `visual.spec.ts` also runs
+  `baseline set matches the story set` in both modes, naming every PNG in
+  `__screenshots__/` with no story in the built index. Discovering fewer
+  stories can no longer leave committed baselines unchecked.
+  `--update-snapshots` never deletes files, so a removed or renamed story's
+  PNG must be deleted by hand in the same PR.
+- **Worktree-safe volumes (PR #26 review):** Docker named volumes are
+  daemon-wide, so `scripts/visual.sh` adds the first 8 hex chars of
+  `sha256` of the absolute repo path to every `guia-la-visual-*` volume name.
+  Concurrent worktrees no longer share and relink the same `node_modules`.
 
 ### Evidence (2026-12-01)
 
