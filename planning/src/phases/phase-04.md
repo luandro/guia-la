@@ -29,7 +29,7 @@ The platform's operating model is agents shipping evidence, not claims ([../revi
 
 The legacy repo also demonstrates the cost model this phase must avoid: it ran seven workflow files (including a Surge deploy) while PR #52 additionally configured Cloudflare Workers Builds triggers — not a workflow — so two deploy paths were live simultaneously, which is exactly how "what is live" became ambiguous ([../research/legacy-cotiju-audit.md](../research/legacy-cotiju-audit.md) §2). One deploy target per environment, one provenance record per artifact.
 
-The 04a/04b split is a review proposal (R6, D-08), incorporated here as a proposal: web-only per-PR gating, native builds path-filtered and nightly, budget ceiling recorded before the first paid minute.
+The 04a/04b split is a review proposal (R6, D-08), incorporated here as a proposal: web-only per-PR gating, native builds path-filtered with a weekly or manual cadence (D-08, D-16), budget ceiling recorded before the first paid minute.
 
 ## Inputs and source references
 
@@ -75,7 +75,7 @@ Credentials and tools needed (names only, values never in repo): `EXPO_TOKEN`, G
 | 4 | Provenance: artifact names embed commit SHA and profile; sha256 checksums recorded; deploy step writes a live-commit record (file plus workflow summary) | Agent | PR 04-4 | 2 |
 | 5 | Secret hygiene on the built bundle: grep the exported web dist for secret-shaped strings; fail on hits | Agent | PR 04-5 | 2 |
 | 6 | `eas.json` profiles and first Workflows definitions; document required credentials and account linkage | Agent | PR 04-6 | 1 |
-| 7 | Native trigger policy: builds on `native` label or path filter (native config, native deps, `apps/app/**` platform files) plus a nightly schedule; never per-PR | Agent | PR 04-7 | 6 |
+| 7 | Native trigger policy: builds on `native` label or path filter (native config, native deps, `apps/app/**` platform files) plus a weekly schedule and manual dispatch (D-08, D-16); never per-PR | Agent | PR 04-7 | 6 |
 | 8 | Budget record: free tiers only per D-08 (approved 2026-11-21) — track EAS build count against 15 Android + 15 iOS/month, Workers/D1 free daily limits, alert at 80% of each; first actuals appended when available | Agent, human approves any upgrade | PR 04-8 | 6 |
 | 9 | Simulator strategy note: options are Expo cloud simulators ($0.10/min, 60 min/month included on paid plans until 2027) versus GH Actions emulator (S13); decision deferred to Phase 05 with 04b measurements attached | Agent | PR 04-9 | 7 |
 | 10 | Evidence packaging: workflows upload logs, screenshots where produced, artifact checksums; retention policy documented | Agent | PR 04-10 | 7 |

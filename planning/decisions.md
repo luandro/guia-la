@@ -125,3 +125,15 @@ Nothing here is `approved` except D-01, D-03, D-05, D-06, D-08, D-09 and D-11, D
 - **TDD:** red, green, refactor. A behavior change commits its failing test first; PR evidence quotes the red and green runs. A bug fix commits a reproducing test, confirms the failure reason, then fixes without editing that test.
 - **AI-native SDLC** ([playbook](https://claude.com/resources/articles/the-ai-native-sdlc-playbook)): per feature `docs/features/<slug>/intent.md` -> `spec.md` -> `plan.md`; one check command that exits non-zero; `REVIEW.md` passes (bugs, security, compliance), at most five nits; read-only verifier subagent; the authoring agent never approves its own PR; agent evals (20–50 real tasks) in CI on changes to `CLAUDE.md`, `AGENTS.md`, `.claude/**` and skills (Phase 10); incidents become evals and lessons in `docs/lessons/`.
 - **Reversal cost:** low per gate; high for TDD discipline if skipped early.
+
+## D-16 — Phase 04 pipeline choices
+- **Status:** approved — by the owner on 2026-12-01 (Claude Code session, recorded on the PR that adds this entry)
+- **Native cadence:** follow D-08. Native EAS builds run on the `native` label or a path filter, plus a weekly schedule and a manual `workflow_dispatch`. Never nightly, never per PR.
+- **iOS:** Android device builds plus iOS **simulator** builds, which need no Apple account. Real-device iOS builds wait for a new owner decision on the Apple Developer Program ($99/year).
+- **Required checks:** the Phase 04 fast gate becomes a required check after three consecutive green PRs. `pnpm visual` and `pnpm a11y:app` start as non-required jobs. Changing branch protection is still an owner action.
+- **Spend:** $0 ceiling, free tiers only (D-08). Alert at 80% of each free allowance (EAS builds, preview host requests). The alert opens a GitHub issue labelled `budget`.
+- **Preview host:** Cloudflare Workers Static Assets with version preview URLs, if task 2 verifies that they serve the PR export, update on push and go away on close. Otherwise Expo Hosting PR previews. The reason is recorded in `docs/pipeline/provenance.md`. Workers use the `luandro` Cloudflare account.
+- **Expo account:** a free Expo organization (for example `guia-la`) owned by the owner's personal Expo account.
+- **Secrets:** the owner creates every token (`EXPO_TOKEN`, a Cloudflare API token if Workers are used) and adds it to the GitHub Actions secrets. Agents reference names only, never values, and stop and ask when a PR first needs one.
+- **Standing approval for Phase 04 workflow PRs:** an agent may merge a Phase 04 PR that changes `.github/workflows/` when both seniors (Opus 5.5 and codex gpt-6.2-sol) say MERGE with high confidence, their verdicts are recorded on the PR, and CI is green. This does not cover secrets, deploys, branch protection, account linkage or a paid plan; each of those still needs an owner yes.
+- **Reversal cost:** low; each choice is a workflow or config edit.

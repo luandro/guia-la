@@ -25,6 +25,7 @@ On any conflict, the register wins.
 | [ADR-0015](ADR-0015-d13b-no-visitor-accounts-v1.md) | D-13b | No visitor accounts at all in v1 | proposed |
 | [ADR-0016](ADR-0016-d14-i18n.md) | D-14 | Internationalization from day one | approved — owner, 2026-11-22; library chosen by a Phase 02 spike |
 | [ADR-0017](ADR-0017-d15-guardrails-tdd.md) | D-15 | Guardrails first, TDD, AI-native SDLC | approved — owner, 2026-11-22 |
+| [ADR-0018](ADR-0018-d16-phase-04-pipeline.md) | D-16 | Phase 04 pipeline choices | approved — owner, 2026-12-01 |
 
 Decisions D-00..D-12 map to register sections; D-13a and D-13b are separate
 records. Phase playbooks live at `planning/src/phases/phase-00..10.md`; the
