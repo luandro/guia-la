@@ -67,6 +67,18 @@ quote red and green output. Do not weaken failing tests
   full-history trufflehog, i18n completeness, dependency audit, pnpm cache
   and concurrency cancellation.
 
+## PR 04-5 notes
+
+- `tools/bundle-scan/` scans `apps/app/dist` after `pnpm s1` in the
+  workspace job, so the Fast gate fails on a hit. It flags known token shapes
+  (AWS, GitHub, Slack, Anthropic, OpenAI, Google, PEM private keys, JWTs), a
+  `GUIALA_CANARY_` test string, the verbatim value of any secret env var in
+  the job (`EXPO_PUBLIC_*` excluded), and any source map or Atlas file. It
+  prints file, line, column and rule, never the value.
+- Diverges from the table: it needs only the export that 04-1's gate already
+  builds, not the 04-2 preview, so it lands before 04-2. Any preview deploy
+  must run after this scan.
+
 ## Tests that prove it
 
 Run `./scripts/check.sh` for docs, the relevant local gate commands and workflow

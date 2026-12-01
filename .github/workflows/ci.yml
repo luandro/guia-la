@@ -60,6 +60,12 @@ jobs:
         run: pnpm check
       - name: S1 static export + raw-HTML OG/hreflang assertions (clean-clone reproduction)
         run: pnpm s1
+      # Phase 04 task 5. Fails (exit 1) when the export from the step above
+      # holds a secret-shaped string, a secret env value, a source map or an
+      # Atlas file; exit 2 when there is no export to scan. Names the file,
+      # never the value.
+      - name: Bundle secret scan (exported web dist)
+        run: pnpm bundle:scan
       - name: Expo dependency pin check
         run: pnpm deps:check
       - name: Dependency audit (prod, high and above)
