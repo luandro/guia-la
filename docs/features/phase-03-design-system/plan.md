@@ -345,9 +345,15 @@ unchanged; these add the review matrix and the axe gate on top of it.
   vitest, so it renders against react-native-web (the DOM the gate sees).
 - **ListRow accessible-name branching** (`listRowLabel.ts`): the changed
   logic is extracted as the pure `listRowPressableLabel` with tests for all
-  platform branches: caller label wins, web composes from children, and
-  native composes title, description and an icon-only trailing label. Empty
-  labels are treated as unset; below content labels its own non-text elements.
+  platforms: only a non-empty caller label overrides the composed name. A
+  labelled trailing wrapper works for pressable and non-pressable rows on all
+  platforms, preserving visible below content in the composed name. React
+  Native 0.88.1's iOS `RCTRecursiveAccessibilityLabel`
+  (`React/Fabric/Mounting/ComponentViews/View/RCTViewComponentView.mm:1502`)
+  and Android `getTalkbackDescription`
+  (`ReactAndroid/src/main/java/com/facebook/react/uimanager/ReactAccessibilityDelegate.kt:945`)
+  support composing labelled children. Device verification with VoiceOver and
+  TalkBack remains a release checklist item.
 - **a11y gate render detection** (`story-render.mjs`,
   `static-server-path.mjs`): the gate now fails a story that crashes (page
   error, Storybook's `sb-show-errordisplay` on **body**) or renders nothing

@@ -99,3 +99,29 @@ describe("ListRow below slot", () => {
     expect(directChildCount(withBelow)).toBe(2);
   });
 });
+
+describe("ListRow trailing accessibility", () => {
+  it("labels the trailing element of a non-pressable row", () => {
+    const html = render({
+      title: "TITLE-MARK",
+      trailing: React.createElement(Text, null, "ICON-MARK"),
+      trailingAccessibilityLabel: "Verified",
+    });
+    expect(html).toMatch(/aria-label="Verified"[^>]*>.*ICON-MARK/);
+  });
+
+  it("composes a pressable row from below text and the labelled trailing element", () => {
+    const html = render({
+      title: "TITLE-MARK",
+      below: React.createElement(Text, null, "BELOW-MARK"),
+      trailing: React.createElement(Text, null, "ICON-MARK"),
+      trailingAccessibilityLabel: "Verified",
+      onPress: () => {},
+    });
+    const button = html.match(/<[^>]+role="button"[^>]*>/)?.[0];
+    expect(button).toBeDefined();
+    expect(button).not.toContain("aria-label=");
+    expect(html).toContain("BELOW-MARK");
+    expect(html).toMatch(/aria-label="Verified"[^>]*>.*ICON-MARK/);
+  });
+});

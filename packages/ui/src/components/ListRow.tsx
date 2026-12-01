@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { useTheme } from "../theme/ThemeProvider";
 import { MIN_HIT_TARGET } from "./hitSlop";
@@ -78,9 +78,7 @@ export function ListRow({
         ) : null}
         {below}
       </View>
-      {Platform.OS === "web" &&
-      trailing != null &&
-      trailingAccessibilityLabel ? (
+      {trailing != null && trailingAccessibilityLabel ? (
         <View
           accessibilityRole="image"
           accessibilityLabel={trailingAccessibilityLabel}
@@ -101,14 +99,12 @@ export function ListRow({
     );
   }
 
-  // Web composes children; native needs an explicit name for an icon label.
-  const explicitLabel = listRowPressableLabel({
-    os: Platform.OS,
-    title,
-    description,
-    trailingAccessibilityLabel,
-    accessibilityLabel,
-  });
+  // Native also composes labelled children: iOS RCTRecursiveAccessibilityLabel
+  // (React/Fabric/Mounting/ComponentViews/View/RCTViewComponentView.mm:1502)
+  // and Android getTalkbackDescription (ReactAndroid/src/main/java/com/facebook/
+  // react/uimanager/ReactAccessibilityDelegate.kt:945). Leave the row unnamed
+  // explicitly so visible below content remains in the composed name.
+  const explicitLabel = listRowPressableLabel({ accessibilityLabel });
 
   return (
     <Pressable
