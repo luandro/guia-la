@@ -243,6 +243,20 @@ codex gpt-6.2-sol "CHANGE" (96). Their changes are folded in below.
   (#storybook-root has no content)", `1 failed`.
 - Green after the revert: `90 passed`.
 
+## Task 10: usage docs (PR 03-10)
+
+Added `docs/ui/usage.md`: how a widget consumes tokens and the theme provider,
+the primitives exported from `packages/ui/src/index.ts`, the forbidden list
+with the gate (or "no automated gate yet") for each item, the add-a-primitive
+checklist, and the four gates (`pnpm check`, `pnpm a11y`, `pnpm visual` /
+`visual:update`, `pnpm storybook:build`). Every import path and export named
+in the doc was checked against the source with grep; the commands and their
+output are in the PR evidence. No code or gate changed.
+
+Checked with `pnpm exec prettier --check docs/ui/usage.md
+docs/features/phase-03-design-system/plan.md` (exit 0) and `./scripts/check.sh`
+(exit 0, ends `check: OK`).
+
 ## Pending owner sign-off
 
 - [ ] Visual sign-off of the `cotijuba` preset (light and dark).
