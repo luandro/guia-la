@@ -4,6 +4,7 @@ import { View } from "react-native";
 import { cotijubaPreset, serraPreset } from "../theme/presets";
 import { Chip } from "./Chip";
 import { ListRow } from "./ListRow";
+import { Text } from "./Text";
 import {
   copyFor,
   LocaleMatrix,
@@ -95,4 +96,34 @@ export const SerraDark: Story = {
       <Copy />
     </ThemeStoryFrame>
   ),
+};
+
+export const ExplicitLabels: Story = {
+  render: () => {
+    const c = copyFor("en");
+    const icon = (
+      <View
+        style={{ width: 12, height: 12, backgroundColor: "currentColor" }}
+      />
+    );
+    return (
+      <StoryCanvas>
+        <ListRow
+          title={c.listRow.title}
+          description={c.listRow.description}
+          trailing={icon}
+          trailingAccessibilityLabel={c.chip.success}
+          onPress={() => {}}
+        />
+        <ListRow
+          title={c.listRow.trailingTitle}
+          description={c.listRow.description}
+          trailing={icon}
+          trailingAccessibilityLabel={c.chip.success}
+          below={<Text>{c.chip.warning}</Text>}
+          onPress={() => {}}
+        />
+      </StoryCanvas>
+    );
+  },
 };

@@ -22,33 +22,16 @@ export type ListRowProps = {
    * Content under the description, inside the title column (badges,
    * markers). It shares the title's width instead of competing with it,
    * so it cannot crowd out the title on a narrow screen (codex review on
-   * #19). Wrap it in a wrapping row if it holds several items.
+   * #19). Wrap it in a wrapping row if it holds several items. Non-text
+   * content must label its own element.
    */
   below?: ReactNode;
-  /**
-   * Accessibility text for an *icon-only* trailing element (no visible text
-   * of its own) on a pressable row. When the trailing has visible text (a
-   * Chip), omit it — react-native-web composes the row's name from its
-   * children, which already speaks that text, and overriding the name with a
-   * hand-built string fails WCAG 2.5.3 Label-in-Name (the ", "-joined label
-   * does not contain the rendered, space-less text). Ignored when
-   * accessibilityLabel is set (caller wins).
-   */
+  /** Label for an icon-only trailing slot; omit for visible text. */
   trailingAccessibilityLabel?: string;
-  /**
-   * Accessibility text for the `below` slot (content under the description,
-   * e.g. trust-marker badges) on a pressable row. By itself it does NOT build
-   * an explicit name: the below content is already a child, so
-   * react-native-web composes it into the name together with the trailing's
-   * own visible text (a Chip). It is only appended to an explicit name when
-   * one is built for an icon-only trailing (`trailingAccessibilityLabel`),
-   * so those badges/markers are not lost when the name is hand-built.
-   * Ignored when `accessibilityLabel` is set (caller wins).
-   */
-  belowAccessibilityLabel?: string;
   onPress?: () => void;
   /** Draw the bottom hairline separator; default false. */
   separator?: boolean;
+  /** Explicit row name; it must contain all visible text. */
   accessibilityLabel?: string;
   accessibilityHint?: string;
   testID?: string;
@@ -60,7 +43,6 @@ export function ListRow({
   trailing,
   below,
   trailingAccessibilityLabel,
-  belowAccessibilityLabel,
   onPress,
   separator = false,
   accessibilityLabel,
@@ -96,7 +78,22 @@ export function ListRow({
         ) : null}
         {below}
       </View>
-      {trailing}
+      {trailing != null && trailingAccessibilityLabel ? (
+        <View
+          // Non-pressable rows are not accessibility elements, so on iOS
+          // VoiceOver would skip an unfocusable labelled child (Fabric
+          // defaults accessible to false). A pressable row composes the
+          // label itself; keeping the wrapper non-accessible there avoids
+          // a split Android focus stop.
+          accessible={!onPress}
+          accessibilityRole="image"
+          accessibilityLabel={trailingAccessibilityLabel}
+        >
+          {trailing}
+        </View>
+      ) : (
+        trailing
+      )}
     </>
   );
 
@@ -108,23 +105,12 @@ export function ListRow({
     );
   }
 
-  // By default the accessible name is composed by react-native-web from the
-  // row's children (title, description, and the trailing element's own text)
-  // — which matches the rendered text, so WCAG 2.5.3 Label-in-Name holds
-  // (axe's label-content-name-mismatch, task 8 a11y pass). A caller who
-  // passes an explicit accessibilityLabel owns that name. The
-  // trailingAccessibilityLabel path builds an explicit label only for an
-  // icon-only trailing (no visible text of its own to mismatch); that label
-  // starts with the title/description as rendered and appends the below
-  // slot's label when one is given. The pure, unit-tested
-  // listRowPressableLabel owns the branching and composition.
-  const explicitLabel = listRowPressableLabel({
-    title,
-    description,
-    trailingAccessibilityLabel,
-    belowAccessibilityLabel,
-    accessibilityLabel,
-  });
+  // Native also composes labelled children: iOS RCTRecursiveAccessibilityLabel
+  // (React/Fabric/Mounting/ComponentViews/View/RCTViewComponentView.mm:1502)
+  // and Android getTalkbackDescription (ReactAndroid/src/main/java/com/facebook/
+  // react/uimanager/ReactAccessibilityDelegate.kt:945). Leave the row unnamed
+  // explicitly so visible below content remains in the composed name.
+  const explicitLabel = listRowPressableLabel({ accessibilityLabel });
 
   return (
     <Pressable
