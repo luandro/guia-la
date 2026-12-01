@@ -105,9 +105,8 @@ export function TextInput({
       />
       {/* Always mounted (03-78a): the polite live region must pre-exist the
           message so the first error is announced, not just drawn. With no
-          helper it renders as an empty caption — it occupies the same
-          vertical space as a hint would, which also keeps the field from
-          shifting when an error appears. */}
+          helper it renders empty; the parent gap remains, but an error can
+          still change the field height when it appears. */}
       <Text
         nativeID={helperId}
         variant="caption"

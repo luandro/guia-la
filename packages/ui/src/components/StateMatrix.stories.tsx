@@ -2,7 +2,6 @@ import type { Meta, StoryObj } from "@storybook/react";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 
-import { cotijubaPreset, serraPreset } from "../theme/presets";
 import { Card } from "./Card";
 import { Chip } from "./Chip";
 import { EmptyState } from "./EmptyState";
@@ -17,6 +16,7 @@ import {
   LocaleMatrix,
   StoryCanvas,
   ThemeStoryFrame,
+  THEME_STORY_CASES,
   type StoryLocale,
 } from "./story-frame";
 import { Text } from "./Text";
@@ -267,7 +267,7 @@ export const Offline: Story = {
 export const GermanLongText: Story = {
   render: () => (
     <View style={{ gap: 24 }}>
-      {THEME_FRAMES.map((frame) => (
+      {THEME_STORY_CASES.map((frame) => (
         <ThemeStoryFrame
           key={`${frame.presetId}/${frame.mode}`}
           presetId={frame.presetId}
@@ -283,13 +283,6 @@ export const GermanLongText: Story = {
     </View>
   ),
 };
-
-const THEME_FRAMES = [
-  { presetId: cotijubaPreset.id, mode: "light" as const },
-  { presetId: cotijubaPreset.id, mode: "dark" as const },
-  { presetId: serraPreset.id, mode: "light" as const },
-  { presetId: serraPreset.id, mode: "dark" as const },
-];
 
 /** MapPlaceholder is the honest stand-in until map widgets arrive. */
 export const MapPlaceholderState: Story = {

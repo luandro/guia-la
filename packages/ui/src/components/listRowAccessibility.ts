@@ -1,13 +1,7 @@
 /**
- * Accessible-name helper for pressable ListRow (PR #19 review round 3).
- *
- * An explicit accessibilityLabel on the Pressable replaces the name a
- * screen reader would otherwise compose from the row's children — so the
- * default must carry everything a sighted user sees: title, then
- * description, then the trailing element's accessibility text (the
- * trailing element itself is rendered inside the row, but an explicit
- * label hides it from the composed name; trailingAccessibilityLabel
- * speaks it). A caller-provided label still wins.
+ * Legacy comma-joined label used by existing app callers. ListRow itself uses
+ * listRowPressableLabel: prefer its default child-composed name, or that helper
+ * when reproducing ListRow's explicit icon-only trailing label behavior.
  */
 export type ListRowAccessibilityLabelInput = {
   title: string;

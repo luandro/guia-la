@@ -4,11 +4,8 @@
 //
 // Failure class it catches: "a primitive ships an accessibility barrier" —
 // a control with no accessible name, a contrast failure below the WCAG AA
-// floor the phase pins, a focus order that traps or skips, an image without
-// a label. The same react-native-web DOM a reviewer sees in the Storybook
-// URL is what axe reads here, headlessly, so a regression is caught in CI
-// (proposed: a `pnpm a11y` step after `pnpm storybook:build`) instead of by
-// a human noticing on a phone.
+// floor the phase pins. Axe reads the react-native-web DOM headlessly. This
+// gate is run manually; focus order also requires keyboard review.
 //
 // How it works:
 //   1. serves apps/storybook/dist with the shared tools/story-server module;
@@ -26,8 +23,7 @@
 //                violation's story, for the red/green demonstration)
 //
 // The planted-violation demonstration (phase-03.md deliberate failure):
-// temporarily add a <img> without alt to a story, run with --grep, see the
-// "image-alt" serious violation fail, then revert.
+// an unlabeled pressable produced a "button-name" serious violation.
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";

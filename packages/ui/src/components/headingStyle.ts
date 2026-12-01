@@ -11,16 +11,15 @@
  * to the owner).
  *
  * The two axes are therefore separate now:
- * - `level` carries *semantics only* (the aria-level, hence the exported
- *   h1/h2/h3), never typography;
+ * - `level` sets the aria-level (h1/h2/h3), and supplies the visual
+ *   size when `size` is omitted;
  * - `size` carries the visual size (1-3), independent of the level when
  *   given; omitted, it follows the level, so callers that never opted in
  *   (page titles) keep the pre-#20 look.
  *
  * `headingStyleFor(level, size)` is the one place the pair is resolved —
- * a pure function, so the invariant "the level never changes typography
- * and the size never changes semantics" is unit-testable (the old coupling
- * was invisible to tests because both axes were one number).
+ * a pure function: an explicit size is independent of the level, and size
+ * never changes semantics.
  */
 
 import type { HeadingLevel } from "./textStyles";

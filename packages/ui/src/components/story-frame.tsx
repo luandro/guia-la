@@ -49,10 +49,13 @@ export function LocaleMatrix({
     <View style={styles.matrix}>
       {STORY_LOCALES.map((locale) => (
         <View key={locale} style={styles.localeSection}>
+          {/* The caption is English reviewer text, so it stays in the
+              document language; only the locale's copy carries lang
+              (WCAG 3.1.2 Language of Parts). */}
           <Text variant="caption" style={{ opacity: 0.7 }}>
             {STORY_LOCALE_LABELS[locale]}
           </Text>
-          {render(locale)}
+          <View {...{ lang: locale }}>{render(locale)}</View>
         </View>
       ))}
     </View>
