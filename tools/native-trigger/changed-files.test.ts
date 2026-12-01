@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -26,8 +33,32 @@ afterEach(() => {
   }
 });
 
+/**
+ * Env for git in a throwaway repo. Drops every GIT_* variable inherited from
+ * a parent git process: a pre-push hook exports GIT_DIR and friends, and
+ * without this the "temp" init, config and commit hit the real repository
+ * (it happened once: core.bare and a test identity landed in .git/config).
+ * Global and system config are ignored too, so no user hook runs here.
+ */
+function isolatedGitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!key.startsWith("GIT_")) env[key] = value;
+  }
+  return {
+    ...env,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_TERMINAL_PROMPT: "0",
+  };
+}
+
 function gitIn(dir: string, args: string[]): string {
-  const result = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+  const result = spawnSync("git", args, {
+    cwd: dir,
+    encoding: "utf8",
+    env: isolatedGitEnv(),
+  });
   if (result.status !== 0) {
     throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
   }
@@ -39,6 +70,11 @@ function tempRepo(): string {
   const dir = mkdtempSync(join(tmpdir(), "guia-native-git-"));
   tempDirs.push(dir);
   gitIn(dir, ["init", "-b", "main"]);
+  // Refuse to go on unless git really made a new repository at dir.
+  const top = realpathSync(gitIn(dir, ["rev-parse", "--show-toplevel"]));
+  if (top !== realpathSync(dir)) {
+    throw new Error(`temp repo escaped to ${top}`);
+  }
   gitIn(dir, ["config", "user.email", "agent@example.com"]);
   gitIn(dir, ["config", "user.name", "Agent"]);
   return dir;
@@ -62,8 +98,29 @@ function commit(
 /** The runner shape changedFiles() takes: git(args) -> {status, stdout}. */
 function runner(dir: string) {
   return (args: string[]) =>
-    spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+    spawnSync("git", args, {
+      cwd: dir,
+      encoding: "utf8",
+      env: isolatedGitEnv(),
+    });
 }
+
+describe("throwaway repositories", () => {
+  it("ignore an inherited GIT_DIR instead of writing to it", () => {
+    const decoy = join(mkdtempSync(join(tmpdir(), "guia-decoy-")), "decoy.git");
+    tempDirs.push(dirname(decoy));
+    const saved = process.env.GIT_DIR;
+    process.env.GIT_DIR = decoy;
+    try {
+      const dir = tempRepo();
+      commit(dir, { "a.txt": "a" }, "first");
+    } finally {
+      if (saved === undefined) delete process.env.GIT_DIR;
+      else process.env.GIT_DIR = saved;
+    }
+    expect(existsSync(decoy)).toBe(false);
+  });
+});
 
 describe("changedFiles: events that diff the pull request", () => {
   it("returns the whole pull request diff on opened", () => {

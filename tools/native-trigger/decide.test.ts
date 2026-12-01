@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -49,8 +50,32 @@ afterEach(() => {
   }
 });
 
+/**
+ * Env for git in a throwaway repo. Drops every GIT_* variable inherited from
+ * a parent git process: a pre-push hook exports GIT_DIR and friends, and
+ * without this the "temp" init, config and commit hit the real repository
+ * (it happened once: core.bare and a test identity landed in .git/config).
+ * Global and system config are ignored too, so no user hook runs here.
+ */
+function isolatedGitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!key.startsWith("GIT_")) env[key] = value;
+  }
+  return {
+    ...env,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_TERMINAL_PROMPT: "0",
+  };
+}
+
 function gitIn(dir: string, args: string[]): string {
-  const result = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+  const result = spawnSync("git", args, {
+    cwd: dir,
+    encoding: "utf8",
+    env: isolatedGitEnv(),
+  });
   if (result.status !== 0) {
     throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
   }
@@ -62,6 +87,11 @@ function tempRepo(): string {
   const dir = mkdtempSync(join(tmpdir(), "guia-native-decide-"));
   tempDirs.push(dir);
   gitIn(dir, ["init", "-b", "main"]);
+  // Refuse to go on unless git really made a new repository at dir.
+  const top = realpathSync(gitIn(dir, ["rev-parse", "--show-toplevel"]));
+  if (top !== realpathSync(dir)) {
+    throw new Error(`temp repo escaped to ${top}`);
+  }
   gitIn(dir, ["config", "user.email", "agent@example.com"]);
   gitIn(dir, ["config", "user.name", "Agent"]);
   return dir;
