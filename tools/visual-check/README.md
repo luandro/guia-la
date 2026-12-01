@@ -37,8 +37,9 @@ two worktrees running at once do not share and relink the same trees.
 
 `expect.toHaveScreenshot` uses `threshold: 0.2` and `maxDiffPixels: 0`.
 
-- `threshold: 0.2` is the per-channel color tolerance: small anti-aliasing
-  differences at glyph edges are ignored.
+- `threshold: 0.2` is the per-pixel color-difference tolerance (Playwright
+  compares perceived color, 0 to 1): small anti-aliasing differences at
+  glyph edges are ignored.
 - `maxDiffPixels: 0` means that even one pixel above that tolerance fails.
   A ratio would let a 1px padding change on a small primitive pass unnoticed
   because the changed fraction of the image is tiny.
@@ -50,8 +51,9 @@ files, not LFS.
 
 ## Reading a failure
 
-`pnpm visual` runs with `--update-snapshots=none`, so a missing baseline
-fails too. Playwright writes the actual and diff images under
+`pnpm visual` runs with `--update-snapshots=none`, so in compare mode a
+missing baseline fails too. `pnpm visual:update` writes a missing baseline
+and passes. Playwright writes the actual and diff images under
 `test-results/visual/` (gitignored):
 
 - `…-actual.png` is what the container rendered;

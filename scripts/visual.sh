@@ -42,8 +42,9 @@ PNPM_VERSION="$(node -p "JSON.parse(require('node:fs').readFileSync('package.jso
 # container-native across runs and keep them from leaking into the host
 # checkout. Docker volumes are daemon-wide, so without a path key two
 # worktrees would share and relink the same trees. Key every name with the
-# first 8 hex chars of sha256 of the absolute repo path.
-WORKTREE_KEY="$(printf '%s' "$PWD" | sha256sum | cut -c1-8)"
+# first 8 hex chars of sha256 of the absolute repo path (computed with node,
+# which this script already needs, because stock macOS has no sha256sum).
+WORKTREE_KEY="$(node -p "require('node:crypto').createHash('sha256').update(process.argv[1]).digest('hex').slice(0, 8)" "$PWD")"
 VOLUME_NAMES=("guia-la-visual-${WORKTREE_KEY}-node-modules")
 MOUNT_TARGETS=(/work/node_modules)
 for manifest in apps/*/package.json packages/*/package.json tools/*/package.json; do
