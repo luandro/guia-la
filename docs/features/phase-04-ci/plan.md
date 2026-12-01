@@ -4,27 +4,24 @@ Spec: [spec.md](spec.md). The PR units and dependencies follow the phase task
 breakdown; proposed file names may change with the implementation
 ([phase-04.md:34-44,68-87](../../../planning/src/phases/phase-04.md#L34)).
 
-## Owner decisions needed
+## Owner decisions
 
-- Resolve the native cadence conflict. Approved D-08 says weekly or manual
-  ([decisions.md:83](../../../planning/decisions.md#L83)); the phase page says
-  nightly ([phase-04.md:78](../../../planning/src/phases/phase-04.md#L78)).
-  The plan follows D-08 until the owner decides.
-- Approve each `.github/workflows/` change before merge. Approve any branch
-  protection action that disables a required check. Confirm the required fast
-  gate and repository allowance before relying on them
-  ([APPROVAL-LIST.md:16-18](../../security/APPROVAL-LIST.md#L16),
-  [phase-04.md:60-61,213-215](../../../planning/src/phases/phase-04.md#L60)).
-- Before preview deployment or resource creation, approve the chosen free
-  provider, account linkage and deploy. Approve any credential creation or
-  secret setup separately. Verify URL mechanics and free allowance first
-  ([phase-04.md:58-66,135-137,232-234](../../../planning/src/phases/phase-04.md#L58),
-  [APPROVAL-LIST.md:11,20,35](../../security/APPROVAL-LIST.md#L11)).
-- Before Expo linkage, secret setup or native runs, approve the account linkage
-  and credentials, set the free-tier ceiling, and decide the alert channel and
-  thresholds. Apple provisioning is an owner action. A paid upgrade needs a new
-  decision ([phase-04.md:64-66,79,85-86,149,232-234](../../../planning/src/phases/phase-04.md#L64),
-  [decisions.md:81-85](../../../planning/decisions.md#L81)).
+The owner settled the open decisions on 2026-12-01; they are recorded as
+D-16 ([decisions.md](../../../planning/decisions.md)). In short: weekly or
+manual native builds per D-08; Android device and iOS simulator builds; the
+fast gate becomes required after three green PRs; a $0 ceiling with an 80%
+alert as a `budget` GitHub issue; Cloudflare Workers previews on the
+`luandro` account if task 2 verifies them, else Expo Hosting; a free Expo
+organization; and a standing approval for Phase 04 workflow PRs that both
+seniors approve.
+
+Still owner actions, each at the point a PR needs it:
+
+- create the Expo organization and link the GitHub repo;
+- create `EXPO_TOKEN` and, if Workers are used, a Cloudflare API token, and
+  add them to the GitHub Actions secrets;
+- change branch protection to make the fast gate required;
+- approve any deploy, account linkage or paid plan.
 
 ## Files and order of work
 
@@ -45,7 +42,7 @@ quote red and green output. Do not weaken failing tests
 | 04-4 | 04-2; preview workflow, provenance scripts/tests and `docs/pipeline/provenance.md`. | Yes. Owner approves workflow; deploy approval applies. | Compare artifact name and checksum with `sha256sum`; check live-commit file and summary against head. Risk: wrong artifact attribution. [phase-04.md:75,145,158-159](../../../planning/src/phases/phase-04.md#L75) |
 | 04-5 | 04-2; gate workflow, bundle scan script and tests. | Yes. Owner approves workflow; approval applies before any preview deployment. | Plant a non-secret canary, show failure naming its file, remove it and show green. Keep secret values out of evidence. Risk: a scan misses a leak. [phase-04.md:76,120-133,189-195](../../../planning/src/phases/phase-04.md#L76) |
 | 04-6 | 04-1; `eas.json`, `.eas/workflows/*.yml`, credential inventory and any GitHub workflow. | Governance if `.github/workflows/` changes. Approve Expo linkage and secrets before those actions; approve workflow before merge. | Validate profiles and definitions; document names and locations only. Show missing credentials fail closed. Risk: credentials or setup block builds. [phase-04.md:66,77,147,193](../../../planning/src/phases/phase-04.md#L66) |
-| 04-7 | 04-6; `.github/workflows/native-builds.yml`, trigger tests and native workflow definitions. | Yes. Approve workflow; linkage, credentials and owner-set ceiling precede native runs. | Show UI-only PR triggers no native build and native path triggers one without label; check the label policy and the weekly or manual cadence from D-08 ([decisions.md:83](../../../planning/decisions.md#L83)); the phase page says nightly, so the owner resolves that conflict. Record one build per platform or exact blocker. Risk: quota exhaustion and queue delay. [phase-04.md:78,191-193,199,224-226](../../../planning/src/phases/phase-04.md#L78) |
+| 04-7 | 04-6; `.github/workflows/native-builds.yml`, trigger tests and native workflow definitions. | Yes. Approve workflow; linkage, credentials and owner-set ceiling precede native runs. | Show UI-only PR triggers no native build and native path triggers one without label; check the label policy and the weekly or manual cadence from D-08 and D-16 ([decisions.md](../../../planning/decisions.md)). Record one build per platform or exact blocker. Risk: quota exhaustion and queue delay. [phase-04.md:78,191-193,199,224-226](../../../planning/src/phases/phase-04.md#L78) |
 | 04-8 | 04-6; `docs/pipeline/budget.md` and alert configuration if needed. | Governance if workflow changes. Owner sets ceiling and alert channel; approve any cloud resource or linkage before action. | Record verified allowances, 80% alert, ceiling and first actuals when available; demonstrate configured alert. Risk: historical limits differ from current account. [phase-04.md:79,85-86,149,209](../../../planning/src/phases/phase-04.md#L79) |
 | 04-9 | 04-7; simulator strategy note under `docs/pipeline/`. | Non-governance unless governance files change. No simulator provider activation without applicable owner approval. | Attach available S12/S13 measurements and costs; hand choice to Phase 05. Risk: measurements unavailable; record that gap. [phase-04.md:80,138,249-251](../../../planning/src/phases/phase-04.md#L80) |
 | 04-10 | 04-7; native workflows, evidence upload configuration and retention documentation. | Yes if GitHub workflow changes. Approve workflow and any deploy, resource or secrets before action. | Inspect retained logs, produced screenshots and checksums; verify retention and redact sensitive data. Risk: logs or Atlas leak secrets. [phase-04.md:81,121,151,227](../../../planning/src/phases/phase-04.md#L81) |
