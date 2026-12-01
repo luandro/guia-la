@@ -1,5 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,6 +48,39 @@ afterEach(() => {
     rmSync(dir, { force: true, recursive: true });
   }
 });
+
+function gitIn(dir: string, args: string[]): string {
+  const result = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+  if (result.status !== 0) {
+    throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+  }
+  return result.stdout.trim();
+}
+
+/** A real repository for the CLI, which runs git itself. */
+function tempRepo(): string {
+  const dir = mkdtempSync(join(tmpdir(), "guia-native-decide-"));
+  tempDirs.push(dir);
+  gitIn(dir, ["init", "-b", "main"]);
+  gitIn(dir, ["config", "user.email", "agent@example.com"]);
+  gitIn(dir, ["config", "user.name", "Agent"]);
+  return dir;
+}
+
+function commit(
+  dir: string,
+  files: Record<string, string>,
+  message: string,
+): string {
+  for (const [path, content] of Object.entries(files)) {
+    const target = join(dir, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+  gitIn(dir, ["add", "-A"]);
+  gitIn(dir, ["commit", "-m", message]);
+  return gitIn(dir, ["rev-parse", "HEAD"]);
+}
 
 describe("decide: event triggers", () => {
   it("builds on the weekly schedule", () => {
@@ -122,6 +161,29 @@ describe("decide: the native label", () => {
     expect(result.build).toBe(false);
     expect(result.reason).toMatch(/documentation/);
   });
+
+  it("skips opened when the pull request already carries the label", () => {
+    // GitHub sends opened and then labeled for a PR opened with the label,
+    // so building here would spend two builds for one pull request.
+    const result = pr({
+      action: "opened",
+      labels: ["native"],
+      changedFiles: [nativeFile],
+    });
+
+    expect(result.build).toBe(false);
+    expect(result.reason).toMatch(/labeled/);
+  });
+
+  it("still builds reopened with the label, because no labeled event fires", () => {
+    const result = pr({
+      action: "reopened",
+      labels: ["native"],
+      changedFiles: [nativeFile],
+    });
+
+    expect(result.build).toBe(true);
+  });
 });
 
 describe("decide: the native path filter", () => {
@@ -165,11 +227,50 @@ describe("decide: the native path filter", () => {
     }
   });
 
+  it("treats the app assets as native inputs", () => {
+    // app.config.ts points the icon and the splash at these files.
+    expect(isNativePath("apps/app/assets/images/icon.png")).toBe(true);
+    expect(isNativePath("apps/app/assets/images/splash-icon.png")).toBe(true);
+  });
+
+  it("does not treat the lockfile as a native input", () => {
+    // Every tool or Dependabot bump would then spend two builds. The weekly
+    // schedule catches lockfile-only native changes within a week and the
+    // native label covers urgent ones.
+    expect(isNativePath("pnpm-lock.yaml")).toBe(false);
+  });
+
   it("does not match unrelated files that share a prefix", () => {
     expect(isNativePath("apps/app/eas.json.bak")).toBe(false);
     expect(isNativePath("apps/app/src/eas.json")).toBe(false);
     expect(isNativePath("apps/app/package.json.lock")).toBe(false);
     expect(isNativePath("apps/app/android-notes.md")).toBe(false);
+  });
+});
+
+describe("decide: unavailable push range", () => {
+  it("skips synchronize when the history was rewritten", () => {
+    // changedFiles() returns null when the pushed-from commit is gone and
+    // origin cannot supply it. Building then could submit an unrelated
+    // commit, so the label is the way in.
+    const result = pr({ action: "synchronize", changedFiles: null });
+
+    expect(result.build).toBe(false);
+    expect(result.reason).toContain("history rewritten");
+    expect(result.reason).toContain("native label");
+  });
+
+  it("does not treat null as an empty change set for other events", () => {
+    const schedule = decide({
+      eventName: "schedule",
+      action: "",
+      labelName: "",
+      labels: [],
+      changedFiles: null,
+      ...repo,
+    });
+
+    expect(schedule.build).toBe(true);
   });
 });
 
@@ -251,14 +352,16 @@ describe("decide: reason", () => {
 });
 
 describe("decide.mjs CLI", () => {
-  function runCli(env: Record<string, string>) {
-    const dir = mkdtempSync(join(tmpdir(), "guia-native-decide-"));
+  function runCli(env: Record<string, string>, cwd?: string) {
+    const dir = mkdtempSync(join(tmpdir(), "guia-native-output-"));
     tempDirs.push(dir);
     const output = join(dir, "github-output");
     const result = spawnSync(process.execPath, [CLI], {
       encoding: "utf8",
+      cwd,
       env: {
         PATH: process.env.PATH ?? "/usr/bin:/bin",
+        HOME: process.env.HOME ?? "",
         GITHUB_OUTPUT: output,
         ...env,
       },
@@ -282,18 +385,68 @@ describe("decide.mjs CLI", () => {
     expect(run.stdout).toMatch(/reason=/);
   });
 
-  it("writes build=false for a UI-only pull request", () => {
-    const run = runCli({
-      EVENT_NAME: "pull_request",
-      EVENT_ACTION: "synchronize",
-      PR_LABELS: JSON.stringify([]),
-      CHANGED_FILES: "apps/app/src/app/index.tsx\n",
-      HEAD_REPO: "luandro/guia.la",
-      BASE_REPO: "luandro/guia.la",
-    });
+  it("writes build=false for a UI-only push", () => {
+    const dir = tempRepo();
+    const base = commit(dir, { "README.md": "base\n" }, "base");
+    gitIn(dir, ["checkout", "-b", "feature"]);
+    const first = commit(
+      dir,
+      { "apps/app/src/app/index.tsx": "export {};\n" },
+      "ui",
+    );
+    const second = commit(
+      dir,
+      { "apps/app/src/app/other.tsx": "export {};\n" },
+      "more ui",
+    );
+
+    const run = runCli(
+      {
+        EVENT_NAME: "pull_request",
+        EVENT_ACTION: "synchronize",
+        PR_LABELS: JSON.stringify([]),
+        BEFORE_SHA: first,
+        AFTER_SHA: second,
+        PR_BASE_SHA: base,
+        PR_HEAD_SHA: second,
+        HEAD_REPO: "luandro/guia.la",
+        BASE_REPO: "luandro/guia.la",
+      },
+      dir,
+    );
 
     expect(run.status).toBe(0);
     expect(readFileSync(run.output, "utf8")).toContain("build=false");
+  });
+
+  it("writes build=true for a push that touches a native path", () => {
+    const dir = tempRepo();
+    const base = commit(dir, { "README.md": "base\n" }, "base");
+    gitIn(dir, ["checkout", "-b", "feature"]);
+    const first = commit(
+      dir,
+      { "apps/app/src/app/index.tsx": "export {};\n" },
+      "ui",
+    );
+    const second = commit(dir, { "apps/app/eas.json": "{}\n" }, "native");
+
+    const run = runCli(
+      {
+        EVENT_NAME: "pull_request",
+        EVENT_ACTION: "synchronize",
+        PR_LABELS: JSON.stringify([]),
+        BEFORE_SHA: first,
+        AFTER_SHA: second,
+        PR_BASE_SHA: base,
+        PR_HEAD_SHA: second,
+        HEAD_REPO: "luandro/guia.la",
+        BASE_REPO: "luandro/guia.la",
+      },
+      dir,
+    );
+
+    expect(run.status).toBe(0);
+    expect(readFileSync(run.output, "utf8")).toContain("build=true");
   });
 
   it("appends to GITHUB_OUTPUT instead of truncating it", () => {
@@ -321,7 +474,6 @@ describe("decide.mjs CLI", () => {
       EVENT_ACTION: "labeled",
       LABEL_NAME: "native",
       PR_LABELS: "not json",
-      CHANGED_FILES: "",
       HEAD_REPO: "luandro/guia.la",
       BASE_REPO: "luandro/guia.la",
     });

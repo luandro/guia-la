@@ -40,6 +40,7 @@ interface Job {
   if?: string;
   steps?: Step[];
   strategy?: { matrix?: unknown };
+  concurrency?: unknown;
 }
 
 const jobs = workflow.jobs as Record<string, Job>;
@@ -100,16 +101,13 @@ describe("native-builds.yml triggers", () => {
     ]);
   });
 
-  it("schedules one weekly cron on Monday", () => {
+  it("schedules exactly one cron: Monday 05:17 UTC", () => {
     const on = workflow.on as { schedule: { cron: string }[] };
 
+    // One schedule entry, pinned to the minute: a second cron is a second
+    // weekly build on every platform, and the budget holds 4 or 5 a month.
     expect(on.schedule).toHaveLength(1);
-    const cron = on.schedule[0]?.cron ?? "";
-    const fields = cron.split(/\s+/);
-
-    expect(fields).toHaveLength(5);
-    expect(fields[4]).toMatch(/^\d$/);
-    expect(["0", "1"]).toContain(fields[4]);
+    expect(on.schedule[0]?.cron).toBe("17 5 * * 1");
   });
 
   it("takes a platform choice on manual dispatch", () => {
@@ -191,11 +189,50 @@ describe("native-builds.yml hygiene", () => {
     expect(jobs.build?.if).toContain("needs.decide.outputs.build == 'true'");
   });
 
-  it("serialises builds without cancelling a started one", () => {
-    const concurrency = workflow.concurrency as {
+  it("has no workflow-level concurrency", () => {
+    // A workflow-level group would serialise the decide job too, so a
+    // skipped run would queue behind a running build for no reason.
+    expect(workflow.concurrency).toBeUndefined();
+  });
+
+  it("serialises builds per platform without cancelling a started one", () => {
+    const concurrency = jobs.build?.concurrency as {
+      group: string;
       "cancel-in-progress": boolean;
     };
 
+    // A started EAS build is billed either way: never cancel it. A pending
+    // one may be replaced, and it then builds the newer commit.
+    expect(concurrency.group).toContain("${{ github.ref }}");
+    expect(concurrency.group).toContain("${{ matrix.platform }}");
     expect(concurrency["cancel-in-progress"]).toBe(false);
+  });
+
+  it("reads the event SHAs in the decide step, not a shell diff", () => {
+    const decide = (jobs.decide?.steps ?? []).find(
+      (step) => typeof step.run === "string",
+    );
+    const env = decide?.env ?? {};
+
+    for (const name of [
+      "BEFORE_SHA",
+      "AFTER_SHA",
+      "PR_BASE_SHA",
+      "PR_HEAD_SHA",
+    ]) {
+      expect(env[name], name).toBeDefined();
+    }
+    expect(raw).not.toContain("Select the files changed");
+  });
+
+  it("never writes a fixed heredoc delimiter", () => {
+    // A fixed delimiter in a run script leaks the delimiter into a path or a
+    // file name and corrupts the rest of the step output; the policy reads
+    // the range itself instead.
+    for (const [path, step] of allSteps()) {
+      if (typeof step.run === "string") {
+        expect(step.run, path).not.toContain("<<");
+      }
+    }
   });
 });
