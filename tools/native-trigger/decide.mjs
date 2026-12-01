@@ -7,16 +7,19 @@
 // every PR push: each trigger spends one Android and one iOS simulator slot.
 //
 // `decide()` is pure so the policy is testable; the CLI mode reads the values
-// GitHub exposes as env vars, appends `build` and `reason` to GITHUB_OUTPUT
-// and prints the reason to the step log. The reason never names a secret.
+// GitHub exposes as env vars, computes the event's changed files with
+// changedFiles(), appends `build` and `reason` to GITHUB_OUTPUT and prints
+// the reason to the step log. The reason never names a secret.
 //
 // Usage: node tools/native-trigger/decide.mjs
 //   env: EVENT_NAME, EVENT_ACTION, LABEL_NAME, PR_LABELS (JSON array of
-//        label names), CHANGED_FILES (newline separated, this event only),
+//        label names), BEFORE_SHA, AFTER_SHA, PR_BASE_SHA, PR_HEAD_SHA,
 //        HEAD_REPO, BASE_REPO, GITHUB_OUTPUT (optional)
 
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+
+import { changedFiles, defaultGit } from "./changed-files.mjs";
 
 /**
  * Files whose change means the native build inputs changed. Plain string
@@ -31,11 +34,18 @@ export const NATIVE_PATH_PATTERNS = [
   "apps/app/app.config.*",
   "apps/app/app.json",
   "apps/app/package.json",
+  // Icons and splash images referenced by app.config.ts are baked in at
+  // build time, so a change to them changes the native artifact.
+  "apps/app/assets/**",
   "apps/app/.eas/**",
   "apps/app/plugins/**",
   "apps/app/android/**",
   "apps/app/ios/**",
 ];
+
+// pnpm-lock.yaml is deliberately absent: every tools or Dependabot bump
+// would spend two builds. The weekly scheduled build catches lockfile-only
+// native changes within a week, and the native label covers urgent ones.
 
 function normalize(file) {
   return file.trim().replace(/^\.\//, "");
@@ -69,8 +79,9 @@ const NATIVE_TRIGGER_ACTIONS = ["opened", "reopened", "synchronize"];
  * @param {string} input.eventName      github.event_name
  * @param {string} [input.action]       github.event.action
  * @param {string} [input.labelName]    github.event.label.name
- * @param {string[]} [input.labels]     current PR label names (informational)
- * @param {string[]} [input.changedFiles] files changed by this event only
+ * @param {string[]} [input.labels]     current PR label names
+ * @param {string[] | null} [input.changedFiles] files this event changed;
+ *        null when the push range is unavailable (rewritten history)
  * @param {string} [input.headRepo]     github.event.pull_request.head.repo.full_name
  * @param {string} [input.baseRepo]     github.event.pull_request.base.repo.full_name
  * @returns {{ build: boolean, reason: string }}
@@ -80,6 +91,7 @@ export function decide(input) {
     eventName = "",
     action = "",
     labelName = "",
+    labels = [],
     changedFiles = [],
     headRepo = "",
     baseRepo = "",
@@ -126,7 +138,28 @@ export function decide(input) {
     };
   }
 
+  // GitHub sends opened and then labeled for a pull request opened with the
+  // label already applied, so building here would spend two builds for one
+  // pull request. Not applied to reopened: no labeled event fires on reopen.
+  if (action === "opened" && labels.includes("native")) {
+    return {
+      build: false,
+      reason:
+        'opened with the "native" label: the labeled event builds it, so this avoids a second build',
+    };
+  }
+
   if (NATIVE_TRIGGER_ACTIONS.includes(action)) {
+    // Only synchronize can report an unknown range: the commit the push
+    // started from is gone and origin cannot supply it.
+    if (changedFiles === null) {
+      return {
+        build: false,
+        reason:
+          "push range unavailable (history rewritten): apply the native label to build",
+      };
+    }
+
     const matched = changedFiles.map(normalize).filter(isNativePath);
     if (matched.length > 0) {
       return {
@@ -160,14 +193,19 @@ function parseLabels(raw) {
   }
 }
 
-function splitFiles(raw) {
-  if (!raw) {
+/** The files this event changed; only a pull request has a range to diff. */
+function eventChangedFiles(env) {
+  if (env.EVENT_NAME !== "pull_request") {
     return [];
   }
-  return raw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
+  return changedFiles({
+    action: env.EVENT_ACTION ?? "",
+    before: env.BEFORE_SHA ?? "",
+    after: env.AFTER_SHA ?? "",
+    base: env.PR_BASE_SHA ?? "",
+    head: env.PR_HEAD_SHA ?? "",
+    git: defaultGit,
+  });
 }
 
 function main() {
@@ -177,7 +215,7 @@ function main() {
     action: env.EVENT_ACTION ?? "",
     labelName: env.LABEL_NAME ?? "",
     labels: parseLabels(env.PR_LABELS),
-    changedFiles: splitFiles(env.CHANGED_FILES),
+    changedFiles: eventChangedFiles(env),
     headRepo: env.HEAD_REPO ?? "",
     baseRepo: env.BASE_REPO ?? "",
   });

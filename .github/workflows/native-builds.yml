@@ -7,8 +7,9 @@
 #
 # Budget (D-08, D-16): the free Expo allowance is 15 Android and 15 iOS builds
 # a month, and each trigger here spends one of each (profile development on
-# Android, development-simulator on iOS). A weekly schedule alone uses 4 of 15
-# per platform per month; the label and the path filter share the rest.
+# Android, development-simulator on iOS). The weekly schedule alone uses 4 or
+# 5 builds per platform per month (a month can have five Mondays); the label
+# and the path filter share the rest.
 # `--no-wait` keeps Actions minutes near zero, but the EAS build is billed
 # whether or not it is watched, so the build count is the real budget.
 #
@@ -37,12 +38,6 @@ on:
 permissions:
   contents: read
 
-# A started EAS build is billed either way, so a newer event must not cancel
-# it. Serialising by ref keeps two pushes from racing for the same profile.
-concurrency:
-  group: native-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   decide:
     name: Decide whether this event builds natively
@@ -56,41 +51,10 @@ jobs:
         with:
           # The full history, so the event's diff range can be computed.
           fetch-depth: 0
+          # No token: when the pushed-from commit is missing after a force
+          # push, the fetch from origin fails and the policy declines to
+          # build (the native label is the way in). Fine either way.
           persist-credentials: false
-      - name: Select the files changed by this event
-        id: changed
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          EVENT_ACTION: ${{ github.event.action }}
-          BEFORE_SHA: ${{ github.event.before }}
-          AFTER_SHA: ${{ github.event.after }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          files=""
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            case "$EVENT_ACTION" in
-              synchronize)
-                # Only the pushed range: a labelled PR must not rebuild on
-                # every later push. After a force push the old head may be
-                # gone; fall back to the whole pull request then.
-                if git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
-                  files=$(git diff --name-only "$BEFORE_SHA" "$AFTER_SHA")
-                else
-                  files=$(git diff --name-only "$PR_BASE_SHA...$PR_HEAD_SHA")
-                fi ;;
-              opened | reopened | labeled)
-                # The whole pull request, for the first and the re-labelled.
-                files=$(git diff --name-only "$PR_BASE_SHA...$PR_HEAD_SHA") ;;
-            esac
-          fi
-          delimiter="GUIALA_CHANGED_FILES"
-          {
-            printf 'files<<%s\n' "$delimiter"
-            printf '%s\n' "$files"
-            printf '%s\n' "$delimiter"
-          } >> "$GITHUB_OUTPUT"
       - name: Apply the trigger policy
         id: decide
         env:
@@ -98,7 +62,10 @@ jobs:
           EVENT_ACTION: ${{ github.event.action }}
           LABEL_NAME: ${{ github.event.label.name }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-          CHANGED_FILES: ${{ steps.changed.outputs.files }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
         run: node tools/native-trigger/decide.mjs
@@ -110,6 +77,13 @@ jobs:
     if: needs.decide.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # A started EAS build is billed either way, so never cancel it. A pending
+    # build may be replaced by a newer one, which then builds the newer
+    # commit. Skipped decide-only runs never enter this group: the group lives
+    # on the build job, not on the workflow.
+    concurrency:
+      group: native-build-${{ github.ref }}-${{ matrix.platform }}
+      cancel-in-progress: false
     # A manual dispatch builds only the platform the owner selected. The test
     # cannot be a job-level if: the matrix context is not available there
     # (only github, needs, vars and inputs), so it is computed once per leg

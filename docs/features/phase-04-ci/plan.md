@@ -107,21 +107,38 @@ quote red and green output. Do not weaken failing tests
   function plus a CLI mode that appends `build` and `reason` to
   `GITHUB_OUTPUT`, so the rule order is testable without Actions: schedule,
   dispatch, fork rejection, the label, then the path filter.
-- The workflow diffs only the files this event changed: the before..after
-  range on `synchronize`, the PR base...head range on `opened` and
-  `reopened`. A labelled PR therefore does not rebuild on every later push.
+- `tools/native-trigger/changed-files.mjs` computes the files this event
+  changed; the decide step receives the SHAs as env vars instead of a shell
+  heredoc. `opened` and `reopened` use the PR `base...head` range.
+  `synchronize` uses the intersection of `before..after` and `base...after`,
+  so merging main into the branch does not count the files main changed, and
+  a labelled PR does not rebuild on every later push. If the pushed-from
+  commit is gone and origin cannot supply it (rewritten history), the policy
+  declines to build and says to apply the native label.
+- Opening a PR that already carries the `native` label skips the `opened`
+  event: GitHub sends `labeled` right after, and building both would spend
+  two builds. `reopened` is not skipped, because no `labeled` event fires on
+  reopen.
 - `NATIVE_PATH_PATTERNS` covers `eas.json`, the app config, `app.json`, the
-  app `package.json`, `.eas/`, `plugins/`, `android/` and `ios/` under
+  app `package.json`, `assets/` (the icons and splash images referenced by
+  `app.config.ts`), `.eas/`, `plugins/`, `android/` and `ios/` under
   `apps/app`. `apps/app/src/**` is absent by design: a UI-only PR never
-  builds natively.
+  builds natively. `pnpm-lock.yaml` is absent too: every tools or Dependabot
+  bump would spend two builds, the weekly schedule catches lockfile-only
+  native changes within a week, and the native label covers urgent ones.
 - The build job matrix is `android` with profile `development` and `ios` with
   `development-simulator`. The dispatch platform filter is a job-level `env`
   read by the steps, because the matrix context is not available in a
   job-level `if`.
 - Budget math: each trigger spends one Android and one iOS simulator build,
   so the 15 + 15 monthly free allowance holds about 15 triggers. The weekly
-  schedule alone uses 4 of each per month; the label and the path filter
-  share the remaining 11.
+  schedule alone uses 4 or 5 of each per month (a month can have five
+  Mondays); the label and the path filter share the remaining 10 or 11.
+- Concurrency lives on the build job, not the workflow:
+  `native-build-<ref>-<platform>` with `cancel-in-progress: false`. A started
+  EAS build is billed either way; a pending one may be replaced by a newer
+  one, which then builds the newer commit. Skipped decide-only runs never
+  enter the group.
 - The first run step of the build job is `scripts/require-env.sh EXPO_TOKEN`.
   `EXPO_TOKEN` does not exist yet and no `extra.eas.projectId` is set, so a
   triggered build fails closed with a message naming the missing secret and
