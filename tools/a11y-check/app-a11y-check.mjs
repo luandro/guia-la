@@ -20,7 +20,7 @@
 //   3. loads every <locale>/places/index.html in the export and runs axe with
 //      wcag2a/wcag2aa/wcag21a/wcag21aa;
 //   4. additionally asserts, per page, that every list link's computed
-//      accessible name (Playwright's role/aria snapshot) contains the visible
+//      accessible name (Playwright's accessible-name assertion) contains the visible
 //      title text of the row;
 //   5. prints <path>: <rule> (<n> nodes) — <help> for serious/critical
 //      findings and exits 1 if any exist.
@@ -35,6 +35,15 @@ import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
+import { expect } from "@playwright/test";
+
+import {
+  EXPECTED_LOCALES,
+  missingLocalePages,
+  isPlaceHref,
+  placeLinkCountValid,
+  titleNamePattern,
+} from "./app-a11y-rules.mjs";
 
 import { startStoryServer } from "../story-server/story-server.mjs";
 
@@ -64,31 +73,16 @@ function findChromium() {
   return undefined;
 }
 
-// --- page enumeration -----------------------------------------------------
-// The static export puts the real pages at <locale>/places/index.html; the
-// dynamic-route template lives at [locale]/places.html and has no rows, so
-// only directories with a real places/index.html are scanned.
-function placePages() {
-  return readdirSync(appDist, { withFileTypes: true })
-    .filter(
-      (entry) =>
-        entry.isDirectory() &&
-        existsSync(join(appDist, entry.name, "places", "index.html")),
-    )
-    .map((entry) => ({
-      locale: entry.name,
-      path: `/${entry.name}/places/`,
-    }))
-    .sort((a, b) => a.locale.localeCompare(b.locale));
-}
-
-// Playwright's aria snapshot's first line looks like `- link "<name>":`; the
-// quoted name is the computed accessible name (no aria-label => composed
-// from children). A link with no name has no quoted segment.
-function accessibleName(snapshot) {
-  const firstLine = snapshot.split("\n")[0] ?? "";
-  const match = firstLine.match(/^-\s+link\s+"([^"]*)"/);
-  return match ? match[1] : "";
+// Count exported detail pages independently of the list being checked.
+function detailCount(locale) {
+  return readdirSync(join(appDist, locale, "places"), {
+    withFileTypes: true,
+  }).filter(
+    (entry) =>
+      entry.isFile() &&
+      entry.name.endsWith(".html") &&
+      entry.name !== "index.html",
+  ).length;
 }
 
 async function run() {
@@ -99,13 +93,24 @@ async function run() {
     process.exit(2);
   }
 
-  const pages = placePages();
-  if (pages.length === 0) {
-    console.error(
-      `app-a11y: FAIL — no exported places pages in ${appDist} (run pnpm s1 first)`,
-    );
-    process.exit(2);
+  const missing = missingLocalePages(
+    EXPECTED_LOCALES,
+    EXPECTED_LOCALES.filter((locale) =>
+      existsSync(join(appDist, locale, "places", "index.html")),
+    ),
+  );
+  if (missing.length) {
+    for (const locale of missing) {
+      console.error(
+        `app-a11y: FAIL — missing page ${join(appDist, locale, "places", "index.html")}`,
+      );
+    }
+    process.exit(1);
   }
+  const pages = EXPECTED_LOCALES.map((locale) => ({
+    locale,
+    path: `/${locale}/places/`,
+  }));
 
   const executablePath = findChromium();
   const { port, close } = await startStoryServer({ root: appDist });
@@ -118,12 +123,13 @@ async function run() {
 
   const findings = [];
   let scanned = 0;
+  let named = 0;
   try {
     const context = await browser.newContext({
       viewport: { width: 1280, height: 900 },
     });
     const page = await context.newPage();
-    for (const { path } of pages) {
+    for (const { locale, path } of pages) {
       await page.goto(`${origin}${path}`, { waitUntil: "networkidle" });
 
       const results = await new AxeBuilder({ page })
@@ -140,22 +146,38 @@ async function run() {
         });
       }
 
-      // Every list row is an anchor; assert its accessible name contains the
-      // visible title text (the first span, in sight order).
-      const links = page.getByRole("link");
-      const count = await links.count();
-      for (let i = 0; i < count; i += 1) {
-        const link = links.nth(i);
-        const name = accessibleName(await link.ariaSnapshot());
+      const allLinks = page.getByRole("link");
+      const links = [];
+      for (let i = 0; i < (await allLinks.count()); i += 1) {
+        const link = allLinks.nth(i);
+        if (isPlaceHref(await link.getAttribute("href"), locale))
+          links.push(link);
+      }
+      const expected = detailCount(locale);
+      if (!placeLinkCountValid(links.length, expected)) {
+        findings.push({
+          path,
+          rule: "place-link-count",
+          nodes: links.length,
+          help: `found ${links.length} place links; expected ${expected} exported detail pages (at least one required)`,
+        });
+      }
+      for (const link of links) {
         const title = (
           (await link.locator("span").first().textContent()) ?? ""
         ).trim();
-        if (!title || !name.includes(title)) {
+        try {
+          if (!title) throw new Error("empty title");
+          await expect(link).toHaveAccessibleName(titleNamePattern(title), {
+            timeout: 1000,
+          });
+          named += 1;
+        } catch {
           findings.push({
             path,
             rule: "accessible-name-missing-title",
             nodes: 1,
-            help: `link has accessible name ${JSON.stringify(name)} that omits its visible title ${JSON.stringify(title)}`,
+            help: `link's accessible name does not contain its visible title ${JSON.stringify(title)}`,
           });
         }
       }
@@ -176,7 +198,7 @@ async function run() {
   }
 
   console.log(
-    `app-a11y: OK — 0 serious/critical violations across ${scanned} page(s)`,
+    `app-a11y: OK — 0 serious/critical violations across ${scanned} page(s), ${named} place links named`,
   );
 }
 
