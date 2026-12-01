@@ -98,9 +98,12 @@ jobs:
         run: pnpm storybook:build
       - name: Storybook a11y gate
         run: pnpm a11y
+      # Run even when pnpm a11y failed, so the app signal stays independent.
       - name: Export web (pnpm a11y:app needs apps/app/dist)
+        if: ${{ !cancelled() }}
         run: pnpm export:web
       - name: App places a11y gate
+        if: ${{ !cancelled() }}
         run: pnpm a11y:app
 
   # Not a required check (D-16). Catches unreviewed visual change: any story
@@ -123,7 +126,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: visual-diffs-${{ github.sha }}
+          name: visual-diffs-${{ github.sha }}-${{ github.run_attempt }}
           path: test-results/visual
           if-no-files-found: ignore
           retention-days: 14
