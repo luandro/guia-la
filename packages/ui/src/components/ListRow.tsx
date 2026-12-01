@@ -80,6 +80,12 @@ export function ListRow({
       </View>
       {trailing != null && trailingAccessibilityLabel ? (
         <View
+          // Non-pressable rows are not accessibility elements, so on iOS
+          // VoiceOver would skip an unfocusable labelled child (Fabric
+          // defaults accessible to false). A pressable row composes the
+          // label itself; keeping the wrapper non-accessible there avoids
+          // a split Android focus stop.
+          accessible={!onPress}
           accessibilityRole="image"
           accessibilityLabel={trailingAccessibilityLabel}
         >
