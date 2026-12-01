@@ -138,6 +138,72 @@ split the palette source across two systems inside one screen (the exact
 deferral recorded above) — and the brand-color gate is only enforceable
 when the full primitive surface it scans exists.
 
+## Task 9: visual diff baseline (PR 03-9)
+
+Goal: screenshot every story on Chromium, store the baselines in the repo,
+and document a threshold policy. Local-only in this PR. Wiring it into CI is
+a later governance PR that needs owner approval.
+
+Both seniors reviewed a draft (2026-12-01): Opus 5.5 "CHANGE" (78) and
+codex gpt-6.2-sol "CHANGE" (96). Their changes are folded in below.
+
+### Decisions
+
+- **Runner:** `@playwright/test` 1.65.1 (matches the `playwright` pin)
+  with `toHaveScreenshot`. Config: `playwright.visual.config.ts` at the
+  repo root, one Chromium project.
+- **Determinism:** the run happens only inside
+  `mcr.microsoft.com/playwright:v1.65.1-noble@sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9`
+  (linux/amd64, pinned by digest). `scripts/visual.sh` builds Storybook
+  and runs the tests inside the container. It runs as the host user, so
+  written files are not root-owned. It keeps `node_modules` in a named
+  volume, so the container's native binaries never mix with the host's.
+  A bundled webfont alone was rejected: anti-aliasing, Skia and fallback
+  fonts still differ between hosts.
+- **Scope:** all stories, captured once each, named by story id. The
+  preset-specific stories already pin preset and mode through
+  `ThemeStoryFrame`, so toolbar globals would only produce duplicates.
+- **Capture:** an element screenshot of the theme decorator's wrapper, not
+  the viewport. Tall matrices must not be clipped. Viewport 390 wide, DPR 1.
+- **Stability:** wait for `storyRenderFailure` (story-render.mjs) to be
+  clean, then for `document.fonts.ready` and image decoding. Pin
+  `reducedMotion: 'reduce'` (Skeleton already stops pulsing),
+  `animations: 'disabled'`, `caret: 'hide'`, locale `en-US`, timezone
+  `UTC` and `colorScheme: 'light'`. Move the mouse to 0,0 and hide
+  scrollbars. Use one worker unless three repeat runs show zero diffs.
+- **Threshold policy:** per-pixel `threshold: 0.2` and
+  `maxDiffPixels: 0`. A ratio would let a 1px padding change on a small
+  primitive pass. Loosen only with evidence of noise from repeat runs, and
+  record why here.
+- **Compare never writes:** `pnpm visual` runs with
+  `--update-snapshots=none`, so a missing baseline fails.
+  `pnpm visual:update` is the only writer, and a PR that changes baselines
+  needs owner review of the images.
+- **Storage:** plain git, no LFS. `snapshotPathTemplate` is set
+  explicitly. Actual and diff images stay out of git. The PR reports the
+  measured total size.
+- **Shared server:** the static server moves out of `a11y-check.mjs` into a
+  shared module that both gates use. `pnpm a11y` behavior is unchanged.
+
+### Files
+
+- `tools/story-server/` (new): the static server extracted from
+  `a11y-check.mjs`, with its tests. `a11y-check.mjs` imports it.
+- `playwright.visual.config.ts`, `tools/visual-check/visual.spec.ts` (new).
+- `tools/visual-check/README.md` (new): the policy and the update procedure.
+- `tools/visual-check/__screenshots__/` (new): the baselines.
+- `scripts/visual.sh` (new), root `package.json` scripts
+  `visual` and `visual:update`, and `.gitignore` for test output.
+
+### Tests that prove it
+
+- Unit tests for the extracted server, and `pnpm a11y` still reporting
+  0/0 over 90 stories.
+- Three repeat `pnpm visual` runs in fresh containers with zero diffs.
+- Red/green: a deliberate 1px padding change in one primitive fails, and
+  the revert passes. A story that renders nothing also fails. Both runs are
+  quoted in the PR.
+
 ## Pending owner sign-off
 
 - [ ] Visual sign-off of the `cotijuba` preset (light and dark).
