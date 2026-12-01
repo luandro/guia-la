@@ -56,6 +56,8 @@ const OPENAI_ADMIN_KEY = fake("sk", "-admin-", "Zz9_", "g".repeat(34));
 const STRIPE_LIVE_KEY = fake("sk", "_live_", "51H", "a".repeat(20), "Q2");
 const STRIPE_TEST_KEY = fake("rk", "_test_", "Zx9", "b".repeat(21));
 const GOOGLE_KEY = fake("AI", "za", "F".repeat(35));
+const GOOGLE_KEY_HYPHEN_END = fake("AI", "za", "G".repeat(34), "-");
+const GOOGLE_KEY_UNDERSCORE_END = fake("AI", "za", "H".repeat(34), "_");
 const PRIVATE_KEY = fake("-----BE", "GIN RSA PRIV", "ATE KEY-----", "MIIEow");
 const JWT = fake(
   "ey",
@@ -116,6 +118,8 @@ describe("RULES", () => {
       "private-key",
       "jwt",
       "guiala-canary",
+      "url-credentials",
+      "inline-source-map",
     ]);
     for (const rule of RULES) {
       expect(rule.description.length).toBeGreaterThan(10);
@@ -136,6 +140,92 @@ describe("scanText: each rule fires", () => {
   it("does not fire a rule twice for a single occurrence", () => {
     const findings = scanText(`x={"${GITHUB_TOKEN}"}`);
     expect(findings).toHaveLength(1);
+  });
+});
+
+describe("scanText: google-api-key boundaries", () => {
+  it("matches a key that ends in a hyphen", () => {
+    expect(
+      scanText(`"${GOOGLE_KEY_HYPHEN_END}"`).map((finding) => finding.rule),
+    ).toEqual(["google-api-key"]);
+  });
+
+  it("matches a key that ends in an underscore", () => {
+    expect(
+      scanText(`"${GOOGLE_KEY_UNDERSCORE_END}"`).map((finding) => finding.rule),
+    ).toEqual(["google-api-key"]);
+  });
+
+  it("matches a key followed by a quote, comma or closing brace", () => {
+    for (const text of [
+      `{"key":"${GOOGLE_KEY}"}`,
+      `["${GOOGLE_KEY}",1]`,
+      `k:${GOOGLE_KEY}}`,
+    ]) {
+      expect(scanText(text).map((finding) => finding.rule)).toEqual([
+        "google-api-key",
+      ]);
+    }
+  });
+
+  it("does not match when another key character follows the 35-character body", () => {
+    expect(scanText(fake("AI", "za", "I".repeat(36)))).toEqual([]);
+  });
+});
+
+describe("scanText: inline source maps", () => {
+  const INLINE_MAP = fake(
+    "sourceMappingURL=",
+    "data:application/json;base64,",
+    "eyJ2ZXJzaW9uIjozfQ==",
+  );
+
+  it("reports an inline source map by position without its content", () => {
+    const text = `const a = 1;\n//# ${INLINE_MAP}`;
+    const findings = scanText(text);
+    expect(findings.map((finding) => finding.rule)).toEqual([
+      "inline-source-map",
+    ]);
+    expect(findings[0]).toMatchObject({ line: 2, column: 5 });
+    expect(JSON.stringify(findings)).not.toContain("eyJ2ZXJzaW9uIjozfQ");
+  });
+});
+
+describe("scanText: url-credentials", () => {
+  const CREDENTIAL_URLS: ReadonlyArray<readonly [string, string]> = [
+    [
+      "postgres",
+      fake("postgres://app:", "s3cr3t-value", "@db.internal:5432/app"),
+    ],
+    [
+      "redis",
+      fake("redis://default:", "hunter2secret", "@cache.internal:6379"),
+    ],
+    [
+      "mongodb+srv",
+      fake("mongodb+srv://user:", "passw0rd", "@cluster0.example.test/db"),
+    ],
+    ["https", fake("https://admin:", "letmein123", "@api.example.test/v1")],
+  ];
+
+  it("reports a URL with a password in its userinfo", () => {
+    for (const [scheme, url] of CREDENTIAL_URLS) {
+      expect(
+        scanText(`const u = "${url}";`).map((finding) => finding.rule),
+        scheme,
+      ).toEqual(["url-credentials"]);
+    }
+  });
+
+  it("does not report URLs without a password", () => {
+    for (const text of [
+      "https://example.test/api",
+      "https://example.test:8443/api",
+      "mailto:a@b.test",
+      "user@host",
+    ]) {
+      expect(scanText(text), text).toEqual([]);
+    }
   });
 });
 
@@ -196,6 +286,20 @@ describe("scanText: env value leaks", () => {
       scanText("x=1", { envValues: new Map([["SOME_TOKEN", "short"]]) }),
     ).toEqual([]);
   });
+
+  it("reports a secret env value embedded JSON-escaped", () => {
+    // Quote, backslash and newline force the bundle text to differ from the
+    // raw value; the scanner must still find the escaped form.
+    const raw = fake("pa", '"ss', "\\", "word", "\n", "tail");
+    const escaped = JSON.stringify(raw).slice(1, -1);
+    expect(escaped).not.toBe(raw);
+    const text = `globalThis.t="${escaped}"`;
+    expect(
+      scanText(text, { envValues: new Map([["DATABASE_PASSWORD", raw]]) }),
+    ).toEqual([
+      { rule: "env:DATABASE_PASSWORD", index: 14, line: 1, column: 15 },
+    ]);
+  });
 });
 
 describe("scanText: findings never carry the secret", () => {
@@ -254,6 +358,29 @@ describe("scanText: public values are exempt unless service_role", () => {
       scanText(`t="${ANON_JWT}"`, { publicValues: new Set([ANON_JWT]) }),
     ).toEqual([]);
   });
+
+  // "Public" is a reason to ship a value, not a reason to stop looking for a
+  // credential shape: a key someone marked EXPO_PUBLIC_ is still that key.
+  const STILL_REPORTED: ReadonlyArray<readonly [string, string]> = [
+    ["openai-key", OPENAI_KEY],
+    ["stripe-key", STRIPE_LIVE_KEY],
+    ["aws-access-key", AWS_KEY],
+    ["github-token", GITHUB_TOKEN],
+    ["slack-token", SLACK_TOKEN],
+    ["anthropic-key", ANTHROPIC_KEY],
+    ["private-key", PRIVATE_KEY],
+    ["guiala-canary", CANARY],
+  ];
+
+  for (const [rule, secret] of STILL_REPORTED) {
+    it(`still reports ${rule} supplied as an EXPO_PUBLIC_ value`, () => {
+      expect(
+        scanText(`t="${secret}"`, { publicValues: new Set([secret]) }).map(
+          (finding) => finding.rule,
+        ),
+      ).toEqual([rule]);
+    });
+  }
 });
 
 describe("scanText: positions", () => {
@@ -337,6 +464,27 @@ describe("SECRET_ENV_NAMES / collectEnvValues", () => {
       "SENTRY_DSN",
       "STRIPE_KEY",
       "SUPABASE_SERVICE_ROLE_KEY",
+    ]);
+  });
+
+  it("collects prefixed connection names and password/auth suffixes", () => {
+    const values = collectEnvValues({
+      SUPABASE_DB_URL: "postgres://supabase.test/app",
+      UPSTASH_REDIS_REST_URL: "https://redis.upstash.test",
+      SHADOW_DATABASE_URL: "postgres://shadow.test/db",
+      DIRECT_URL: "postgres://direct.test/db",
+      SMTP_PASS: "smtp-password-value",
+      BASIC_AUTH: "basic-auth-value",
+      API_URL: "https://api.example.test",
+      EXPO_PUBLIC_API_URL: "https://public.example.test/api",
+    });
+    expect([...values.keys()].sort()).toEqual([
+      "BASIC_AUTH",
+      "DIRECT_URL",
+      "SHADOW_DATABASE_URL",
+      "SMTP_PASS",
+      "SUPABASE_DB_URL",
+      "UPSTASH_REDIS_REST_URL",
     ]);
   });
 });

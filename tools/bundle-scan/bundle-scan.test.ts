@@ -23,7 +23,7 @@ const CANARY = ["GUIALA", "_CANARY_", "Q".repeat(16)].join("");
 
 const dirs: string[] = [];
 
-function makeBundle(files: Record<string, string>): string {
+function makeBundle(files: Record<string, string | Uint8Array>): string {
   const dir = mkdtempSync(join(tmpdir(), "bundle-scan-"));
   dirs.push(dir);
   for (const [relPath, content] of Object.entries(files)) {
@@ -34,8 +34,8 @@ function makeBundle(files: Record<string, string>): string {
   return dir;
 }
 
-function runCli(dir: string) {
-  const result = spawnSync(process.execPath, [CLI, dir], {
+function runCli(dir: string, extraArgs: string[] = []) {
+  const result = spawnSync(process.execPath, [CLI, dir, ...extraArgs], {
     encoding: "utf8",
   });
   return { status: result.status, out: result.stdout, err: result.stderr };
@@ -127,6 +127,64 @@ describe("bundle-scan CLI", () => {
     expect(status).toBe(0);
     expect(out).toContain("across 1 file(s)");
     expect(out).toContain("1 binary file(s)");
+  });
+
+  it("scans a UTF-16LE file (FF FE BOM) and names it on a finding", () => {
+    const dir = makeBundle({
+      "utf16/le.js": Buffer.concat([
+        Buffer.from([0xff, 0xfe]),
+        Buffer.from(`t="${CANARY}";`, "utf16le"),
+      ]),
+      "clean.js": "console.log('clean');",
+    });
+    const { status, out } = runCli(dir);
+    expect(status).toBe(1);
+    expect(out).toContain("utf16/le.js:1:4 guiala-canary");
+    expect(out).not.toContain(CANARY);
+    expect(out).not.toContain(CANARY.slice(14));
+  });
+
+  it("scans a UTF-16BE file (FE FF BOM) and names it on a finding", () => {
+    const dir = makeBundle({
+      "utf16/be.js": Buffer.concat([
+        Buffer.from([0xfe, 0xff]),
+        Buffer.from(`t="${CANARY}";`, "utf16le").swap16(),
+      ]),
+      "clean.js": "console.log('clean');",
+    });
+    const { status, out } = runCli(dir);
+    expect(status).toBe(1);
+    expect(out).toContain("utf16/be.js:1:4 guiala-canary");
+    expect(out).not.toContain(CANARY);
+  });
+
+  it("keeps a NUL-containing file without a BOM binary", () => {
+    const dir = makeBundle({
+      "assets/blob.bin": Buffer.concat([
+        Buffer.from("bin\u0000"),
+        Buffer.from(CANARY),
+      ]),
+      "index.html": "<div></div>",
+    });
+    const { status, out } = runCli(dir);
+    expect(status).toBe(0);
+    expect(out).toContain("1 binary file(s)");
+    expect(out).not.toContain(CANARY);
+  });
+
+  it("reports a secret env value loaded from the app dotenv files", () => {
+    const envDir = mkdtempSync(join(tmpdir(), "bundle-env-"));
+    dirs.push(envDir);
+    const value = ["db-password-", "from-dotenv-", "9f3a2b"].join("");
+    writeFileSync(
+      join(envDir, ".env.production"),
+      `DATABASE_PASSWORD=${value}\n`,
+    );
+    const dir = makeBundle({ "bundle.js": `globalThis.p="${value}";` });
+    const { status, out } = runCli(dir, ["--env-dir", envDir]);
+    expect(status).toBe(1);
+    expect(out).toContain("bundle.js:1:15 env:DATABASE_PASSWORD");
+    expect(out).not.toContain(value);
   });
 
   it("exits 2 when the directory is missing", () => {
