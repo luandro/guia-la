@@ -3,6 +3,8 @@
 # Names only: this script never prints a value, so it is safe in CI logs.
 # Usage: scripts/require-env.sh NAME [NAME...]
 set -euo pipefail
+# Never trace: under bash -x a value read below could reach the trace log.
+set +x
 
 if [ "$#" -eq 0 ]; then
   echo "usage: scripts/require-env.sh NAME [NAME...]" >&2
@@ -24,7 +26,10 @@ done
 missing=0
 present=0
 for name in "$@"; do
-  if [ -n "$(printenv -- "$name" || true)" ]; then
+  # The value only flows through a pipe into grep, never into an argument,
+  # so even a forced trace shows no value. grep without -q reads to the end,
+  # so a long value cannot SIGPIPE printenv and fail the pipeline.
+  if printenv -- "$name" | grep . >/dev/null; then
     present=$((present + 1))
   else
     echo "require-env: missing required secret ${name} — the owner creates it in GitHub (Settings > Secrets and variables > Actions); see docs/pipeline/credentials.md" >&2
