@@ -11,7 +11,10 @@
 # 5 builds per platform per month (a month can have five Mondays); the label
 # and the path filter share the rest.
 # `--no-wait` keeps Actions minutes near zero, but the EAS build is billed
-# whether or not it is watched, so the build count is the real budget.
+# whether or not it is watched, so the build count is the real budget. It also
+# means a green build job says the EAS build was SUBMITTED, not that it
+# succeeded: check the EAS dashboard for the result. A failed submit fails
+# this job; a build that fails on EAS does not.
 #
 # This workflow fails closed until the owner creates the EXPO_TOKEN GitHub
 # secret and runs `eas init` against the free Expo organization: the first
@@ -46,6 +49,9 @@ jobs:
     outputs:
       build: ${{ steps.decide.outputs.build }}
       reason: ${{ steps.decide.outputs.reason }}
+      # The build job expands this with fromJSON, so a manual dispatch can
+      # build one platform without a per-step gate.
+      matrix: ${{ steps.decide.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,12 +68,14 @@ jobs:
           EVENT_ACTION: ${{ github.event.action }}
           LABEL_NAME: ${{ github.event.label.name }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          PR_STATE: ${{ github.event.pull_request.state }}
           BEFORE_SHA: ${{ github.event.before }}
           AFTER_SHA: ${{ github.event.after }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
+          DISPATCH_PLATFORM: ${{ inputs.platform }}
         run: node tools/native-trigger/decide.mjs
 
   build:
@@ -84,20 +92,12 @@ jobs:
     concurrency:
       group: native-build-${{ github.ref }}-${{ matrix.platform }}
       cancel-in-progress: false
-    # A manual dispatch builds only the platform the owner selected. The test
-    # cannot be a job-level if: the matrix context is not available there
-    # (only github, needs, vars and inputs), so it is computed once per leg
-    # here and read by the steps that would spend a build.
-    env:
-      RUN_LEG: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == matrix.platform }}
+    # The decide job selects the legs, so a manual dispatch builds only the
+    # platform the owner chose and every other trigger builds both. Every
+    # step below therefore runs on every selected leg; no per-step gate.
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: android
-            profile: development
-          - platform: ios
-            profile: development-simulator
+      matrix: ${{ fromJSON(needs.decide.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,22 +105,17 @@ jobs:
       # First, so a missing secret fails the job before anything is installed
       # or submitted. It names the secret and never prints its value.
       - name: Require EXPO_TOKEN
-        if: env.RUN_LEG == 'true'
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: bash scripts/require-env.sh EXPO_TOKEN
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: env.RUN_LEG == 'true'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: env.RUN_LEG == 'true'
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - name: Install dependencies
-        if: env.RUN_LEG == 'true'
         run: pnpm install --frozen-lockfile
       - name: Submit the EAS build
-        if: env.RUN_LEG == 'true'
         working-directory: apps/app
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}

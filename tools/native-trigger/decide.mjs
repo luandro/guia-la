@@ -13,8 +13,9 @@
 //
 // Usage: node tools/native-trigger/decide.mjs
 //   env: EVENT_NAME, EVENT_ACTION, LABEL_NAME, PR_LABELS (JSON array of
-//        label names), BEFORE_SHA, AFTER_SHA, PR_BASE_SHA, PR_HEAD_SHA,
-//        HEAD_REPO, BASE_REPO, GITHUB_OUTPUT (optional)
+//        label names), PR_STATE, DISPATCH_PLATFORM, BEFORE_SHA, AFTER_SHA,
+//        PR_BASE_SHA, PR_HEAD_SHA, HEAD_REPO, BASE_REPO, GITHUB_OUTPUT
+//        (optional)
 
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -34,9 +35,20 @@ export const NATIVE_PATH_PATTERNS = [
   "apps/app/app.config.*",
   "apps/app/app.json",
   "apps/app/package.json",
-  // Icons and splash images referenced by app.config.ts are baked in at
-  // build time, so a change to them changes the native artifact.
-  "apps/app/assets/**",
+  // Bundle inputs: module resolution and the Storybook metro wrapper.
+  "apps/app/metro.config.js",
+  "apps/app/tsconfig.json",
+  // Exactly the assets app.config.ts bakes into the native artifact: the
+  // icon, the iOS icon directory, the three Android adaptive icon layers and
+  // the splash image. One path per reference, so the web favicon and the
+  // unreferenced template images never justify a build. decide.test.ts reads
+  // app.config.ts and fails when this list drifts from it.
+  "apps/app/assets/images/icon.png",
+  "apps/app/assets/expo.icon/**",
+  "apps/app/assets/images/android-icon-foreground.png",
+  "apps/app/assets/images/android-icon-background.png",
+  "apps/app/assets/images/android-icon-monochrome.png",
+  "apps/app/assets/images/splash-icon.png",
   "apps/app/.eas/**",
   "apps/app/plugins/**",
   "apps/app/android/**",
@@ -72,12 +84,40 @@ export function isNativePath(file) {
 
 const NATIVE_TRIGGER_ACTIONS = ["opened", "reopened", "synchronize"];
 
+/** The build job legs: one Android device build, one iOS simulator build. */
+export const BUILD_LEGS = [
+  { platform: "android", profile: "development" },
+  { platform: "ios", profile: "development-simulator" },
+];
+
+/**
+ * The build job matrix for this event, as GitHub's `{"include": [...]}`
+ * shape. A manual dispatch builds only the platform the owner selected;
+ * every other event builds both legs. An unrecognised or missing platform
+ * falls back to both legs, because an empty matrix would run no build and
+ * still report green.
+ *
+ * @param {string} eventName
+ * @param {string} [platform]  the workflow_dispatch platform input
+ * @returns {{ include: { platform: string, profile: string }[] }}
+ */
+export function buildMatrix(eventName, platform = "") {
+  const requested = eventName === "workflow_dispatch" ? platform : "all";
+  if (requested === "android" || requested === "ios") {
+    return {
+      include: BUILD_LEGS.filter((leg) => leg.platform === requested),
+    };
+  }
+  return { include: [...BUILD_LEGS] };
+}
+
 /**
  * Decide whether this event should start a native build.
  *
  * @param {object} input
  * @param {string} input.eventName      github.event_name
  * @param {string} [input.action]       github.event.action
+ * @param {string} [input.state]        github.event.pull_request.state
  * @param {string} [input.labelName]    github.event.label.name
  * @param {string[]} [input.labels]     current PR label names
  * @param {string[] | null} [input.changedFiles] files this event changed;
@@ -90,6 +130,7 @@ export function decide(input) {
   const {
     eventName = "",
     action = "",
+    state = "",
     labelName = "",
     labels = [],
     changedFiles = [],
@@ -118,6 +159,16 @@ export function decide(input) {
     };
   }
 
+  // A label can be applied to a closed pull request, and the workflow
+  // listens to labeled. Without this check that would spend a build on a
+  // pull request nobody can merge.
+  if (state === "closed") {
+    return {
+      build: false,
+      reason: "pull request is closed: no native build",
+    };
+  }
+
   if (headRepo !== baseRepo) {
     return {
       build: false,
@@ -140,7 +191,16 @@ export function decide(input) {
 
   // GitHub sends opened and then labeled for a pull request opened with the
   // label already applied, so building here would spend two builds for one
-  // pull request. Not applied to reopened: no labeled event fires on reopen.
+  // pull request. Not applied to reopened: no labeled event fires on reopen,
+  // so there the label alone decides and the diff is irrelevant.
+  if (action === "reopened" && labels.includes("native")) {
+    return {
+      build: true,
+      reason:
+        'the "native" label was applied before the pull request was reopened',
+    };
+  }
+
   if (action === "opened" && labels.includes("native")) {
     return {
       build: false,
@@ -150,13 +210,14 @@ export function decide(input) {
   }
 
   if (NATIVE_TRIGGER_ACTIONS.includes(action)) {
-    // Only synchronize can report an unknown range: the commit the push
-    // started from is gone and origin cannot supply it.
+    // opened and reopened can report an unavailable range too: a failed
+    // diff, or a base commit the checkout cannot reach. Building without
+    // knowing the files could submit an unrelated commit.
     if (changedFiles === null) {
       return {
         build: false,
         reason:
-          "push range unavailable (history rewritten): apply the native label to build",
+          "changed files unavailable (history rewritten or the diff failed): apply the native label to build",
       };
     }
 
@@ -210,9 +271,11 @@ function eventChangedFiles(env) {
 
 function main() {
   const env = process.env;
+  const eventName = env.EVENT_NAME ?? "";
   const result = decide({
-    eventName: env.EVENT_NAME ?? "",
+    eventName,
     action: env.EVENT_ACTION ?? "",
+    state: env.PR_STATE ?? "",
     labelName: env.LABEL_NAME ?? "",
     labels: parseLabels(env.PR_LABELS),
     changedFiles: eventChangedFiles(env),
@@ -220,7 +283,12 @@ function main() {
     baseRepo: env.BASE_REPO ?? "",
   });
 
-  const lines = `build=${result.build}\nreason=${result.reason}\n`;
+  // One output block: build, reason and the matrix the build job expands
+  // with fromJSON. JSON on one line keeps GITHUB_OUTPUT single-line safe.
+  const matrix = JSON.stringify(
+    buildMatrix(eventName, env.DISPATCH_PLATFORM ?? ""),
+  );
+  const lines = `build=${result.build}\nreason=${result.reason}\nmatrix=${matrix}\n`;
   if (env.GITHUB_OUTPUT) {
     appendFileSync(env.GITHUB_OUTPUT, lines);
   }

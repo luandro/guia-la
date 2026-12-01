@@ -23,14 +23,26 @@ export function defaultGit(args) {
 }
 
 function names(git, args) {
-  const { status, stdout } = git(["diff", "--name-only", ...args]);
+  // -z gives NUL-separated raw paths, so a non-ASCII name is not octal
+  // escaped, a newline in a name cannot split a record, and core.quotePath
+  // stays out of the way. --no-renames reports a rename as a delete of the
+  // old path plus an add of the new one: renaming a native file away must
+  // still show the native path.
+  const { status, stdout } = git([
+    "-c",
+    "core.quotePath=false",
+    "diff",
+    "--no-renames",
+    "--name-only",
+    "-z",
+    ...args,
+  ]);
   if (status !== 0) {
-    return [];
+    // A failed diff is not an empty diff: reporting [] would look like a
+    // UI-only change. The caller treats null as "changed files unavailable".
+    return null;
   }
-  return stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
+  return stdout.split("\0").filter((path) => path !== "");
 }
 
 function commitExists(git, sha) {
@@ -41,8 +53,9 @@ function commitExists(git, sha) {
 }
 
 /**
- * Files changed by the event, or null when the pushed-from commit is gone
- * (history rewritten) and origin cannot supply it.
+ * Files changed by the event, or null when the range cannot be diffed: the
+ * pushed-from commit is gone (history rewritten) and origin cannot supply
+ * it, or git itself failed.
  *
  * @param {object} input
  * @param {string} input.action    github.event.action
@@ -77,8 +90,15 @@ export function changedFiles({ action, before, after, base, head, git }) {
     // the branch shows main's files in the push range but not in the PR
     // range, because the base already contains them).
     const pushed = names(git, [before, after]);
-    const pullRequest = new Set(names(git, [`${base}...${after}`]));
-    return pushed.filter((file) => pullRequest.has(file));
+    if (pushed === null) {
+      return null;
+    }
+    const pullRequest = names(git, [`${base}...${after}`]);
+    if (pullRequest === null) {
+      return null;
+    }
+    const pullRequestSet = new Set(pullRequest);
+    return pushed.filter((file) => pullRequestSet.has(file));
   }
 
   return [];
