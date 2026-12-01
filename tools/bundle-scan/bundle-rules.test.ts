@@ -353,6 +353,41 @@ describe("scanText: public values are exempt unless service_role", () => {
     expect(findings.map((finding) => finding.rule)).toEqual(["jwt"]);
   });
 
+  it("reports an authenticated-role JWT supplied as EXPO_PUBLIC_", () => {
+    const jwt = jwtWithRole("authenticated");
+    const findings = scanText(`globalThis.t="${jwt}"`, {
+      publicValues: collectPublicValues({ EXPO_PUBLIC_SESSION: jwt }),
+    });
+    expect(findings.map((f) => f.rule)).toEqual(["jwt"]);
+  });
+
+  it("reports a secret-named EXPO_PUBLIC_ value of any shape", () => {
+    const env = { EXPO_PUBLIC_DATABASE_PASSWORD: "plain-db-pass-value" };
+    const text = `globalThis.p="${env.EXPO_PUBLIC_DATABASE_PASSWORD}"`;
+    const findings = scanText(text, {
+      envValues: collectEnvValues(env),
+      publicValues: collectPublicValues(env),
+    });
+    expect(findings.map((f) => f.rule)).toEqual([
+      "env:EXPO_PUBLIC_DATABASE_PASSWORD",
+    ]);
+    expect(JSON.stringify(findings)).not.toContain("plain-db-pass-value");
+  });
+
+  it("does not report a Google key or anon JWT set as a secret-named EXPO_PUBLIC_ var", () => {
+    const env = {
+      EXPO_PUBLIC_MAPS_KEY: GOOGLE_KEY,
+      EXPO_PUBLIC_SUPABASE_KEY: ANON_JWT,
+    };
+    const text = `a="${GOOGLE_KEY}";b="${ANON_JWT}"`;
+    expect(
+      scanText(text, {
+        envValues: collectEnvValues(env),
+        publicValues: collectPublicValues(env),
+      }),
+    ).toEqual([]);
+  });
+
   it("skips an anon-role JWT supplied as EXPO_PUBLIC_", () => {
     expect(
       scanText(`t="${ANON_JWT}"`, { publicValues: new Set([ANON_JWT]) }),
@@ -434,7 +469,10 @@ describe("SECRET_ENV_NAMES / collectEnvValues", () => {
       PATH: "/usr/local/bin:/usr/bin",
     });
     expect(values).toBeInstanceOf(Map);
+    // EXPO_PUBLIC_API_KEY is secret-named after its prefix and its value is
+    // neither a Google key nor an anon JWT, so it is collected (#38 review).
     expect([...values.keys()].sort()).toEqual([
+      "EXPO_PUBLIC_API_KEY",
       "EXPO_TOKEN",
       "MY_PASSWORD",
       "PUBLIC_API_KEY",
@@ -458,6 +496,7 @@ describe("SECRET_ENV_NAMES / collectEnvValues", () => {
     });
     expect([...values.keys()].sort()).toEqual([
       "DATABASE_URL",
+      "EXPO_PUBLIC_API_KEY",
       "MONGODB_URI",
       "POSTGRES_URL",
       "REDIS_URL",
