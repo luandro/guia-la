@@ -3,30 +3,35 @@
 // carries a secret-shaped string or a file that must not ship. Rules live in
 // bundle-rules.mjs; this file is the walk + report + exit-code shell.
 //
-// Usage: node tools/bundle-scan/bundle-scan.mjs [dir]
-//        (default: apps/app/dist, resolved from the repo root, so the script
-//         works from any cwd — including a pnpm script)
+// Usage: node tools/bundle-scan/bundle-scan.mjs [dir] [--env-dir <dir>]
+//        (defaults: apps/app/dist and apps/app, resolved from the repo root,
+//         so the script works from any cwd — including a pnpm script)
+//
+// The job env is the export env: a secret is only invisible to this scan if
+// the export never saw it either. Alongside process.env, the dotenv files
+// Expo CLI loads for a production export are read from the env dir, so a
+// value that only lives in apps/app/.env.production is still caught.
 //
 // Every file is classified by content, not by extension: a file is text
-// unless its first 8192 bytes contain a NUL byte. A bundle can legitimately
-// hold extensionless files (`.well-known/apple-app-site-association`, `.env`,
-// `.csv`, `.md`), so an extension allowlist would silently skip them.
+// unless it is UTF-16 (FF FE / FE FF BOM) or its first 8192 bytes contain a
+// NUL byte. A bundle can legitimately hold extensionless files
+// (`.well-known/apple-app-site-association`, `.env`, `.csv`, `.md`), so an
+// extension allowlist would silently skip them.
 //
 // Exit codes: 0 clean, 1 finding(s), 2 nothing to scan (missing/empty dir, or
 // a directory where every file is binary — that is not a pass).
 // The report names the file, line, column and rule — never the secret.
 
 import {
-  closeSync,
-  openSync,
+  existsSync,
   readdirSync,
   readFileSync,
-  readSync,
   realpathSync,
   statSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseEnv } from "node:util";
 
 import {
   collectEnvValues,
@@ -37,6 +42,19 @@ import {
 
 /** Bytes inspected to decide text vs binary (git's own heuristic). */
 const TEXT_SNIFF_BYTES = 8192;
+
+/**
+ * Dotenv files Expo CLI loads for a production export, lowest precedence
+ * first. Expo (@expo/env getEnvFiles) ranks them .env.production.local >
+ * .env.local > .env.production > .env, so a later file here overwrites an
+ * earlier one.
+ */
+const DOTENV_FILES = Object.freeze([
+  ".env",
+  ".env.production",
+  ".env.local",
+  ".env.production.local",
+]);
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -53,16 +71,54 @@ function walkFiles(dir) {
   return files.sort();
 }
 
-/** Text unless the first TEXT_SNIFF_BYTES of the file contain a NUL byte. */
-function isTextFile(dir, relPath) {
-  const fd = openSync(join(dir, relPath), "r");
-  try {
-    const buffer = Buffer.alloc(TEXT_SNIFF_BYTES);
-    const read = readSync(fd, buffer, 0, TEXT_SNIFF_BYTES, 0);
-    return !buffer.subarray(0, read).includes(0);
-  } finally {
-    closeSync(fd);
+/** Return a copy of `buffer` with each 16-bit unit's bytes swapped. */
+function swapBytes(buffer) {
+  const swapped = Buffer.from(buffer);
+  for (let i = 0; i + 1 < swapped.length; i += 2) {
+    const first = swapped[i];
+    swapped[i] = swapped[i + 1];
+    swapped[i + 1] = first;
   }
+  return swapped;
+}
+
+/**
+ * Decode a file as text, or return null when it is binary. A UTF-16 BOM wins
+ * over the NUL heuristic (UTF-16 ASCII is half NUL bytes); UTF-16BE is the
+ * byte-swapped UTF-16LE Node can decode. A NUL byte without a BOM stays
+ * binary.
+ */
+function readTextFile(dir, relPath) {
+  const buffer = readFileSync(join(dir, relPath));
+  if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
+    return buffer.subarray(2).toString("utf16le");
+  }
+  if (buffer.length >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+    return swapBytes(buffer.subarray(2)).toString("utf16le");
+  }
+  if (buffer.subarray(0, TEXT_SNIFF_BYTES).includes(0)) return null;
+  return buffer.toString("utf8");
+}
+
+/**
+ * The env the export sees: dotenv files in low-to-high precedence order (the
+ * same order Expo uses, so a later file overwrites an earlier one), with the
+ * real process.env winning over every file. Names and values only; nothing
+ * here is printed.
+ */
+export function loadEnv(envDir, systemEnv = process.env) {
+  const fileValues = {};
+  for (const name of DOTENV_FILES) {
+    const path = join(envDir, name);
+    if (!existsSync(path)) continue;
+    try {
+      Object.assign(fileValues, parseEnv(readFileSync(path, "utf8")));
+    } catch {
+      // Unreadable dotenv file: the export fails on it too; the scan keeps
+      // the values it already has instead of crashing the gate.
+    }
+  }
+  return { ...fileValues, ...systemEnv };
 }
 
 export function scanBundle(dir, envValues, publicValues = new Set()) {
@@ -75,12 +131,12 @@ export function scanBundle(dir, envValues, publicValues = new Set()) {
 
   for (const relPath of files) {
     if (forbiddenSet.has(relPath)) continue;
-    if (!isTextFile(dir, relPath)) {
+    const text = readTextFile(dir, relPath);
+    if (text === null) {
       binaries += 1;
       continue;
     }
     scanned += 1;
-    const text = readFileSync(join(dir, relPath), "utf8");
     for (const finding of scanText(text, { envValues, publicValues })) {
       findings.push({ path: relPath, ...finding });
     }
@@ -95,8 +151,26 @@ function binaryNote(binaries) {
 }
 
 export function main(argv = process.argv.slice(2)) {
-  const requested = argv[0] ?? "apps/app/dist";
+  let requested = "apps/app/dist";
+  let envDirArg = "apps/app";
+  const positional = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--env-dir") {
+      envDirArg = argv[i + 1] ?? "";
+      i += 1;
+      continue;
+    }
+    positional.push(argv[i]);
+  }
+  if (positional.length > 0) requested = positional[0];
+
   const dir = resolve(repoRoot, requested);
+  const envDir = resolve(repoRoot, envDirArg);
+
+  if (envDirArg.length === 0) {
+    console.error("bundle-scan: FAIL — --env-dir needs a directory");
+    return 2;
+  }
 
   if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
     console.error(`bundle-scan: FAIL — directory not found: ${dir}`);
@@ -114,8 +188,9 @@ export function main(argv = process.argv.slice(2)) {
     return 2;
   }
 
-  const envValues = collectEnvValues(process.env);
-  const publicValues = collectPublicValues(process.env);
+  const env = loadEnv(envDir);
+  const envValues = collectEnvValues(env);
+  const publicValues = collectPublicValues(env);
   const { findings, forbidden, scanned, binaries } = scanBundle(
     dir,
     envValues,

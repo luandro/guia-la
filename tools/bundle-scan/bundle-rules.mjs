@@ -60,7 +60,10 @@ export const RULES = Object.freeze([
   {
     id: "google-api-key",
     description: "Google API key (AIza + 35 url-safe characters)",
-    regex: /\bAIza[0-9A-Za-z_-]{35}\b/g,
+    // No trailing \b: a key may end in "-" or "_", both word characters, and
+    // \b would then demand a word character after it. The lookahead rejects
+    // only a longer key body.
+    regex: /\bAIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])/g,
   },
   {
     id: "private-key",
@@ -76,6 +79,23 @@ export const RULES = Object.freeze([
     id: "guiala-canary",
     description: "Guia.la bundle canary (GUIALA_CANARY_ + 16 upper-case)",
     regex: /\bGUIALA_CANARY_[A-Z0-9]{16,}\b/g,
+  },
+  {
+    id: "url-credentials",
+    description:
+      "URL with a password in its userinfo (scheme://user:password@host)",
+    // A connection string pasted into an env var or a constant. The user part
+    // excludes ":" and the password part excludes "@", so the match stops at
+    // the userinfo boundary; mailto: and a bare user@host have no "://".
+    regex: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:\/@'"]+:[^\s@\/'"]+@/g,
+  },
+  {
+    id: "inline-source-map",
+    description: "Inline source map (sourceMappingURL=data:)",
+    // A data: source map carries the original sources and comments of the
+    // bundle; like a .map file it must not ship. Matched by prefix only, so
+    // the report never echoes the embedded map.
+    regex: /sourceMappingURL=data:/g,
   },
 ]);
 
@@ -96,11 +116,16 @@ export const SECRET_ENV_NAMES = Object.freeze([
 
 /** A `*_TOKEN`, `*_SECRET`, password, key or auth token by name. */
 const SECRET_ENV_PATTERN =
-  /(SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|API_KEY|ACCESS_KEY|_KEY$|DSN|CREDENTIAL|CONNECTION_STRING|SERVICE_ROLE)/;
+  /(SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|API_KEY|ACCESS_KEY|_KEY$|DSN|CREDENTIAL|CONNECTION_STRING|SERVICE_ROLE|_PASS$|_AUTH$)/;
 
-/** A connection target whose name is the only hint that it is a credential. */
+/**
+ * A connection target whose name is the only hint that it is a credential:
+ * any name ending _URL/_URI that carries a database/cache keyword, so a
+ * prefixed name (SUPABASE_DB_URL, UPSTASH_REDIS_REST_URL,
+ * SHADOW_DATABASE_URL) is caught too, plus NEXT's DIRECT_URL.
+ */
 const DATABASE_ENV_PATTERN =
-  /^(DATABASE|DB|REDIS|MONGO[A-Z]*|POSTGRES[A-Z]*|MYSQL)_(URL|URI)$/;
+  /(?:^DIRECT_URL$|(?:DATABASE|DB|REDIS|MONGO|POSTGRES|PG|MYSQL)[A-Z0-9_]*_(?:URL|URI)$)/;
 
 /** EXPO_PUBLIC_* values are inlined into the bundle on purpose (D-14). */
 const PUBLIC_ENV_PREFIX = "EXPO_PUBLIC_";
@@ -134,9 +159,9 @@ export function collectEnvValues(env) {
 }
 
 /**
- * Values that EXPO_PUBLIC_* vars carry into the bundle by design. A shape
- * match whose whole text is one of these is expected, not a leak — see
- * scanText, which still reports a Supabase service_role JWT.
+ * Values that EXPO_PUBLIC_* vars carry into the bundle by design. A Google
+ * key or a non-service-role JWT whose whole text is one of these is expected,
+ * not a leak — see scanText. Every other rule still reports a public value.
  */
 export function collectPublicValues(env) {
   const values = new Set();
@@ -187,8 +212,9 @@ function positionOf(text, index) {
  * filtered again here so a caller that passes the raw environment cannot
  * leak EXPO_PUBLIC_* into the report.
  *
- * `publicValues` is the Set from collectPublicValues: a shape rule whose whole
- * match equals a public value is skipped, except a service_role JWT.
+ * `publicValues` is the Set from collectPublicValues: only a google-api-key
+ * or a non-service-role JWT whose whole match equals a public value is
+ * skipped; every other rule reports a public value too.
  */
 export function scanText(
   text,
@@ -203,12 +229,14 @@ export function scanText(
     for (const match of text.matchAll(regex)) {
       const matched = match[0];
       if (rule.accept && !rule.accept(matched)) continue;
-      if (
-        publicValues.has(matched) &&
-        !(rule.id === "jwt" && isServiceRoleJwt(matched))
-      ) {
-        continue;
-      }
+      // A public value is a reason to ship the string, not a reason to stop
+      // looking: only a Google key (mobile/web keys are public by design) and
+      // a non-service-role JWT may pass. An OpenAI/Stripe/AWS/GitHub/Slack
+      // key, a PEM header or the canary is a secret even when marked public.
+      const publiclyAllowed =
+        rule.id === "google-api-key" ||
+        (rule.id === "jwt" && !isServiceRoleJwt(matched));
+      if (publiclyAllowed && publicValues.has(matched)) continue;
       const index = match.index ?? 0;
       findings.push({ rule: rule.id, index, ...positionOf(text, index) });
     }
@@ -217,14 +245,21 @@ export function scanText(
   for (const [name, value] of envValues) {
     if (typeof value !== "string" || !isSecretEnvName(name)) continue;
     if (value.length < MIN_ENV_VALUE_LENGTH) continue;
-    let index = text.indexOf(value);
-    while (index !== -1) {
-      findings.push({
-        rule: `env:${name}`,
-        index,
-        ...positionOf(text, index),
-      });
-      index = text.indexOf(value, index + value.length);
+    // A bundle inlines the value inside a JS string literal, so a quote,
+    // backslash or newline is JSON-escaped there and the raw value never
+    // occurs verbatim. Search both forms.
+    const escaped = JSON.stringify(value).slice(1, -1);
+    const needles = escaped === value ? [value] : [value, escaped];
+    for (const needle of needles) {
+      let index = text.indexOf(needle);
+      while (index !== -1) {
+        findings.push({
+          rule: `env:${name}`,
+          index,
+          ...positionOf(text, index),
+        });
+        index = text.indexOf(needle, index + needle.length);
+      }
     }
   }
 

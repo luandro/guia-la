@@ -69,12 +69,15 @@ quote red and green output. Do not weaken failing tests
 
 ## PR 04-5 notes
 
-- `tools/bundle-scan/` scans `apps/app/dist` after `pnpm s1` in the
-  workspace job, so the Fast gate fails on a hit. It flags known token shapes
-  (AWS, GitHub, Slack, Anthropic, OpenAI, Google, PEM private keys, JWTs), a
-  `GUIALA_CANARY_` test string, the verbatim value of any secret env var in
-  the job (`EXPO_PUBLIC_*` excluded), and any source map or Atlas file. It
-  prints file, line, column and rule, never the value.
+- `tools/bundle-scan/` scans `apps/app/dist` in the same workspace-job step
+  as `pnpm s1` (so both see one env), and the Fast gate fails on a hit. It flags known token shapes
+  (AWS, GitHub, Slack, Anthropic, OpenAI, Stripe, Google, PEM private keys,
+  JWTs, URLs with a password), inline source maps, a `GUIALA_CANARY_` test
+  string, the raw or JSON-escaped value of any secret env var (process env
+  plus the `apps/app` dotenv files Expo loads; `EXPO_PUBLIC_*` excluded), and
+  any source map, `.env` or Atlas file. Files are classified by content
+  (UTF-16 by BOM), not extension. It prints file, line, column and rule,
+  never the value. Canary demo: CI run 46720870537 (PR #38 comment).
 - Diverges from the table: it needs only the export that 04-1's gate already
   builds, not the 04-2 preview, so it lands before 04-2. Any preview deploy
   must run after this scan.
