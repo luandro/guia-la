@@ -58,8 +58,11 @@ quote red and green output. Do not weaken failing tests
   `pnpm a11y:app`. A new non-required `Visual baselines` job runs
   `scripts/visual.sh` on the runner's rootful Docker and uploads the diff
   images on failure.
-- `codeql.yml` analyzes `javascript-typescript` as well as `actions`, on
-  every PR and push to `main`.
+- CodeQL analyzes `javascript-typescript` as well as `actions`, on every PR
+  and push to `main`, as the `codeql` job in `ci.yml`; the Fast gate needs
+  it, so a skipped, cancelled or failed analysis fails the gate. The gate
+  checks that the analysis ran; an alert does not fail the job.
+  `codeql.yml` keeps only the weekly schedule and manual dispatch.
 - Already covered before this PR: typecheck, lint, unit tests, web export,
   full-history trufflehog, i18n completeness, dependency audit, pnpm cache
   and concurrency cancellation.

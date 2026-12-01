@@ -1,11 +1,10 @@
 name: CodeQL
 
-# Scans the GitHub Actions workflows (injection, unsafe triggers) and the
-# JavaScript/TypeScript code (Phase 04 task 1). Runs on every PR.
+# Weekly scheduled scan of the default branch, so new CodeQL queries reach
+# code that has not changed. PRs and pushes to main run CodeQL in ci.yml,
+# where the Fast gate needs it (Phase 04 task 1).
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
   schedule:
     - cron: '23 4 * * 1'
 

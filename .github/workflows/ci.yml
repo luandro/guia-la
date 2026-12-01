@@ -131,15 +131,42 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # CodeQL for the workflows (injection, unsafe triggers) and the
+  # JavaScript/TypeScript code, on every PR and push to main (Phase 04 task 1).
+  # It lives here, not in codeql.yml, so the Fast gate can need it; codeql.yml
+  # keeps only the weekly scheduled scan.
+  codeql:
+    name: CodeQL analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+
   # The one check branch protection will require once it has been green on
   # three consecutive PRs (D-16); the owner changes branch protection. It
   # fails unless every fast job succeeded, so a skipped or cancelled job
-  # cannot pass as green. Never add a non-required job (a11y, visual) to
-  # needs.
+  # cannot pass as green. A matrix job's result is failure if any leg failed.
+  # Never add a non-required job (a11y, visual) to needs.
   gate:
     name: Fast gate
     if: always()
-    needs: [secrets, docs, workspace]
+    needs: [secrets, docs, workspace, codeql]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
