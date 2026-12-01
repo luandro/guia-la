@@ -31,7 +31,7 @@ export type ListRowProps = {
    * Chip), omit it — react-native-web composes the row's name from its
    * children, which already speaks that text, and overriding the name with a
    * hand-built string fails WCAG 2.5.3 Label-in-Name (the ", "-joined label
-   * does not contain the rendered, space-less text). Ignored when
+   * may not contain the text concatenated in the DOM). Ignored when
    * accessibilityLabel is set (caller wins).
    */
   trailingAccessibilityLabel?: string;
@@ -115,7 +115,7 @@ export function ListRow({
   // passes an explicit accessibilityLabel owns that name. The
   // trailingAccessibilityLabel path builds an explicit label only for an
   // icon-only trailing (no visible text of its own to mismatch); that label
-  // starts with the title/description as rendered and appends the below
+  // starts with the title and description separated by a space and appends the below
   // slot's label when one is given. The pure, unit-tested
   // listRowPressableLabel owns the branching and composition.
   const explicitLabel = listRowPressableLabel({

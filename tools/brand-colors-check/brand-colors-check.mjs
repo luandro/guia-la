@@ -88,8 +88,8 @@ const SOURCE_EXTENSIONS = new Set([
 /**
  * Tests pin exact colors as assertions; they are not shipped UI.
  *
- * The extension is `.test|.spec` then an optional `c`/`m` then `js`/`ts`
- * then an optional `x` — the forms the repo ships: `.test.ts`, `.test.tsx`,
+ * The suffix is `.test` or `.spec`, followed by `js`/`ts` with an
+ * optional `x`, or a `c`/`m` module prefix with `js`/`ts`. Examples: `.test.ts`, `.test.tsx`,
  * `.test.js`, `.test.jsx`, and the ESM/CommonJS module forms `.test.mts`,
  * `.test.mjs`, `.test.cts`, `.test.cjs`. An earlier `[c|m]?` put the `|`
  * inside the character class, where it is a literal, so the pattern also

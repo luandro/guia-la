@@ -48,7 +48,7 @@ export function LocaleMatrix({
   return (
     <View style={styles.matrix}>
       {STORY_LOCALES.map((locale) => (
-        <View key={locale} style={styles.localeSection}>
+        <View key={locale} style={styles.localeSection} {...{ lang: locale }}>
           <Text variant="caption" style={{ opacity: 0.7 }}>
             {STORY_LOCALE_LABELS[locale]}
           </Text>

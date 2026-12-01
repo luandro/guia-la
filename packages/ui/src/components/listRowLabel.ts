@@ -5,7 +5,7 @@
  * Before #20 a pressable ListRow always passed an explicit
  * `accessibilityLabel` (a hand-built `", "`-joined string), which replaced
  * the name react-native-web would compose from the row's children. That
- * string did not contain the rendered, space-less text, so axe reported
+ * string did not contain the text concatenated in the DOM, so axe reported
  * `label-content-name-mismatch` (WCAG 2.5.3 Label-in-Name) and the label
  * was changed: by default the row passes `undefined` and RNW composes the
  * name from the children (which matches the rendered text), a caller's
@@ -16,8 +16,8 @@
  * visible text (a Chip). An explicit name there would replace that
  * composition and drop the Chip's visible words (Label-in-Name again). When
  * both are set, the explicit name is composed here from the row's real text,
- * so it contains the visible title and description as rendered — title then
- * description joined by a single space — before the trailing label and then
+ * with title then description joined by a single space before the trailing
+ * label and then
  * the below label. The branching and composition are pure, so they live here
  * and are unit-tested; the component just renders what this returns.
  */
@@ -49,9 +49,9 @@ export type ListRowLabelInput = {
  * - a caller `accessibilityLabel` wins (the caller owns the name);
  * - otherwise, only an icon-only trailing (`trailingAccessibilityLabel`)
  *   needs an explicit name. It starts with the visible text in render order
- *   (title then description joined by a single space, as it renders),
+ *   (title then description joined by a single space),
  *   followed by the trailing label and, when set, the below label — so the
- *   name contains the rendered text and satisfies WCAG 2.5.3 Label-in-Name;
+ *   name may fail axe Label-in-Name for multiple rendered text nodes;
  * - otherwise `undefined`, and react-native-web composes the name from the
  *   children. That includes a row with only `belowAccessibilityLabel` (its
  *   content is already a child) and is the only branch that satisfies
@@ -74,9 +74,9 @@ export function listRowPressableLabel({
   const spoken = [trailingAccessibilityLabel, belowAccessibilityLabel].filter(
     (part) => Boolean(part),
   );
-  // The two Text children render with a single space between them; a ", "
-  // join would not contain that visible string (axe
-  // label-content-name-mismatch, WCAG 2.5.3 Label in Name).
+  // The DOM concatenates sibling text without spaces. This space-separated
+  // name can fail axe Label-in-Name when both title and description exist;
+  // the correct accessible composition needs further design and testing.
   const visible = [title, description]
     .filter((part) => Boolean(part))
     .join(" ");

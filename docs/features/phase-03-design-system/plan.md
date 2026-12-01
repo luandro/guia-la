@@ -328,7 +328,7 @@ unchanged; these add the review matrix and the axe gate on top of it.
   wrapper's banner is removed; the offline state owns the only one.
 - **Heading semantics/visual split** (`Heading.tsx`, `headingStyle.ts`,
   `EmptyState.tsx`, `ErrorState.tsx`): `level` is now semantics only (the
-  exported h1/h2/h3) and a new `size` prop (1-3, default 3) is the visual
+  exported h1/h2/h3) and a new `size` prop (1-3, defaulting to the level) is the visual
   size. The state primitives' titles keep their compact look while being
   able to be the page's h1 — the earlier "default 2" and the app's
   `headingLevel={1}` silently enlarged them to `title`/`display` type, a

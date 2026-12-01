@@ -29,12 +29,11 @@ describe("listRowPressableLabel", () => {
   });
 
   it("uses the composed label only for an icon-only trailing", () => {
-    // trailingAccessibilityLabel carries the fully composed string (title,
-    // description, trailing text) — the icon-only case has no visible text
-    // of its own to mismatch.
+    // The trailing label describes only the icon; visible text is prepended.
     expect(
       listRowPressableLabel({
-        trailingAccessibilityLabel: "Praia do Farol, verified",
+        title: "Praia do Farol",
+        trailingAccessibilityLabel: "verified",
       }),
     ).toBe("Praia do Farol, verified");
   });
@@ -48,11 +47,10 @@ describe("listRowPressableLabel", () => {
     ).toBe("Open");
   });
 
-  it("composes an icon-only trailing name from the text as rendered", () => {
+  it("composes an icon-only trailing name from the supplied text", () => {
     // WCAG 2.5.3 Label in Name: the explicit name must contain the visible
-    // text in render order — title then description joined by a single
-    // space — before the icon-only trailing label. A ", "-joined string
-    // does not contain "Praia do Farol Lighthouse beach" as rendered.
+    // text in order, with a space between title and description, before the
+    // trailing label. The DOM itself concatenates sibling text without spaces.
     expect(
       listRowPressableLabel({
         title: "Praia do Farol",

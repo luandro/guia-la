@@ -15,8 +15,8 @@ const config: StorybookConfig = {
   stories: ["../../../packages/ui/src/**/*.stories.tsx"],
   framework: "@storybook/react-native-web-vite",
   // Accessibility (phase 03, task 8): the addon surfaces axe findings in
-  // the panel and the `a11y` test tag that `pnpm a11y` asserts over the
-  // built Storybook. react-native-web renders real DOM, so axe reads it.
+  // the panel. `pnpm a11y` runs its own axe pass over the built Storybook;
+  // react-native-web renders real DOM for axe to inspect.
   addons: ["@storybook/addon-a11y"],
 };
 

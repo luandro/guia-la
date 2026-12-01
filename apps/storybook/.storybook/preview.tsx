@@ -1,7 +1,12 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
 
-import { ThemeProvider, useTheme } from "@guia-la/ui";
+import {
+  cotijubaPreset,
+  serraPreset,
+  ThemeProvider,
+  useTheme,
+} from "@guia-la/ui";
 
 /**
  * Web Storybook preview (phase 03, tasks 7-8).
@@ -24,7 +29,7 @@ import { ThemeProvider, useTheme } from "@guia-la/ui";
  * so `useState`-seeded `initialPresetId`/`initialModeSetting` re-seed.
  */
 
-const PRESETS = ["cotijuba", "serra"] as const;
+const PRESETS = [cotijubaPreset.id, serraPreset.id] as const;
 const MODES = ["light", "dark"] as const;
 
 function Background({ children }: { children: ReactNode }) {
@@ -50,7 +55,7 @@ const withThemeSwitcher = (
   const presetId =
     typeof context.globals.themePreset === "string"
       ? context.globals.themePreset
-      : "cotijuba";
+      : cotijubaPreset.id;
   const mode = context.globals.themeMode === "dark" ? "dark" : "light";
   return (
     <ThemeProvider
@@ -70,7 +75,7 @@ const preview = {
   globalTypes: {
     themePreset: {
       description: "Destination preset",
-      defaultValue: "cotijuba",
+      defaultValue: cotijubaPreset.id,
       toolbar: {
         title: "Preset",
         icon: "paintbrush",
@@ -88,10 +93,6 @@ const preview = {
         dynamicTitle: true,
       },
     },
-  },
-  a11y: {
-    // axe tags to run; wcag2a/wcag2aa cover the AA floor the phase pins.
-    // element: { '#storybook-root': ... } not needed — the canvas is the root.
   },
 };
 

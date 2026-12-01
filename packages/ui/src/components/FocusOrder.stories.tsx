@@ -11,17 +11,12 @@ import { TextInput } from "./TextInput";
  * keyboard-navigate the Button and TextInput stories — visible focus,
  * logical order, Enter/Space activation. On web (react-native-web) these
  * render real focusable DOM, so the tab order here is what a keyboard user
- * gets. Reviewers Tab through: each control shows the theme's `focus` ring
- * token, and the order matches the visual top-to-bottom, left-to-right
- * reading order.
+ * gets. Reviewers can check that the order matches visual reading order.
+ * TextInput changes its border to the focus token. Button has no custom
+ * focus styling; assess the browser's default indicator separately.
+ * Button focus styling needs a design decision and is deferred.
  *
- * The visible focus indicator is the TextInput/Button border swapping to
- * the `focus` role token on focus (fieldStyles / buttonStyles); there is no
- * custom outline — the platform default plus the token border must be
- * enough. If a future audit finds the default outline insufficient, that is
- * a token change, not a per-story one.
- *
- * Fixture text is story copy (stories/fixtures.ts) — not shipped UI (D-14).
+ * The English strings below are story-only copy, not shipped UI (D-14).
  */
 
 function FocusForm() {
@@ -29,8 +24,8 @@ function FocusForm() {
     <View style={{ gap: 16, maxWidth: 360 }}>
       <Text variant="heading">Keyboard order</Text>
       <Text variant="bodySmall">
-        Press Tab to move through the fields and the button. The focused control
-        shows the focus ring; Enter/Space activates the button.
+        Press Tab to move through the fields and the button. Text inputs change
+        border on focus; Enter/Space activates the button.
       </Text>
       <TextInput label="Name" hint="First field in the order" />
       <TextInput label="Email" hint="Second field" />

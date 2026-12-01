@@ -15,7 +15,7 @@
 export const STORY_LOCALES = ["en", "pt-BR", "de"] as const;
 export type StoryLocale = (typeof STORY_LOCALES)[number];
 
-/** BCP-47 tags for the rendered locale, for the canvas's lang attribute. */
+/** Display captions for the locale matrix; locale keys are BCP-47 tags. */
 export const STORY_LOCALE_LABELS: Record<StoryLocale, string> = {
   en: "English (compact baseline)",
   "pt-BR": "Português (Romance branch, default locale)",
@@ -74,15 +74,15 @@ export const STORY_COPY: Record<StoryLocale, StoryCopy> = {
   en: {
     heading: {
       level1: "Sphinx of black quartz",
-      level2: "Travaillez-vous ce soir?",
+      level2: "Are you working tonight?",
       level3: "How vexingly quick daft zebras jump",
     },
     text: {
       display: "Sphinx of black quartz, judge my vow",
-      title: "Travaillez-vous ce soir?",
+      title: "Are you working tonight?",
       heading: "How vexingly quick daft zebras jump",
       body: "The quick brown fox jumps over the lazy dog — 0123456789 — journeys end quickly with fierce travel pace.",
-      bodySmall: "Pchnąć w tę łódź jeża lub ośm skrzyń fig",
+      bodySmall: "Find a quiet place to rest after your journey.",
       label: "label role",
       caption: "Fixture copy, not shipped UI.",
     },
@@ -154,7 +154,7 @@ export const STORY_COPY: Record<StoryLocale, StoryCopy> = {
       title: "Você trabalha esta noite?",
       heading: "Como rápida e velozmente os zangões saltam",
       body: "A rápida raposa marrom salta sobre o cão preguiçoso — 0123456789 — as jornadas terminam rápido com um ritmo de viagem feroz e constante.",
-      bodySmall: "Pchnąć w tę łódź jeża lub ośm skrzyń fig",
+      bodySmall: "Encontre um lugar tranquilo para descansar depois da viagem.",
       label: "função de rótulo",
       caption: "Texto de exemplo, não é a interface final.",
     },
@@ -227,7 +227,8 @@ export const STORY_COPY: Record<StoryLocale, StoryCopy> = {
       title: "Arbeiten Sie heute Abend?",
       heading: "Wie verblüffend schnell die frechen Zebras springen",
       body: "Der schnelle braune Fuchs springt über den faulen Hund — 0123456789 — Reisen enden schnell mit einem unermüdlichen, zügigen Reisestil und reibungslosem Ablauf.",
-      bodySmall: "Pchnąć w tę łódź jeża lub ośm skrzyń fig",
+      bodySmall:
+        "Finden Sie nach Ihrer Reise einen ruhigen Ort zum Ausruhen und Entspannen.",
       label: "Beschriftungsrolle",
       caption: "Beispieltext, nicht die endgültige Oberfläche.",
     },
