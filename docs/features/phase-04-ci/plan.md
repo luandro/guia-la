@@ -82,6 +82,21 @@ quote red and green output. Do not weaken failing tests
   builds, not the 04-2 preview, so it lands before 04-2. Any preview deploy
   must run after this scan.
 
+## PR 04-6 notes
+
+- `apps/app/eas.json` gains `development-simulator` and `preview-simulator`
+  (iOS simulator builds, no Apple account) and an APK `preview` for Android
+  devices, per D-16.
+- `apps/app/.eas/workflows/build-{development,preview}.yml` are manual-only
+  (no `on`): Expo Workflows schedules need a paid plan, and push or PR
+  triggers need repo linkage and would build per PR. The native trigger
+  policy goes in the GitHub Actions workflow of 04-7.
+- `docs/pipeline/credentials.md` is the names-only credential inventory.
+  `scripts/require-env.sh` fails closed on a missing secret name.
+- `tools/eas-config/` tests pin profile env to the app config enums, forbid
+  secret-named env keys and per-PR or scheduled Workflows triggers, and
+  check that every Workflows job names a defined profile.
+
 ## Tests that prove it
 
 Run `./scripts/check.sh` for docs, the relevant local gate commands and workflow

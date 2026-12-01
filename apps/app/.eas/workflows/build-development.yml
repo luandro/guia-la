@@ -1,0 +1,19 @@
+# Development builds, manual only: run
+#   eas workflow:run .eas/workflows/build-development.yml
+# There is deliberately no `on` key. Scheduled runs need a paid Expo plan,
+# and push/pull_request triggers need the GitHub repo linked in the Expo
+# dashboard and would start a native build for every PR, which D-08 and D-16
+# forbid. The native trigger policy (weekly schedule, `native` label and path
+# filter, manual dispatch) lives in the GitHub Actions native workflow.
+name: Development builds (manual)
+jobs:
+  build_android:
+    type: build
+    params:
+      platform: android
+      profile: development
+  build_ios_simulator:
+    type: build
+    params:
+      platform: ios
+      profile: development-simulator
