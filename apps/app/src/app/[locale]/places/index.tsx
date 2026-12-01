@@ -1,6 +1,6 @@
 import { Link, useLocalSearchParams } from "expo-router";
 import type { Metadata } from "expo-router/server";
-import { ScrollView, View } from "react-native";
+import { Platform, ScrollView, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
 import { resolveContent, type Locale, type Place } from "@guia-la/core";
@@ -20,7 +20,7 @@ import { getJourneyDataset } from "@/data/destination";
 import { useDestination } from "@/hooks/use-destination";
 import { createT, isLocale, LOCALES } from "@/i18n";
 import { LocaleProvider } from "@/i18n/provider";
-import { placeRowAccessibilityLabel } from "@/lib/place-row-accessibility";
+import { placeRowLinkAccessibilityLabel } from "@/lib/place-row-link-accessibility";
 import {
   destinationOgImage,
   languageAlternates,
@@ -165,8 +165,7 @@ function PlaceRow({
   const showOriginal = content.isFallback;
   const showMachine = content.machineTranslated;
   // The same strings the visible Chips render (journey-ui), in sight
-  // order — the explicit label below replaces the name a screen reader
-  // would compose from the row's children, so it must carry them.
+  // order — the native explicit label must carry them.
   const markers: string[] = [];
   if (showOriginal) {
     markers.push(t("common.showingOriginal", { locale: content.locale }));
@@ -181,7 +180,10 @@ function PlaceRow({
     // review round 4: the label speaks everything the row shows).
     <Link
       href={`/${locale}/places/${place.slug}`}
-      accessibilityLabel={placeRowAccessibilityLabel({
+      // On web omit the explicit label for WCAG 2.5.3 Label-in-Name:
+      // axe label-content-name-mismatch on the s1 export, 2026-12-01.
+      // Native naming must be verified with VoiceOver/TalkBack before release.
+      accessibilityLabel={placeRowLinkAccessibilityLabel(Platform.OS, {
         title: content.name,
         category: label,
         markers,
