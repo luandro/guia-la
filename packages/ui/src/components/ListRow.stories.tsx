@@ -4,6 +4,7 @@ import { View } from "react-native";
 import { cotijubaPreset, serraPreset } from "../theme/presets";
 import { Chip } from "./Chip";
 import { ListRow } from "./ListRow";
+import { Text } from "./Text";
 import {
   copyFor,
   LocaleMatrix,
@@ -119,12 +120,7 @@ export const ExplicitLabels: Story = {
           description={c.listRow.description}
           trailing={icon}
           trailingAccessibilityLabel={c.chip.success}
-          below={
-            <View
-              style={{ width: 12, height: 12, backgroundColor: "currentColor" }}
-            />
-          }
-          belowAccessibilityLabel={c.chip.warning}
+          below={<Text>{c.chip.warning}</Text>}
           onPress={() => {}}
         />
       </StoryCanvas>

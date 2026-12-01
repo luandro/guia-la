@@ -1,17 +1,22 @@
-/** Pressable rows use the caller's label or compose their name from children. */
+/** Accessible name for a pressable row, with native icon-label composition. */
 export type ListRowLabelInput = {
-  /** Explicit row name; it must contain all visible text. */
-  accessibilityLabel?: string;
-  /** Slot labels belong to their wrappers, never to a constructed row name. */
-  trailingAccessibilityLabel?: string;
-  belowAccessibilityLabel?: string;
-  title?: string;
+  os: string;
+  title: string;
   description?: string;
+  trailingAccessibilityLabel?: string;
+  accessibilityLabel?: string;
 };
 
-/** Return the caller's label, or undefined to compose the name from children. */
 export function listRowPressableLabel({
+  os,
+  title,
+  description,
+  trailingAccessibilityLabel,
   accessibilityLabel,
 }: ListRowLabelInput): string | undefined {
-  return accessibilityLabel;
+  if (accessibilityLabel) return accessibilityLabel;
+  if (os === "web" || !trailingAccessibilityLabel) return undefined;
+  return [title, description, trailingAccessibilityLabel]
+    .filter(Boolean)
+    .join(" ");
 }

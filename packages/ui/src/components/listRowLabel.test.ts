@@ -3,25 +3,54 @@ import { describe, expect, it } from "vitest";
 import { listRowPressableLabel } from "./listRowLabel";
 
 describe("listRowPressableLabel", () => {
-  it("lets the children compose the name by default", () => {
-    expect(listRowPressableLabel({})).toBeUndefined();
+  const row = {
+    title: "Praia do Farol",
+    description: "Lighthouse beach",
+    trailingAccessibilityLabel: "Verified",
+  };
+
+  it.each(["web", "ios", "android"])("lets a caller label win on %s", (os) => {
+    expect(
+      listRowPressableLabel({ ...row, os, accessibilityLabel: "Open" }),
+    ).toBe("Open");
   });
 
-  it("does not build a row label from slot labels", () => {
+  it("treats an empty caller label as unset", () => {
     expect(
-      listRowPressableLabel({
-        title: "Praia do Farol",
-        description: "Lighthouse beach",
-        trailingAccessibilityLabel: "Verified",
-        belowAccessibilityLabel: "Translated",
-      }),
+      listRowPressableLabel({ ...row, os: "web", accessibilityLabel: "" }),
     ).toBeUndefined();
+    expect(
+      listRowPressableLabel({ ...row, os: "ios", accessibilityLabel: "" }),
+    ).toBe("Praia do Farol Lighthouse beach Verified");
   });
 
-  it("preserves a caller-provided label, including an empty label", () => {
-    expect(
-      listRowPressableLabel({ accessibilityLabel: "Open Praia do Farol" }),
-    ).toBe("Open Praia do Farol");
-    expect(listRowPressableLabel({ accessibilityLabel: "" })).toBe("");
+  it("never builds a web label", () => {
+    expect(listRowPressableLabel({ ...row, os: "web" })).toBeUndefined();
   });
+
+  it.each(["ios", "android"])(
+    "builds a native label on %s only for a trailing label",
+    (os) => {
+      expect(listRowPressableLabel({ ...row, os })).toBe(
+        "Praia do Farol Lighthouse beach Verified",
+      );
+      expect(
+        listRowPressableLabel({
+          ...row,
+          os,
+          trailingAccessibilityLabel: undefined,
+        }),
+      ).toBeUndefined();
+      expect(
+        listRowPressableLabel({ ...row, os, trailingAccessibilityLabel: "" }),
+      ).toBeUndefined();
+      expect(
+        listRowPressableLabel({
+          title: row.title,
+          os,
+          trailingAccessibilityLabel: "Verified",
+        }),
+      ).toBe("Praia do Farol Verified");
+    },
+  );
 });

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 
 import { useTheme } from "../theme/ThemeProvider";
 import { MIN_HIT_TARGET } from "./hitSlop";
@@ -22,16 +22,12 @@ export type ListRowProps = {
    * Content under the description, inside the title column (badges,
    * markers). It shares the title's width instead of competing with it,
    * so it cannot crowd out the title on a narrow screen (codex review on
-   * #19). Wrap it in a wrapping row if it holds several items.
+   * #19). Wrap it in a wrapping row if it holds several items. Non-text
+   * content must label its own element.
    */
   below?: ReactNode;
   /** Label for an icon-only trailing slot; omit for visible text. */
   trailingAccessibilityLabel?: string;
-  /**
-   * Label for non-text below content. Text below composes its own name and
-   * needs no label; if supplied for text, the label must equal the visible text.
-   */
-  belowAccessibilityLabel?: string;
   onPress?: () => void;
   /** Draw the bottom hairline separator; default false. */
   separator?: boolean;
@@ -47,7 +43,6 @@ export function ListRow({
   trailing,
   below,
   trailingAccessibilityLabel,
-  belowAccessibilityLabel,
   onPress,
   separator = false,
   accessibilityLabel,
@@ -81,18 +76,11 @@ export function ListRow({
             {description}
           </Text>
         ) : null}
-        {below != null && belowAccessibilityLabel !== undefined ? (
-          <View
-            accessibilityRole="image"
-            accessibilityLabel={belowAccessibilityLabel}
-          >
-            {below}
-          </View>
-        ) : (
-          below
-        )}
+        {below}
       </View>
-      {trailing != null && trailingAccessibilityLabel !== undefined ? (
+      {Platform.OS === "web" &&
+      trailing != null &&
+      trailingAccessibilityLabel ? (
         <View
           accessibilityRole="image"
           accessibilityLabel={trailingAccessibilityLabel}
@@ -113,8 +101,14 @@ export function ListRow({
     );
   }
 
-  // With no caller label, the row name is composed from its children.
-  const explicitLabel = listRowPressableLabel({ accessibilityLabel });
+  // Web composes children; native needs an explicit name for an icon label.
+  const explicitLabel = listRowPressableLabel({
+    os: Platform.OS,
+    title,
+    description,
+    trailingAccessibilityLabel,
+    accessibilityLabel,
+  });
 
   return (
     <Pressable
