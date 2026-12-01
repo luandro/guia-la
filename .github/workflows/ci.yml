@@ -58,8 +58,16 @@ jobs:
         run: bash scripts/hooks/test-hooks.sh
       - name: Workspace checks (format, lint, typecheck, test)
         run: pnpm check
-      - name: S1 static export + raw-HTML OG/hreflang assertions (clean-clone reproduction)
-        run: pnpm s1
+      - name: S1 static export, OG/hreflang assertions and bundle secret scan
+        # Phase 04 task 5. The export and its scan share this step's env: a
+        # secret exported only to the export would be invisible to a later
+        # step, so the scan would report clean on a bundle that inlined it.
+        # `pnpm bundle:scan` exits 1 on a secret-shaped string, a secret env
+        # value (process.env plus the apps/app dotenv files Expo loads), a
+        # source map or an Atlas file; exit 2 when there is no export to scan.
+        # It names the file, never the value. A preview deploy job must
+        # re-run `pnpm bundle:scan` with its own env before it deploys.
+        run: pnpm s1 && pnpm bundle:scan
       - name: Expo dependency pin check
         run: pnpm deps:check
       - name: Dependency audit (prod, high and above)
