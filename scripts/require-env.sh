@@ -18,10 +18,13 @@ for name in "$@"; do
   fi
 done
 
+# Read the exported environment only (printenv), never shell parameters: an
+# indirect ${!name} would see this script's own variables and bash's
+# (missing, present, BASH_VERSION) and report an unset secret as present.
 missing=0
 present=0
 for name in "$@"; do
-  if [ -n "${!name:-}" ]; then
+  if [ -n "$(printenv -- "$name" || true)" ]; then
     present=$((present + 1))
   else
     echo "require-env: missing required secret ${name} — the owner creates it in GitHub (Settings > Secrets and variables > Actions); see docs/pipeline/credentials.md" >&2
