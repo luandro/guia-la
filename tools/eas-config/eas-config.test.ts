@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { parse as parseYaml } from "yaml";
 
 import { appEnvSchema, appVariantSchema } from "../../apps/app/src/config/env";
 
@@ -19,6 +20,7 @@ const workflowsDir = join(repoRoot, "apps", "app", ".eas", "workflows");
 
 interface BuildProfile {
   extends?: string;
+  developmentClient?: boolean;
   env?: Record<string, string>;
   ios?: { simulator?: boolean };
   android?: { buildType?: string };
@@ -222,8 +224,26 @@ function readWorkflows(): { file: string; workflow: Workflow }[] {
  * does not need to parse the triggers (review of PR #39).
  */
 function hasTopLevelOn(text: string): boolean {
-  return /^["']?on["']?\s*:/m.test(text);
+  const doc: unknown = parseYaml(text);
+  return doc !== null && typeof doc === "object" && Object.hasOwn(doc, "on");
 }
+
+describe("development client builds", () => {
+  it("have expo-dev-client installed when any profile sets developmentClient", () => {
+    const usesDevClient = Object.keys(profiles).filter(
+      (name) => resolveProfile(name).developmentClient === true,
+    );
+    const appPackage = JSON.parse(
+      readFileSync(join(repoRoot, "apps", "app", "package.json"), "utf8"),
+    ) as { dependencies?: Record<string, string> };
+    if (usesDevClient.length > 0) {
+      expect(
+        appPackage.dependencies?.["expo-dev-client"],
+        `${usesDevClient.join(", ")} set developmentClient; EAS needs expo-dev-client`,
+      ).toBeDefined();
+    }
+  });
+});
 
 describe("hasTopLevelOn", () => {
   it.each([
@@ -231,6 +251,8 @@ describe("hasTopLevelOn", () => {
     ["flow mapping", "on: {push: {branches: [main]}}\n"],
     ["double-quoted key", '"on":\n  schedule:\n'],
     ["single-quoted key", "'on': [push]\n"],
+    ["explicit key", "? on\n: {push: {}}\n"],
+    ["tagged key", "!!str on: {push: {}}\n"],
   ])("detects %s", (_label, text) => {
     expect(hasTopLevelOn(`name: x\n${text}jobs: {}\n`)).toBe(true);
   });

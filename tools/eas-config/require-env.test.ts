@@ -69,6 +69,16 @@ describe("scripts/require-env.sh", () => {
     expect(result.stderr).not.toContain("GUIA_LA_PRESENT_NAME");
   });
 
+  it.each(["missing", "present", "name", "BASH_VERSION"])(
+    "treats %s as missing when it is not exported (no shell-variable collision)",
+    (name) => {
+      const result = run([name]);
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(name);
+    },
+  );
+
   it("rejects an invalid name with exit 2 before expanding it", () => {
     const marker = join(tmpdir(), `require-env-${process.pid}-${Date.now()}`);
     const result = run([`x[$(touch ${marker})]`]);
