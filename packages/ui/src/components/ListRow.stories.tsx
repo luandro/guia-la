@@ -96,3 +96,38 @@ export const SerraDark: Story = {
     </ThemeStoryFrame>
   ),
 };
+
+export const ExplicitLabels: Story = {
+  render: () => {
+    const c = copyFor("en");
+    const icon = (
+      <View
+        style={{ width: 12, height: 12, backgroundColor: "currentColor" }}
+      />
+    );
+    return (
+      <StoryCanvas>
+        <ListRow
+          title={c.listRow.title}
+          description={c.listRow.description}
+          trailing={icon}
+          trailingAccessibilityLabel={c.chip.success}
+          onPress={() => {}}
+        />
+        <ListRow
+          title={c.listRow.trailingTitle}
+          description={c.listRow.description}
+          trailing={icon}
+          trailingAccessibilityLabel={c.chip.success}
+          below={
+            <View
+              style={{ width: 12, height: 12, backgroundColor: "currentColor" }}
+            />
+          }
+          belowAccessibilityLabel={c.chip.warning}
+          onPress={() => {}}
+        />
+      </StoryCanvas>
+    );
+  },
+};

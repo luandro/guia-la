@@ -25,30 +25,17 @@ export type ListRowProps = {
    * #19). Wrap it in a wrapping row if it holds several items.
    */
   below?: ReactNode;
-  /**
-   * Accessibility text for an *icon-only* trailing element (no visible text
-   * of its own) on a pressable row. When the trailing has visible text (a
-   * Chip), omit it — react-native-web composes the row's name from its
-   * children, which already speaks that text, and overriding the name with a
-   * hand-built string fails WCAG 2.5.3 Label-in-Name (the ", "-joined label
-   * does not contain the rendered, space-less text). Ignored when
-   * accessibilityLabel is set (caller wins).
-   */
+  /** Label for an icon-only trailing slot; omit for visible text. */
   trailingAccessibilityLabel?: string;
   /**
-   * Accessibility text for the `below` slot (content under the description,
-   * e.g. trust-marker badges) on a pressable row. By itself it does NOT build
-   * an explicit name: the below content is already a child, so
-   * react-native-web composes it into the name together with the trailing's
-   * own visible text (a Chip). It is only appended to an explicit name when
-   * one is built for an icon-only trailing (`trailingAccessibilityLabel`),
-   * so those badges/markers are not lost when the name is hand-built.
-   * Ignored when `accessibilityLabel` is set (caller wins).
+   * Label for non-text below content. Text below composes its own name and
+   * needs no label; if supplied for text, the label must equal the visible text.
    */
   belowAccessibilityLabel?: string;
   onPress?: () => void;
   /** Draw the bottom hairline separator; default false. */
   separator?: boolean;
+  /** Explicit row name; it must contain all visible text. */
   accessibilityLabel?: string;
   accessibilityHint?: string;
   testID?: string;
@@ -94,9 +81,27 @@ export function ListRow({
             {description}
           </Text>
         ) : null}
-        {below}
+        {below != null && belowAccessibilityLabel !== undefined ? (
+          <View
+            accessibilityRole="image"
+            accessibilityLabel={belowAccessibilityLabel}
+          >
+            {below}
+          </View>
+        ) : (
+          below
+        )}
       </View>
-      {trailing}
+      {trailing != null && trailingAccessibilityLabel !== undefined ? (
+        <View
+          accessibilityRole="image"
+          accessibilityLabel={trailingAccessibilityLabel}
+        >
+          {trailing}
+        </View>
+      ) : (
+        trailing
+      )}
     </>
   );
 
@@ -108,23 +113,8 @@ export function ListRow({
     );
   }
 
-  // By default the accessible name is composed by react-native-web from the
-  // row's children (title, description, and the trailing element's own text)
-  // — which matches the rendered text, so WCAG 2.5.3 Label-in-Name holds
-  // (axe's label-content-name-mismatch, task 8 a11y pass). A caller who
-  // passes an explicit accessibilityLabel owns that name. The
-  // trailingAccessibilityLabel path builds an explicit label only for an
-  // icon-only trailing (no visible text of its own to mismatch); that label
-  // starts with the title/description as rendered and appends the below
-  // slot's label when one is given. The pure, unit-tested
-  // listRowPressableLabel owns the branching and composition.
-  const explicitLabel = listRowPressableLabel({
-    title,
-    description,
-    trailingAccessibilityLabel,
-    belowAccessibilityLabel,
-    accessibilityLabel,
-  });
+  // With no caller label, the row name is composed from its children.
+  const explicitLabel = listRowPressableLabel({ accessibilityLabel });
 
   return (
     <Pressable
