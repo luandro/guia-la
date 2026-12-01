@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -65,6 +67,15 @@ describe("scripts/require-env.sh", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("GUIA_LA_ABSENT_NAME");
     expect(result.stderr).not.toContain("GUIA_LA_PRESENT_NAME");
+  });
+
+  it("rejects an invalid name with exit 2 before expanding it", () => {
+    const marker = join(tmpdir(), `require-env-${process.pid}-${Date.now()}`);
+    const result = run([`x[$(touch ${marker})]`]);
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("invalid name");
+    expect(existsSync(marker)).toBe(false);
   });
 
   it("prints usage and exits 2 with no arguments", () => {

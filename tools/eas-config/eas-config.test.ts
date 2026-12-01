@@ -216,7 +216,44 @@ function readWorkflows(): { file: string; workflow: Workflow }[] {
   }));
 }
 
+/**
+ * True when the YAML text has a top-level `on` key in any form: plain,
+ * quoted, block or flow mapping. The policy is no `on` key at all, so this
+ * does not need to parse the triggers (review of PR #39).
+ */
+function hasTopLevelOn(text: string): boolean {
+  return /^["']?on["']?\s*:/m.test(text);
+}
+
+describe("hasTopLevelOn", () => {
+  it.each([
+    ["plain block", "on:\n  push:\n"],
+    ["flow mapping", "on: {push: {branches: [main]}}\n"],
+    ["double-quoted key", '"on":\n  schedule:\n'],
+    ["single-quoted key", "'on': [push]\n"],
+  ])("detects %s", (_label, text) => {
+    expect(hasTopLevelOn(`name: x\n${text}jobs: {}\n`)).toBe(true);
+  });
+
+  it("ignores comments and nested keys", () => {
+    expect(hasTopLevelOn("# on: push\nname: x\njobs:\n  a:\n    on: x\n")).toBe(
+      false,
+    );
+  });
+});
+
 describe("apps/app/.eas/workflows definitions", () => {
+  it("has no top-level on key in any YAML form (manual-only)", () => {
+    for (const file of readdirSync(workflowsDir).filter((f) =>
+      /\.ya?ml$/.test(f),
+    )) {
+      const text = readFileSync(join(workflowsDir, file), "utf8");
+      expect(hasTopLevelOn(text), `${file} must not have an on key`).toBe(
+        false,
+      );
+    }
+  });
+
   it("stays manual-only (no push, pull_request, pull_request_labeled or schedule)", () => {
     const forbidden = [
       "push",
