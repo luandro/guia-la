@@ -6,9 +6,31 @@ import {
   isPlaceHref,
   placeLinkCountValid,
   nameContainsTitle,
+  compareSlugs,
 } from "./app-a11y-rules.mjs";
 
 describe("app accessibility rules", () => {
+  it("detects a duplicate standing in for an exported place", () => {
+    expect(compareSlugs(["beach", "beach"], ["beach", "forest"])).toEqual({
+      missing: ["forest"],
+      extra: [],
+      duplicates: ["beach"],
+    });
+  });
+  it("reports a missing slug", () => {
+    expect(compareSlugs(["beach"], ["beach", "forest"])).toEqual({
+      missing: ["forest"],
+      extra: [],
+      duplicates: [],
+    });
+  });
+  it("reports an extra slug", () => {
+    expect(compareSlugs(["beach", "forest"], ["beach"])).toEqual({
+      missing: [],
+      extra: ["forest"],
+      duplicates: [],
+    });
+  });
   it("pins expected locales to the app", () => {
     expect(EXPECTED_LOCALES).toEqual([...LOCALES]);
   });

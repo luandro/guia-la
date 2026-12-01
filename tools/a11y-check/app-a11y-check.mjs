@@ -42,6 +42,7 @@ import {
   missingLocalePages,
   isPlaceHref,
   placeLinkCountValid,
+  compareSlugs,
   titleNamePattern,
 } from "./app-a11y-rules.mjs";
 
@@ -73,16 +74,18 @@ function findChromium() {
   return undefined;
 }
 
-// Count exported detail pages independently of the list being checked.
-function detailCount(locale) {
+// Find exported detail pages independently of the list being checked.
+function detailSlugs(locale) {
   return readdirSync(join(appDist, locale, "places"), {
     withFileTypes: true,
-  }).filter(
-    (entry) =>
-      entry.isFile() &&
-      entry.name.endsWith(".html") &&
-      entry.name !== "index.html",
-  ).length;
+  })
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        entry.name.endsWith(".html") &&
+        entry.name !== "index.html",
+    )
+    .map((entry) => entry.name.slice(0, -5));
 }
 
 async function run() {
@@ -148,18 +151,36 @@ async function run() {
 
       const allLinks = page.getByRole("link");
       const links = [];
+      const linkedSlugs = [];
       for (let i = 0; i < (await allLinks.count()); i += 1) {
         const link = allLinks.nth(i);
-        if (isPlaceHref(await link.getAttribute("href"), locale))
+        const href = await link.getAttribute("href");
+        if (isPlaceHref(href, locale)) {
           links.push(link);
+          linkedSlugs.push(
+            href.slice(`/${locale}/places/`.length).replace(/\/$/, ""),
+          );
+        }
       }
-      const expected = detailCount(locale);
-      if (!placeLinkCountValid(links.length, expected)) {
+      const exported = detailSlugs(locale);
+      if (!placeLinkCountValid(links.length, exported.length)) {
         findings.push({
           path,
           rule: "place-link-count",
           nodes: links.length,
-          help: `found ${links.length} place links; expected ${expected} exported detail pages (at least one required)`,
+          help: `found ${links.length} place links; expected ${exported.length} exported detail pages (at least one required)`,
+        });
+      }
+      const { missing, extra, duplicates } = compareSlugs(
+        linkedSlugs,
+        exported,
+      );
+      if (missing.length || extra.length || duplicates.length) {
+        findings.push({
+          path,
+          rule: "place-link-slugs",
+          nodes: links.length,
+          help: `missing: ${JSON.stringify(missing)}; extra: ${JSON.stringify(extra)}; duplicates: ${JSON.stringify(duplicates)}`,
         });
       }
       for (const link of links) {
