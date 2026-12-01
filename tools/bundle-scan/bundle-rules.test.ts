@@ -4,6 +4,7 @@ import {
   RULES,
   SECRET_ENV_NAMES,
   collectEnvValues,
+  collectPublicValues,
   forbiddenFiles,
   scanText,
 } from "./bundle-rules.mjs";
@@ -44,6 +45,16 @@ const SLACK_TOKEN = fake(
 const ANTHROPIC_KEY = fake("sk", "-", "ant-", "c".repeat(32));
 const OPENAI_KEY = fake("sk", "-", "proj-", "d".repeat(40));
 const OPENAI_CLASSIC_KEY = fake("sk", "-", "e".repeat(40));
+const OPENAI_SVCACCT_KEY = fake(
+  "sk",
+  "-svcacct-",
+  "AbC123_",
+  "f".repeat(30),
+  "-x",
+);
+const OPENAI_ADMIN_KEY = fake("sk", "-admin-", "Zz9_", "g".repeat(34));
+const STRIPE_LIVE_KEY = fake("sk", "_live_", "51H", "a".repeat(20), "Q2");
+const STRIPE_TEST_KEY = fake("rk", "_test_", "Zx9", "b".repeat(21));
 const GOOGLE_KEY = fake("AI", "za", "F".repeat(35));
 const PRIVATE_KEY = fake("-----BE", "GIN RSA PRIV", "ATE KEY-----", "MIIEow");
 const JWT = fake(
@@ -56,6 +67,22 @@ const JWT = fake(
 );
 const CANARY = fake("GUIALA", "_CANARY_", "A".repeat(16));
 
+/** A JWT whose middle segment decodes to `{ role }`. */
+const jwtWithRole = (role: string): string =>
+  fake(
+    "ey",
+    "JhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+    ".",
+    Buffer.from(JSON.stringify({ role, iss: "supabase" })).toString(
+      "base64url",
+    ),
+    ".",
+    "c2lnbmF0dXJlLXNlY3JldA",
+  );
+
+const SERVICE_ROLE_JWT = jwtWithRole("service_role");
+const ANON_JWT = jwtWithRole("anon");
+
 const SECRETS: ReadonlyArray<readonly [string, string]> = [
   ["aws-access-key", AWS_KEY],
   ["github-token", GITHUB_TOKEN],
@@ -64,6 +91,10 @@ const SECRETS: ReadonlyArray<readonly [string, string]> = [
   ["anthropic-key", ANTHROPIC_KEY],
   ["openai-key", OPENAI_KEY],
   ["openai-key", OPENAI_CLASSIC_KEY],
+  ["openai-key", OPENAI_SVCACCT_KEY],
+  ["openai-key", OPENAI_ADMIN_KEY],
+  ["stripe-key", STRIPE_LIVE_KEY],
+  ["stripe-key", STRIPE_TEST_KEY],
   ["google-api-key", GOOGLE_KEY],
   ["private-key", PRIVATE_KEY],
   ["jwt", JWT],
@@ -80,6 +111,7 @@ describe("RULES", () => {
       "slack-token",
       "anthropic-key",
       "openai-key",
+      "stripe-key",
       "google-api-key",
       "private-key",
       "jwt",
@@ -122,9 +154,21 @@ describe("scanText: clean bundles stay clean", () => {
   it("does not flag short or malformed lookalikes", () => {
     expect(scanText(fake("AK", "IA", "SHORT"))).toEqual([]);
     expect(scanText(fake("sk", "-", "abc"))).toEqual([]);
+    expect(scanText(fake("sk", "-svcacct-", "short"))).toEqual([]);
+    expect(scanText(fake("sk", "_live_", "short"))).toEqual([]);
+    expect(scanText(fake("rk", "_test_", "short"))).toEqual([]);
     expect(scanText(fake("AI", "za", "short"))).toEqual([]);
     expect(scanText(fake("ey", "J", "abc.def.ghi"))).toEqual([]);
     expect(scanText(fake("GUIALA", "_CANARY_", "short"))).toEqual([]);
+  });
+
+  it("keeps kebab-case words and class names clean", () => {
+    expect(scanText('class="sk-risk-assessment-and-mitigation-panel"')).toEqual(
+      [],
+    );
+    expect(
+      scanText('"task-list","risk-analysis","sk-container-width-2xl"'),
+    ).toEqual([]);
   });
 });
 
@@ -174,6 +218,41 @@ describe("scanText: findings never carry the secret", () => {
         "rule",
       ]);
     }
+  });
+});
+
+describe("scanText: public values are exempt unless service_role", () => {
+  it("skips a shape match that equals an EXPO_PUBLIC_ value", () => {
+    expect(
+      scanText(`globalThis.maps="${GOOGLE_KEY}"`, {
+        publicValues: collectPublicValues({
+          EXPO_PUBLIC_MAPS_KEY: GOOGLE_KEY,
+          EXPO_PUBLIC_API_URL: "https://example.test/api",
+        }),
+      }),
+    ).toEqual([]);
+  });
+
+  it("still reports the same shape when it is not public", () => {
+    const findings = scanText(`globalThis.maps="${GOOGLE_KEY}"`, {
+      publicValues: collectPublicValues({
+        EXPO_PUBLIC_API_URL: "https://x.test",
+      }),
+    });
+    expect(findings.map((finding) => finding.rule)).toEqual(["google-api-key"]);
+  });
+
+  it("still reports a service_role JWT supplied as EXPO_PUBLIC_", () => {
+    const findings = scanText(`t="${SERVICE_ROLE_JWT}"`, {
+      publicValues: new Set([SERVICE_ROLE_JWT]),
+    });
+    expect(findings.map((finding) => finding.rule)).toEqual(["jwt"]);
+  });
+
+  it("skips an anon-role JWT supplied as EXPO_PUBLIC_", () => {
+    expect(
+      scanText(`t="${ANON_JWT}"`, { publicValues: new Set([ANON_JWT]) }),
+    ).toEqual([]);
   });
 });
 
@@ -236,6 +315,46 @@ describe("SECRET_ENV_NAMES / collectEnvValues", () => {
     ]);
     expect(values.get("EXPO_TOKEN")).toBe("expo-token-value");
   });
+
+  it("collects database, cache, service-role and dsn names", () => {
+    const values = collectEnvValues({
+      DATABASE_URL: "postgres://db-host.test/app",
+      REDIS_URL: "redis://localhost:6379",
+      MONGODB_URI: "mongodb://localhost/db",
+      SUPABASE_SERVICE_ROLE_KEY: "supabase-service-role-value",
+      STRIPE_KEY: "stripe-key-value",
+      SENTRY_DSN: "https://sentry.test/project-1",
+      POSTGRES_URL: "postgres://host/db",
+      PATH: "/usr/local/bin",
+      HOME: "/home/someone",
+      EXPO_PUBLIC_API_KEY: "expo-public-api-key",
+    });
+    expect([...values.keys()].sort()).toEqual([
+      "DATABASE_URL",
+      "MONGODB_URI",
+      "POSTGRES_URL",
+      "REDIS_URL",
+      "SENTRY_DSN",
+      "STRIPE_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY",
+    ]);
+  });
+});
+
+describe("collectPublicValues", () => {
+  it("collects EXPO_PUBLIC_ values of 8+ chars only", () => {
+    const publicValues = collectPublicValues({
+      EXPO_PUBLIC_MAPS_KEY: GOOGLE_KEY,
+      EXPO_PUBLIC_SHORT: "abc",
+      EXPO_PUBLIC_API_URL: "https://example.test/api",
+      EXPO_TOKEN: "expo-token-value",
+      SECRET_KEY: "secret-value-long",
+    });
+    expect(publicValues).toBeInstanceOf(Set);
+    expect([...publicValues].sort()).toEqual(
+      [GOOGLE_KEY, "https://example.test/api"].sort(),
+    );
+  });
 });
 
 describe("forbiddenFiles", () => {
@@ -257,6 +376,30 @@ describe("forbiddenFiles", () => {
         reason: expect.stringContaining("Atlas"),
       },
     ]);
+  });
+
+  it("flags compressed source maps and env files", () => {
+    const flagged = forbiddenFiles([
+      "_expo/static/js/web/a.js.map.gz",
+      "_expo/static/js/web/a.js.map.br",
+      ".env",
+      "nested/.env.local",
+      "index.html",
+    ]);
+    expect(flagged.map((entry) => entry.path)).toEqual([
+      "_expo/static/js/web/a.js.map.gz",
+      "_expo/static/js/web/a.js.map.br",
+      ".env",
+      "nested/.env.local",
+    ]);
+    expect(flagged[0].reason).toContain("source map");
+    expect(flagged[2].reason).toContain("env file");
+  });
+
+  it("does not flag paths that merely contain dotenv in a name", () => {
+    expect(forbiddenFiles(["assets/env.png", "docs/environment.md"])).toEqual(
+      [],
+    );
   });
 
   it("ignores files that merely contain the word atlas without .jsonl", () => {

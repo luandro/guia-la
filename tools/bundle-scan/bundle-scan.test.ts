@@ -85,6 +85,50 @@ describe("bundle-scan CLI", () => {
     expect(out.toLowerCase()).toContain("source map");
   });
 
+  it("scans extensionless text files and names the leak", () => {
+    const dir = makeBundle({
+      ".well-known/apple-app-site-association": `{"applinks":["${CANARY}"]}`,
+      "data/places.csv": "name,city\nGuia,Cotijuba\n",
+      "notes.md": "# notes\n",
+    });
+    const { status, out } = runCli(dir);
+    expect(status).toBe(1);
+    expect(out).toContain(".well-known/apple-app-site-association:1:");
+    expect(out).toContain("guiala-canary");
+    expect(out).not.toContain(CANARY);
+  });
+
+  it("exits 1 when a .env file ships", () => {
+    const dir = makeBundle({
+      "index.html": "<div></div>",
+      ".env": "SOME_KEY=value\n",
+    });
+    const { status, out } = runCli(dir);
+    expect(status).toBe(1);
+    expect(out).toContain(".env forbidden-file");
+  });
+
+  it("exits 2 when every file is binary", () => {
+    const dir = makeBundle({
+      "assets/font.woff2": "\u0000binary-font",
+      "assets/icon.png": "\u0000\u0000binary-icon",
+    });
+    const { status, err } = runCli(dir);
+    expect(status).toBe(2);
+    expect(err).toContain("no text files");
+  });
+
+  it("counts binaries separately from scanned text files", () => {
+    const dir = makeBundle({
+      "index.html": "<div></div>",
+      "assets/font.woff2": "\u0000binary-font",
+    });
+    const { status, out } = runCli(dir);
+    expect(status).toBe(0);
+    expect(out).toContain("across 1 file(s)");
+    expect(out).toContain("1 binary file(s)");
+  });
+
   it("exits 2 when the directory is missing", () => {
     const missing = join(tmpdir(), `bundle-scan-missing-${process.pid}`);
     const { status, err } = runCli(missing);
