@@ -134,13 +134,46 @@ const PUBLIC_ENV_PREFIX = "EXPO_PUBLIC_";
 const MIN_ENV_VALUE_LENGTH = 8;
 
 /** Is this env var's value forbidden from the bundle? */
+// An EXPO_PUBLIC_ prefix does not make a credential public: the name after
+// the prefix is judged the same way, so EXPO_PUBLIC_DATABASE_PASSWORD is a
+// secret (review of #38). Only values that are public by design pass, see
+// isPublicSafeValue.
 export function isSecretEnvName(name) {
-  if (name.startsWith(PUBLIC_ENV_PREFIX)) return false;
+  const base = name.startsWith(PUBLIC_ENV_PREFIX)
+    ? name.slice(PUBLIC_ENV_PREFIX.length)
+    : name;
   return (
-    SECRET_ENV_NAMES.includes(name) ||
-    SECRET_ENV_PATTERN.test(name) ||
-    DATABASE_ENV_PATTERN.test(name)
+    SECRET_ENV_NAMES.includes(base) ||
+    SECRET_ENV_PATTERN.test(base) ||
+    DATABASE_ENV_PATTERN.test(base)
   );
+}
+
+/** Decoded JWT payload role, or undefined when it does not decode. */
+function jwtRole(matched) {
+  const payload = matched.split(".")[1];
+  if (!payload) return undefined;
+  try {
+    const decoded = Buffer.from(payload, "base64url").toString("utf8");
+    return JSON.parse(decoded)?.role;
+  } catch {
+    return undefined;
+  }
+}
+
+const GOOGLE_KEY_WHOLE = /^AIza[0-9A-Za-z_-]{35}$/;
+const JWT_WHOLE =
+  /^eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}$/;
+
+/**
+ * Values that are public by design when set through EXPO_PUBLIC_*: a Google
+ * browser/mobile API key (restricted by referrer or app, not by secrecy) and
+ * a JWT whose role is exactly "anon" (Supabase's publishable key). Any other
+ * JWT role (service_role, authenticated, custom, none) is not exempt.
+ */
+export function isPublicSafeValue(value) {
+  if (GOOGLE_KEY_WHOLE.test(value)) return true;
+  return JWT_WHOLE.test(value) && jwtRole(value) === "anon";
 }
 
 /**
@@ -153,6 +186,7 @@ export function collectEnvValues(env) {
     if (typeof raw !== "string") continue;
     if (raw.length < MIN_ENV_VALUE_LENGTH) continue;
     if (!isSecretEnvName(name)) continue;
+    if (name.startsWith(PUBLIC_ENV_PREFIX) && isPublicSafeValue(raw)) continue;
     values.set(name, raw);
   }
   return values;
@@ -172,22 +206,6 @@ export function collectPublicValues(env) {
     values.add(raw);
   }
   return values;
-}
-
-/**
- * A JWT whose payload segment decodes to `role: "service_role"` bypasses the
- * public-value exemption: that role reads every row regardless of RLS, so a
- * service key in a public bundle is a breach even if it is "publicly" set.
- */
-function isServiceRoleJwt(matched) {
-  const payload = matched.split(".")[1];
-  if (!payload) return false;
-  try {
-    const decoded = Buffer.from(payload, "base64url").toString("utf8");
-    return JSON.parse(decoded)?.role === "service_role";
-  } catch {
-    return false;
-  }
 }
 
 /** 1-based line/column of `index` in `text`. */
@@ -234,8 +252,8 @@ export function scanText(
       // a non-service-role JWT may pass. An OpenAI/Stripe/AWS/GitHub/Slack
       // key, a PEM header or the canary is a secret even when marked public.
       const publiclyAllowed =
-        rule.id === "google-api-key" ||
-        (rule.id === "jwt" && !isServiceRoleJwt(matched));
+        (rule.id === "google-api-key" || rule.id === "jwt") &&
+        isPublicSafeValue(matched);
       if (publiclyAllowed && publicValues.has(matched)) continue;
       const index = match.index ?? 0;
       findings.push({ rule: rule.id, index, ...positionOf(text, index) });
@@ -244,6 +262,8 @@ export function scanText(
 
   for (const [name, value] of envValues) {
     if (typeof value !== "string" || !isSecretEnvName(name)) continue;
+    if (name.startsWith(PUBLIC_ENV_PREFIX) && isPublicSafeValue(value))
+      continue;
     if (value.length < MIN_ENV_VALUE_LENGTH) continue;
     // A bundle inlines the value inside a JS string literal, so a quote,
     // backslash or newline is JSON-escaped there and the raw value never
