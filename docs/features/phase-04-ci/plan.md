@@ -97,6 +97,41 @@ quote red and green output. Do not weaken failing tests
   secret-named env keys and per-PR or scheduled Workflows triggers, and
   check that every Workflows job names a defined profile.
 
+## PR 04-7 notes
+
+- `.github/workflows/native-builds.yml` runs only on the `native` PR label, a
+  native path change, a weekly Monday 05:17 UTC schedule and a manual
+  `workflow_dispatch` with a `platform` choice (`all`, `android`, `ios`). No
+  push, no nightly, no `pull_request_target`.
+- `tools/native-trigger/decide.mjs` holds the policy as a pure `decide()`
+  function plus a CLI mode that appends `build` and `reason` to
+  `GITHUB_OUTPUT`, so the rule order is testable without Actions: schedule,
+  dispatch, fork rejection, the label, then the path filter.
+- The workflow diffs only the files this event changed: the before..after
+  range on `synchronize`, the PR base...head range on `opened` and
+  `reopened`. A labelled PR therefore does not rebuild on every later push.
+- `NATIVE_PATH_PATTERNS` covers `eas.json`, the app config, `app.json`, the
+  app `package.json`, `.eas/`, `plugins/`, `android/` and `ios/` under
+  `apps/app`. `apps/app/src/**` is absent by design: a UI-only PR never
+  builds natively.
+- The build job matrix is `android` with profile `development` and `ios` with
+  `development-simulator`. The dispatch platform filter is a job-level `env`
+  read by the steps, because the matrix context is not available in a
+  job-level `if`.
+- Budget math: each trigger spends one Android and one iOS simulator build,
+  so the 15 + 15 monthly free allowance holds about 15 triggers. The weekly
+  schedule alone uses 4 of each per month; the label and the path filter
+  share the remaining 11.
+- The first run step of the build job is `scripts/require-env.sh EXPO_TOKEN`.
+  `EXPO_TOKEN` does not exist yet and no `extra.eas.projectId` is set, so a
+  triggered build fails closed with a message naming the missing secret and
+  the first real build waits on the owner creating the secret and running
+  `eas init` ([credentials.md](../../pipeline/credentials.md)).
+- `tools/native-trigger/decide.test.ts` pins every rule and the CLI contract;
+  `tools/native-trigger/workflow.test.ts` pins the YAML (SHA-pinned actions,
+  no inline expressions in `run`, `contents: read`, a timeout per job).
+  `actionlint .github/workflows/native-builds.yml` is the syntax gate.
+
 ## Tests that prove it
 
 Run `./scripts/check.sh` for docs, the relevant local gate commands and workflow

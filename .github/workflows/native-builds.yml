@@ -1,0 +1,155 @@
+# Native EAS builds (Phase 04, PR 04-7).
+#
+# Trigger policy (D-08, D-16 in planning/decisions.md): a native build runs
+# ONLY on the `native` pull request label, a change to a native path, the
+# weekly schedule and a manual dispatch. Never nightly, never on every PR
+# push. UI-only pull requests never build.
+#
+# Budget (D-08, D-16): the free Expo allowance is 15 Android and 15 iOS builds
+# a month, and each trigger here spends one of each (profile development on
+# Android, development-simulator on iOS). A weekly schedule alone uses 4 of 15
+# per platform per month; the label and the path filter share the rest.
+# `--no-wait` keeps Actions minutes near zero, but the EAS build is billed
+# whether or not it is watched, so the build count is the real budget.
+#
+# This workflow fails closed until the owner creates the EXPO_TOKEN GitHub
+# secret and runs `eas init` against the free Expo organization: the first
+# build step runs scripts/require-env.sh, which exits 1 and names the missing
+# secret without printing a value. See docs/pipeline/credentials.md.
+
+name: Native builds
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled]
+  schedule:
+    # Weekly Monday 05:17 UTC, off the hour so it does not queue with the
+    # hourly scheduler rush.
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Which platform to build
+        type: choice
+        options: [all, android, ios]
+        default: all
+
+permissions:
+  contents: read
+
+# A started EAS build is billed either way, so a newer event must not cancel
+# it. Serialising by ref keeps two pushes from racing for the same profile.
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    name: Decide whether this event builds natively
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+      reason: ${{ steps.decide.outputs.reason }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The full history, so the event's diff range can be computed.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select the files changed by this event
+        id: changed
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          files=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            case "$EVENT_ACTION" in
+              synchronize)
+                # Only the pushed range: a labelled PR must not rebuild on
+                # every later push. After a force push the old head may be
+                # gone; fall back to the whole pull request then.
+                if git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+                  files=$(git diff --name-only "$BEFORE_SHA" "$AFTER_SHA")
+                else
+                  files=$(git diff --name-only "$PR_BASE_SHA...$PR_HEAD_SHA")
+                fi ;;
+              opened | reopened | labeled)
+                # The whole pull request, for the first and the re-labelled.
+                files=$(git diff --name-only "$PR_BASE_SHA...$PR_HEAD_SHA") ;;
+            esac
+          fi
+          delimiter="GUIALA_CHANGED_FILES"
+          {
+            printf 'files<<%s\n' "$delimiter"
+            printf '%s\n' "$files"
+            printf '%s\n' "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+      - name: Apply the trigger policy
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          LABEL_NAME: ${{ github.event.label.name }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          CHANGED_FILES: ${{ steps.changed.outputs.files }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
+        run: node tools/native-trigger/decide.mjs
+
+  build:
+    name: EAS build (${{ matrix.platform }})
+    needs: decide
+    # Everything comes from needs, never from a rerun of the policy.
+    if: needs.decide.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # A manual dispatch builds only the platform the owner selected. The test
+    # cannot be a job-level if: the matrix context is not available there
+    # (only github, needs, vars and inputs), so it is computed once per leg
+    # here and read by the steps that would spend a build.
+    env:
+      RUN_LEG: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            profile: development
+          - platform: ios
+            profile: development-simulator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # First, so a missing secret fails the job before anything is installed
+      # or submitted. It names the secret and never prints its value.
+      - name: Require EXPO_TOKEN
+        if: env.RUN_LEG == 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: bash scripts/require-env.sh EXPO_TOKEN
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: env.RUN_LEG == 'true'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: env.RUN_LEG == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install dependencies
+        if: env.RUN_LEG == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Submit the EAS build
+        if: env.RUN_LEG == 'true'
+        working-directory: apps/app
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          PLATFORM: ${{ matrix.platform }}
+          PROFILE: ${{ matrix.profile }}
+        run: pnpm dlx eas-cli@27.11.0 build --platform "$PLATFORM" --profile "$PROFILE" --non-interactive --no-wait
