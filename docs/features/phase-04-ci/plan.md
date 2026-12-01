@@ -47,6 +47,23 @@ quote red and green output. Do not weaken failing tests
 | 04-9 | 04-7; simulator strategy note under `docs/pipeline/`. | Non-governance unless governance files change. No simulator provider activation without applicable owner approval. | Attach available S12/S13 measurements and costs; hand choice to Phase 05. Risk: measurements unavailable; record that gap. [phase-04.md:80,138,249-251](../../../planning/src/phases/phase-04.md#L80) |
 | 04-10 | 04-7; native workflows, evidence upload configuration and retention documentation. | Yes if GitHub workflow changes. Approve workflow and any deploy, resource or secrets before action. | Inspect retained logs, produced screenshots and checksums; verify retention and redact sensitive data. Risk: logs or Atlas leak secrets. [phase-04.md:81,121,151,227](../../../planning/src/phases/phase-04.md#L81) |
 
+## PR 04-1 notes
+
+- `ci.yml` gains a `Fast gate` job that needs the secret scan, docs and
+  workspace jobs and fails unless all three succeeded, so a skipped or
+  cancelled job cannot pass. It is the one check branch protection should
+  require. Per D-16 the owner makes it required after three consecutive
+  green PRs; changing branch protection is an owner action.
+- The existing non-required a11y job now also runs `pnpm export:web` and
+  `pnpm a11y:app`. A new non-required `Visual baselines` job runs
+  `scripts/visual.sh` on the runner's rootful Docker and uploads the diff
+  images on failure.
+- `codeql.yml` analyzes `javascript-typescript` as well as `actions`, on
+  every PR and push to `main`.
+- Already covered before this PR: typecheck, lint, unit tests, web export,
+  full-history trufflehog, i18n completeness, dependency audit, pnpm cache
+  and concurrency cancellation.
+
 ## Tests that prove it
 
 Run `./scripts/check.sh` for docs, the relevant local gate commands and workflow

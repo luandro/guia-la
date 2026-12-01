@@ -65,11 +65,14 @@ jobs:
       - name: Dependency audit (prod, high and above)
         run: pnpm audit --prod --audit-level high
 
-  # Not a required check: branch protection requires only "Secret scan (trufflehog)"
-  # and "Docs checks". Exit 1 = serious/critical axe violation or a story render
+  # Not a required check (D-16: visual and app a11y start non-required).
+  # pnpm a11y: exit 1 = serious/critical axe violation or a story render
   # failure; exit 2 = no build, no stories or a crash, never an axe violation.
+  # pnpm a11y:app: exit 1 = serious/critical axe violation or a places-list
+  # link whose accessible name lacks its visible title (WCAG 2.5.3) on any of
+  # the six exported locales.
   a11y:
-    name: Storybook a11y (not required)
+    name: Storybook + app a11y (not required)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -95,3 +98,51 @@ jobs:
         run: pnpm storybook:build
       - name: Storybook a11y gate
         run: pnpm a11y
+      - name: Export web (pnpm a11y:app needs apps/app/dist)
+        run: pnpm export:web
+      - name: App places a11y gate
+        run: pnpm a11y:app
+
+  # Not a required check (D-16). Catches unreviewed visual change: any story
+  # whose screenshot differs from its committed baseline by even one pixel,
+  # a story without a baseline, or a baseline without a story. Runs the same
+  # pinned Playwright image as local `pnpm visual` (scripts/visual.sh), here
+  # on the runner's rootful Docker daemon.
+  visual:
+    name: Visual baselines (not required)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare screenshots with committed baselines
+        # The host needs only Node (preinstalled) and Docker; pnpm runs in the image.
+        run: bash scripts/visual.sh
+      - name: Upload the diff images
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-diffs-${{ github.sha }}
+          path: test-results/visual
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The one check branch protection will require once it has been green on
+  # three consecutive PRs (D-16); the owner changes branch protection. It
+  # fails unless every fast job succeeded, so a skipped or cancelled job
+  # cannot pass as green. Never add a non-required job (a11y, visual) to
+  # needs.
+  gate:
+    name: Fast gate
+    if: always()
+    needs: [secrets, docs, workspace]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every fast job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null
