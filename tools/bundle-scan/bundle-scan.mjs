@@ -7,28 +7,36 @@
 //        (default: apps/app/dist, resolved from the repo root, so the script
 //         works from any cwd — including a pnpm script)
 //
-// Exit codes: 0 clean, 1 finding(s), 2 nothing to scan (missing/empty dir).
+// Every file is classified by content, not by extension: a file is text
+// unless its first 8192 bytes contain a NUL byte. A bundle can legitimately
+// hold extensionless files (`.well-known/apple-app-site-association`, `.env`,
+// `.csv`, `.md`), so an extension allowlist would silently skip them.
+//
+// Exit codes: 0 clean, 1 finding(s), 2 nothing to scan (missing/empty dir, or
+// a directory where every file is binary — that is not a pass).
 // The report names the file, line, column and rule — never the secret.
 
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  closeSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { collectEnvValues, forbiddenFiles, scanText } from "./bundle-rules.mjs";
+import {
+  collectEnvValues,
+  collectPublicValues,
+  forbiddenFiles,
+  scanText,
+} from "./bundle-rules.mjs";
 
-/** Extensions scanned as text; everything else is treated as binary. */
-const TEXT_EXTENSIONS = new Set([
-  ".js",
-  ".mjs",
-  ".cjs",
-  ".html",
-  ".json",
-  ".css",
-  ".txt",
-  ".svg",
-  ".xml",
-  ".webmanifest",
-]);
+/** Bytes inspected to decide text vs binary (git's own heuristic). */
+const TEXT_SNIFF_BYTES = 8192;
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -45,30 +53,45 @@ function walkFiles(dir) {
   return files.sort();
 }
 
-function isTextFile(relPath) {
-  const dot = relPath.lastIndexOf(".");
-  if (dot === -1) return false;
-  return TEXT_EXTENSIONS.has(relPath.slice(dot).toLowerCase());
+/** Text unless the first TEXT_SNIFF_BYTES of the file contain a NUL byte. */
+function isTextFile(dir, relPath) {
+  const fd = openSync(join(dir, relPath), "r");
+  try {
+    const buffer = Buffer.alloc(TEXT_SNIFF_BYTES);
+    const read = readSync(fd, buffer, 0, TEXT_SNIFF_BYTES, 0);
+    return !buffer.subarray(0, read).includes(0);
+  } finally {
+    closeSync(fd);
+  }
 }
 
-export function scanBundle(dir, envValues) {
+export function scanBundle(dir, envValues, publicValues = new Set()) {
   const files = walkFiles(dir);
   const forbidden = forbiddenFiles(files);
   const forbiddenSet = new Set(forbidden.map((entry) => entry.path));
   const findings = [];
   let scanned = 0;
+  let binaries = 0;
 
   for (const relPath of files) {
-    if (!isTextFile(relPath) || forbiddenSet.has(relPath)) continue;
-    if (!statSync(join(dir, relPath)).isFile()) continue;
+    if (forbiddenSet.has(relPath)) continue;
+    if (!isTextFile(dir, relPath)) {
+      binaries += 1;
+      continue;
+    }
     scanned += 1;
     const text = readFileSync(join(dir, relPath), "utf8");
-    for (const finding of scanText(text, { envValues })) {
+    for (const finding of scanText(text, { envValues, publicValues })) {
       findings.push({ path: relPath, ...finding });
     }
   }
 
-  return { findings, forbidden, scanned };
+  return { findings, forbidden, scanned, binaries };
+}
+
+/** ", N binary file(s) skipped" — only when there are any. */
+function binaryNote(binaries) {
+  return binaries > 0 ? `, ${binaries} binary file(s) skipped` : "";
 }
 
 export function main(argv = process.argv.slice(2)) {
@@ -83,8 +106,7 @@ export function main(argv = process.argv.slice(2)) {
     return 2;
   }
 
-  const files = walkFiles(dir);
-  if (files.length === 0) {
+  if (walkFiles(dir).length === 0) {
     console.error(`bundle-scan: FAIL — no files under ${dir}`);
     console.error(
       "bundle-scan: run `pnpm export:web` first; an empty bundle is not a pass.",
@@ -93,7 +115,12 @@ export function main(argv = process.argv.slice(2)) {
   }
 
   const envValues = collectEnvValues(process.env);
-  const { findings, forbidden, scanned } = scanBundle(dir, envValues);
+  const publicValues = collectPublicValues(process.env);
+  const { findings, forbidden, scanned, binaries } = scanBundle(
+    dir,
+    envValues,
+    publicValues,
+  );
 
   for (const finding of findings) {
     console.log(
@@ -106,12 +133,24 @@ export function main(argv = process.argv.slice(2)) {
 
   if (findings.length > 0 || forbidden.length > 0) {
     console.log(
-      `bundle-scan: FAIL — ${findings.length} finding(s) across ${scanned} text file(s), ${forbidden.length} forbidden file(s)`,
+      `bundle-scan: FAIL — ${findings.length} finding(s) across ${scanned} text file(s), ${forbidden.length} forbidden file(s)${binaryNote(binaries)}`,
     );
     return 1;
   }
 
-  console.log(`bundle-scan: OK — 0 findings across ${scanned} file(s)`);
+  if (scanned === 0) {
+    console.error(
+      `bundle-scan: FAIL — no text files under ${dir}${binaryNote(binaries)}`,
+    );
+    console.error(
+      "bundle-scan: a directory of only binaries is not a pass; run `pnpm export:web` first.",
+    );
+    return 2;
+  }
+
+  console.log(
+    `bundle-scan: OK — 0 findings across ${scanned} file(s)${binaryNote(binaries)}`,
+  );
   return 0;
 }
 

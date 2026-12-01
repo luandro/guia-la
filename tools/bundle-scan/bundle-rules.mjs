@@ -40,8 +40,22 @@ export const RULES = Object.freeze([
   },
   {
     id: "openai-key",
-    description: "OpenAI API key (sk-proj- or sk- + 32 alphanumerics)",
-    regex: /\bsk-(?:proj-)?[A-Za-z0-9]{32,}\b/g,
+    description:
+      "OpenAI API key (sk-, sk-proj-, sk-svcacct- or sk-admin- + 32 url-safe chars)",
+    regex:
+      /\bsk-(?!ant-)(?:(?:proj|svcacct|admin)-)?[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])/g,
+    // A long kebab-case word ("sk-risk-assessment-and-…") is a CSS class, not
+    // a key: real key bodies are one unbroken base62 run. Reject only when the
+    // body is three or more all-lowercase words joined by hyphens.
+    accept: (matched) =>
+      !/^(?:[a-z0-9]+-){2,}[a-z0-9]+$/.test(
+        matched.replace(/^sk-(?:(?:proj|svcacct|admin)-)?/, ""),
+      ),
+  },
+  {
+    id: "stripe-key",
+    description: "Stripe secret or restricted key (sk_/rk_ + live/test)",
+    regex: /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{24,}(?![A-Za-z0-9])/g,
   },
   {
     id: "google-api-key",
@@ -81,7 +95,12 @@ export const SECRET_ENV_NAMES = Object.freeze([
 ]);
 
 /** A `*_TOKEN`, `*_SECRET`, password, key or auth token by name. */
-const SECRET_ENV_PATTERN = /(SECRET|TOKEN|PASSWORD|PRIVATE_KEY|API_KEY)/;
+const SECRET_ENV_PATTERN =
+  /(SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|API_KEY|ACCESS_KEY|_KEY$|DSN|CREDENTIAL|CONNECTION_STRING|SERVICE_ROLE)/;
+
+/** A connection target whose name is the only hint that it is a credential. */
+const DATABASE_ENV_PATTERN =
+  /^(DATABASE|DB|REDIS|MONGO[A-Z]*|POSTGRES[A-Z]*|MYSQL)_(URL|URI)$/;
 
 /** EXPO_PUBLIC_* values are inlined into the bundle on purpose (D-14). */
 const PUBLIC_ENV_PREFIX = "EXPO_PUBLIC_";
@@ -92,7 +111,11 @@ const MIN_ENV_VALUE_LENGTH = 8;
 /** Is this env var's value forbidden from the bundle? */
 export function isSecretEnvName(name) {
   if (name.startsWith(PUBLIC_ENV_PREFIX)) return false;
-  return SECRET_ENV_NAMES.includes(name) || SECRET_ENV_PATTERN.test(name);
+  return (
+    SECRET_ENV_NAMES.includes(name) ||
+    SECRET_ENV_PATTERN.test(name) ||
+    DATABASE_ENV_PATTERN.test(name)
+  );
 }
 
 /**
@@ -108,6 +131,38 @@ export function collectEnvValues(env) {
     values.set(name, raw);
   }
   return values;
+}
+
+/**
+ * Values that EXPO_PUBLIC_* vars carry into the bundle by design. A shape
+ * match whose whole text is one of these is expected, not a leak — see
+ * scanText, which still reports a Supabase service_role JWT.
+ */
+export function collectPublicValues(env) {
+  const values = new Set();
+  for (const [name, raw] of Object.entries(env ?? {})) {
+    if (typeof raw !== "string") continue;
+    if (!name.startsWith(PUBLIC_ENV_PREFIX)) continue;
+    if (raw.length < MIN_ENV_VALUE_LENGTH) continue;
+    values.add(raw);
+  }
+  return values;
+}
+
+/**
+ * A JWT whose payload segment decodes to `role: "service_role"` bypasses the
+ * public-value exemption: that role reads every row regardless of RLS, so a
+ * service key in a public bundle is a breach even if it is "publicly" set.
+ */
+function isServiceRoleJwt(matched) {
+  const payload = matched.split(".")[1];
+  if (!payload) return false;
+  try {
+    const decoded = Buffer.from(payload, "base64url").toString("utf8");
+    return JSON.parse(decoded)?.role === "service_role";
+  } catch {
+    return false;
+  }
 }
 
 /** 1-based line/column of `index` in `text`. */
@@ -131,8 +186,14 @@ function positionOf(text, index) {
  * 8+ characters that occurs verbatim is reported as `env:<NAME>`. The map is
  * filtered again here so a caller that passes the raw environment cannot
  * leak EXPO_PUBLIC_* into the report.
+ *
+ * `publicValues` is the Set from collectPublicValues: a shape rule whose whole
+ * match equals a public value is skipped, except a service_role JWT.
  */
-export function scanText(text, { envValues = new Map() } = {}) {
+export function scanText(
+  text,
+  { envValues = new Map(), publicValues = new Set() } = {},
+) {
   const findings = [];
   if (typeof text !== "string") return findings;
 
@@ -140,6 +201,14 @@ export function scanText(text, { envValues = new Map() } = {}) {
     // Fresh regex per scan: the shared rule regexes are stateful with /g.
     const regex = new RegExp(rule.regex.source, rule.regex.flags);
     for (const match of text.matchAll(regex)) {
+      const matched = match[0];
+      if (rule.accept && !rule.accept(matched)) continue;
+      if (
+        publicValues.has(matched) &&
+        !(rule.id === "jwt" && isServiceRoleJwt(matched))
+      ) {
+        continue;
+      }
       const index = match.index ?? 0;
       findings.push({ rule: rule.id, index, ...positionOf(text, index) });
     }
@@ -166,15 +235,25 @@ export function scanText(text, { envValues = new Map() } = {}) {
 
 /**
  * Files that must never ship at all: source maps (they carry original
- * sources and comments) and Expo Atlas bundles (they carry the full module
- * graph). Checked before content scanning — a `.map` is a violation even
- * when it contains no secret.
+ * sources and comments), compressed source maps, `.env` files (an env file is
+ * a credential bundle by definition) and Expo Atlas bundles (they carry the
+ * full module graph). Checked before content scanning — a `.map` is a
+ * violation even when it contains no secret.
  */
 export function forbiddenFiles(relPaths) {
   const forbidden = [];
   for (const path of relPaths) {
+    const base = path.slice(path.lastIndexOf("/") + 1);
     if (/\.map$/i.test(path)) {
       forbidden.push({ path, reason: "source map must not ship" });
+      continue;
+    }
+    if (/\.map\.(?:gz|br)$/i.test(path)) {
+      forbidden.push({ path, reason: "compressed source map must not ship" });
+      continue;
+    }
+    if (base.startsWith(".env")) {
+      forbidden.push({ path, reason: "env file must not ship" });
       continue;
     }
     if (/atlas/i.test(path) && /\.jsonl$/i.test(path)) {
