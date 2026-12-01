@@ -14,3 +14,7 @@ coverage/
 .env*
 !.env.example
 .dev.vars*
+
+# Python bytecode (planning/tools is run by scripts/check.sh)
+__pycache__/
+*.pyc
