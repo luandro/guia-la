@@ -149,7 +149,18 @@ async function run() {
         });
       }
 
-      const allLinks = page.getByRole("link");
+      const list = page.getByTestId("places-list");
+      const listCount = await list.count();
+      if (listCount !== 1) {
+        findings.push({
+          path,
+          rule: "places-list-container",
+          nodes: listCount,
+          help: `expected exactly one places-list container; found ${listCount}`,
+        });
+        continue;
+      }
+      const allLinks = list.getByRole("link");
       const links = [];
       const linkedSlugs = [];
       for (let i = 0; i < (await allLinks.count()); i += 1) {

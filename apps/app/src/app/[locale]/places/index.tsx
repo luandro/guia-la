@@ -105,7 +105,8 @@ function ListContent() {
         // Plain ScrollView + map (no virtualization): a virtualized list
         // renders only its initial window in the static export, dropping
         // detail links from the raw HTML beyond ~10 places (PR #14 review).
-        <ScrollView>
+        // The a11y:app gate depends on this test ID to find the list.
+        <ScrollView testID="places-list">
           <View
             style={{
               gap: tokens.spacing.xs,
