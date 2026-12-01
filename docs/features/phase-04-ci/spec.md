@@ -38,8 +38,12 @@
    never values ([phase-04.md:66,77,147](../../../planning/src/phases/phase-04.md#L66),
    [APPROVAL-LIST.md:29-36](../../security/APPROVAL-LIST.md#L29)).
 7. **Native triggers:** Run native builds for a `native` label or relevant
-   native paths, and nightly, with a budget cap; never on every PR by default
-   ([phase-04.md:78,98-107,125-127](../../../planning/src/phases/phase-04.md#L78)).
+   native paths, plus a weekly or manual cadence, with a budget cap; never on
+   every PR by default. The approved D-08 consequences set the weekly or manual
+   cadence ([decisions.md:83](../../../planning/decisions.md#L83)). The phase
+   page still says nightly ([phase-04.md:78](../../../planning/src/phases/phase-04.md#L78)),
+   so the approved decision applies. Changing the cadence is an owner decision
+   ([phase-04.md:98-107,125-127](../../../planning/src/phases/phase-04.md#L98)).
 8. **Budget:** Record the owner-set ceiling, 80% alerts and failure-alert
    channel. Track the phase's stated 15 builds per platform per month and
    Workers/D1 daily limits; add actuals when available. Verify current plan
