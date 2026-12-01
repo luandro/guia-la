@@ -13,7 +13,12 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { NATIVE_PATH_PATTERNS, decide, isNativePath } from "./decide.mjs";
+import {
+  NATIVE_PATH_PATTERNS,
+  buildMatrix,
+  decide,
+  isNativePath,
+} from "./decide.mjs";
 
 /**
  * Trigger policy for native EAS builds (Phase 04, PR 04-7). D-08 and D-16:
@@ -214,6 +219,28 @@ describe("decide: the native label", () => {
 
     expect(result.build).toBe(true);
   });
+
+  it("builds a reopened labeled PR on a UI-only diff", () => {
+    // No labeled event fires on reopen, so the label is the whole signal:
+    // the path filter must not veto it.
+    const result = pr({
+      action: "reopened",
+      labels: ["native"],
+      changedFiles: uiOnly,
+    });
+
+    expect(result.build).toBe(true);
+  });
+
+  it("builds a reopened labeled PR on an unknown diff", () => {
+    const result = pr({
+      action: "reopened",
+      labels: ["native"],
+      changedFiles: null,
+    });
+
+    expect(result.build).toBe(true);
+  });
 });
 
 describe("decide: the native path filter", () => {
@@ -243,6 +270,26 @@ describe("decide: the native path filter", () => {
     const result = pr({
       action: "reopened",
       changedFiles: ["apps/app/plugins/with-android.ts"],
+    });
+
+    expect(result.build).toBe(true);
+  });
+
+  it("builds on opened when only the metro config changed", () => {
+    // The metro config decides the bundle's module resolution and connects
+    // the Storybook wrapper: a change to it produces a different artifact.
+    const result = pr({
+      action: "opened",
+      changedFiles: ["apps/app/metro.config.js"],
+    });
+
+    expect(result.build).toBe(true);
+  });
+
+  it("builds on opened when only the app tsconfig changed", () => {
+    const result = pr({
+      action: "opened",
+      changedFiles: ["apps/app/tsconfig.json"],
     });
 
     expect(result.build).toBe(true);
@@ -278,7 +325,52 @@ describe("decide: the native path filter", () => {
   });
 });
 
-describe("decide: unavailable push range", () => {
+describe("decide: the native assets follow app.config.ts", () => {
+  const configPath = join(here, "..", "..", "apps", "app", "app.config.ts");
+  const webFavicon = "apps/app/assets/images/favicon.png";
+
+  /**
+   * Every "./assets/..." reference in app.config.ts, as a repo path. The
+   * config is the only authority for which images are baked into the native
+   * artifact, so this list is read from it rather than copied: an added
+   * native image fails the test until NATIVE_PATH_PATTERNS covers it.
+   */
+  function configAssetRefs(): string[] {
+    const source = readFileSync(configPath, "utf8");
+    return [...source.matchAll(/"\.\/assets\/[^"]+"/g)]
+      .map((match) => match[0].slice(1, -1))
+      .map((ref) => `apps/app/${ref.slice(2)}`);
+  }
+
+  it("finds the native assets and the web favicon in the app config", () => {
+    const refs = configAssetRefs();
+
+    // A broken extraction would otherwise pass the coverage test silently.
+    expect(refs).toContain("apps/app/assets/images/icon.png");
+    expect(refs).toContain("apps/app/assets/expo.icon");
+    expect(refs).toContain("apps/app/assets/images/splash-icon.png");
+    expect(refs).toContain(webFavicon);
+  });
+
+  it("covers every referenced asset except the web favicon", () => {
+    const nativeRefs = configAssetRefs().filter((ref) => ref !== webFavicon);
+
+    expect(nativeRefs.length).toBeGreaterThanOrEqual(6);
+    for (const ref of nativeRefs) {
+      // A directory reference (expo.icon) counts as covered when a child is,
+      // so probe one child path as well as the directory itself.
+      const covered = isNativePath(ref) || isNativePath(`${ref}/probe.png`);
+      expect(covered, `${ref} is baked into the native build`).toBe(true);
+    }
+  });
+
+  it("does not treat the web favicon or template images as native", () => {
+    expect(isNativePath(webFavicon)).toBe(false);
+    expect(isNativePath("apps/app/assets/images/react-logo.png")).toBe(false);
+  });
+});
+
+describe("decide: unavailable changed files", () => {
   it("skips synchronize when the history was rewritten", () => {
     // changedFiles() returns null when the pushed-from commit is gone and
     // origin cannot supply it. Building then could submit an unrelated
@@ -286,8 +378,23 @@ describe("decide: unavailable push range", () => {
     const result = pr({ action: "synchronize", changedFiles: null });
 
     expect(result.build).toBe(false);
+    expect(result.reason).toContain("changed files unavailable");
     expect(result.reason).toContain("history rewritten");
     expect(result.reason).toContain("native label");
+  });
+
+  it("skips opened when the diff could not be computed", () => {
+    const result = pr({ action: "opened", changedFiles: null });
+
+    expect(result.build).toBe(false);
+    expect(result.reason).toContain("changed files unavailable");
+  });
+
+  it("skips reopened without the label when the diff could not be computed", () => {
+    const result = pr({ action: "reopened", changedFiles: null });
+
+    expect(result.build).toBe(false);
+    expect(result.reason).toContain("changed files unavailable");
   });
 
   it("does not treat null as an empty change set for other events", () => {
@@ -301,6 +408,43 @@ describe("decide: unavailable push range", () => {
     });
 
     expect(schedule.build).toBe(true);
+  });
+});
+
+describe("decide: closed pull requests", () => {
+  it("skips a closed pull request even on a native path change", () => {
+    // The workflow also listens to labeled, and a label can be applied to a
+    // closed PR: without the state check that would spend a build.
+    const result = pr({
+      action: "synchronize",
+      state: "closed",
+      changedFiles: [nativeFile],
+    });
+
+    expect(result.build).toBe(false);
+    expect(result.reason).toMatch(/closed/i);
+  });
+
+  it("skips a closed pull request that carries the native label", () => {
+    const result = pr({
+      action: "labeled",
+      labelName: "native",
+      labels: ["native"],
+      state: "closed",
+      changedFiles: [nativeFile],
+    });
+
+    expect(result.build).toBe(false);
+  });
+
+  it("builds an open pull request that reports its state", () => {
+    const result = pr({
+      action: "opened",
+      state: "open",
+      changedFiles: [nativeFile],
+    });
+
+    expect(result.build).toBe(true);
   });
 });
 
@@ -510,5 +654,90 @@ describe("decide.mjs CLI", () => {
 
     expect(run.status).toBe(0);
     expect(readFileSync(run.output, "utf8")).toContain("build=true");
+  });
+
+  it("writes the matrix output for the dispatched platform", () => {
+    const run = runCli({
+      EVENT_NAME: "workflow_dispatch",
+      DISPATCH_PLATFORM: "android",
+    });
+
+    expect(run.status).toBe(0);
+    const line = readFileSync(run.output, "utf8")
+      .split("\n")
+      .find((entry) => entry.startsWith("matrix="));
+    expect(line).toBeDefined();
+    expect(JSON.parse(String(line).slice("matrix=".length))).toEqual({
+      include: [{ platform: "android", profile: "development" }],
+    });
+  });
+
+  it("writes both matrix legs for the weekly schedule", () => {
+    const run = runCli({ EVENT_NAME: "schedule" });
+
+    expect(run.status).toBe(0);
+    const line = readFileSync(run.output, "utf8")
+      .split("\n")
+      .find((entry) => entry.startsWith("matrix="));
+    expect(JSON.parse(String(line).slice("matrix=".length))).toEqual({
+      include: [
+        { platform: "android", profile: "development" },
+        { platform: "ios", profile: "development-simulator" },
+      ],
+    });
+  });
+
+  it("writes build=false for a closed pull request", () => {
+    const run = runCli({
+      EVENT_NAME: "pull_request",
+      EVENT_ACTION: "labeled",
+      LABEL_NAME: "native",
+      PR_STATE: "closed",
+      PR_LABELS: JSON.stringify(["native"]),
+      HEAD_REPO: "luandro/guia.la",
+      BASE_REPO: "luandro/guia.la",
+    });
+
+    expect(run.status).toBe(0);
+    expect(readFileSync(run.output, "utf8")).toContain("build=false");
+  });
+});
+
+describe("buildMatrix", () => {
+  const android = { platform: "android", profile: "development" };
+  const ios = { platform: "ios", profile: "development-simulator" };
+
+  it("builds both legs for the weekly schedule", () => {
+    expect(buildMatrix("schedule", "")).toEqual({ include: [android, ios] });
+  });
+
+  it("builds both legs for a pull request event", () => {
+    expect(buildMatrix("pull_request", "")).toEqual({
+      include: [android, ios],
+    });
+  });
+
+  it("builds only the dispatched platform", () => {
+    expect(buildMatrix("workflow_dispatch", "android")).toEqual({
+      include: [android],
+    });
+    expect(buildMatrix("workflow_dispatch", "ios")).toEqual({ include: [ios] });
+  });
+
+  it("builds both legs when the dispatch asks for all", () => {
+    expect(buildMatrix("workflow_dispatch", "all")).toEqual({
+      include: [android, ios],
+    });
+  });
+
+  it("defaults a dispatch without a platform to both legs", () => {
+    // A missing input must never produce an empty matrix: a matrix with no
+    // legs runs no build and reports green.
+    expect(buildMatrix("workflow_dispatch", "")).toEqual({
+      include: [android, ios],
+    });
+    expect(buildMatrix("workflow_dispatch", "plutonium")).toEqual({
+      include: [android, ios],
+    });
   });
 });

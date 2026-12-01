@@ -41,6 +41,7 @@ interface Job {
   steps?: Step[];
   strategy?: { matrix?: unknown };
   concurrency?: unknown;
+  outputs?: Record<string, unknown>;
 }
 
 const jobs = workflow.jobs as Record<string, Job>;
@@ -145,15 +146,25 @@ describe("native-builds.yml build job", () => {
     }
   });
 
-  it("builds an Android device profile and an iOS simulator profile", () => {
-    const matrix = jobs.build?.strategy?.matrix as {
-      include: { platform: string; profile: string }[];
-    };
+  it("takes the build matrix from the decide output", () => {
+    expect(jobs.build?.strategy?.matrix).toBe(
+      "${{ fromJSON(needs.decide.outputs.matrix) }}",
+    );
+  });
 
-    expect(matrix.include).toEqual([
-      { platform: "android", profile: "development" },
-      { platform: "ios", profile: "development-simulator" },
-    ]);
+  it("publishes the matrix from the decide job", () => {
+    expect(jobs.decide?.outputs?.matrix).toBe(
+      "${{ steps.decide.outputs.matrix }}",
+    );
+  });
+
+  it("has no per-leg RUN_LEG gate left", () => {
+    // The matrix now selects the legs, so every step runs on the selected
+    // legs: a leftover per-step gate would skip the build on a chosen leg.
+    expect(raw).not.toContain("RUN_LEG");
+    for (const [path, step] of allSteps()) {
+      expect(step.if ?? "", path).not.toContain("RUN_LEG");
+    }
   });
 });
 
@@ -223,6 +234,16 @@ describe("native-builds.yml hygiene", () => {
       expect(env[name], name).toBeDefined();
     }
     expect(raw).not.toContain("Select the files changed");
+  });
+
+  it("passes the dispatch platform and the PR state to the policy", () => {
+    const decide = (jobs.decide?.steps ?? []).find(
+      (step) => typeof step.run === "string",
+    );
+    const env = decide?.env ?? {};
+
+    expect(env.DISPATCH_PLATFORM).toBe("${{ inputs.platform }}");
+    expect(env.PR_STATE).toBe("${{ github.event.pull_request.state }}");
   });
 
   it("never writes a fixed heredoc delimiter", () => {

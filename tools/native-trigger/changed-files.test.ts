@@ -296,6 +296,94 @@ describe("changedFiles: other actions", () => {
   });
 });
 
+describe("changedFiles: path reporting", () => {
+  it("asks git for rename-split, raw, NUL-separated paths", () => {
+    const calls: string[][] = [];
+    const git = (args: string[]) => {
+      calls.push(args);
+      return { status: 0, stdout: "apps/app/eas.json\0apps/app/src/a.ts\0" };
+    };
+
+    const files = changedFiles({
+      action: "opened",
+      base: "aaaa",
+      head: "bbbb",
+      git,
+    });
+
+    expect(files).toEqual(["apps/app/eas.json", "apps/app/src/a.ts"]);
+    // A rename reports only the new path by default, so renaming a native
+    // file away would hide it; core.quotePath would escape a non-ASCII name
+    // into octal so the path filter could not match it.
+    expect(calls[0]).toEqual([
+      "-c",
+      "core.quotePath=false",
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "aaaa...bbbb",
+    ]);
+  });
+
+  it("reports the old native path when a native file is renamed away", () => {
+    const dir = tempRepo();
+    const base = commit(dir, { "apps/app/eas.json": "{}\n" }, "base");
+    gitIn(dir, ["checkout", "-b", "feature"]);
+    gitIn(dir, ["mv", "apps/app/eas.json", "apps/app/eas.json.bak"]);
+    gitIn(dir, ["commit", "-m", "rename the native config away"]);
+    const head = gitIn(dir, ["rev-parse", "HEAD"]);
+
+    const files = changedFiles({
+      action: "opened",
+      base,
+      head,
+      git: runner(dir),
+    });
+
+    // The path filter must see the file the event removed, not only the
+    // ignored *.bak it became.
+    expect(files).toContain("apps/app/eas.json");
+  });
+
+  it("reports a non-ASCII path raw", () => {
+    const dir = tempRepo();
+    const base = commit(dir, { "README.md": "base\n" }, "base");
+    gitIn(dir, ["checkout", "-b", "feature"]);
+    const head = commit(
+      dir,
+      { "apps/app/plugins/ação.ts": "export {};\n" },
+      "non-ascii",
+    );
+
+    const files = changedFiles({
+      action: "opened",
+      base,
+      head,
+      git: runner(dir),
+    });
+
+    expect(files).toContain("apps/app/plugins/ação.ts");
+  });
+
+  it("returns null when the diff itself fails", () => {
+    const dir = tempRepo();
+    commit(dir, { "README.md": "base\n" }, "base");
+    const head = commit(dir, { "apps/app/eas.json": "{}\n" }, "head");
+
+    const files = changedFiles({
+      action: "opened",
+      base: "ffffffffffffffffffffffffffffffffffffffff",
+      head,
+      git: runner(dir),
+    });
+
+    // A failed diff is not an empty diff: reporting [] would look like a
+    // UI-only change and silently skip a build on unknown files.
+    expect(files).toBeNull();
+  });
+});
+
 describe("defaultGit", () => {
   it("runs git and reports a status and stdout", () => {
     const result = defaultGit(["rev-parse", "--is-inside-work-tree"]);
