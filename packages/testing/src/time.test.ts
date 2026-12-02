@@ -175,6 +175,28 @@ describe("withBelemClock", () => {
     });
     expect(result).toBe("2027-01-01T00:31:30.000Z");
   });
+
+  it("refuses to replace an already-installed fake clock", async () => {
+    // Failure class served: a suite that installed its own Vitest fake clock
+    // (say, to control a debounce) and then calls withBelemClock; installing a
+    // second clock silently discards the caller's pinned time. Both helpers
+    // must fail loudly with the same message instead.
+    vi.useFakeTimers({ now: 1_234 });
+
+    let caught: unknown;
+    try {
+      await withBelemClock("2026-12-31T21:30", () => "ran");
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toMatch(/fake timers are already active/);
+    // The caller's clock survives: the refused call replaced nothing and did
+    // not fall back to real timers.
+    expect(vi.isFakeTimers()).toBe(true);
+    expect(Date.now()).toBe(1_234);
+  });
 });
 
 describe("useBelemClock", () => {
@@ -184,6 +206,18 @@ describe("useBelemClock", () => {
     expect(Date.now()).toBe(belemInstant("2026-12-31T21:30").getTime());
     restore();
     expect(vi.isFakeTimers()).toBe(false);
+  });
+
+  it("refuses to replace an already-installed fake clock", () => {
+    // Same contract as withBelemClock: throwing keeps the caller's clock, while
+    // installing ours would silently move their pinned time.
+    vi.useFakeTimers({ now: 1_234 });
+
+    expect(() => useBelemClock("2026-12-31T21:30")).toThrow(
+      /fake timers are already active/,
+    );
+    expect(vi.isFakeTimers()).toBe(true);
+    expect(Date.now()).toBe(1_234);
   });
 });
 

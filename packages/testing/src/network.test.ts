@@ -362,6 +362,27 @@ describe("networkFail reads the request signal like native fetch", () => {
     expect(reads).toBe(1);
   });
 
+  it("ignores a signal expando on a URL input, like native fetch", async () => {
+    // Native fetch treats only a real `Request` as a request: a URL with a
+    // `signal` expando is still a URL, and fetching it succeeds. Detection
+    // must brand-check Request (realm-independent), not duck-type any object
+    // that happens to carry a `signal` property.
+    const controller = new AbortController();
+    const reason = new Error("URL signal expando must be ignored");
+    controller.abort(reason);
+    const input = new URL(REQUEST_URL);
+    Object.defineProperty(input, "signal", { value: controller.signal });
+
+    const rejection = await networkFail("down")(input).then(
+      () => ({ kind: "resolved" as const }),
+      (error: unknown) => ({ kind: "rejected" as const, error }),
+    );
+    expect(rejection).toEqual({
+      kind: "rejected",
+      error: expect.any(TypeError),
+    });
+  });
+
   it("honours a pre-aborted Request from another realm", async () => {
     vi.useFakeTimers();
     const window = new Window();
@@ -373,7 +394,8 @@ describe("networkFail reads the request signal like native fetch", () => {
         signal: controller.signal,
       });
       // The premise: a happy-dom Request is not an instanceof the Node realm's
-      // Request, so detection must look for the request-like shape instead.
+      // Request, so detection must use the realm-independent `[object Request]`
+      // brand instead of `instanceof`.
       expect(request instanceof Request).toBe(false);
 
       let outcome: unknown = "pending";
@@ -401,6 +423,21 @@ describe("installNetworkFail", () => {
       TypeError,
     );
     restore();
+    expect(globalThis.fetch).toBe(originalFetch);
+  });
+
+  it("restores idempotently so an early restore cannot undo a later install", () => {
+    // Failure class served: a suite restoring in `afterEach` and again in a
+    // `finally`, which would remove a later test's installation and silently
+    // put the real network back. `restore` may only undo its own install.
+    const first = installNetworkFail("down");
+    first.restore();
+    const second = installNetworkFail("slow", { delayMs: 10 });
+
+    first.restore();
+    expect(globalThis.fetch).toBe(second.fetch);
+
+    second.restore();
     expect(globalThis.fetch).toBe(originalFetch);
   });
 });

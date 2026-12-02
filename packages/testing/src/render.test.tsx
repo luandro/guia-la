@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 
-import { createElement } from "react";
+import { createElement, useEffect } from "react";
 
 import { Text, cotijubaPreset, serraPreset, useTheme } from "@guia-la/ui";
 import type { ThemeContextValue } from "@guia-la/ui";
@@ -85,6 +85,16 @@ describe("renderWithTheme", () => {
     }
   });
 
+  it("defaults to the light mode", () => {
+    const { read, element } = probe();
+    const handle = renderWithTheme(element);
+    try {
+      expect(read().mode).toBe("light");
+    } finally {
+      handle.unmount();
+    }
+  });
+
   it("honours a non-default preset and mode", () => {
     const { read, element } = probe();
     const handle = renderWithTheme(element, {
@@ -129,6 +139,35 @@ describe("renderWithTheme", () => {
     }
     expect(document.body.contains(container)).toBe(true);
     container.remove();
+  });
+
+  it("removes the auto container even when an effect cleanup throws on unmount", () => {
+    // Failure class served: an owned container leaking into document.body when
+    // a cleanup error escapes root.unmount(). The error must still reach the
+    // caller, so the container removal has to run in a finally, not only on the
+    // success path.
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    function CleanupExplodes() {
+      useEffect(
+        () => () => {
+          throw new Error("cleanup exploded");
+        },
+        [],
+      );
+      return null;
+    }
+    const handle = renderWithTheme(createElement(CleanupExplodes));
+    const { container } = handle;
+    try {
+      expect(container.isConnected).toBe(true);
+      expect(() => handle.unmount()).toThrow("cleanup exploded");
+      expect(container.isConnected).toBe(false);
+    } finally {
+      consoleError.mockRestore();
+      container.remove();
+    }
   });
 
   it("removes the auto container and root when the initial render throws", () => {
