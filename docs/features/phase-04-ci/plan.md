@@ -219,3 +219,13 @@ is deferred to Phase 05, not settled here
 - Demonstration: unit tests drive every alert branch with a fake `gh`. A live
   alert needs builds, and none can run before `EXPO_TOKEN` exists. After merge,
   a manual dry run records the count.
+
+## PR 04-9 notes
+
+- `docs/pipeline/simulators.md` compares the options for native E2E:
+  - Expo cloud simulators and Maestro jobs are not on the Free plan.
+  - GitHub Actions emulator and simulator: $0 on a public repository.
+  - Local only.
+- It records S12 and S13 as not measured. S12 waits on `EXPO_TOKEN`; S13 waits
+  on Phase 05's first Maestro flow. It says how Phase 05 measures both and
+  leaves the decision to Phase 05.
