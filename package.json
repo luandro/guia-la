@@ -17,6 +17,7 @@
     "deps:check": "APP_ENV=development APP_VARIANT=flagship pnpm --dir apps/app exec expo install --check",
     "i18n:check": "node tools/i18n-check/i18n-check.mjs",
     "brand-colors:check": "node tools/brand-colors-check/brand-colors-check.mjs",
+    "credentials:check": "node tools/no-credential-check/no-credential-check.mjs",
     "bundle:scan": "node tools/bundle-scan/bundle-scan.mjs",
     "dev": "APP_ENV=development APP_VARIANT=flagship pnpm --dir apps/app exec expo start",
     "export:web": "APP_ENV=development APP_VARIANT=cotijuba-web pnpm --dir apps/app exec expo export -p web",
