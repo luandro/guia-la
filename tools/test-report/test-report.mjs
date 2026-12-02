@@ -18,12 +18,18 @@
 //     which is itself a finding to chase. tools/flaky-quarantine (PR 05-10)
 //     is not on main yet; follow-up: have it emit that JSON array of
 //     { name, label, issue, until }.
-// Exit: 0 rendered (Vitest failures do not change it; the run exits itself),
-// 2 bad input.
+// Exit: 0 rendered; with --run, the Vitest exit status after the report is
+// written (a failing run still fails the step); 2 bad input.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -42,20 +48,35 @@ const esc = (s) =>
 export function rowsFrom(report, quarantine = []) {
   const rows = [];
   for (const file of report.testResults ?? []) {
-    for (const t of file.assertionResults ?? []) {
+    const results = file.assertionResults ?? [];
+    // A file that failed to import or crashed in a hook has no assertions;
+    // it must still count as a failure and say why.
+    if (results.length === 0 && file.status === "failed") {
+      rows.push({
+        file: file.name,
+        name: "(suite failed to run)",
+        status: "failed",
+        label: "failed",
+        detail: file.message ?? "no message",
+      });
+    }
+    for (const t of results) {
       const name = t.fullName ?? t.title;
       let label = t.status;
       let detail = "";
-      if (t.status === "todo" || t.status === "pending") {
-        // Vitest reports it.todo as "todo" and skip as "pending"/"skipped".
-        if (t.status === "todo") label = PENDING_LABEL;
-      }
-      if (t.status === "skipped" || t.status === "pending") {
+      if (t.status === "todo") {
+        label = PENDING_LABEL;
+      } else if (t.status === "failed") {
+        detail = (t.failureMessages ?? []).join("\n") || "no message";
+      } else if (t.status === "skipped") {
+        // Only "skipped" is a skip; it is quarantined only with a record.
         const q = quarantine.find((r) => r.name === name);
-        label = "quarantined";
-        detail = q
-          ? `${q.label ?? "quarantine"} · issue ${q.issue} · expires ${q.until}`
-          : "skipped — no quarantine record";
+        if (q) {
+          label = "quarantined";
+          detail = `${q.label ?? "quarantine"} · ${q.issue ? `issue ${q.issue}` : "issue missing"} · expires ${q.until ?? "unknown"}`;
+        } else {
+          label = "skipped — no quarantine record";
+        }
       }
       rows.push({ file: file.name, name, status: t.status, label, detail });
     }
@@ -68,15 +89,15 @@ export function renderHtml(report, rows, meta = {}) {
   const body = rows
     .map(
       (r) =>
-        `<tr class="${esc(r.status)}"><td>${esc(r.file.replace(root + "/", ""))}</td><td>${esc(r.name)}</td><td>${esc(r.label)}</td><td>${esc(r.detail)}</td></tr>`,
+        `<tr class="${esc(r.status)}"><td>${esc(relative(root, r.file))}</td><td>${esc(r.name)}</td><td>${esc(r.label)}</td><td>${esc(r.detail)}</td></tr>`,
     )
     .join("\n");
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>guia.la test report</title>
-<style>body{font:14px system-ui;margin:2rem}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:.3rem .5rem;text-align:left}tr.failed{background:#fdd}tr.todo,tr.skipped,tr.pending{background:#ffd}</style></head>
+<style>body{font:14px system-ui;margin:2rem}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:.3rem .5rem;text-align:left;white-space:pre-wrap}tr.failed{background:#fdd}tr.todo,tr.skipped,tr.pending{background:#ffd}</style></head>
 <body><h1>guia.la test report</h1>
 <p>Commit ${esc(meta.sha ?? "local")}. <a href="playwright/index.html">Playwright E2E report</a> (open it through a server: <code>pnpm exec playwright show-report test-report/playwright</code>).</p>
-<p>Vitest: ${count("passed")} passed, ${count("failed")} failed, ${count("todo")} pending, ${rows.filter((r) => r.status === "skipped" || r.status === "pending").length} quarantined or skipped.</p>
+<p>Vitest: ${count("passed")} passed, ${count("failed")} failed, ${count("todo")} pending, ${count("skipped")} skipped.</p>
 <table><thead><tr><th>File</th><th>Test</th><th>Status</th><th>Detail</th></tr></thead><tbody>
 ${body}
 </tbody></table></body></html>
@@ -97,6 +118,8 @@ if (direct) {
   mkdirSync(dir, { recursive: true });
   let runStatus = 0;
   if (process.argv.includes("--run")) {
+    // A stale result must never be rendered as this run's report.
+    rmSync(json, { force: true });
     const r = spawnSync(
       "pnpm",
       [
@@ -116,7 +139,17 @@ if (direct) {
     process.exit(2);
   }
   const qFile = arg("--quarantine");
-  const quarantine = qFile ? JSON.parse(readFileSync(qFile, "utf8")) : [];
+  let quarantine = [];
+  if (process.argv.includes("--quarantine")) {
+    try {
+      quarantine = JSON.parse(readFileSync(String(qFile), "utf8"));
+      if (!Array.isArray(quarantine) || String(qFile).startsWith("--"))
+        throw new Error("not a JSON array");
+    } catch (error) {
+      console.error(`test-report: bad --quarantine file: ${error.message}`);
+      process.exit(2);
+    }
+  }
   const report = JSON.parse(readFileSync(json, "utf8"));
   const rows = rowsFrom(report, quarantine);
   writeFileSync(

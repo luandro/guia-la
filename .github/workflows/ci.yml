@@ -158,13 +158,16 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - name: Install dependencies
+        id: install
         run: pnpm install --frozen-lockfile
+      - name: Resolve the Playwright version
+        id: playwright
+        run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          # Bump this key when the playwright pin in root package.json changes (1.65.1).
-          key: playwright-${{ runner.os }}-1.65.1
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Export web (the E2E serves apps/app/dist)
@@ -172,7 +175,7 @@ jobs:
       - name: E2E journeys
         run: pnpm e2e
       - name: Vitest results page
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node tools/test-report/test-report.mjs --run
       - name: Upload the test report
         id: report

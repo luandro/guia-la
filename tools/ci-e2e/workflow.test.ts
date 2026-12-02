@@ -63,7 +63,8 @@ describe("ci.yml e2e job (05-4)", () => {
     expect(
       e2e.permissions === undefined || e2e.permissions.contents === "read",
     ).toBe(true);
-    expect(Object.keys(e2e.permissions ?? {})).not.toContain("write");
+    expect(Object.values(e2e.permissions ?? {})).not.toContain("write");
+    expect(Object.values(e2e.permissions ?? {})).not.toContain("write-all");
   });
 
   it("exports the web app before running pnpm e2e, in that order", () => {
@@ -71,6 +72,18 @@ describe("ci.yml e2e job (05-4)", () => {
     const e2eIdx = indexOf((s) => /pnpm e2e\b/.test(s.run ?? ""));
     expect(exportIdx).toBeGreaterThanOrEqual(0);
     expect(e2eIdx).toBeGreaterThan(exportIdx);
+  });
+
+  it("keys the browser cache on the resolved Playwright version, not a literal", () => {
+    const cache = steps.find((s) => s.uses?.startsWith("actions/cache@"));
+    const key = String(cache?.with?.key);
+    expect(key).toMatch(/steps\.[a-z-]+\.outputs\.version/);
+    expect(key).not.toMatch(/\d+\.\d+\.\d+/);
+  });
+
+  it("runs the Vitest results page only when dependencies installed", () => {
+    const page = steps.find((s) => /test-report\.mjs/.test(s.run ?? ""));
+    expect(page?.if).toMatch(/steps\.install\.outcome == 'success'/);
   });
 
   it("installs Chromium", () => {

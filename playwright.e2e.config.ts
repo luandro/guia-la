@@ -47,7 +47,8 @@ export default defineConfig({
     command:
       "node tools/story-server/story-server.mjs --root apps/app/dist --port 6107 --host 127.0.0.1",
     url: `${ORIGIN}/index.html`,
-    reuseExistingServer: !process.env.CI,
+    // Never reuse: a stale server on this port would test an old export.
+    reuseExistingServer: false,
     timeout: 30_000,
   },
 });

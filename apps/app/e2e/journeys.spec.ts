@@ -44,7 +44,9 @@ test("home to list to detail and back", async ({ page }) => {
     page.getByRole("heading", { level: 1, name: first.content.name }),
   ).toBeVisible();
   await expect(page.getByText(first.content.summary)).toBeVisible();
-  await expect(page.getByText(/^Verified on /)).toBeVisible();
+  await expect(
+    page.getByText(copy.places.verifiedAt.split("{{date}}")[0]),
+  ).toBeVisible();
 
   await page.getByText(copy.common.backToList).click();
   await expect(page).toHaveURL(/\/en\/places$/);
