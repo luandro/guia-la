@@ -23,3 +23,12 @@ export type {
 } from "./domain";
 export { resolveContent } from "./content";
 export type { ResolvedContent } from "./content";
+export {
+  WEEKDAYS,
+  boatScheduleFileSchema,
+  boatScheduleSchema,
+  tidePointSchema,
+  tideSeriesFileSchema,
+  tideSeriesSchema,
+} from "./schedule";
+export type { BoatSchedule, TidePoint, TideSeries, Weekday } from "./schedule";

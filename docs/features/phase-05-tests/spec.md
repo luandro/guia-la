@@ -49,7 +49,8 @@
      passed. This is not a skip: nothing is silenced
      ([phase-05.md:57,68,80,106-115](../../../planning/src/phases/phase-05.md#L57)).
 
-   `packages/fixtures/{cotijuba,serra}/` gains synthetic boat schedules
+   `packages/fixtures/cotijuba/` gains synthetic boat schedules (Serra has no
+   water journey, so it ships none)
    (weekday masks, validity windows) and tide series crossing a year
    boundary, validated by a `@guia-la/core` schema. Zero legacy personal data
    or media; the existing 7 Cotijuba and 5 Serra places stay valid; 21:30

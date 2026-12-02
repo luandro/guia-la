@@ -80,6 +80,20 @@ extend to Phase 05
 ([APPROVAL-LIST.md:18](../../security/APPROVAL-LIST.md#L18),
 [decisions.md:138](../../../planning/decisions.md#L138)).
 
+## Fixture scope (05-3)
+
+`spec.md:52` names `{cotijuba,serra}` as the destinations that gain boat and
+tide fixtures. The implementation ships them for Cotijuba only, because Serra
+has no water journey in its fixture set or in Phase 08's scope: a
+`serra/boats.json` would be invented data with no consumer. `loadBoats` and
+`loadTides` therefore accept `cotijuba` and return a loud `Result` error for
+`serra` instead of an empty list
+([loader.ts:63-68](../../../packages/fixtures/src/loader.ts#L63)); the negative
+case is asserted in `packages/fixtures/src/schedule.test.ts`. If Phase 08 adds
+a Serra water journey, add the fixtures and the loader entry then; the schemas
+and trap shapes do not change. The `docs/quality/traps.md` fixture table names
+Cotijuba only for the same reason.
+
 ## Pending trap mechanism (05-3)
 
 `legacy-62-tide-rollover` and `legacy-64-boat-validity` cannot assert behavior

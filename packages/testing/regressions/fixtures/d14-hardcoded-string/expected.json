@@ -1,0 +1,23 @@
+{
+  "ruleId": "i18n/no-user-facing-literal",
+  "description": "Expected verdicts for the D-14 hardcoded-string trap fixture. PR 05-7's ESLint rule test reads this manifest, lints this directory and compares its diagnostics with these entries.",
+  "cases": [
+    {
+      "file": "violating.tsx",
+      "expected": "error",
+      "violations": [
+        { "kind": "jsx-text", "literal": "Entrar" },
+        {
+          "kind": "jsx-attribute",
+          "attribute": "aria-label",
+          "literal": "Entrar"
+        }
+      ]
+    },
+    {
+      "file": "clean.tsx",
+      "expected": "none",
+      "reason": "The visible label and the accessible name both come from t(\"common.signIn\")."
+    }
+  ]
+}
