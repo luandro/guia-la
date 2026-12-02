@@ -201,3 +201,21 @@ Per-PR native builds, multiple deploy targets for one environment, production
 deploys and paid plans are outside this phase's guardrails. Simulator placement
 is deferred to Phase 05, not settled here
 ([phase-04.md:83-87,125-138](../../../planning/src/phases/phase-04.md#L83)).
+
+## PR 04-8 notes
+
+- `docs/pipeline/budget.md` records the $0 ceiling (D-16), the free
+  allowances verified on 2026-12-01 with sources, and the first actuals.
+- The 80% alert is `.github/workflows/budget-alert.yml`, which runs daily and on
+  manual dispatch (dry run by default). It runs `tools/budget-alert/budget.mjs`,
+  which counts this month's submitted Native builds jobs per platform from the
+  Actions API. At 12 of 15 it opens one `budget` issue per month. It comments
+  again only when the counts change, and it fails closed when the API cannot be
+  read. Builds are dated by the submit step's completion time, every re-run
+  attempt counts (`filter=all`), and a closed monthly issue is not recreated.
+- Diverges from the table: the count is a lower bound from Actions history,
+  not EAS usage, because reading EAS needs `EXPO_TOKEN` (owner action). The
+  preview-host request alert waits for 04-2 to pick a host.
+- Demonstration: unit tests drive every alert branch with a fake `gh`. A live
+  alert needs builds, and none can run before `EXPO_TOKEN` exists. After merge,
+  a manual dry run records the count.
