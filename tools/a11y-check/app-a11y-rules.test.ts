@@ -7,6 +7,7 @@ import {
   placeLinkCountValid,
   nameContainsTitle,
   compareSlugs,
+  isNotFoundDetail,
 } from "./app-a11y-rules.mjs";
 
 describe("app accessibility rules", () => {
@@ -95,5 +96,36 @@ describe("app accessibility rules", () => {
     expect(nameContainsTitle('Visit "Paradise" beach', '"Paradise"')).toBe(
       true,
     );
+  });
+});
+
+describe("not-found detail guard", () => {
+  // The app's +not-found route renders notFound.title as its h1
+  // (apps/app/src/app/+not-found.tsx -> not-found-view.tsx).
+  const notFoundTitles = [
+    "Page not found",
+    "Página não encontrada",
+    "Page introuvable",
+  ];
+
+  it("accepts a detail page whose heading is the place", () => {
+    expect(
+      isNotFoundDetail({
+        h1: "Barraca Três Coqueiros",
+        notFoundTitles,
+      }),
+    ).toBe(false);
+  });
+
+  it("rejects a detail page rendering the not-found screen", () => {
+    expect(isNotFoundDetail({ h1: "Page not found", notFoundTitles })).toBe(
+      true,
+    );
+  });
+
+  it("ignores surrounding whitespace when matching the not-found heading", () => {
+    expect(
+      isNotFoundDetail({ h1: "  Página não encontrada\n", notFoundTitles }),
+    ).toBe(true);
   });
 });
