@@ -1,34 +1,46 @@
 #!/usr/bin/env node
-// Accessibility check for the built app's places-list pages: run axe over
-// every exported locale and fail on any serious or critical violation.
+// Accessibility check for the built app's key exported pages: the root
+// locale picker, every locale's places list and one place detail per locale.
+// Run axe over each and fail on any serious or critical violation.
 //
-// Failure class it catches: WCAG 2.5.3 Label-in-Name (axe's
-// label-content-name-mismatch) — an explicit accessible name that does not
-// contain the control's visible text as a separated string. On web,
-// react-native-web renders the title, category and trust-marker Chips as
-// adjacent elements with no whitespace between them, so a hand-written
-// aria-label can never contain the concatenated visible text; the name must
-// be composed from the children instead. This gate reads the same exported
-// HTML a reviewer sees, headlessly, so the regression is caught by CI rather
-// than by a screen-reader user.
+// Failure classes it catches: (1) an exported page ships an accessibility
+// barrier — a control with no accessible name (`button-name`, `link-name`),
+// a contrast failure below the WCAG AA floor, and the other rules in
+// wcag2a/wcag2aa/wcag21a/wcag21aa; (2) on the places lists, WCAG 2.5.3
+// Label-in-Name (axe's label-content-name-mismatch) — an explicit accessible
+// name that does not contain the control's visible text as a separated
+// string. On web, react-native-web renders the title, category and
+// trust-marker Chips as adjacent elements with no whitespace between them,
+// so a hand-written aria-label can never contain the concatenated visible
+// text; the name must be composed from the children instead. (3) a planned
+// page missing from the export; (4) a planned detail page that renders the
+// app's not-found screen instead of a place, which would scan a 404 and read
+// as a clean detail page. This gate reads the same exported HTML a reviewer
+// sees, headlessly, so the regression is caught by CI rather than by a
+// screen-reader user.
 //
 // How it works:
 //   1. serves apps/app/dist with the shared tools/story-server module;
 //   2. launches the installed Chromium (Playwright), no browser download —
 //      the binary in the Playwright cache via PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
 //      or the first chromium-* build it finds under ~/.cache/ms-playwright;
-//   3. loads every <locale>/places/index.html in the export and runs axe with
-//      wcag2a/wcag2aa/wcag21a/wcag21aa;
-//   4. additionally asserts, per page, that every list link's computed
-//      accessible name (Playwright's accessible-name assertion) contains the visible
-//      title text of the row;
-//   5. prints <path>: <rule> (<n> nodes) — <help> for serious/critical
+//   3. plans the pages (app-a11y-rules.mjs): / (index.html), every
+//      /<locale>/places/ and one /<locale>/places/<slug> per locale, the
+//      first exported slug in sort order; every planned file must exist or
+//      the gate fails before launching a browser;
+//   4. loads each page once and runs axe with wcag2a/wcag2aa/wcag21a/wcag21aa
+//      — one axe run per page, no second pass;
+//   5. on list pages only, additionally asserts that every list link's
+//      computed accessible name (Playwright's accessible-name assertion)
+//      contains the visible title text of the row, and that the links match
+//      the exported detail slugs;
+//   6. prints <path>: <rule> (<n> nodes) — <help> for serious/critical
 //      findings and exits 1 if any exist.
 //
 // Usage: node tools/a11y-check/app-a11y-check.mjs (pnpm a11y:app)
-//   Run pnpm s1 first to produce apps/app/dist.
+//   Run pnpm export:web (or pnpm s1) first to produce apps/app/dist.
 
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,11 +51,12 @@ import { expect } from "@playwright/test";
 
 import {
   EXPECTED_LOCALES,
-  missingLocalePages,
+  planAppPages,
   isPlaceHref,
   placeLinkCountValid,
   compareSlugs,
   titleNamePattern,
+  isNotFoundDetail,
 } from "./app-a11y-rules.mjs";
 
 import { startStoryServer } from "../story-server/story-server.mjs";
@@ -76,9 +89,9 @@ function findChromium() {
 
 // Find exported detail pages independently of the list being checked.
 function detailSlugs(locale) {
-  return readdirSync(join(appDist, locale, "places"), {
-    withFileTypes: true,
-  })
+  const dir = join(appDist, locale, "places");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
     .filter(
       (entry) =>
         entry.isFile() &&
@@ -86,6 +99,18 @@ function detailSlugs(locale) {
         entry.name !== "index.html",
     )
     .map((entry) => entry.name.slice(0, -5));
+}
+
+// The app's not-found heading per locale, read from the same catalogs the
+// export is built from (D-14): a detail page that renders +not-found shows
+// one of these as its h1.
+function notFoundTitles() {
+  const dir = resolve(repoRoot, "apps/app/src/i18n/locales");
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")))
+    .map((catalog) => catalog.notFound?.title)
+    .filter((title) => typeof title === "string" && title.trim() !== "");
 }
 
 async function run() {
@@ -96,24 +121,25 @@ async function run() {
     process.exit(2);
   }
 
-  const missing = missingLocalePages(
-    EXPECTED_LOCALES,
-    EXPECTED_LOCALES.filter((locale) =>
-      existsSync(join(appDist, locale, "places", "index.html")),
-    ),
+  const { pages, withoutDetail } = planAppPages(EXPECTED_LOCALES, detailSlugs);
+  const absent = pages.filter(
+    (target) => !existsSync(join(appDist, target.file)),
   );
-  if (missing.length) {
-    for (const locale of missing) {
+  if (withoutDetail.length || absent.length) {
+    for (const locale of withoutDetail) {
       console.error(
-        `app-a11y: FAIL — missing page ${join(appDist, locale, "places", "index.html")}`,
+        `app-a11y: FAIL — no exported detail page for ${locale} (${locale}/places/*.html)`,
+      );
+    }
+    for (const target of absent) {
+      console.error(
+        `app-a11y: FAIL — missing page ${target.path} (${target.file})`,
       );
     }
     process.exit(1);
   }
-  const pages = EXPECTED_LOCALES.map((locale) => ({
-    locale,
-    path: `/${locale}/places/`,
-  }));
+
+  const notFoundHeadings = notFoundTitles();
 
   const executablePath = findChromium();
   const { port, close } = await startStoryServer({ root: appDist });
@@ -132,9 +158,11 @@ async function run() {
       viewport: { width: 1280, height: 900 },
     });
     const page = await context.newPage();
-    for (const { locale, path } of pages) {
+    for (const target of pages) {
+      const { locale, path, kind } = target;
       await page.goto(`${origin}${path}`, { waitUntil: "networkidle" });
 
+      // One axe run per page, for every kind: root, list and detail.
       const results = await new AxeBuilder({ page })
         .withTags(AXE_TAGS)
         .analyze();
@@ -148,6 +176,26 @@ async function run() {
           help: violation.help,
         });
       }
+
+      // A detail page that rendered the not-found screen is not the place
+      // the plan promised; its axe result must not count as coverage.
+      if (kind === "detail") {
+        const h1 = (
+          (await page.locator("h1").first().textContent()) ?? ""
+        ).trim();
+        if (isNotFoundDetail({ h1, notFoundTitles: notFoundHeadings })) {
+          findings.push({
+            path,
+            rule: "detail-not-found",
+            nodes: 1,
+            help: `detail page rendered the not-found screen (h1 ${JSON.stringify(h1)}); this scan did not cover a place`,
+          });
+        }
+      }
+
+      // The label-in-name and list/export agreement checks are list-page
+      // facts; root and detail pages have no places list to inspect.
+      if (kind !== "list") continue;
 
       const list = page.getByTestId("places-list");
       const listCount = await list.count();

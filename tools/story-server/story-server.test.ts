@@ -1,5 +1,11 @@
 import { createServer, request as httpRequest } from "node:http";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -102,6 +108,30 @@ describe("startStoryServer", () => {
     }
   });
 
+  it("serves an exported .html file for its extensionless route", async () => {
+    mkdirSync(join(root, "en", "places"), { recursive: true });
+    writeFileSync(
+      join(root, "en", "places", "beach.html"),
+      "<!doctype html><title>beach detail</title>",
+    );
+    const server = await startStoryServer({ root });
+    try {
+      // Static hosting serves /en/places/beach from beach.html; the exported
+      // app's router resolves the same extensionless URL, so the gate must
+      // request that form rather than the file name (the .html URL renders
+      // the app's not-found page).
+      const detail = await fetch(`${server.url}/en/places/beach`);
+      expect(detail.status).toBe(200);
+      expect(detail.headers.get("content-type")).toContain("text/html");
+      expect(await detail.text()).toContain("beach detail");
+
+      const missing = await fetch(`${server.url}/en/places/forest`);
+      expect(missing.status).toBe(404);
+    } finally {
+      await server.close();
+    }
+  });
+
   it("returns 404 for a missing file", async () => {
     const server = await startStoryServer({ root });
     try {
@@ -147,5 +177,72 @@ describe("startStoryServer", () => {
     expect(server.url).toBe(`http://127.0.0.1:${port}`);
     expect((await fetch(server.url)).status).toBe(200);
     await server.close();
+  });
+});
+
+/**
+ * Containment after the extensionless fallback: the final file a request
+ * resolves to may be a symlink, and the lexical `escapesRoot` check only
+ * inspects the requested path. These fixtures live outside the served root.
+ */
+describe("startStoryServer symlink containment", () => {
+  let symlinkBase: string;
+  let symlinkRoot: string;
+  let outside: string;
+
+  beforeAll(() => {
+    symlinkBase = mkdtempSync(join(tmpdir(), "story-server-symlink-"));
+    symlinkRoot = join(symlinkBase, "dist");
+    outside = join(symlinkBase, "outside");
+    mkdirSync(symlinkRoot, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, "secret.html"), "OUTSIDE SECRET HTML");
+    writeFileSync(join(outside, "secret.txt"), "OUTSIDE SECRET TEXT");
+    // A file alias and a directory alias, both pointing outside the root.
+    symlinkSync(join(outside, "secret.html"), join(symlinkRoot, "alias.html"));
+    symlinkSync(outside, join(symlinkRoot, "linked-dir"), "dir");
+    // A decoy that must never be served for a missing .js request.
+    writeFileSync(join(symlinkRoot, "page.js.html"), "SCRIPT HTML DECOY");
+  });
+
+  afterAll(() => {
+    rmSync(symlinkBase, { recursive: true, force: true });
+  });
+
+  it("refuses a symlinked file that points outside the root", async () => {
+    const server = await startStoryServer({ root: symlinkRoot });
+    try {
+      for (const path of ["/alias.html", "/alias"]) {
+        const response = await fetch(`${server.url}${path}`);
+        expect([403, 404]).toContain(response.status);
+        expect(await response.text()).not.toContain("OUTSIDE SECRET");
+      }
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("refuses a symlinked directory that points outside the root", async () => {
+    const server = await startStoryServer({ root: symlinkRoot });
+    try {
+      for (const path of ["/linked-dir/secret.txt", "/linked-dir/secret"]) {
+        const response = await fetch(`${server.url}${path}`);
+        expect([403, 404]).toContain(response.status);
+        expect(await response.text()).not.toContain("OUTSIDE SECRET");
+      }
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("does not serve a missing .js from its .html file", async () => {
+    const server = await startStoryServer({ root: symlinkRoot });
+    try {
+      const response = await fetch(`${server.url}/page.js`);
+      expect(response.status).toBe(404);
+      expect(await response.text()).not.toContain("SCRIPT HTML DECOY");
+    } finally {
+      await server.close();
+    }
   });
 });

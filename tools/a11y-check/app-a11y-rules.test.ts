@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { LOCALES } from "../../apps/app/src/i18n/index.js";
 import {
   EXPECTED_LOCALES,
-  missingLocalePages,
+  planAppPages,
   isPlaceHref,
   placeLinkCountValid,
   nameContainsTitle,
   compareSlugs,
+  isNotFoundDetail,
 } from "./app-a11y-rules.mjs";
 
 describe("app accessibility rules", () => {
@@ -34,8 +35,54 @@ describe("app accessibility rules", () => {
   it("pins expected locales to the app", () => {
     expect(EXPECTED_LOCALES).toEqual([...LOCALES]);
   });
-  it("reports a missing locale page", () => {
-    expect(missingLocalePages(["en", "fr"], ["en"])).toEqual(["fr"]);
+  it("plans the root, every locale's list and one detail page per locale", () => {
+    const { pages, withoutDetail } = planAppPages(["en", "fr"], (locale) =>
+      locale === "en" ? ["beach", "forest"] : ["praia"],
+    );
+    expect(withoutDetail).toEqual([]);
+    expect(pages).toEqual([
+      { locale: null, kind: "root", path: "/", file: "index.html" },
+      {
+        locale: "en",
+        kind: "list",
+        path: "/en/places/",
+        file: "en/places/index.html",
+      },
+      {
+        locale: "en",
+        kind: "detail",
+        path: "/en/places/beach",
+        file: "en/places/beach.html",
+      },
+      {
+        locale: "fr",
+        kind: "list",
+        path: "/fr/places/",
+        file: "fr/places/index.html",
+      },
+      {
+        locale: "fr",
+        kind: "detail",
+        path: "/fr/places/praia",
+        file: "fr/places/praia.html",
+      },
+    ]);
+  });
+  it("chooses the first exported slug in sort order, not directory order", () => {
+    const { pages } = planAppPages(["en"], () => ["zebra", "beach"]);
+    expect(pages[2]?.file).toBe("en/places/beach.html");
+  });
+  it("reports a locale whose export has no detail page", () => {
+    const { pages, withoutDetail } = planAppPages(["en", "fr"], (locale) =>
+      locale === "en" ? ["beach"] : [],
+    );
+    expect(withoutDetail).toEqual(["fr"]);
+    expect(pages.map((page) => page.path)).toEqual([
+      "/",
+      "/en/places/",
+      "/en/places/beach",
+      "/fr/places/",
+    ]);
   });
   it("rejects zero place links", () => {
     expect(placeLinkCountValid(0, 2)).toBe(false);
@@ -49,5 +96,36 @@ describe("app accessibility rules", () => {
     expect(nameContainsTitle('Visit "Paradise" beach', '"Paradise"')).toBe(
       true,
     );
+  });
+});
+
+describe("not-found detail guard", () => {
+  // The app's +not-found route renders notFound.title as its h1
+  // (apps/app/src/app/+not-found.tsx -> not-found-view.tsx).
+  const notFoundTitles = [
+    "Page not found",
+    "Página não encontrada",
+    "Page introuvable",
+  ];
+
+  it("accepts a detail page whose heading is the place", () => {
+    expect(
+      isNotFoundDetail({
+        h1: "Barraca Três Coqueiros",
+        notFoundTitles,
+      }),
+    ).toBe(false);
+  });
+
+  it("rejects a detail page rendering the not-found screen", () => {
+    expect(isNotFoundDetail({ h1: "Page not found", notFoundTitles })).toBe(
+      true,
+    );
+  });
+
+  it("ignores surrounding whitespace when matching the not-found heading", () => {
+    expect(
+      isNotFoundDetail({ h1: "  Página não encontrada\n", notFoundTitles }),
+    ).toBe(true);
   });
 });

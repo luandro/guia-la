@@ -61,6 +61,28 @@ Four deliberate divergences from the 05-1 row, all smaller than planned:
   runner-agnostic subpath never loads them. A consumer test imports the package
   by name under throwing `vi.doMock` guards, so a barrel regression fails it.
 
+## Implementation notes (05-5)
+
+The gate extension needed one shared-tool change the row did not name:
+
+- **Extensionless detail URLs.** The exported detail page is
+  `<locale>/places/<slug>.html`, but loading that file directly makes the
+  router render its not-found page (the app route is `/<slug>`). Static
+  hosting serves `/<slug>` from the file, so `tools/story-server` now falls
+  back to `<path>.html` when no file exists and the last path segment has no
+  extension; `story-server.test.ts` covers the hit and a 404. The gate
+  requests the public URL and keeps the exported file for the preflight, so a
+  missing page still fails before the browser starts. The visual gate shares
+  the server; its paths all carry extensions, so its behaviour is unchanged.
+- **Deterministic detail page.** One detail per locale is the first exported
+  slug in sort order, pinned by `app-a11y-rules.test.ts`; the page set is
+  root + 6 lists + 6 details = 13. `missingLocalePages` became
+  `planAppPages`, so planning and preflight share one list.
+- **One axe run per page.** The gate still performs exactly one axe pass per
+  page; the label-in-name and list/export checks reuse the loaded page. The
+  Storybook addon's busy-retry helper is untouched and remains used only by
+  `pnpm a11y`.
+
 ## Order and workflow batching
 
 Recommended order: **05-1 and 05-7 first**, because they unblock the most

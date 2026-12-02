@@ -9,11 +9,9 @@
 //      serves until killed (used by Playwright's `webServer`).
 
 import { createServer } from "node:http";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, extname, join, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-
-import { escapesRoot } from "./static-server-path.mjs";
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -33,6 +31,18 @@ const MIME = {
  * the reachable URL, the actual port, and an async `close()`.
  */
 export function startStoryServer({ root, port = 0, host = "127.0.0.1" } = {}) {
+  // The canonical root: every served file is re-checked against this after
+  // realpath, so a symlink inside the tree cannot expose a file outside it.
+  let realRoot;
+  try {
+    realRoot = realpathSync(root);
+  } catch {
+    realRoot = resolve(root);
+  }
+  const realRootPrefix = realRoot.endsWith(sep)
+    ? realRoot
+    : `${realRoot}${sep}`;
+
   const server = createServer((req, res) => {
     let urlPath;
     try {
@@ -41,26 +51,52 @@ export function startStoryServer({ root, port = 0, host = "127.0.0.1" } = {}) {
       res.writeHead(400).end("bad request");
       return;
     }
-    let filePath = join(root, urlPath === "/" ? "index.html" : urlPath);
-    // Containment against a real path boundary, not a string prefix: a
-    // sibling such as <root>-other/x starts with the same characters as
-    // <root> and used to be served (PR #20 review).
-    if (escapesRoot(root, filePath)) {
+    // Containment is checked on resolved paths against the canonical root,
+    // with a separator-terminated prefix (a sibling such as <root>-other/x
+    // must not match, PR #20 review), before every filesystem call. Each
+    // derived candidate is re-checked the same way, and the final file is
+    // re-checked after realpath so a symlink inside the tree cannot expose a
+    // file outside it (PR #50 review, CodeQL js/path-injection).
+    let candidate = resolve(realRoot, `.${sep}${urlPath}`);
+    if (candidate === realRoot) {
+      candidate = join(realRoot, "index.html");
+    }
+    if (!candidate.startsWith(realRootPrefix)) {
       res.writeHead(403).end("forbidden");
       return;
     }
-    if (existsSync(filePath) && statSync(filePath).isDirectory()) {
-      filePath = join(filePath, "index.html");
+    if (existsSync(candidate) && statSync(candidate).isDirectory()) {
+      candidate = resolve(candidate, "index.html");
+    } else if (!existsSync(candidate) && extname(candidate) === "") {
+      // Static hosting serves an extensionless route from its exported .html
+      // file (e.g. /en/places/beach -> beach.html). The app's router resolves
+      // that URL, not the file name: loading beach.html renders its not-found.
+      candidate = resolve(`${candidate}.html`);
     }
-    if (!existsSync(filePath)) {
+    if (!candidate.startsWith(realRootPrefix)) {
+      res.writeHead(403).end("forbidden");
+      return;
+    }
+    if (!existsSync(candidate)) {
       res.writeHead(404).end("not found");
+      return;
+    }
+    let realFilePath;
+    try {
+      realFilePath = realpathSync(candidate);
+    } catch {
+      res.writeHead(404).end("not found");
+      return;
+    }
+    if (!realFilePath.startsWith(realRootPrefix)) {
+      res.writeHead(403).end("forbidden");
       return;
     }
     res.setHeader(
       "Content-Type",
-      MIME[extname(filePath)] ?? "application/octet-stream",
+      MIME[extname(realFilePath)] ?? "application/octet-stream",
     );
-    res.end(readFileSync(filePath));
+    res.end(readFileSync(realFilePath));
   });
 
   return new Promise((resolvePromise, rejectPromise) => {
