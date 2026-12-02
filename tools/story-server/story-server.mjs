@@ -13,8 +13,6 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { escapesRoot } from "./static-server-path.mjs";
-
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -53,40 +51,44 @@ export function startStoryServer({ root, port = 0, host = "127.0.0.1" } = {}) {
       res.writeHead(400).end("bad request");
       return;
     }
-    let filePath = join(root, urlPath === "/" ? "index.html" : urlPath);
-    // Containment against a real path boundary, not a string prefix: a
-    // sibling such as <root>-other/x starts with the same characters as
-    // <root> and used to be served (PR #20 review).
-    if (escapesRoot(root, filePath)) {
+    // Containment is checked on resolved paths against the canonical root,
+    // with a separator-terminated prefix (a sibling such as <root>-other/x
+    // must not match, PR #20 review), before every filesystem call. Each
+    // derived candidate is re-checked the same way, and the final file is
+    // re-checked after realpath so a symlink inside the tree cannot expose a
+    // file outside it (PR #50 review, CodeQL js/path-injection).
+    let candidate = resolve(realRoot, `.${sep}${urlPath}`);
+    if (candidate === realRoot) {
+      candidate = join(realRoot, "index.html");
+    }
+    if (!candidate.startsWith(realRootPrefix)) {
       res.writeHead(403).end("forbidden");
       return;
     }
-    if (existsSync(filePath) && statSync(filePath).isDirectory()) {
-      filePath = join(filePath, "index.html");
+    if (existsSync(candidate) && statSync(candidate).isDirectory()) {
+      candidate = resolve(candidate, "index.html");
+    } else if (!existsSync(candidate) && extname(candidate) === "") {
+      // Static hosting serves an extensionless route from its exported .html
+      // file (e.g. /en/places/beach -> beach.html). The app's router resolves
+      // that URL, not the file name: loading beach.html renders its not-found.
+      candidate = resolve(`${candidate}.html`);
     }
-    // Static hosting serves an extensionless route from its exported .html
-    // file (e.g. /en/places/beach -> beach.html). The app's router resolves
-    // that URL, not the file name: loading beach.html renders its not-found.
-    if (!existsSync(filePath) && extname(filePath) === "") {
-      filePath = `${filePath}.html`;
+    if (!candidate.startsWith(realRootPrefix)) {
+      res.writeHead(403).end("forbidden");
+      return;
     }
-    if (!existsSync(filePath)) {
+    if (!existsSync(candidate)) {
       res.writeHead(404).end("not found");
       return;
     }
-    // Canonicalize the final path (after the directory-index and .html
-    // fallbacks) and re-check containment against the canonical root. The
-    // lexical check above cannot see a symlink inside the root that points
-    // outside it; realpath in the CodeQL js/path-injection fix (PR #50
-    // review) makes the served path the one that was verified.
     let realFilePath;
     try {
-      realFilePath = realpathSync(filePath);
+      realFilePath = realpathSync(candidate);
     } catch {
       res.writeHead(404).end("not found");
       return;
     }
-    if (realFilePath !== realRoot && !realFilePath.startsWith(realRootPrefix)) {
+    if (!realFilePath.startsWith(realRootPrefix)) {
       res.writeHead(403).end("forbidden");
       return;
     }
