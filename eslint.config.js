@@ -4,6 +4,8 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import expoConfig from "eslint-config-expo/flat.js";
 import tseslint from "typescript-eslint";
 
+import i18n from "./tools/eslint-rules/index.mjs";
+
 export default defineConfig(
   globalIgnores([
     "**/node_modules/",
@@ -38,5 +40,14 @@ export default defineConfig(
       "scripts/**/*.{js,mjs,cjs,ts}",
     ],
     extends: [tseslint.configs.recommended],
+  },
+  // D-14: no hardcoded user-facing strings in app/UI source. Tests and
+  // stories are fixtures (they assert on or demo literal copy), so they are
+  // excluded here; the rule itself has no file allow-list.
+  {
+    files: ["apps/app/src/**/*.tsx", "packages/ui/src/**/*.tsx"],
+    ignores: ["**/*.{test,spec}.tsx", "**/*.stories.tsx"],
+    plugins: { i18n },
+    rules: { "i18n/no-user-facing-literal": "error" },
   },
 );
