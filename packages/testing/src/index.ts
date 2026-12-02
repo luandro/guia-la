@@ -11,9 +11,11 @@
  *
  * Import the focused subpaths for the rest: `@guia-la/testing/clock` needs
  * Vitest (`vi.useFakeTimers`), and `@guia-la/testing/render` needs React DOM
- * plus `@guia-la/ui` (`ThemeProvider`). `@guia-la/testing` declares `vitest`,
- * `react`, `react-dom`, `react-native` and `react-native-web` as optional
- * peers, so a consumer installs only what the subpath it imports requires.
+ * plus `@guia-la/ui` (`ThemeProvider`). The split isolates what a test
+ * *evaluates* at runtime, not what it installs: `@guia-la/ui` is a hard
+ * dependency here, and `vitest`, `react`, `react-dom`, `react-native` and
+ * `react-native-web` are optional peers, so importing a runner-agnostic
+ * subpath never loads either stack.
  */
 
 export {

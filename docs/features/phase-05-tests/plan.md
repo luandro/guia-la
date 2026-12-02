@@ -29,9 +29,9 @@ Four deliberate divergences from the 05-1 row, all smaller than planned:
 
 - **No `@testing-library/react`.** `renderWithTheme` is `react-dom/client` plus
   React's own `act`, which covers render, rerender and unmount without a new
-  library. Only `happy-dom` 21.0.4 was added at the root, and only the render
-  test opts into it with `// @vitest-environment happy-dom`; the other helpers
-  stay in the Node environment.
+  library. Only `happy-dom` 21.0.4 was added at the root. `render.test.tsx` and
+  `consumer.test.ts` opt into it with `// @vitest-environment happy-dom`; the
+  other helpers stay in the Node environment.
 - **One workspace Vitest alias.** The packages project (and the whole config)
   resolves `react-native` to `react-native-web`, because Vitest cannot parse
   react-native's Flow sources. This replaces the per-file
@@ -44,11 +44,12 @@ Four deliberate divergences from the 05-1 row, all smaller than planned:
 - **Subpath entry points, not one barrel.** The root exports only the
   runner-agnostic helpers (`network`, `fixtures`, `belem`); `clock` (Vitest
   fake timers) and `render` (react-dom plus `@guia-la/ui`) are separate
-  subpaths, so importing `networkFail` cannot load either stack. `vitest`,
-  `react`, `react-dom`, `react-native` and `react-native-web` are declared as
-  optional peers: a consumer installs only what its subpath needs. A consumer
-  test imports the package by name under throwing `vi.doMock` guards, so a
-  barrel regression fails it.
+  subpaths, so importing `networkFail` cannot evaluate either stack. This is
+  runtime-evaluation isolation, not installation: `@guia-la/ui` is a hard
+  dependency of the package, and `vitest`, `react`, `react-dom`, `react-native`
+  and `react-native-web` are optional peers — a consumer that only imports a
+  runner-agnostic subpath never loads them. A consumer test imports the package
+  by name under throwing `vi.doMock` guards, so a barrel regression fails it.
 
 ## Order and workflow batching
 
@@ -153,9 +154,14 @@ All clock-sensitive tests use `belemInstant`, which pins
 `Date.now()` without a fake timer
 ([phase-05.md:101](../../../planning/src/phases/phase-05.md#L101)). The
 year-boundary fixture and the 21:30 local case are the two required edges
-([SPEC.md:101](../../../SPEC.md#L101)). `belemInstant` accepts years 1900-2999
-and rejects a wall time an offset transition skipped instead of returning the
-neighbouring hour. The E2E config pins
+([SPEC.md:101](../../../SPEC.md#L101)). `belemInstant` supports only
+1990-2999: Belem's last offset change was the end of DST in 1989, so from 1990
+the zone is a constant -03:00 and every accepted wall time maps to one
+instant; earlier years contain transitions that made some wall times ambiguous
+or nonexistent, which this helper refuses to guess. It also rejects a wall
+time an offset transition skipped instead of returning the neighbouring hour,
+and a round-trip through the zone formatter stays as a safety net if the rules
+change. The E2E config pins
 `timezoneId: "America/Belem"` and a Belém-compatible locale. The visual suite
 is not the model: it pins `UTC`/`en-US`
 ([playwright.visual.config.ts:29-30](../../../playwright.visual.config.ts#L29)),

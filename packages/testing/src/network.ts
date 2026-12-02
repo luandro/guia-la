@@ -7,10 +7,12 @@
  * resolves through fake timers, and `hang` stays pending until the caller's
  * `AbortSignal` fires — the shape the journey deadline must survive.
  *
- * Abort semantics follow native fetch: the signal comes from `init.signal` or,
- * when the call passes a `Request`, from its `signal`; a pre-aborted signal
- * rejects in every mode; and the rejection carries `signal.reason` (an
- * `AbortError` DOMException unless the caller aborted with one).
+ * Abort semantics follow native fetch: the signal comes from `init.signal`
+ * when that property is present and non-null, otherwise from the `signal` of a
+ * request-like input; `init.signal: null` means "no signal" and suppresses the
+ * request's signal; a pre-aborted signal rejects in every mode; and the
+ * rejection carries `signal.reason` verbatim (an `AbortError` DOMException
+ * when the caller aborted without one, `null` when it aborted with `null`).
  */
 
 export type NetworkFailMode = "down" | "slow" | "hang";
@@ -127,15 +129,23 @@ const hangingFetch: FetchLike = (input, init) =>
   });
 
 /**
- * The signal native fetch would honour: `init.signal` wins, otherwise the one
- * carried by a `Request` input.
+ * The signal native fetch would honour. `init.signal` is read exactly once so
+ * an accessor sees one read; an explicit `null` means "no signal" and does not
+ * fall back to a `Request` input's signal, while an absent (or `undefined`)
+ * property does. Request detection is realm-independent: `instanceof Request`
+ * fails for a DOM implementation from another realm.
  */
 function effectiveSignal(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): AbortSignal | undefined {
-  if (init?.signal) return init.signal;
-  return input instanceof Request ? input.signal : undefined;
+  const declared = init?.signal;
+  if (declared === null) return undefined;
+  if (declared !== undefined) return declared;
+  if (typeof input === "object" && input !== null && "signal" in input) {
+    return (input as { signal?: AbortSignal }).signal;
+  }
+  return undefined;
 }
 
 /** A fresh, unconsumed response for one invocation. */
@@ -147,10 +157,12 @@ function buildResponse(
   return new Response(null, { status: 200 });
 }
 
-/** Reject with the caller's abort reason, like native fetch. */
+/**
+ * Reject with the caller's abort reason, like native fetch. `AbortSignal.reason`
+ * already is the exact value given to `abort()`; when the caller passed none,
+ * the platform supplies an `AbortError` DOMException itself, so substituting a
+ * fresh one would break identity (and would turn `abort(null)` into an error).
+ */
 function abortReason(signal: AbortSignal): unknown {
-  return (
-    signal.reason ??
-    new DOMException("The operation was aborted.", "AbortError")
-  );
+  return signal.reason;
 }

@@ -14,11 +14,14 @@
 export const BELEM_TIME_ZONE = "America/Belem";
 
 /**
- * Supported wall-time years. `Date.UTC` remaps years 0-99 to 1900-1999, so a
- * narrower range is the honest fix: every accepted year is built and
- * round-tripped through the zone formatter.
+ * Supported wall-time years: from 1990, Belem has had a constant -03:00 offset
+ * (its last offset change was the end of DST in 1989), so every accepted wall
+ * time is unambiguous. Before that, historical DST and LMT offsets make a wall
+ * time ambiguous or nonexistent, which a test helper should not try to resolve.
+ * 2999 keeps the accepted years at four digits. `Date.UTC`'s 0-99 remapping is
+ * outside this range by construction.
  */
-export const BELEM_MIN_YEAR = 1900;
+export const BELEM_MIN_YEAR = 1990;
 export const BELEM_MAX_YEAR = 2999;
 
 const WALL_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
@@ -49,10 +52,12 @@ const PARTS_FORMATTER = new Intl.DateTimeFormat("en-US", {
  * Date` or a different local time, so a typo in a fixture fails at the test
  * that owns it.
  *
- * Supported years are 1900-2999 (`BELEM_MIN_YEAR`/`BELEM_MAX_YEAR`): earlier
- * years hit `Date.UTC`'s 0-99 remapping, and the helper has no reason to
- * pretend otherwise. A wall time that the zone skipped during an offset
- * transition is rejected rather than mapped to the neighbouring hour.
+ * Supported years are 1990-2999 (`BELEM_MIN_YEAR`/`BELEM_MAX_YEAR`): from 1990
+ * Belem has a constant -03:00 offset, so every wall time maps to exactly one
+ * instant, while earlier years contain DST transitions that made some wall
+ * times ambiguous or nonexistent. A wall time that the zone skipped is
+ * rejected rather than mapped to the neighbouring hour; the round-trip check
+ * stays as a safety net in case the zone rules ever change.
  */
 export function belemInstant(isoLocal: string): Date {
   const match = WALL_TIME.exec(isoLocal);
@@ -72,7 +77,7 @@ export function belemInstant(isoLocal: string): Date {
   };
   if (parts.year < BELEM_MIN_YEAR || parts.year > BELEM_MAX_YEAR) {
     throw new Error(
-      `Invalid Belem wall time "${isoLocal}": year must be within 1900-2999`,
+      `Invalid Belem wall time "${isoLocal}": year must be within 1990-2999`,
     );
   }
   assertRealWallTime(isoLocal, parts);
