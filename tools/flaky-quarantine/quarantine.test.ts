@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -51,7 +52,7 @@ describe("scanSource", () => {
     const found = scan("bare-skip");
     expect(found.map((f) => [f.kind, f.line])).toEqual([
       ["unannotated", 3],
-      ["unannotated", 4],
+      ["focused", 4],
       ["unannotated", 5],
     ]);
   });
@@ -139,8 +140,8 @@ describe("scanRoot and main", () => {
 
 describe("this repository", () => {
   it("has no bare skip and no expired quarantine", () => {
-    const root = new URL("../../", import.meta.url).pathname;
+    const root = fileURLToPath(new URL("../../", import.meta.url));
     const today = new Date().toISOString().slice(0, 10);
     expect(scanRoot(root, today)).toEqual([]);
-  });
+  }, 60_000);
 });

@@ -16,12 +16,13 @@ The required check is the `Fast gate` job in
 | --- | --- |
 | `secrets` | trufflehog secret scan |
 | `docs` | `./scripts/check.sh`, generated HTML committed |
-| `workspace` | format, lint, typecheck, i18n, brand colours, quarantine expiry, tests; S1 export plus bundle scan; Expo pins; dependency audit |
+| `workspace` | hook regression tests; format, lint, typecheck, i18n, brand colours, quarantine expiry, tests; S1 export plus bundle scan; Expo pins; dependency audit |
 | `codeql` | CodeQL for `actions` and `javascript-typescript` (two matrix legs) |
 
-The a11y and visual jobs are not in `needs` and are not required.
-`tools/quality-budgets/stats.test.ts` fails if this list drifts from the
-workflow.
+The a11y and visual jobs are not in `needs` and are not required. The table
+is kept by hand. `tools/quality-budgets/stats.test.ts` only fails if the job
+ids and names in `stats.mjs` drift from the workflow; update this table with
+any change to `needs`.
 
 ## Time budget
 

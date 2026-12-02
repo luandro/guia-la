@@ -5,24 +5,33 @@
 // docs/quality/flaky-protocol.md allows a quarantine for at most 7 days; this
 // scan makes an expired one fail the run instead of living in prose.
 //
-// Convention: every skip, fixme or only in a test file carries a line comment
-// on the same line or the line directly above:
+// Convention: every skip, fixme or runIf in a test file carries a line
+// comment on the same line or the line directly above:
 //
 //   // quarantine: #<issue> since YYYY-MM-DD until YYYY-MM-DD
 //
 // Findings (exit 1): expired, malformed (no since, window over 7 days,
-// impossible or future date), missing-issue, unannotated (bare skip, fixme,
-// only, xit, fit...), orphan (a marker guarding no skip).
-// it.todo is NOT a skip: it runs nothing, hides no failure, and names
-// unstarted work (the Phase 08 pending traps). Skip words inside comments,
-// strings and template literals are ignored.
+// impossible date, since in the future, until before since), missing-issue,
+// unannotated (a skip with no marker), focused (.only, fit, fdescribe: always
+// a finding, a marker never excuses it), orphan (a marker guarding no skip).
+// One marker guards exactly one skip.
+//
+// The file is parsed with the TypeScript compiler, so regex literals, JSX
+// text and nested templates cannot hide a call, and skip words inside
+// comments, strings and templates are ignored. it.todo is NOT a skip: it runs
+// nothing, hides no failure, and names unstarted work (the Phase 08 pending
+// traps).
+//
+// "Today", since and until are UTC calendar dates.
 //
 // Usage: node tools/flaky-quarantine/quarantine.mjs [--root dir] [--today YYYY-MM-DD]
+// Exit: 0 clean, 1 findings, 2 bad input.
 
-import { readdirSync } from "node:fs";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
+
+import ts from "typescript";
 
 export const MAX_DAYS = 7;
 const TEST_FILE = /\.(test|spec)\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
@@ -34,74 +43,206 @@ const SKIP_DIRS = new Set([
   ".expo",
   "coverage",
 ]);
-const SKIP_CALL =
-  /\b(?:it|test|describe|suite)\s*\.\s*(?:skip|skipIf|fixme|only)\b|\b(?:xit|xtest|xdescribe|fit|fdescribe)\s*\(/g;
+const ROOTS = new Set([
+  "it",
+  "test",
+  "describe",
+  "suite",
+  "xit",
+  "xtest",
+  "xdescribe",
+  "fit",
+  "fdescribe",
+]);
+const FOCUS_ROOTS = new Set(["fit", "fdescribe"]);
+const SKIP_ROOTS = new Set(["xit", "xtest", "xdescribe"]);
+const SKIP_MODS = new Set(["skip", "skipIf", "fixme", "runIf"]);
+const CTX_SKIP = new Set(["skip", "fixme"]);
+const HINT =
+  /\b(?:skip|skipIf|fixme|only|runIf|xit|xtest|xdescribe|fit|fdescribe|quarantine)\b/i;
+const TRIGGER = /^quarantine\s*(?::|#|\bsince\b|\buntil\b)/i;
 const MARKER =
-  /^quarantine:\s*#(\d+)\s+since\s+(\d{4}-\d{2}-\d{2})\s+until\s+(\d{4}-\d{2}-\d{2})$/;
-
-/** Blank strings and comments (keeping newlines); collect comment text by line. */
-function mask(text) {
-  let code = "";
-  const comments = [];
-  let line = 1;
-  let i = 0;
-  const push = (ch) => {
-    code += ch === "\n" ? "\n" : " ";
-    if (ch === "\n") line += 1;
-  };
-  while (i < text.length) {
-    const c = text[i];
-    const n = text[i + 1];
-    if (c === "/" && n === "/") {
-      let j = i;
-      while (j < text.length && text[j] !== "\n") j++;
-      comments.push({ line, text: text.slice(i + 2, j).trim() });
-      code += " ".repeat(j - i);
-      i = j;
-    } else if (c === "/" && n === "*") {
-      let j = text.indexOf("*/", i + 2);
-      j = j === -1 ? text.length : j + 2;
-      comments.push({ line, text: text.slice(i + 2, j - 2).trim() });
-      for (let k = i; k < j; k++) push(text[k]);
-      i = j;
-    } else if (c === '"' || c === "'" || c === "`") {
-      let j = i + 1;
-      while (j < text.length && text[j] !== c) {
-        if (text[j] === "\\") j++;
-        else if (c !== "`" && text[j] === "\n") break;
-        j++;
-      }
-      j = Math.min(j + 1, text.length);
-      for (let k = i; k < j; k++) push(text[k]);
-      i = j;
-    } else {
-      code += c;
-      if (c === "\n") line += 1;
-      i++;
-    }
-  }
-  return { code, comments };
-}
+  /^quarantine:\s*#([1-9]\d*)\s+since\s+(\d{4}-\d{2}-\d{2})\s+until\s+(\d{4}-\d{2}-\d{2})$/;
 
 function parseDate(s) {
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
   const d = new Date(`${s}T00:00:00Z`);
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s
     ? null
     : d;
 }
 
+function scriptKind(file) {
+  if (/\.(tsx)$/.test(file)) return ts.ScriptKind.TSX;
+  if (/\.(ts|mts|cts)$/.test(file)) return ts.ScriptKind.TS;
+  return ts.ScriptKind.JS;
+}
+
+/** Root identifier and modifier names of a call target such as it.skip.each(x). */
+function chain(expr) {
+  const names = [];
+  let e = expr;
+  for (;;) {
+    if (
+      ts.isParenthesizedExpression(e) ||
+      ts.isNonNullExpression(e) ||
+      ts.isAsExpression(e)
+    ) {
+      e = e.expression;
+    } else if (ts.isPropertyAccessExpression(e)) {
+      names.push({ name: e.name.text, node: e.name });
+      e = e.expression;
+    } else if (ts.isElementAccessExpression(e)) {
+      if (ts.isStringLiteralLike(e.argumentExpression)) {
+        names.push({
+          name: e.argumentExpression.text,
+          node: e.argumentExpression,
+        });
+      }
+      e = e.expression;
+    } else if (ts.isCallExpression(e)) {
+      e = e.expression;
+    } else if (ts.isIdentifier(e)) {
+      return { root: e, names };
+    } else {
+      return null;
+    }
+  }
+}
+
+/** Skip-like names a test callback receives: ctx objects and destructured skip. */
+function callbackNames(fn) {
+  const objs = new Set();
+  const fns = new Set();
+  for (const p of fn.parameters) {
+    if (ts.isIdentifier(p.name)) {
+      objs.add(p.name.text);
+    } else if (ts.isObjectBindingPattern(p.name)) {
+      for (const el of p.name.elements) {
+        const prop = el.propertyName ?? el.name;
+        if (
+          ts.isIdentifier(el.name) &&
+          ts.isIdentifier(prop) &&
+          CTX_SKIP.has(prop.text)
+        ) {
+          fns.add(el.name.text);
+        }
+      }
+    }
+  }
+  return { objs, fns };
+}
+
+function findCalls(sf) {
+  const calls = [];
+  const seen = new Set();
+  const lineOf = (n) =>
+    sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+  const push = (root, modNode, kind) => {
+    const key = root.getStart(sf);
+    if (seen.has(key)) return;
+    seen.add(key);
+    calls.push({ kind, line: lineOf(root), modLine: lineOf(modNode ?? root) });
+  };
+  const visit = (node, ctx) => {
+    if (ts.isCallExpression(node)) {
+      const ch = chain(node.expression);
+      if (ch && ROOTS.has(ch.root.text)) {
+        const only = ch.names.find((n) => n.name === "only");
+        const skip = ch.names.find((n) => SKIP_MODS.has(n.name));
+        if (FOCUS_ROOTS.has(ch.root.text) || only) {
+          push(ch.root, only?.node, "focused");
+        } else if (SKIP_ROOTS.has(ch.root.text) || skip) {
+          push(ch.root, skip?.node, "skip");
+        }
+        visit(node.expression, ctx);
+        for (const arg of node.arguments) {
+          if (ts.isArrowFunction(arg) || ts.isFunctionExpression(arg)) {
+            const own = callbackNames(arg);
+            visit(arg, {
+              objs: new Set([...ctx.objs, ...own.objs]),
+              fns: new Set([...ctx.fns, ...own.fns]),
+            });
+          } else {
+            visit(arg, ctx);
+          }
+        }
+        return;
+      }
+      const callee = node.expression;
+      if (
+        ts.isPropertyAccessExpression(callee) &&
+        CTX_SKIP.has(callee.name.text) &&
+        ts.isIdentifier(callee.expression) &&
+        ctx.objs.has(callee.expression.text)
+      ) {
+        push(callee.expression, callee.name, "skip");
+      } else if (ts.isIdentifier(callee) && ctx.fns.has(callee.text)) {
+        push(callee, callee, "skip");
+      }
+    }
+    ts.forEachChild(node, (c) => visit(c, ctx));
+  };
+  visit(sf, { objs: new Set(), fns: new Set() });
+  return calls;
+}
+
+/** Every comment in the file, found through the real token stream. */
+function findComments(sf, text) {
+  const out = [];
+  const seen = new Set();
+  const take = (ranges) => {
+    for (const r of ranges ?? []) {
+      if (seen.has(r.pos)) continue;
+      seen.add(r.pos);
+      const raw = text.slice(r.pos, r.end);
+      const body = raw.startsWith("//")
+        ? raw.slice(2)
+        : raw.slice(2, raw.endsWith("*/") ? -2 : undefined);
+      out.push({
+        line: sf.getLineAndCharacterOfPosition(r.pos).line + 1,
+        text: body.trim(),
+      });
+    }
+  };
+  const visit = (node) => {
+    if (node.kind === ts.SyntaxKind.JsxText) return;
+    // Same-line comments after a token are trailing, the rest are leading.
+    take(ts.getLeadingCommentRanges(text, node.pos));
+    take(ts.getTrailingCommentRanges(text, node.end));
+    for (const c of node.getChildren(sf)) visit(c);
+  };
+  visit(sf);
+  return out;
+}
+
 /** Pure scan of one file's text. Returns [{file,line,kind,message}]. */
 export function scanSource(text, file, today) {
+  const now = parseDate(today);
+  if (!now)
+    throw new Error(
+      `invalid today date "${today}": expected a real YYYY-MM-DD`,
+    );
+  // Cheap pre-filter: most test files mention none of these words, and
+  // parsing is the slow part.
+  if (!HINT.test(text)) return [];
   const findings = [];
   const add = (line, kind, message) =>
     findings.push({ file, line, kind, message });
-  const now = parseDate(today);
-  const { code, comments } = mask(text);
+  const sf = ts.createSourceFile(
+    file,
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(file),
+  );
 
   // Valid markers by line; broken ones are reported and never protect a skip.
-  const valid = new Map();
-  for (const c of comments) {
-    if (!/^quarantine\b/i.test(c.text)) continue;
+  const markers = new Map();
+  const hold = (line, m) =>
+    markers.set(line, [...(markers.get(line) ?? []), m]);
+  for (const c of findComments(sf, text)) {
+    if (!TRIGGER.test(c.text)) continue;
     const m = MARKER.exec(c.text);
     if (!m) {
       if (!/#\d+/.test(c.text)) {
@@ -114,7 +255,7 @@ export function scanSource(text, file, today) {
         add(
           c.line,
           "malformed",
-          "quarantine marker must read: quarantine: #<issue> since YYYY-MM-DD until YYYY-MM-DD",
+          "quarantine marker must read: quarantine: #<issue> since YYYY-MM-DD until YYYY-MM-DD (issue number above 0)",
         );
       }
       continue;
@@ -145,28 +286,39 @@ export function scanSource(text, file, today) {
         `quarantine #${issue} expired on ${until}: fix the test or get a recorded owner decision`,
       );
       // The skip stays covered by this marker: report the expiry once.
-      valid.set(c.line, { issue, used: false, expired: true });
+      hold(c.line, { issue, used: false, expired: true });
     } else {
-      valid.set(c.line, { issue, used: false });
+      hold(c.line, { issue, used: false, expired: false });
     }
   }
-  const brokenLines = new Set(findings.map((f) => f.line));
 
-  const lines = code.split("\n");
-  lines.forEach((src, idx) => {
-    const ln = idx + 1;
-    SKIP_CALL.lastIndex = 0;
-    if (!SKIP_CALL.test(src)) return;
-    const marker = valid.get(ln) ?? valid.get(ln - 1);
+  for (const call of findCalls(sf)) {
+    if (call.kind === "focused") {
+      add(
+        call.line,
+        "focused",
+        "only/fit/fdescribe focuses a suite and silently drops the rest: remove it (a quarantine marker does not excuse it)",
+      );
+      continue;
+    }
+    const lines = [...new Set([call.modLine, call.line, call.line - 1])];
+    const marker = lines
+      .flatMap((l) => markers.get(l) ?? [])
+      .find((m) => !m.used);
     if (marker) {
       marker.used = true;
-      return;
+    } else {
+      add(
+        call.line,
+        "unannotated",
+        "skip/fixme/runIf without a valid, unused quarantine marker",
+      );
     }
-    add(ln, "unannotated", "skip/fixme/only without a valid quarantine marker");
-  });
-  for (const [ln, m] of valid) {
-    if (!m.used && !brokenLines.has(ln)) {
-      add(ln, "orphan", `quarantine #${m.issue} marks no skip or fixme`);
+  }
+  for (const [line, list] of markers) {
+    for (const m of list) {
+      if (!m.used && !m.expired)
+        add(line, "orphan", `quarantine #${m.issue} marks no skip or fixme`);
     }
   }
   return findings.sort((a, b) => a.line - b.line);
@@ -193,6 +345,12 @@ export function scanRoot(root, today) {
 }
 
 export function main({ root, today, log = console.log }) {
+  if (!parseDate(today)) {
+    log(
+      `quarantine-check: invalid today date "${today}": expected a real YYYY-MM-DD`,
+    );
+    return 2;
+  }
   const findings = scanRoot(root, today);
   for (const f of findings) log(`${f.file}:${f.line}: ${f.kind}: ${f.message}`);
   if (findings.length > 0) {
@@ -203,14 +361,33 @@ export function main({ root, today, log = console.log }) {
   return 0;
 }
 
+/** Parse argv; throws on a missing value, a bad date or an unknown flag. */
+export function parseArgs(args, defaultToday, defaultRoot = process.cwd()) {
+  const out = { root: defaultRoot, today: defaultToday };
+  for (let i = 0; i < args.length; i += 2) {
+    const flag = args[i];
+    const value = args[i + 1];
+    if (flag !== "--root" && flag !== "--today")
+      throw new Error(`unknown argument "${flag}"`);
+    if (value === undefined || value.startsWith("--"))
+      throw new Error(`${flag} needs a value`);
+    if (flag === "--today" && !parseDate(value)) {
+      throw new Error(`--today must be a real YYYY-MM-DD date, got "${value}"`);
+    }
+    out[flag === "--root" ? "root" : "today"] = value;
+  }
+  return out;
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const args = process.argv.slice(2);
-  const opt = (name, fallback) => {
-    const i = args.indexOf(name);
-    return i === -1 ? fallback : args[i + 1];
-  };
-  process.exitCode = main({
-    root: opt("--root", process.cwd()),
-    today: opt("--today", new Date().toISOString().slice(0, 10)),
-  });
+  try {
+    const { root, today } = parseArgs(
+      process.argv.slice(2),
+      new Date().toISOString().slice(0, 10),
+    );
+    process.exitCode = main({ root, today });
+  } catch (err) {
+    console.error(`quarantine-check: ${err.message}`);
+    process.exitCode = 2;
+  }
 }

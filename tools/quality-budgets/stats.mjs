@@ -25,8 +25,11 @@ const isFast = (name) => FAST_JOBS.some((j) => name.startsWith(j.prefix));
 
 export function percentile(values, p) {
   if (values.length === 0) throw new Error("percentile of an empty sample");
+  if (!(p > 0 && p <= 100))
+    throw new Error(`percentile p must be in (0, 100], got ${p}`);
   const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.max(0, Math.ceil((p / 100) * sorted.length) - 1)];
+  // Multiply before dividing: (p / 100) * n rounds up for some integers.
+  return sorted[Math.max(0, Math.ceil((p * sorted.length) / 100) - 1)];
 }
 
 export function summarize(values) {
@@ -38,28 +41,44 @@ export function summarize(values) {
   };
 }
 
+/** Epoch ms, or null for a missing, unparseable or Go zero-time stamp. */
+const stamp = (v) => {
+  const n = Date.parse(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
 /** Seconds from the first fast job start to the Fast gate end, or null. */
 export function fastGateSeconds(jobs) {
   const gate = jobs.find((j) => j.name === "Fast gate");
-  if (
-    !gate ||
-    !gate.completedAt ||
-    !["success", "failure"].includes(gate.conclusion)
-  ) {
-    return null;
-  }
+  if (!gate || !["success", "failure"].includes(gate.conclusion)) return null;
+  const end = stamp(gate.completedAt);
   const starts = jobs
-    .filter((j) => isFast(j.name) && j.startedAt)
-    .map((j) => Date.parse(j.startedAt));
-  if (starts.length === 0) return null;
-  return Math.round(
-    (Date.parse(gate.completedAt) - Math.min(...starts)) / 1000,
-  );
+    .filter((j) => j.name !== "Fast gate" && isFast(j.name))
+    .map((j) => stamp(j.startedAt))
+    .filter((n) => n !== null);
+  if (end === null || starts.length === 0) return null;
+  const seconds = Math.round((end - Math.min(...starts)) / 1000);
+  return seconds >= 0 ? seconds : null;
+}
+
+/** A positive integer run count; the default is 20. */
+export function parseLimit(value) {
+  if (value === undefined) return 20;
+  const text = String(value);
+  if (!/^[1-9]\d*$/.test(text))
+    throw new Error(`limit must be a positive integer, got "${text}"`);
+  return Number(text);
 }
 
 const defaultGh = (args) => execFileSync("gh", args, { encoding: "utf8" });
 
 export function main({ gh = defaultGh, limit = 20, log = console.log }) {
+  try {
+    limit = parseLimit(limit);
+  } catch (err) {
+    log(`fast-gate: ${err.message}`);
+    return 2;
+  }
   const runs = JSON.parse(
     gh([
       "run",
@@ -108,5 +127,5 @@ export function main({ gh = defaultGh, limit = 20, log = console.log }) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  process.exitCode = main({ limit: Number(process.argv[2] ?? 20) });
+  process.exitCode = main({ limit: process.argv[2] });
 }

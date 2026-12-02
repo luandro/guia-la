@@ -31,7 +31,11 @@ it.skip("flaky journey", () => {});
 ```
 
 `until` may be at most 7 days after `since`; `since` may not be in the
-future. Extending a quarantine is a new owner yes and a new marker, not an
+future. All dates, and "today" for the expiry, are UTC calendar dates (the
+zone of CI): in America/Belem a quarantine ends at 21:00 local time on its
+`until` date. The window is inclusive: the run still passes on the `until`
+date and fails the next UTC day, so `since 2026-12-02 until 2026-12-09` spans
+8 calendar days. One marker guards exactly one skip. Extending a quarantine is a new owner yes and a new marker, not an
 edited date alone.
 
 ## Expiry fails the run
@@ -43,9 +47,10 @@ the Fast gate runs it on every PR and push. It exits 1 on:
 | Finding | Meaning |
 | --- | --- |
 | `expired` | `until` is before today |
-| `malformed` | no `since`, window over 7 days, impossible or future date, wrong shape |
+| `malformed` | no `since`, window over 7 days, impossible date, `since` in the future, `until` before `since`, issue `#0`, or a comment starting `quarantine:` / `quarantine #` that does not fit the shape |
 | `missing-issue` | marker without `#<issue>` |
-| `unannotated` | any `skip`, `skipIf`, `fixme`, `only`, `xit`, `fit` with no valid marker |
+| `unannotated` | any skip with no valid, unused marker: `skip`, `skipIf`, `runIf`, `fixme` (also after `.concurrent`, `.sequential`, `.serial`, `.each`), `xit`, `xdescribe`, `xtest`, and `ctx.skip()` inside a test |
+| `focused` | `.only`, `fit`, `fdescribe`: always a finding, a marker never excuses it |
 | `orphan` | marker that guards no skip |
 
 The check proves the shape and the date. It cannot verify that the issue
@@ -58,9 +63,11 @@ unstarted work: the two pending Phase 08 traps use it
 ([traps.md](traps.md)). It needs no marker. Skip words inside comments,
 strings and template literals are ignored.
 
-`.only` is always a finding: it silently drops the rest of a suite. A local
-focus must not be committed, and a quarantine marker does not excuse it in
-practice, because the owner yes is for a flake, not for hiding other tests.
+`.only` (and `fit`, `fdescribe`) is always a `focused` finding: it silently
+drops the rest of a suite. A local focus must not be committed, and a
+quarantine marker does not excuse it, because the owner yes is for a flake,
+not for hiding other tests. The files are parsed with the TypeScript compiler,
+so regex literals, JSX text and nested templates cannot hide a call.
 
 ## Real-device smoke list for RC
 
