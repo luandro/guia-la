@@ -15,11 +15,25 @@ export const HIDE_SCROLLBARS = `
   }
 `;
 
+const HIDE_SCROLLBARS_ID = "visual-hide-scrollbars";
+
 /**
- * Wait for fonts and images, hide scrollbars, park the mouse. Call after the
- * page has rendered its content and immediately before `toHaveScreenshot`.
+ * Hide scrollbars (one style tag, guarded by id, so it is safe to call again)
+ * and wait for fonts and decoded images. Scrollbars are hidden before any
+ * layout measuring, because a ~15px classic scrollbar changes text wrapping
+ * and so every measured height.
  */
-export async function settleRendering(page) {
+export async function prepareRendering(page) {
+  await page.evaluate(
+    ({ id, css }) => {
+      if (document.getElementById(id)) return;
+      const style = document.createElement("style");
+      style.id = id;
+      style.textContent = css;
+      document.head.appendChild(style);
+    },
+    { id: HIDE_SCROLLBARS_ID, css: HIDE_SCROLLBARS },
+  );
   await page.evaluate(async () => {
     await document.fonts.ready;
     await Promise.all(
@@ -28,7 +42,14 @@ export async function settleRendering(page) {
       ),
     );
   });
-  await page.addStyleTag({ content: HIDE_SCROLLBARS });
+}
+
+/**
+ * Prepare rendering and park the mouse. Call after the page has rendered its
+ * content and immediately before `toHaveScreenshot`.
+ */
+export async function settleRendering(page) {
+  await prepareRendering(page);
   await page.mouse.move(0, 0);
 }
 
@@ -80,6 +101,8 @@ export async function measureVerticalScrollers(page) {
       viewportHeight: window.innerHeight,
       documentHeight: document.documentElement.scrollHeight,
       documentClientHeight: document.documentElement.clientHeight,
+      bodyHeight: document.body.scrollHeight,
+      bodyClientHeight: document.body.clientHeight,
       documentWidth: document.documentElement.scrollWidth,
       documentClientWidth: document.documentElement.clientWidth,
       scrollers,
@@ -106,7 +129,7 @@ function assertNoHorizontalOverflow(state) {
 
 /**
  * Fail unless no vertical scroll container still hides content. Call after
- * `growViewportToContent` and before the screenshot.
+ * `growViewportToContent` and `settleRendering`, right before the screenshot.
  */
 export async function assertNoVerticalScrollOverflow(page) {
   const state = await measureVerticalScrollers(page);
@@ -124,29 +147,39 @@ export async function assertNoVerticalScrollOverflow(page) {
  * Make a `fullPage` screenshot include content that scrolls inside the app
  * shell, without changing any app CSS.
  *
- * Nothing overflows: the DOM is captured untouched at the configured
- * viewport (the root locale picker has no scroller). A vertical scroller
- * overflows: it must already reach the bottom of the viewport, otherwise it
- * is an artificially clipped box (a regression) and this throws instead of
- * healing it. The viewport is then grown by the overflow, the layout
- * re-measured, and the loop repeats a bounded number of times; it throws if a
- * scroller still overflows or the page overflows horizontally.
- * Returns the iteration count and the final viewport.
+ * At the configured viewport, first fail if the document or body has content
+ * below the fold that no user could scroll to (the shell hides body
+ * overflow). Nothing overflows: the DOM is captured untouched (the root
+ * locale picker has no scroller). A vertical scroller overflows: it must
+ * already reach the bottom of the viewport, otherwise it is an artificially
+ * clipped box (a regression) and this throws instead of healing it. The
+ * viewport is then grown by the overflow, rendering is settled again, the
+ * layout re-measured, and the loop repeats a bounded number of times; it
+ * throws if a scroller still overflows, the viewport would exceed
+ * MAX_VIEWPORT_HEIGHT, or the page overflows horizontally.
+ * Returns the final viewport.
  */
 export async function growViewportToContent(page) {
   const viewport = page.viewportSize();
   if (!viewport) {
     throw new Error("visual: page has no fixed viewport to grow");
   }
-  let height = viewport.height;
-  for (let iteration = 0; iteration <= MAX_GROW_ITERATIONS; iteration += 1) {
-    const state = await measureVerticalScrollers(page);
+  await prepareRendering(page);
+  let state = await measureVerticalScrollers(page);
+  if (
+    state.documentHeight > state.documentClientHeight + 1 ||
+    state.bodyHeight > state.bodyClientHeight + 1
+  ) {
+    throw new Error(
+      `visual: content below the fold is hidden from users: document ` +
+        `${state.documentHeight}px in ${state.documentClientHeight}px, body ` +
+        `${state.bodyHeight}px in ${state.bodyClientHeight}px`,
+    );
+  }
+  for (let iteration = 0; ; iteration += 1) {
     assertNoHorizontalOverflow(state);
     if (state.scrollers.length === 0) {
-      return {
-        iterations: iteration,
-        viewport: { width: viewport.width, height },
-      };
+      return { width: viewport.width, height: state.viewportHeight };
     }
     const clipped = state.scrollers.filter(
       (s) => s.bottom < state.viewportHeight - 1,
@@ -159,12 +192,21 @@ export async function growViewportToContent(page) {
       );
     }
     if (iteration === MAX_GROW_ITERATIONS) {
-      break;
+      throw new Error(
+        `visual: scrollers still overflow after ${MAX_GROW_ITERATIONS} ` +
+          `viewport growths: ${describeScrollers(state.scrollers)}`,
+      );
     }
     const extra = Math.max(
       ...state.scrollers.map((s) => s.scrollHeight - s.clientHeight),
     );
-    height = Math.min(state.viewportHeight + extra, MAX_VIEWPORT_HEIGHT);
+    const height = state.viewportHeight + extra;
+    if (height > MAX_VIEWPORT_HEIGHT) {
+      throw new Error(
+        `visual: page needs a ${height}px viewport, over the ` +
+          `${MAX_VIEWPORT_HEIGHT}px limit: ${describeScrollers(state.scrollers)}`,
+      );
+    }
     await page.setViewportSize({ width: viewport.width, height });
     await page.evaluate(
       () =>
@@ -172,10 +214,7 @@ export async function growViewportToContent(page) {
           requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
         }),
     );
+    await prepareRendering(page);
+    state = await measureVerticalScrollers(page);
   }
-  const last = await measureVerticalScrollers(page);
-  throw new Error(
-    `visual: scrollers still overflow after ${MAX_GROW_ITERATIONS} viewport ` +
-      `growths: ${describeScrollers(last.scrollers)}`,
-  );
 }

@@ -48,6 +48,12 @@ Pages are captured `fullPage`, and no app CSS is overridden. Expo's
 `growViewportToContent` (in `capture.mjs`) handles it without touching the
 layout:
 
+- Scrollbars are hidden and fonts and images awaited before any measuring
+  (a classic scrollbar would change wrapping and inflate the growth), and
+  again after every viewport change.
+- At the configured viewport, content in the document or `body` that is
+  taller than its box fails (a user cannot scroll to it: the shell hides
+  `body` overflow, so for example a `Screen` that lost `flex: 1` is caught).
 - It measures the vertical scroll containers: computed `overflow-y`
   `auto`/`scroll`, rendered, with `scrollHeight > clientHeight + 1`. Horizontal
   scrollers are not matched, so a carousel is never expanded.
@@ -62,9 +68,9 @@ layout:
   fails if a scroller still overflows, or if the document overflows
   horizontally (`scrollWidth > clientWidth + 1`).
 
-`pages.spec.ts` then asserts no vertical scroller still clips content, runs
-`settleRendering` (fonts and images of the newly exposed content), takes the
-screenshot, and asserts no `pageerror` was raised. A change below the fold
+If the needed viewport would exceed 20000px the helper fails naming that
+limit. `pages.spec.ts` then runs `settleRendering`, asserts no vertical
+scroller still clips content, takes the screenshot, and asserts no `pageerror` was raised. A change below the fold
 changes the capture's height or pixels and fails.
 
 ## Why the container is mandatory

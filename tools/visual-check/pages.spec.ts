@@ -83,10 +83,11 @@ for (const { id, path, readySelector, heading } of PAGE_TARGETS) {
     // scroller clips content; it throws if a scroller is clipped by the
     // app's own layout. A page with no scroller (root) is left as is.
     await growViewportToContent(page);
-    await assertNoVerticalScrollOverflow(page);
 
-    // After growth: images and fonts of the newly exposed content.
+    // Final settling (fonts, images, scrollbars, mouse), then re-check that
+    // nothing is clipped, right before the capture.
     await settleRendering(page);
+    await assertNoVerticalScrollOverflow(page);
 
     await expect(page).toHaveScreenshot(["pages", `${id}.png`], {
       fullPage: true,
