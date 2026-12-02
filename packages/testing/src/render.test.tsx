@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createElement } from "react";
 
 import { Text, cotijubaPreset, serraPreset, useTheme } from "@guia-la/ui";
 import type { ThemeContextValue } from "@guia-la/ui";
 
-import { renderWithTheme } from "./index";
+import { renderWithTheme } from "./render";
 
 function probe(): {
   read: () => ThemeContextValue;
@@ -98,6 +98,45 @@ describe("renderWithTheme", () => {
       handle.unmount();
     }
     expect(document.body.contains(container)).toBe(true);
+    container.remove();
+  });
+
+  it("removes the auto container and root when the initial render throws", () => {
+    const before = document.body.childElementCount;
+    function Explodes(): never {
+      throw new Error("render exploded");
+    }
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    try {
+      expect(() => renderWithTheme(createElement(Explodes))).toThrow(
+        "render exploded",
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
+    expect(document.body.childElementCount).toBe(before);
+  });
+
+  it("keeps a caller-supplied container but unmounts its root on failure", () => {
+    const container = document.createElement("section");
+    document.body.appendChild(container);
+    function Explodes(): never {
+      throw new Error("render exploded");
+    }
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    try {
+      expect(() =>
+        renderWithTheme(createElement(Explodes), { container }),
+      ).toThrow("render exploded");
+    } finally {
+      consoleError.mockRestore();
+    }
+    expect(document.body.contains(container)).toBe(true);
+    expect(container.childElementCount).toBe(0);
     container.remove();
   });
 });

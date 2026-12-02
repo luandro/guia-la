@@ -11,7 +11,7 @@ task rebuilds an existing gate. Each gate names the failure class it catches
 
 | PR | Depends on | Already covered | Gap this phase adds | Governance, evidence, risk |
 | --- | --- | --- | --- | --- |
-| 05-1 | Phase 04 | `ThemeProvider`/`useTheme` and the story decorator ([ThemeProvider.tsx](../../../packages/ui/src/theme/ThemeProvider.tsx), [story-frame.tsx](../../../packages/ui/src/components/story-frame.tsx)); validated fixture loader ([loader.ts](../../../packages/fixtures/src/loader.ts), [parse.ts](../../../packages/fixtures/src/parse.ts)); generic `vi.useFakeTimers` in one hook test ([use-destination.test.ts:28](../../../apps/app/src/hooks/use-destination.test.ts#L28)); three Vitest projects ([vitest.config.ts:15-38](../../../vitest.config.ts#L15)). | New `packages/testing`: `renderWithTheme`, `loadFixture`, `belemInstant`/`belemDateKey`, `networkFail` (down/slow/hang). Add the package to the workspace and Vitest; include `.tsx` in the packages project, the only project without it ([vitest.config.ts:20](../../../vitest.config.ts#L20)); pin the host `TZ` in a setup file (UTC; see Implementation notes). `@testing-library/react` and a DOM implementation (`happy-dom` or `jsdom`) become direct devDependencies — they are only transitive today — so the lockfile changes. | No workflow. Evidence: helper unit tests, including 21:30 on 31 December resolving to that local day; `pnpm test`. Risk: a new package and lockfile churn; a helper that hides react-native-web instead of exercising it ([phase-05.md:66](../../../planning/src/phases/phase-05.md#L66)). |
+| 05-1 | Phase 04 | `ThemeProvider`/`useTheme` and the story decorator ([ThemeProvider.tsx](../../../packages/ui/src/theme/ThemeProvider.tsx), [story-frame.tsx](../../../packages/ui/src/components/story-frame.tsx)); validated fixture loader ([loader.ts](../../../packages/fixtures/src/loader.ts), [parse.ts](../../../packages/fixtures/src/parse.ts)); generic `vi.useFakeTimers` in one hook test ([use-destination.test.ts:28](../../../apps/app/src/hooks/use-destination.test.ts#L28)); three Vitest projects ([vitest.config.ts:15-38](../../../vitest.config.ts#L15)). | New `packages/testing`: `renderWithTheme`, `loadFixture`, `belemInstant`/`belemDateKey`, `networkFail` (down/slow/hang). Add the package to the workspace and Vitest; include `.tsx` in the packages project, the only project without it ([vitest.config.ts:20](../../../vitest.config.ts#L20)); pin the host `TZ` in a setup file (UTC; see Implementation notes). The package ships subpath exports (`.`, `/network`, `/fixtures`, `/belem`, `/clock`, `/render`) so a consumer loads only the helpers it imports, with `vitest` and the React stack declared as optional peers. `happy-dom` 21.0.4 becomes a direct root devDependency — transitive today — so the lockfile changes; no `@testing-library/react` is added. | No workflow. Evidence: helper unit tests, including 21:30 on 31 December resolving to that local day; a consumer test that imports the package by name; `pnpm test`. Risk: a new package and lockfile churn; a helper that hides react-native-web instead of exercising it ([phase-05.md:66](../../../planning/src/phases/phase-05.md#L66)). |
 | 05-2 | 05-1 | Journey reducer with an 8 s deadline, empty/error/retry and a non-gating offline flag ([journey.ts:16-92](../../../apps/app/src/state/journey.ts#L16), [journey.test.ts](../../../apps/app/src/state/journey.test.ts)); attempt driver tests for hang/cancel/reject ([use-destination.test.ts:26-120](../../../apps/app/src/hooks/use-destination.test.ts#L26)); static-markup tests asserting one `h1` for empty and error ([journey-ui.test.ts:1-40](../../../apps/app/src/components/journey-ui.test.ts#L1)); `StateMatrix.stories.tsx`. | Full matrix render and interaction assertions on the DOM environment 05-1 installs: loading, empty, error (`timeout` and `load`), offline hint, loaded, and “retry fires and returns to loading”, which the reducer already handles ([journey.ts:81-89](../../../apps/app/src/state/journey.ts#L81)). No `.tsx` discovery work: the app project already includes it ([vitest.config.ts:26](../../../vitest.config.ts#L26)). | No workflow. Evidence: red first (a removed retry control fails), then `pnpm test` green. Risk: assertions on markup instead of behavior; react-native-web event quirks ([phase-05.md:67](../../../planning/src/phases/phase-05.md#L67)). |
 | 05-3 | 05-1 | Synthetic place sets for Cotijuba (7) and Serra (5), validated by zod ([domain.ts:1-110](../../../packages/core/src/domain.ts#L1)); the i18n completeness check names locale and key ([i18n-check.mjs:1-12](../../../tools/i18n-check/i18n-check.mjs#L1)); the journey already prevents an unbounded spinner; `net.ts` keeps `navigator.onLine` as a hint only ([net.ts:1-16](../../../apps/app/src/lib/net.ts#L1)). | Boat and tide schemas plus fixture JSON; `packages/testing/regressions/` with the six named traps; the `d14-hardcoded-string` rule fixture; the pending mechanism for `legacy-62` and `legacy-64`; a trap-index document that pins each activation contract — `nextDeparture` in `packages/core/src/transport.ts` and `resolveTideDay` in `packages/core/src/tides.ts`, exported through `@guia-la/core`, implemented server-side and consumed by the widget through the API. The index is the contract Phase 08 implements; Phase 08's plan must import those exact paths. | No workflow. Evidence: every active trap red then green; each pending guard passes now, then fails against a temporary stub that exports exactly the pinned name (stub removed after the run); fixtures validate. Risk: scope creep into Phase 08 logic; a guard probing a path Phase 08 never creates ([phase-05.md:68,80,106-115](../../../planning/src/phases/phase-05.md#L68)). |
 | 05-4 | 05-1 | `@playwright/test` 1.65.1 is pinned; `pnpm s1` exports the web app and asserts title/OG/hreflang in raw HTML ([s1-assert.sh:1-60](../../../scripts/s1-assert.sh#L1)); the story server and `webServer` pattern exist ([playwright.visual.config.ts:40-46](../../../playwright.visual.config.ts#L40), [tools/story-server](../../../tools/story-server)). There is no `apps/app/e2e/` and no Playwright E2E config. | `apps/app/e2e/` and a Chromium E2E config with a JavaScript-disabled project and `timezoneId: "America/Belem"`; home, list and detail journeys on fixtures; the backend-down journey through `networkFail` with a 5 s budget; the hanging-load assertion bounded by the 8 s deadline. Add the E2E job to `ci.yml` and to the Fast gate's `needs`, and upload the report here for 05-11. | **Workflow PR: recorded owner approval before merge.** D-16's standing approval covers Phase 04 only ([decisions.md:138](../../../planning/decisions.md#L138)). Evidence: a real run, then the 05-9 spinner demo failing this step. Risk: serving the exported site, hydration timing, E2E flake. |
@@ -25,7 +25,7 @@ task rebuilds an existing gate. Each gate names the failure class it catches
 
 ## Implementation notes (05-1)
 
-Two deliberate divergences from the 05-1 row, both smaller than planned:
+Four deliberate divergences from the 05-1 row, all smaller than planned:
 
 - **No `@testing-library/react`.** `renderWithTheme` is `react-dom/client` plus
   React's own `act`, which covers render, rerender and unmount without a new
@@ -36,12 +36,19 @@ Two deliberate divergences from the 05-1 row, both smaller than planned:
   resolves `react-native` to `react-native-web`, because Vitest cannot parse
   react-native's Flow sources. This replaces the per-file
   `vi.mock("react-native")` pattern for new suites (older suites keep theirs
-  and still pass) and lets `@guia-la/testing` be imported from a Node
-  environment, not only from a DOM test.
+  and still pass) and lets the `/render` subpath exercise the real provider.
 - **Host TZ pinned to UTC, not Belem.** `vitest.setup.ts` sets `TZ=UTC`, the
   zone of CI and of the server that runs schedule and tide math (SPEC.md §9).
   A Belem host would hide code that wrongly reads the host's local date, the
   legacy #62 rollover class. Belem time comes only from the explicit helpers.
+- **Subpath entry points, not one barrel.** The root exports only the
+  runner-agnostic helpers (`network`, `fixtures`, `belem`); `clock` (Vitest
+  fake timers) and `render` (react-dom plus `@guia-la/ui`) are separate
+  subpaths, so importing `networkFail` cannot load either stack. `vitest`,
+  `react`, `react-dom`, `react-native` and `react-native-web` are declared as
+  optional peers: a consumer installs only what its subpath needs. A consumer
+  test imports the package by name under throwing `vi.doMock` guards, so a
+  barrel regression fails it.
 
 ## Order and workflow batching
 
@@ -146,7 +153,9 @@ All clock-sensitive tests use `belemInstant`, which pins
 `Date.now()` without a fake timer
 ([phase-05.md:101](../../../planning/src/phases/phase-05.md#L101)). The
 year-boundary fixture and the 21:30 local case are the two required edges
-([SPEC.md:101](../../../SPEC.md#L101)). The E2E config pins
+([SPEC.md:101](../../../SPEC.md#L101)). `belemInstant` accepts years 1900-2999
+and rejects a wall time an offset transition skipped instead of returning the
+neighbouring hour. The E2E config pins
 `timezoneId: "America/Belem"` and a Belém-compatible locale. The visual suite
 is not the model: it pins `UTC`/`en-US`
 ([playwright.visual.config.ts:29-30](../../../playwright.visual.config.ts#L29)),

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { belemDateKey, belemInstant, belemParts } from "./belem";
-import { useBelemClock, withBelemClock } from "./index";
+import { useBelemClock, withBelemClock } from "./time";
 
 const BELEM_TS = fileURLToPath(new URL("./belem.ts", import.meta.url));
 
@@ -33,6 +33,38 @@ describe("belemInstant", () => {
   it("rejects an impossible calendar date", () => {
     expect(() => belemInstant("2026-02-30T12:00")).toThrow(
       /not a real calendar date/,
+    );
+  });
+
+  it("rejects a year before the documented 1900-2999 range", () => {
+    expect(() => belemInstant("0099-01-01T00:00")).toThrow(/1900-2999/);
+    expect(() => belemInstant("1899-12-31T23:59")).toThrow(/1900-2999/);
+  });
+
+  it("rejects a year above the documented 1900-2999 range", () => {
+    expect(() => belemInstant("3000-01-01T00:00")).toThrow(/1900-2999/);
+  });
+
+  it("accepts both edges of the supported range", () => {
+    // 1900 still uses Belem's LMT offset (-3:13:56), which the formatter
+    // reports in seconds; the round-trip keeps the requested wall time.
+    expect(belemInstant("1900-01-01T00:00").toISOString()).toBe(
+      "1900-01-01T03:13:56.000Z",
+    );
+    expect(belemInstant("2999-12-31T23:59").toISOString()).toBe(
+      "3000-01-01T02:59:00.000Z",
+    );
+  });
+
+  it("rejects a wall time that falls inside an offset gap", () => {
+    // Belem skipped 1949-12-01T00:00-00:59 when DST began; the conversion
+    // must not silently return the previous local day.
+    expect(() => belemInstant("1949-12-01T00:30")).toThrow(/does not exist/);
+  });
+
+  it("accepts the first wall time after the gap", () => {
+    expect(belemInstant("1949-12-01T01:30").toISOString()).toBe(
+      "1949-12-01T03:30:00.000Z",
     );
   });
 });
@@ -84,6 +116,16 @@ describe("withBelemClock", () => {
         throw new Error("boom");
       }),
     ).rejects.toThrow("boom");
+    expect(vi.isFakeTimers()).toBe(false);
+  });
+
+  it("restores real timers when the callback rejects asynchronously", async () => {
+    await expect(
+      withBelemClock("2027-01-01T00:30", async () => {
+        await Promise.resolve();
+        throw new Error("async boom");
+      }),
+    ).rejects.toThrow("async boom");
     expect(vi.isFakeTimers()).toBe(false);
   });
 

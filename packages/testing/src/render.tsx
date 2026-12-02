@@ -64,9 +64,26 @@ export function renderWithTheme(
       presets,
       children: node,
     });
-  act(() => {
-    root.render(tree(ui));
-  });
+  try {
+    act(() => {
+      root.render(tree(ui));
+    });
+  } catch (error) {
+    // A failed initial render never returns a handle, so clean up here: unmount
+    // the root (which can rethrow) and drop an auto-created container, leaving
+    // the DOM as the caller found it before rethrowing the render error.
+    try {
+      act(() => {
+        root.unmount();
+      });
+    } catch {
+      // The render error is the one the caller needs to see.
+    }
+    if (!provided) {
+      container.remove();
+    }
+    throw error;
+  }
 
   return {
     container,

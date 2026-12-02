@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { loadFixture } from "./index";
+import { loadFixture } from "./fixtures";
 
 describe("loadFixture", () => {
   it("returns the validated destination record", () => {

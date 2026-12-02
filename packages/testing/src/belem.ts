@@ -13,6 +13,14 @@
 
 export const BELEM_TIME_ZONE = "America/Belem";
 
+/**
+ * Supported wall-time years. `Date.UTC` remaps years 0-99 to 1900-1999, so a
+ * narrower range is the honest fix: every accepted year is built and
+ * round-tripped through the zone formatter.
+ */
+export const BELEM_MIN_YEAR = 1900;
+export const BELEM_MAX_YEAR = 2999;
+
 const WALL_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
 
 type ClockParts = {
@@ -36,9 +44,15 @@ const PARTS_FORMATTER = new Intl.DateTimeFormat("en-US", {
 
 /**
  * Convert a Belem wall time ("YYYY-MM-DDTHH:mm", seconds optional) to the
- * exact `Date` instant, independent of the host zone. Throws on a malformed
- * or impossible value instead of silently returning `Invalid Date`, so a
- * typo in a fixture fails at the test that owns it.
+ * exact `Date` instant, independent of the host zone. Throws on a malformed,
+ * out-of-range or impossible value instead of silently returning `Invalid
+ * Date` or a different local time, so a typo in a fixture fails at the test
+ * that owns it.
+ *
+ * Supported years are 1900-2999 (`BELEM_MIN_YEAR`/`BELEM_MAX_YEAR`): earlier
+ * years hit `Date.UTC`'s 0-99 remapping, and the helper has no reason to
+ * pretend otherwise. A wall time that the zone skipped during an offset
+ * transition is rejected rather than mapped to the neighbouring hour.
  */
 export function belemInstant(isoLocal: string): Date {
   const match = WALL_TIME.exec(isoLocal);
@@ -56,6 +70,11 @@ export function belemInstant(isoLocal: string): Date {
     minute: Number(minute),
     second: Number(second),
   };
+  if (parts.year < BELEM_MIN_YEAR || parts.year > BELEM_MAX_YEAR) {
+    throw new Error(
+      `Invalid Belem wall time "${isoLocal}": year must be within 1900-2999`,
+    );
+  }
   assertRealWallTime(isoLocal, parts);
 
   const asUtc = Date.UTC(
@@ -71,7 +90,9 @@ export function belemInstant(isoLocal: string): Date {
   // even though Belem has none today).
   let instant = asUtc - zoneOffsetMs(new Date(asUtc));
   instant = asUtc - zoneOffsetMs(new Date(instant));
-  return new Date(instant);
+  const converted = new Date(instant);
+  assertExistingWallTime(isoLocal, parts, converted);
+  return converted;
 }
 
 /** "YYYY-MM-DD" for the America/Belem calendar day of `date`. */
@@ -152,6 +173,31 @@ function assertRealWallTime(
   if (!inRange || !realDate) {
     throw new Error(
       `Invalid Belem wall time "${isoLocal}": not a real calendar date`,
+    );
+  }
+}
+
+/**
+ * Reject a wall time the zone skipped (an offset transition moved the clock
+ * forward over it): formatting the converted instant must give back exactly
+ * the requested wall time, seconds included.
+ */
+function assertExistingWallTime(
+  isoLocal: string,
+  requested: ClockParts & { second: number },
+  instant: Date,
+): void {
+  const actual = belemPartsWithSeconds(instant);
+  const sameWallTime =
+    actual.year === requested.year &&
+    actual.month === requested.month &&
+    actual.day === requested.day &&
+    actual.hour === requested.hour &&
+    actual.minute === requested.minute &&
+    actual.second === requested.second;
+  if (!sameWallTime) {
+    throw new Error(
+      `Invalid Belem wall time "${isoLocal}": ${BELEM_TIME_ZONE} does not exist in that local time (offset transition gap)`,
     );
   }
 }
