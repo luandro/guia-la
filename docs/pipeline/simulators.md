@@ -51,6 +51,32 @@ Phase 05 can measure both without spending money:
 
 Agent recommendation, not a decision: choose option B with a build on the runner. It costs nothing and spends no EAS builds. Accept it only if S13 shows an acceptable flake rate.
 
+## Phase 05 outcome: deferred
+
+Phase 05, PR 05-8. Task 8 is deferred, not decided
+([phase-05.md:81](../../planning/src/phases/phase-05.md#L81)); the gate reads
+"native E2E pending — S13/budget/credentials", never a pass
+([budgets.md](../quality/budgets.md#native-e2e)).
+
+- No EAS build has run, so S12 stays unmeasured; `native-builds.yml` fails
+  closed until `EXPO_TOKEN` and `eas init` exist (S12 above, credentials note,
+  [native-builds.yml:19,107-110](../../.github/workflows/native-builds.yml#L107)).
+- S13 stays unmeasured: no Maestro flow exists yet (S13 above).
+- The free plan has no Maestro jobs ([budget.md:25](budget.md#L25)); Option A
+  remains a paid-plan decision.
+
+Either activation route lifts it: (a) the owner creates `EXPO_TOKEN`, an EAS
+build runs and S13 is measured on it; or (b) the owner authorises the $0
+prototype, Option B with a build on the runner, and S13 is measured on the
+Android emulator ([Option B](#options), [build on the runner](#where-option-b-gets-its-app-binary)
+and the measurement above).
+
+Owner approvals: the real-device smoke list for RC
+([phase-05.md:73](../../planning/src/phases/phase-05.md#L73)) and the
+prototype-or-defer route. Re-check at the first EAS build, the Phase 06
+kickoff, or 2027-01-05, whichever comes first; the deferral does not expire
+into a pass.
+
 ## Open questions
 
 - Whether Expo's Free plan will get any simulator minutes when "Coming soon"
