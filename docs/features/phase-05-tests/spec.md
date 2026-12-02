@@ -19,7 +19,7 @@
 2. **State matrix.** Component suites assert each state's output: loading,
    empty, error (`timeout` and `load`), offline hint, loaded, and that retry
    issues a new attempt and returns to loading. No state stays a spinner past
-   the deadline ([journey.ts:16-89](../../../apps/app/src/state/journey.ts#L16),
+   the deadline ([journey.ts:16-92](../../../apps/app/src/state/journey.ts#L16),
    [phase-05.md:67](../../../planning/src/phases/phase-05.md#L67)).
 
 3. **Traps and fixtures.** `packages/testing/regressions/` holds the six
@@ -39,7 +39,8 @@
    - each ships an `it.todo` naming its activation, plus a real guard test
      that dynamically imports the pinned module through a computed specifier
      (so `tsc` does not reject a module that does not exist yet) and asserts
-     the pinned export is absent;
+     the pinned export is absent (only a module-not-found error counts as absent;
+     any other import error is re-thrown);
    - a temporary stub that exports exactly that name must make the guard
      fail during 05-3, then be removed; this proves the probe is wired to
      the real contract, not to a path that will never exist;
@@ -146,8 +147,9 @@ is the gate: four demonstrations archived, the TDD pair shown, both i18n
 classes trapped, the fast gate inside its budget, the backend-down journey
 passing, deterministic timezone traps, clean fixtures, an approved quarantine
 protocol, native E2E wired or deferred, the report linked from every PR,
-pending traps shown as pending, and the budgets approved. Three checklist
-items are explicit deferrals, each blocked on 04-2 (no Cloudflare token): the
+pending traps shown as pending, and the budgets approved. Three preview-dependent
+items (one checklist item and two inspection steps) are explicit deferrals,
+each blocked on 04-2 (no Cloudflare token): the
 report's “alongside the preview URL” clause
 ([phase-05.md:210](../../../planning/src/phases/phase-05.md#L210)), the
 preview URL in the PR comment

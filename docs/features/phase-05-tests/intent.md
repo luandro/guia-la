@@ -19,7 +19,7 @@
   ([APPROVAL-LIST.md:21](../../security/APPROVAL-LIST.md#L21),
   [phase-05.md:20,151-161](../../../planning/src/phases/phase-05.md#L20)).
 - **Starting point:** the bounded journey state machine with retry and an
-  offline hint ([journey.ts:16-89](../../../apps/app/src/state/journey.ts#L16));
+  offline hint ([journey.ts:16-92](../../../apps/app/src/state/journey.ts#L16));
   six catalogs with a check naming locale and key
   ([i18n-check.mjs:1-12](../../../tools/i18n-check/i18n-check.mjs#L1)); the
   bundle secret scan ([ci.yml:61-70](../../../.github/workflows/ci.yml#L61));
@@ -39,7 +39,7 @@
   gitleaks binary is MIT and runs pinned by checksum; `gitleaks-action` needs
   a free `GITLEAKS_LICENSE` for organization-owned repos and is not MIT since
   v2 ([gitleaks](https://github.com/gitleaks/gitleaks),
-  [action README](https://github.com/gitleaks/gitleaks-action#environment-variables)).
+  [action README](https://github.com/gitleaks/gitleaks-action#license-change)).
   Dependency review is free on public repos, which need the dependency graph
   ([GitHub docs](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/about-dependency-review)).
   Tide/boat functions land in Phase 08, so this phase ships fixtures and
