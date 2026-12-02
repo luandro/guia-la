@@ -186,8 +186,9 @@ splits honestly ([backend-down.spec.ts](../../../apps/app/e2e/backend-down.spec.
   (5 s budget). It makes no claim about the 8 s deadline.
 - "hydrated": the JavaScript loads, then the network goes offline; the list
   stays, the offline hint shows, and after `LOAD_DEADLINE_MS` plus margin no
-  spinner or error view appears (a deadline timer that is not cleared would
-  fail it).
+  spinner or error view appears. It does not detect an uncleared deadline
+  timer (the reducer drops a late `deadlineExceeded` once loaded); timer
+  clearing is covered by `apps/app/src/hooks/use-destination.test.ts`.
 
 **Pending trap (not a skip):** a load that really hangs and ends in the
 timeout error view at 8 s, end to end in the browser. It needs a

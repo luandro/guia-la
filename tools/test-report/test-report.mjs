@@ -49,15 +49,19 @@ export function rowsFrom(report, quarantine = []) {
   const rows = [];
   for (const file of report.testResults ?? []) {
     const results = file.assertionResults ?? [];
-    // A file that failed to import or crashed in a hook has no assertions;
-    // it must still count as a failure and say why.
-    if (results.length === 0 && file.status === "failed") {
+    // A file can fail without a failed test: it failed to import, or a
+    // beforeAll/afterAll hook threw, or the worker crashed mid-file. Vitest
+    // then still lists the tests (skipped or passed). The file must count as
+    // a failure and say why; its message may be an empty string.
+    const explained =
+      results.some((t) => t.status === "failed") && !file.message;
+    if (file.status === "failed" && !explained) {
       rows.push({
         file: file.name,
-        name: "(suite failed to run)",
+        name: "(suite failed)",
         status: "failed",
         label: "failed",
-        detail: file.message ?? "no message",
+        detail: file.message || "no message",
       });
     }
     for (const t of results) {
@@ -97,11 +101,16 @@ export function renderHtml(report, rows, meta = {}) {
 <style>body{font:14px system-ui;margin:2rem}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:.3rem .5rem;text-align:left;white-space:pre-wrap}tr.failed{background:#fdd}tr.todo,tr.skipped,tr.pending{background:#ffd}</style></head>
 <body><h1>guia.la test report</h1>
 <p>Commit ${esc(meta.sha ?? "local")}. <a href="playwright/index.html">Playwright E2E report</a> (open it through a server: <code>pnpm exec playwright show-report test-report/playwright</code>).</p>
-<p>Vitest: ${count("passed")} passed, ${count("failed")} failed, ${count("todo")} pending, ${count("skipped")} skipped.</p>
+<p>Vitest: ${count("passed")} passed, ${count("failed")} failed, ${count("todo") + count("pending")} pending, ${count("skipped")} skipped.</p>
 <table><thead><tr><th>File</th><th>Test</th><th>Status</th><th>Detail</th></tr></thead><tbody>
 ${body}
 </tbody></table></body></html>
 `;
+}
+
+/** A stale result must never be rendered as this run's report. */
+export function clearStaleResult(path) {
+  rmSync(path, { force: true });
 }
 
 function arg(flag) {
@@ -118,8 +127,7 @@ if (direct) {
   mkdirSync(dir, { recursive: true });
   let runStatus = 0;
   if (process.argv.includes("--run")) {
-    // A stale result must never be rendered as this run's report.
-    rmSync(json, { force: true });
+    clearStaleResult(json);
     const r = spawnSync(
       "pnpm",
       [

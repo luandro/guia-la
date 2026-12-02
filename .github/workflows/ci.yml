@@ -141,7 +141,8 @@ jobs:
 
   # Web E2E (Phase 05, PR 05-4) and the test report (PR 05-11). Required through
   # the Fast gate. Serves the static export in Chromium: home, list and detail
-  # journeys on fixtures, JavaScript disabled, backend down, hanging load. The
+  # journeys on fixtures, JavaScript disabled, server-rendered pages with the JS
+  # assets failing or hanging, and hydrated offline behaviour. The
   # report steps run even when a test failed, so the failure comes with its
   # trace; `test-report/` holds the Vitest page and the Playwright HTML report.
   e2e:

@@ -18,7 +18,10 @@ import { BACKEND_DOWN_BUDGET_MS, copy, placesFor } from "./support";
  *    the exported HTML is useful on its own. They say nothing about the
  *    hydrated loading deadline.
  * 2. "hydrated": the JavaScript loads and hydrates, then the network goes
- *    away. This runs the real attempt timer in use-destination.ts.
+ *    away. It asserts what the user sees after the deadline has passed. It
+ *    cannot detect an uncleared deadline timer (the reducer ignores a late
+ *    deadlineExceeded once the state is loaded); timer clearing is covered by
+ *    apps/app/src/hooks/use-destination.test.ts.
  *
  * Not testable yet, recorded as a pending trap in
  * docs/features/phase-05-tests/plan.md (05-4 notes): a load that actually
@@ -109,8 +112,9 @@ test("hydrated: no spinner or error view appears after the 8 s load deadline", a
   await expect(page.getByText(copy.common.offlineHint)).toBeVisible({
     timeout: BACKEND_DOWN_BUDGET_MS,
   });
-  // Wait out the app's own deadline plus margin: a timer that is not
-  // cleared once the load resolved would turn the list into the error view.
+  // Wait out the app's own deadline plus margin, then assert the user still
+  // sees the list: no spinner or error view after the deadline. Timer
+  // clearing is covered by apps/app/src/hooks/use-destination.test.ts.
   await page.waitForTimeout(LOAD_DEADLINE_MS + 1_500);
   await expect(page.getByTestId("places-list")).toBeVisible();
   await expect(page.getByRole("progressbar")).toHaveCount(0);

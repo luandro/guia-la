@@ -24,6 +24,15 @@ describe("E2E config and specs", () => {
     expect(spec).toMatch(/test\("hydrated:/);
   });
 
+  it("does not claim the hydrated test detects an uncleared timer", () => {
+    const spec = read("apps/app/e2e/backend-down.spec.ts");
+    const plan = read("docs/features/phase-05-tests/plan.md");
+    for (const text of [spec, plan]) {
+      expect(text).not.toMatch(/timer that is not\s+(?:\/\/\s*)?cleared/);
+      expect(text).toMatch(/use-destination\.test\.ts/);
+    }
+  });
+
   it("titles the asset-blocked tests as server-rendered, not as the deadline", () => {
     const spec = read("apps/app/e2e/backend-down.spec.ts");
     expect(spec).toMatch(/server-rendered list without JS assets/);

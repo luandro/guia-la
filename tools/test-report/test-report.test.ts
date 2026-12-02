@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error plain .mjs module, no declaration file
-import { PENDING_LABEL, renderHtml, rowsFrom } from "./test-report.mjs";
+import {
+  PENDING_LABEL,
+  clearStaleResult,
+  renderHtml,
+  rowsFrom,
+} from "./test-report.mjs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 type Row = {
   name: string;
@@ -107,5 +115,70 @@ describe("test-report", () => {
     expect(html).toContain("&lt;expected&gt;");
     expect(html).not.toContain("<expected>");
     expect(html).toContain('href="playwright/index.html"');
+  });
+
+  it("counts a failed suite whose assertions still have results (beforeAll crash)", () => {
+    const rowsB: Row[] = rowsFrom({
+      testResults: [
+        {
+          name: "/x/hook.test.ts",
+          status: "failed",
+          message: "beforeAll exploded",
+          assertionResults: [{ fullName: "never ran", status: "skipped" }],
+        },
+      ],
+    });
+    const suite = rowsB.find((r) => r.status === "failed");
+    expect(suite?.detail).toContain("beforeAll exploded");
+  });
+
+  it("counts a failed suite whose tests all passed (afterAll crash, empty message)", () => {
+    const failing = {
+      testResults: [
+        {
+          name: "/x/after.test.ts",
+          status: "failed",
+          message: "",
+          assertionResults: [{ fullName: "fine", status: "passed" }],
+        },
+      ],
+    };
+    const rowsA: Row[] = rowsFrom(failing);
+    const suite = rowsA.find((r) => r.status === "failed");
+    expect(suite).toBeDefined();
+    expect(suite?.detail).toBe("no message");
+    expect(renderHtml(failing, rowsA)).toMatch(/1 failed/);
+  });
+
+  it("does not add a suite row when a failed test already explains the file", () => {
+    const rowsC: Row[] = rowsFrom({
+      testResults: [
+        {
+          name: "/x/c.test.ts",
+          status: "failed",
+          message: "",
+          assertionResults: [
+            { fullName: "bad", status: "failed", failureMessages: ["boom"] },
+          ],
+        },
+      ],
+    });
+    expect(rowsC.filter((r) => r.status === "failed")).toHaveLength(1);
+  });
+
+  it("counts pending rows in the summary", () => {
+    const html = renderHtml({ testResults: [] }, [
+      { file: "f", name: "n", status: "pending", label: "pending", detail: "" },
+    ]);
+    expect(html).toMatch(/1 pending/);
+  });
+
+  it("clearStaleResult removes an old vitest.json and tolerates none", () => {
+    const dir = mkdtempSync(join(tmpdir(), "test-report-"));
+    const json = join(dir, "vitest.json");
+    writeFileSync(json, "{}");
+    clearStaleResult(json);
+    expect(existsSync(json)).toBe(false);
+    expect(() => clearStaleResult(json)).not.toThrow();
   });
 });
