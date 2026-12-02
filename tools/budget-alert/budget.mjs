@@ -59,10 +59,12 @@ const LOOKBACK_DAYS = 31;
  * completion time the job's, then the run's creation time stand in.
  * Decide-only runs, unknown job names and a failed, skipped or cancelled
  * submit count zero: the build was not spent. Pass every attempt's jobs
- * (the API's filter=all): each submitted attempt spent a build.
+ * (the API's filter=all): each submitted attempt spent a build. One job id is
+ * one build, so a job the API lists twice is counted once; a job without an
+ * id still counts individually.
  *
  * @param {{ id: number, created_at: string }[]} runs
- * @param {Record<string, { name: string, steps?: { name: string, conclusion: string }[] }[]>} jobsByRunId
+ * @param {Record<string, { id?: number, name: string, completed_at?: string, steps?: { name: string, conclusion: string, completed_at?: string }[] }[]>} jobsByRunId
  * @param {string} monthStartIso  first instant of the month, ISO
  * @returns {{ android: number, ios: number }}
  */
@@ -70,6 +72,7 @@ export function countSubmittedBuilds(runs, jobsByRunId, monthStartIso) {
   const since = Date.parse(monthStartIso);
   const until = Date.parse(nextMonthStart(monthStartIso));
   const counts = { android: 0, ios: 0 };
+  const countedJobIds = new Set();
 
   for (const workflowRun of runs ?? []) {
     for (const job of jobsByRunId?.[workflowRun?.id] ?? []) {
@@ -91,6 +94,15 @@ export function countSubmittedBuilds(runs, jobsByRunId, monthStartIso) {
       );
       // An unparseable date is not "this month": skip rather than count it.
       if (Number.isFinite(at) && at >= since && at < until) {
+        // filter=all can repeat a job in a page or across pages; a job id is
+        // the same job, so it spent one build. Jobs without an id still
+        // count, which keeps fixtures and older responses working.
+        if (job.id !== undefined && job.id !== null) {
+          if (countedJobIds.has(job.id)) {
+            continue;
+          }
+          countedJobIds.add(job.id);
+        }
         counts[leg.platform] += 1;
       }
     }
@@ -144,8 +156,8 @@ export function evaluate(
 }
 
 /**
- * The issue title for a month. Exactly one open issue per month exists, so
- * the title is the identity the alert deduplicates on.
+ * The issue title for a month. Exactly one issue per month exists, open or
+ * closed, so the title is the identity the alert deduplicates on.
  *
  * @param {string} monthStartIso
  * @returns {string} "Budget alert: EAS builds YYYY-MM"
@@ -367,7 +379,7 @@ export function main(env = process.env, run = defaultRun) {
     return { counts, evaluation, title, action: "dry-run" };
   }
 
-  const open = parseIssueList(
+  const issues = parseIssueList(
     callIssue(run, [
       "issue",
       "list",
@@ -381,14 +393,14 @@ export function main(env = process.env, run = defaultRun) {
       "--state",
       "all",
       // No --search: "Budget alert: ..." would read "alert:" as a qualifier.
-      // Open budget issues are few, so list them and match the title here.
+      // Budget issues are few, so list them and match the title here.
       "--limit",
       "100",
       "--json",
       "number,title",
     ]),
   );
-  const existing = open.find((issue) => issue?.title === title);
+  const existing = issues.find((issue) => issue?.title === title);
   if (existing !== undefined) {
     // The workflow runs daily; once over the threshold it would comment every
     // day. Comment only when the counts moved since the last recorded marker.

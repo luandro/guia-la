@@ -41,8 +41,10 @@ interface Step {
 }
 
 interface Job {
+  id?: number;
   name: string;
   steps: Step[];
+  completed_at?: string;
 }
 
 interface WorkflowRun {
@@ -241,6 +243,36 @@ describe("countSubmittedBuilds", () => {
     });
   });
 
+  it("falls back to the job's completion time when the step has none", () => {
+    // The run was created before the month, the submit step carries no
+    // completed_at, but the job completed inside the month: it counts.
+    const runs = [workflowRun(1, "2026-11-30T23:00:00Z")];
+    const job = {
+      ...submitted("android"),
+      completed_at: "2026-12-02T00:00:00Z",
+    };
+
+    expect(countSubmittedBuilds(runs, { "1": [job] }, MONTH)).toEqual({
+      android: 1,
+      ios: 0,
+    });
+  });
+
+  it("uses the job's time before the run's, even when both disagree", () => {
+    // Mirror: the job completed before the month, the run was created inside
+    // it. The job's time wins, so the build is not this month's.
+    const runs = [workflowRun(1, "2026-12-02T00:00:00Z")];
+    const job = {
+      ...submitted("android"),
+      completed_at: "2026-11-30T23:00:00Z",
+    };
+
+    expect(countSubmittedBuilds(runs, { "1": [job] }, MONTH)).toEqual({
+      android: 0,
+      ios: 0,
+    });
+  });
+
   it("ignores a submit after the month, when counting a past month", () => {
     const runs = [workflowRun(1, "2026-12-31T23:59:00Z")];
     const next = submitted("android");
@@ -262,6 +294,44 @@ describe("countSubmittedBuilds", () => {
       android: 2,
       ios: 1,
     });
+  });
+
+  it("counts the same job id once, however many times the API lists it", () => {
+    // filter=all can repeat the same job in a page or across pages; one job
+    // is one build, not two.
+    const runs = [workflowRun(1, "2026-12-02T00:00:00Z")];
+    const twice = { ...submitted("android"), id: 7 };
+
+    expect(countSubmittedBuilds(runs, { "1": [twice, twice] }, MONTH)).toEqual({
+      android: 1,
+      ios: 0,
+    });
+  });
+
+  it("counts jobs with different ids separately", () => {
+    const runs = [workflowRun(1, "2026-12-02T00:00:00Z")];
+    const jobs = [
+      { ...submitted("android"), id: 1 },
+      { ...submitted("android"), id: 2 },
+    ];
+
+    expect(countSubmittedBuilds(runs, { "1": jobs }, MONTH)).toEqual({
+      android: 2,
+      ios: 0,
+    });
+  });
+
+  it("counts jobs without an id individually", () => {
+    // Fixtures and older responses may omit the id; they are still attempts.
+    const runs = [workflowRun(1, "2026-12-02T00:00:00Z")];
+
+    expect(
+      countSubmittedBuilds(
+        runs,
+        { "1": [submitted("android"), submitted("android")] },
+        MONTH,
+      ),
+    ).toEqual({ android: 2, ios: 0 });
   });
 
   it("tolerates a run whose jobs were not fetched", () => {
@@ -482,11 +552,12 @@ describe("main", () => {
 
   it("counts two submitted attempts of one run as two builds", () => {
     const runs = `${JSON.stringify(workflowRun(1, "2026-12-02T00:00:00Z"))}\n`;
+    // Two attempts are two distinct jobs, so they carry distinct ids.
     const attempt = submitted("android");
     const gh = fakeGh({
       runs,
       jobs: {
-        "1": `${JSON.stringify(attempt)}\n${JSON.stringify(attempt)}\n`,
+        "1": `${JSON.stringify({ ...attempt, id: 1 })}\n${JSON.stringify({ ...attempt, id: 2 })}\n`,
       },
     });
 
@@ -520,7 +591,29 @@ describe("main", () => {
     expect(list?.args[stateIndex + 1]).toBe("all");
   });
 
-  it("lists open budget issues without a title search", () => {
+  it("uses the month's issue instead of creating another one", () => {
+    // The fake cannot express state, which is fine: the CLI asks --state all,
+    // so a closed month issue comes back with the exact title too.
+    const data = androidRuns(12);
+    const gh = fakeGh({
+      runs: data.runs,
+      jobs: data.jobs,
+      issues: [{ number: 42, title: "Budget alert: EAS builds 2026-12" }],
+    });
+
+    const result = main(env(), gh.run);
+
+    expect(result.action).toBe("commented");
+    expect(issueCalls(gh.calls).some((call) => call.args[1] === "create")).toBe(
+      false,
+    );
+    const comment = issueCalls(gh.calls).find(
+      (call) => call.args[1] === "comment",
+    );
+    expect(comment?.args).toContain("42");
+  });
+
+  it("lists budget issues without a title search", () => {
     const data = androidRuns(12);
     const gh = fakeGh({ runs: data.runs, jobs: data.jobs, issues: [] });
 
@@ -574,7 +667,7 @@ describe("main", () => {
     expect(result.action).toBe("commented");
   });
 
-  it("comments on the open issue instead of opening a second one", () => {
+  it("comments on the existing issue instead of opening a second one", () => {
     const data = androidRuns(12);
     const gh = fakeGh({
       runs: data.runs,

@@ -6,6 +6,12 @@ set -euo pipefail
 # Never trace: under bash -x a value read below could reach the trace log.
 set +x
 
+# Pin the C locale: in a UTF-8 locale bash's [A-Za-z] ranges also match
+# non-ASCII letters ("é" matched under en_US.UTF-8), so name validation would
+# accept a name the expansion step cannot read. LC_ALL=C also keeps the grep
+# below byte-oriented, so neither check depends on the caller's locale.
+export LC_ALL=C
+
 if [ "$#" -eq 0 ]; then
   echo "usage: scripts/require-env.sh NAME [NAME...]" >&2
   exit 2

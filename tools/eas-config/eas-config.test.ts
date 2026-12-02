@@ -60,9 +60,14 @@ function resolveProfile(name: string, seen: string[] = []): BuildProfile {
   };
 }
 
-const secretLikeKey = /(SECRET|TOKEN|PASSWORD|KEY)/;
+const secretLikeKey = /(SECRET|TOKEN|PASSWORD|KEY)/i;
 const allowedAppEnv = new Set<string>(appEnvSchema.options);
 const allowedAppVariant = new Set<string>(appVariantSchema.options);
+
+/** The env keys a profile must not carry: any secret-looking name, any case. */
+function secretKeyViolations(env: Record<string, string>): string[] {
+  return Object.keys(env).filter((key) => secretLikeKey.test(key));
+}
 
 describe("apps/app/eas.json build profiles", () => {
   it("defines at least the development and preview profiles", () => {
@@ -90,10 +95,20 @@ describe("apps/app/eas.json build profiles", () => {
   it("uses no secret-looking env key in any profile", () => {
     for (const name of Object.keys(profiles)) {
       const env = resolveProfile(name).env ?? {};
-      for (const key of Object.keys(env)) {
-        expect(key, `${name}.env.${key}`).not.toMatch(secretLikeKey);
-      }
+      expect(secretKeyViolations(env), `${name}.env`).toEqual([]);
     }
+  });
+
+  it("catches secret-looking env keys whatever their case", () => {
+    for (const key of [
+      "expo_token",
+      "Api_Key",
+      "client_secret",
+      "dbPassword",
+    ]) {
+      expect(secretKeyViolations({ [key]: "value" }), key).toEqual([key]);
+    }
+    expect(secretKeyViolations({ APP_ENV: "production" })).toEqual([]);
   });
 
   it("marks the simulator profiles as iOS simulator builds", () => {
