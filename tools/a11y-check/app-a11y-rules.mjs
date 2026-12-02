@@ -1,8 +1,39 @@
 // Kept equal to the app's LOCALES by app-a11y-rules.test.ts.
 export const EXPECTED_LOCALES = ["en", "pt-BR", "es", "fr", "nl", "de"];
 
-export function missingLocalePages(expected, present) {
-  return expected.filter((locale) => !present.includes(locale));
+/**
+ * The exported pages the app gate scans: the root locale picker, every
+ * locale's places list, and one detail page per locale (the first exported
+ * slug in sort order, so the choice does not depend on directory order).
+ * `detailSlugsFor(locale)` returns that locale's exported detail slugs.
+ * `path` is the public URL a reviewer sees (static hosting serves an
+ * extensionless route from its `.html` file); `file` is the exported file
+ * the gate preflights.
+ */
+export function planAppPages(locales, detailSlugsFor) {
+  const pages = [{ locale: null, kind: "root", path: "/", file: "index.html" }];
+  const withoutDetail = [];
+  for (const locale of locales) {
+    pages.push({
+      locale,
+      kind: "list",
+      path: `/${locale}/places/`,
+      file: `${locale}/places/index.html`,
+    });
+    const slugs = [...detailSlugsFor(locale)].sort();
+    if (slugs.length === 0) {
+      withoutDetail.push(locale);
+      continue;
+    }
+    const slug = slugs[0];
+    pages.push({
+      locale,
+      kind: "detail",
+      path: `/${locale}/places/${slug}`,
+      file: `${locale}/places/${slug}.html`,
+    });
+  }
+  return { pages, withoutDetail };
 }
 
 export function isPlaceHref(href, locale) {

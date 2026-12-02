@@ -52,6 +52,12 @@ export function startStoryServer({ root, port = 0, host = "127.0.0.1" } = {}) {
     if (existsSync(filePath) && statSync(filePath).isDirectory()) {
       filePath = join(filePath, "index.html");
     }
+    // Static hosting serves an extensionless route from its exported .html
+    // file (e.g. /en/places/beach -> beach.html). The app's router resolves
+    // that URL, not the file name: loading beach.html renders its not-found.
+    if (!existsSync(filePath) && extname(filePath) === "") {
+      filePath = `${filePath}.html`;
+    }
     if (!existsSync(filePath)) {
       res.writeHead(404).end("not found");
       return;
