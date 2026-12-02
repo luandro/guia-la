@@ -1,8 +1,68 @@
 # Quality budgets
 
 Phase 05. Sections land with their own PRs: 05-8 records the native E2E
-deferral below; 05-10 adds the fast-gate composition and the under-10-minute
-time budget ([phase-05.md:75](../../planning/src/phases/phase-05.md#L75)).
+deferral below; 05-10 adds the fast-gate composition, the under-10-minute
+time budget and trap-class coverage
+([phase-05.md:75](../../planning/src/phases/phase-05.md#L75)). The quarantine
+rules are in [flaky-protocol.md](flaky-protocol.md).
+
+## Fast gate composition
+
+The required check is the `Fast gate` job in
+[ci.yml](../../.github/workflows/ci.yml). It fails unless every job in its
+`needs` succeeded, so a skipped or cancelled job cannot pass:
+
+| Job (id) | What it gates |
+| --- | --- |
+| `secrets` | trufflehog secret scan |
+| `docs` | `./scripts/check.sh`, generated HTML committed |
+| `workspace` | format, lint, typecheck, i18n, brand colours, quarantine expiry, tests; S1 export plus bundle scan; Expo pins; dependency audit |
+| `codeql` | CodeQL for `actions` and `javascript-typescript` (two matrix legs) |
+
+The a11y and visual jobs are not in `needs` and are not required.
+`tools/quality-budgets/stats.test.ts` fails if this list drifts from the
+workflow.
+
+## Time budget
+
+Target: the Fast gate finishes in under 10 minutes
+([review.md:90-101](../../planning/review.md#L90)). A run over the target is a
+defect in the gate, not a reason to drop a job.
+
+Measured 2026-12-02 on the last 20 `ci.yml` runs (5 on main, 15 on pull
+requests; none excluded), wall clock from the first fast job start to the Fast
+gate end, on the free `ubuntu-latest` runner at $0:
+
+| Sample | n | p50 | p95 | max |
+| --- | --- | --- | --- | --- |
+| all | 20 | 88 s | 96 s | 97 s |
+| push to main | 5 | 83 s | 90 s | 90 s |
+| pull request | 15 | 88 s | 97 s | 97 s |
+
+p95 is about 1.6 minutes, well inside the 10-minute target. Percentiles use
+nearest rank. Reproduce with `pnpm ci:fast-gate-stats 20` (needs `gh` auth);
+the maths and job selection live in
+[tools/quality-budgets/stats.mjs](../../tools/quality-budgets/stats.mjs). Runs
+whose gate was cancelled or unfinished are excluded and counted, never read as
+zero. Re-measure when a job is added to the gate.
+
+## Trap-class coverage
+
+Coverage is stated per failure class, not as a percentage
+([phase-05.md:75](../../planning/src/phases/phase-05.md#L75)). The
+authoritative list is [traps.md](traps.md); this is the summary.
+
+| Failure class | Trap | Status |
+| --- | --- | --- |
+| Async view with no deadline, empty, error or retry state | `legacy-60-spinner` | active |
+| Wrong tide day after 21:00 local | `legacy-62-tide-rollover` | pending, Phase 08 |
+| Boat ignores weekday mask or validity window | `legacy-64-boat-validity` | pending, Phase 08 |
+| `navigator.onLine` gates navigation | `legacy-66-offline-nav` | active |
+| Locale catalog missing a rendered key | `d14-missing-translation-key` | active |
+| Hardcoded user-facing string | `d14-hardcoded-string` | active (fixture; gate lands with 05-7) |
+
+Two of six classes are pending and are `it.todo` plus an absence guard, not
+skips ([flaky-protocol.md](flaky-protocol.md#what-counts-as-a-skip)).
 
 ## Native E2E
 
