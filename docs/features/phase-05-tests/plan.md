@@ -174,6 +174,29 @@ chooses that prototype or the deferral; if the prototype runs, 05-8 still
 lands as a deferral and records the measurement, and wiring the flow follows
 as its own PR once S13 is acceptable.
 
+## 05-4 notes: what the E2E cannot test yet
+
+The app makes no data request: fixtures are bundled and seed the journey
+state synchronously ([use-destination.ts](../../../apps/app/src/hooks/use-destination.ts)),
+so a "backend down" or "hanging load" has nothing to act on. The E2E therefore
+splits honestly ([backend-down.spec.ts](../../../apps/app/e2e/backend-down.spec.ts)):
+
+- "server-rendered list without JS assets": every non-document request fails
+  or hangs through `networkFail`; proves the exported HTML is useful alone
+  (5 s budget). It makes no claim about the 8 s deadline.
+- "hydrated": the JavaScript loads, then the network goes offline; the list
+  stays, the offline hint shows, and after `LOAD_DEADLINE_MS` plus margin no
+  spinner or error view appears. It does not detect an uncleared deadline
+  timer (the reducer drops a late `deadlineExceeded` once loaded); timer
+  clearing is covered by `apps/app/src/hooks/use-destination.test.ts`.
+
+**Pending trap (not a skip):** a load that really hangs and ends in the
+timeout error view at 8 s, end to end in the browser. It needs a
+network-backed source, which Phase 07 adds. Until then only the fake-timer
+trap [legacy-60-spinner.test.ts](../../../packages/testing/regressions/legacy-60-spinner.test.ts)
+covers that path. When Phase 07 lands, add the hydrated hang test here and
+remove this note.
+
 ## Preview-blocked adaptations (05-9, 05-11)
 
 Phase 04's preview tasks (04-2..04-4) need a Cloudflare token that does not
