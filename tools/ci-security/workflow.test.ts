@@ -32,6 +32,7 @@ interface Step {
   uses?: string;
   run?: string;
   if?: string;
+  env?: Record<string, string>;
   with?: Record<string, unknown>;
 }
 interface Job {
@@ -83,17 +84,16 @@ describe("ci.yml security jobs", () => {
     expect(scan).toContain('"-m $BASE_SHA..$HEAD_SHA"');
     expect(steps[guardIdx].run).toContain('"$BASE_SHA" "$HEAD_SHA"');
     // Label approval is queried live, so the guard step needs the API env.
-    const genv = steps[guardIdx].env as Record<string, string> | undefined;
+    const genv = steps[guardIdx].env;
     expect(genv?.GH_TOKEN).toContain("github.token");
     expect(genv?.PR_NUMBER).toContain("github.event.pull_request.number");
     expect(genv?.REPO_OWNER).toContain("github.repository_owner");
   });
 
-  it("gitleaks: only the gitleaks job gets the extra read scopes", () => {
+  it("gitleaks: only the gitleaks job gets pull-requests read (owner approval comment)", () => {
     expect(gitleaks.permissions).toEqual({
       contents: "read",
       "pull-requests": "read",
-      issues: "read",
     });
     expect(review.permissions).toEqual({ contents: "read" });
   });
@@ -169,12 +169,19 @@ describe("dependency-review-applies.sh", () => {
     });
   }
 
+  const madeDirs: string[] = [];
+  afterEach(() => {
+    for (const d of madeDirs.splice(0))
+      rmSync(d, { recursive: true, force: true });
+  });
+
   function repoWith(changed: string): {
     dir: string;
     base: string;
     head: string;
   } {
     const dir = mkdtempSync(join(tmpdir(), "depreview-"));
+    madeDirs.push(dir);
     git(dir, "init", "-q");
     writeFileSync(join(dir, "a.txt"), "a");
     git(dir, "add", ".");
@@ -351,29 +358,27 @@ describe("gitleaks-pr-guard.sh", () => {
   );
 });
 
-describe("gitleaks-pr-guard.sh: owner label approval", () => {
+describe("gitleaks-pr-guard.sh: guarded changes and owner approval", () => {
   const script = join(root, "scripts", "ci", "gitleaks-pr-guard.sh");
   const dirs: string[] = [];
   afterEach(() => {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
   });
+  // Built from parts so this file never carries the literal directive.
+  const allow = "gitleaks:" + "allow";
+  const APPROVAL = "gitleaks-config-approved";
 
-  const ev = (
-    event: string,
-    login: string,
-    label = "gitleaks-config-approved",
-  ) => ({
-    event,
-    label: { name: label },
-    actor: { login },
-  });
+  type Comment = { user: { login: string }; body: string };
 
-  /** A repo whose PR range changes (or not) .gitleaksignore, and a fake gh. */
-  function setup(opts: {
-    configChange: boolean;
-    gh: "events" | "fail";
-    events?: unknown[];
-  }) {
+  interface Opts {
+    files: Record<string, string>;
+    gh?: "comments" | "fail";
+    pages?: (head: string) => Comment[][];
+    /** Build the head as an unrelated history (no merge base). */
+    unrelated?: boolean;
+  }
+
+  function setup(opts: Opts) {
     const dir = mkdtempSync(join(tmpdir(), "glapprove-"));
     dirs.push(dir);
     const bin = join(dir, "bin");
@@ -397,21 +402,24 @@ describe("gitleaks-pr-guard.sh: owner label approval", () => {
         env,
         encoding: "utf8",
       }).trim();
-    git("init", "-q");
-    writeFileSync(join(repo, "a.txt"), "a");
+    git("init", "-q", "-b", "main");
+    writeFileSync(join(repo, "a.txt"), "a\n");
     git("add", "-A");
     git("commit", "-qm", "base");
     const base = git("rev-parse", "HEAD");
-    writeFileSync(
-      join(repo, opts.configChange ? ".gitleaksignore" : "b.txt"),
-      "x",
-    );
+    if (opts.unrelated) {
+      git("checkout", "-q", "--orphan", "other");
+      git("rm", "-rqf", ".");
+    }
+    for (const [name, body] of Object.entries(opts.files)) {
+      mkdirSync(join(repo, name, ".."), { recursive: true });
+      writeFileSync(join(repo, name), body);
+    }
     git("add", "-A");
     git("commit", "-qm", "head");
     const head = git("rev-parse", "HEAD");
-    const fixture = join(dir, "events.json");
-    // gh api --paginate --slurp prints an array of pages.
-    writeFileSync(fixture, JSON.stringify([opts.events ?? []]));
+    const fixture = join(dir, "comments.json");
+    writeFileSync(fixture, JSON.stringify(opts.pages?.(head) ?? [[]]));
     writeFileSync(
       join(bin, "gh"),
       opts.gh === "fail"
@@ -419,11 +427,11 @@ describe("gitleaks-pr-guard.sh: owner label approval", () => {
         : `#!/bin/sh\necho "$@" >> "${calls}"\ncat "${fixture}"\n`,
     );
     chmodSync(join(bin, "gh"), 0o755);
-    const run = () => {
+    const run = (h = head) => {
       try {
         return {
           code: 0,
-          out: execFileSync("bash", [script, base, head], {
+          out: execFileSync("bash", [script, base, h], {
             cwd: repo,
             env,
             encoding: "utf8",
@@ -435,82 +443,134 @@ describe("gitleaks-pr-guard.sh: owner label approval", () => {
         return { code: err.status, out: err.stderr };
       }
     };
-    return { run, called: () => existsSync(calls) };
+    return { run, head, called: () => existsSync(calls), calls, repo };
   }
 
-  it("passes when the owner applied the label", () => {
-    const s = setup({
-      configChange: true,
-      gh: "events",
-      events: [ev("labeled", "owner")],
+  const approve = (login: string, sha: string, extra = ""): Comment => ({
+    user: { login },
+    body: extra + APPROVAL + " " + sha + "\n",
+  });
+
+  describe("what is guarded", () => {
+    it.each([
+      [".gitleaksignore"],
+      [".gitleaks.toml"],
+      ["sub/.gitleaksignore"],
+      ["scripts/ci/anything.sh"],
+    ])("%s needs approval and fails without it", (file) => {
+      const r = setup({ files: { [file]: "x\n" }, pages: () => [[]] }).run();
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain("owner review");
     });
-    expect(s.run().code).toBe(0);
-  });
 
-  it("fails when someone else applied the label", () => {
-    const s = setup({
-      configChange: true,
-      gh: "events",
-      events: [ev("labeled", "mallory")],
+    it("an added inline allow directive needs approval", () => {
+      const r = setup({
+        files: { "src.ts": `const k = "x"; // ${allow}\n` },
+        pages: () => [[]],
+      }).run();
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain("owner review");
     });
-    const r = s.run();
-    expect(r.code).not.toBe(0);
-    expect(r.out).toContain("owner review");
-  });
 
-  it("fails when the owner labeled then the label was removed", () => {
-    const s = setup({
-      configChange: true,
-      gh: "events",
-      events: [ev("labeled", "owner"), ev("unlabeled", "owner")],
+    it("a path or text that merely looks similar passes without an API call", () => {
+      const s = setup({
+        files: { "scripts/cix/a.sh": "x\n", "notes.md": "gitleaks allow\n" },
+        gh: "fail",
+      });
+      expect(s.run().code).toBe(0);
+      expect(s.called()).toBe(false);
     });
-    expect(s.run().code).not.toBe(0);
-  });
 
-  it("passes when relabeled by the owner after an earlier removal", () => {
-    const s = setup({
-      configChange: true,
-      gh: "events",
-      events: [
-        ev("labeled", "mallory"),
-        ev("unlabeled", "owner"),
-        ev("labeled", "owner"),
-      ],
+    it("fails closed when git diff fails (no merge base)", () => {
+      const s = setup({
+        files: { ".gitleaksignore": "x\n" },
+        unrelated: true,
+        pages: (h) => [[approve("owner", h)]],
+      });
+      expect(s.run().code).not.toBe(0);
     });
-    expect(s.run().code).toBe(0);
   });
 
-  it("fails when the latest label event is by someone else after an owner label", () => {
-    const s = setup({
-      configChange: true,
-      gh: "events",
-      events: [
-        ev("labeled", "owner"),
-        ev("unlabeled", "owner"),
-        ev("labeled", "mallory"),
-      ],
+  describe("owner approval comment bound to the head sha", () => {
+    const files = { ".gitleaksignore": "x\n" };
+
+    it("passes for an exact owner line with the head sha", () => {
+      const s = setup({ files, pages: (h) => [[approve("owner", h)]] });
+      const r = s.run();
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("approved");
+      expect(r.out).not.toContain("no gitleaks config change");
     });
-    expect(s.run().code).not.toBe(0);
-  });
 
-  it("ignores other labels", () => {
-    const s = setup({
-      configChange: true,
-      gh: "events",
-      events: [ev("labeled", "owner", "something-else")],
+    it("matches the owner login case-insensitively and finds it on a later page", () => {
+      const s = setup({
+        files,
+        pages: (h) => [
+          [approve("someone", "0".repeat(40))],
+          [approve("OWNER", h, "reviewed\n")],
+        ],
+      });
+      expect(s.run().code).toBe(0);
     });
-    expect(s.run().code).not.toBe(0);
-  });
 
-  it("fails closed on an API error", () => {
-    const s = setup({ configChange: true, gh: "fail" });
-    expect(s.run().code).not.toBe(0);
-    expect(s.called()).toBe(true);
-  });
+    it("fails when the owner approved an older sha (push after approval)", () => {
+      const s = setup({
+        files,
+        pages: () => [[approve("owner", "a".repeat(40))]],
+      });
+      expect(s.run().code).not.toBe(0);
+    });
 
-  it("makes no API call when no config file changed", () => {
-    const s = setup({ configChange: false, gh: "fail" });
-    expect(s.run().code).toBe(0);
-    expect(s.called()).toBe(false);
+    it("fails when someone else posted the line", () => {
+      const s = setup({ files, pages: (h) => [[approve("mallory", h)]] });
+      expect(s.run().code).not.toBe(0);
+    });
+
+    it.each([
+      ["a prefix", (h: string) => "ok " + APPROVAL + " " + h],
+      ["a suffix", (h: string) => APPROVAL + " " + h + " later"],
+      ["a short sha", (h: string) => APPROVAL + " " + h.slice(0, 12)],
+      ["no sha", () => APPROVAL],
+    ])("fails for a line with %s", (_n, line) => {
+      const s = setup({
+        files,
+        pages: (h) => [[{ user: { login: "owner" }, body: line(h) }]],
+      });
+      expect(s.run().code).not.toBe(0);
+    });
+
+    it("fails when the head argument is not a full 40-char sha", () => {
+      const s = setup({ files, pages: (h) => [[approve("owner", h)]] });
+      expect(s.run("HEAD").code).not.toBe(0);
+    });
+
+    it("fails closed on an API error", () => {
+      const s = setup({ files, gh: "fail" });
+      expect(s.run().code).not.toBe(0);
+      expect(s.called()).toBe(true);
+    });
+
+    it("fails closed when the repo, PR number or owner env is missing", () => {
+      const s = setup({ files, pages: (h) => [[approve("owner", h)]] });
+      const r = (() => {
+        try {
+          execFileSync("bash", [script, "HEAD~1", "HEAD"], {
+            cwd: s.repo,
+            env: { PATH: process.env.PATH ?? "" },
+            stdio: "pipe",
+          });
+          return 0;
+        } catch (e) {
+          return (e as { status: number }).status;
+        }
+      })();
+      expect(r).not.toBe(0);
+    });
+
+    it("makes no API call when nothing guarded changed", () => {
+      const s = setup({ files: { "b.txt": "x\n" }, gh: "fail" });
+      expect(s.run().code).toBe(0);
+      expect(s.called()).toBe(false);
+    });
   });
 });

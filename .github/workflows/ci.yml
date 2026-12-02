@@ -178,11 +178,10 @@ jobs:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # pull-requests and issues read: the guard reads the PR's label events.
+    # pull-requests read: the guard reads the owner's approval comment.
     permissions:
       contents: read
       pull-requests: read
-      issues: read
     env:
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb # gitleaks_8.30.1_linux_x64.tar.gz
