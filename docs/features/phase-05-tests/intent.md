@@ -15,10 +15,11 @@
   ([phase-05.md:15-17,195-213](../../../planning/src/phases/phase-05.md#L15)).
 - **Affected users and systems:** agents add and repair tests under the
   protocol; reviewers read the report and evidence; the owner approves the
-  flaky protocol, the real-device list and any test skip
-  ([phase-05.md:20,151-161](../../../planning/src/phases/phase-05.md#L20)).
+  flaky protocol, the real-device list and every skip, delete or quarantine
+  ([APPROVAL-LIST.md:21](../../security/APPROVAL-LIST.md#L21),
+  [phase-05.md:20,151-161](../../../planning/src/phases/phase-05.md#L20)).
 - **Starting point:** the bounded journey state machine with retry and an
-  offline hint ([journey.ts:1-20](../../../apps/app/src/state/journey.ts#L1));
+  offline hint ([journey.ts:16-89](../../../apps/app/src/state/journey.ts#L16));
   six catalogs with a check naming locale and key
   ([i18n-check.mjs:1-12](../../../tools/i18n-check/i18n-check.mjs#L1)); the
   bundle secret scan ([ci.yml:61-70](../../../.github/workflows/ci.yml#L61));
@@ -33,11 +34,14 @@
   preview ([credentials.md:16-19,38](../../pipeline/credentials.md#L16),
   [native-builds.yml:107-110](../../../.github/workflows/native-builds.yml#L107)).
   Workflow edits need recorded owner approval; D-16's standing approval is
-  Phase 04 only ([APPROVAL-LIST.md:9](../../security/APPROVAL-LIST.md#L9),
-  [decisions.md:138](../../../planning/decisions.md#L138)). Spend is $0:
-  gitleaks is MIT, dependency review is free on public repos
-  ([gitleaks](https://github.com/gitleaks/gitleaks),
-  [GitHub docs](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/about-dependency-review)).
+  Phase 04 only ([APPROVAL-LIST.md:18](../../security/APPROVAL-LIST.md#L18),
+  [decisions.md:138](../../../planning/decisions.md#L138)). Spend is $0: the
+  gitleaks binary is MIT and runs pinned by checksum; `gitleaks-action` needs
+  a free `GITLEAKS_LICENSE` for organization-owned repos and is not MIT since
+  v2 ([gitleaks](https://github.com/gitleaks/gitleaks),
+  [action README](https://github.com/gitleaks/gitleaks-action#environment-variables)).
+  Dependency review is free on public repos, which need the dependency graph
+  ([GitHub docs](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/about-dependency-review)).
   Tide/boat functions land in Phase 08, so this phase ships fixtures and
   pending markers ([phase-05.md:57](../../../planning/src/phases/phase-05.md#L57)).
   Clock tests pin `America/Belem` (UTC-3, no DST)
@@ -48,9 +52,14 @@
     ([phase-05.md:233](../../../planning/src/phases/phase-05.md#L233)).
   - **Owner:** confirm D-13b or keep the no-login check scoped to approved
     D-13a ([decisions.md:105-110](../../../planning/decisions.md#L105)).
+  - **Owner:** prototype S13 now on a GitHub Actions emulator with a $0
+    runner build, which measures the flake rate without `EXPO_TOKEN`
+    ([simulators.md:30,39-41,52](../../pipeline/simulators.md#L30)), or keep
+    native E2E deferred to 04b/08. Either is honest; the choice is recorded.
   - **Inferred:** gitleaks is feature-complete, security patches only.
-  - **Unmeasured:** the 10-minute fast-gate target; today's timeouts are 15
-    minutes (workspace) and 30 (non-required visual)
+  - **To measure:** the 10-minute fast-gate target, from the duration of the
+    last 20 CI runs at $0; today's timeouts are 15 minutes (workspace) and 30
+    (non-required visual)
     ([review.md:95](../../../planning/review.md#L95),
     [ci.yml:45,125](../../../.github/workflows/ci.yml#L45)).
   - **Inferred:** a failing backend shows the error at once; a hanging one
