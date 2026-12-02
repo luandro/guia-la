@@ -10,9 +10,5 @@ export interface SignInButtonProps {
 }
 
 export function SignInButton({ t }: SignInButtonProps) {
-  return (
-    <button type="button" aria-label={t("common.signIn")}>
-      {t("common.signIn")}
-    </button>
-  );
+  return <button aria-label={t("common.signIn")}>{t("common.signIn")}</button>;
 }

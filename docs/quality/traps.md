@@ -22,16 +22,20 @@ Run them with `pnpm vitest run packages/testing/regressions`.
 
 | Trap | Failure class | Test | Fixture / harness | Status |
 | --- | --- | --- | --- | --- |
-| `legacy-60-spinner` | async view with no deadline, empty, error or retry state (#60) | `packages/testing/regressions/legacy-60-spinner.test.ts` | `networkFail` from `@guia-la/testing/network`; journey reducer | active |
+| `legacy-60-spinner` | async view with no deadline, empty, error or retry state (#60) | `packages/testing/regressions/legacy-60-spinner.test.ts` | `networkFail("down"/"hang")` driven through `startJourneyAttempt` into the journey reducer under fake timers; related coverage: `apps/app/src/hooks/use-destination.test.ts` | active |
 | `legacy-62-tide-rollover` | UTC date key shows the wrong tide day after 21:00 local (UTC-3) (#62) | `packages/testing/regressions/legacy-62-tide-rollover.test.ts` | `packages/fixtures/cotijuba/tides.json` (year boundary, 21:30 local point) | pending |
 | `legacy-64-boat-validity` | next-boat logic ignores weekday mask and validity window (#64) | `packages/testing/regressions/legacy-64-boat-validity.test.ts` | `packages/fixtures/cotijuba/boats.json` (weekday masks, one expired window) | pending |
-| `legacy-66-offline-nav` | `navigator.onLine` gates navigation (#66) | `packages/testing/regressions/legacy-66-offline-nav.test.ts` | happy-dom with `navigator.onLine = false`; journey reducer | active |
+| `legacy-66-offline-nav` | `navigator.onLine` gates navigation (#66) | `packages/testing/regressions/legacy-66-offline-nav.test.ts` | happy-dom renders the real Places list route with `navigator.onLine = false`; only the data seam, router and safe-area provider are mocked | active |
 | `d14-missing-translation-key` | a locale catalog lacks a key the UI renders (D-14) | `packages/testing/regressions/d14-missing-translation-key.test.ts` | real `apps/app/src/i18n/locales/*.json`, one key removed in memory | active |
-| `d14-hardcoded-string` | a user-facing literal lives outside the i18n layer (D-14) | `packages/testing/regressions/d14-hardcoded-string.test.ts` + `fixtures/d14-hardcoded-string/` | `violating.tsx` / `clean.tsx` + `expected.json` | active (fixture) |
+| `d14-hardcoded-string` | a user-facing literal lives outside the i18n layer (D-14) | `packages/testing/regressions/d14-hardcoded-string.test.ts` + `fixtures/d14-hardcoded-string/` | `violating.tsx` / `clean.tsx` parsed by the TypeScript compiler API (comments are not AST nodes) + `expected.json` | active (fixture) |
 
 Each active trap asserts honest behaviour, never a mocked success. The
-backend-down case goes through `networkFail("down")`, the offline case flips
-the real navigator flag, and the i18n case runs the real completeness check.
+backend-down and hanging-load cases run through the production attempt driver
+(`startJourneyAttempt`) and its deadline timer, not by dispatching `failed` or
+`deadlineExceeded` by hand. The offline case renders the real Places list and
+flips the real `navigator.onLine` flag. The i18n case runs the real
+completeness check. The hardcoded-string case inspects the JSX AST, so a
+comment that still says `Entrar` cannot keep the violating fixture green.
 
 ## Pending activation contract (Phase 08)
 

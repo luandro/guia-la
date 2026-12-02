@@ -1,14 +1,11 @@
 // @vitest-environment happy-dom
+import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { DestinationData } from "@guia-la/core";
 import { loadFixture } from "@guia-la/testing/fixtures";
+import { renderWithTheme } from "@guia-la/testing/render";
 
-import { isOnline } from "../../../apps/app/src/lib/net";
-import {
-  initialJourneyState,
-  journeyReducer,
-} from "../../../apps/app/src/state/journey";
+import { createT } from "../../../apps/app/src/i18n";
 
 /**
  * Trap `legacy-66-offline-nav` (legacy issue #66).
@@ -18,50 +15,124 @@ import {
  * is a freshness hint: the bundled journey still loads, and the hint changes
  * without turning the screen into a gate.
  *
- * The trap flips the browser's `navigator.onLine` to false and asserts the
- * journey still reaches `loaded` while the hint is visible.
+ * This trap renders the real Places list (route + hook + reducer + UI
+ * primitives) with the app offline and asserts the loaded content and the
+ * offline hint are visible together. Only the data seam, the router and the
+ * safe-area inset provider are mocked; `navigator.onLine` is the real
+ * happy-dom flag, so `isOnline` runs the production code path. A regression
+ * that gates the loaded branch on `state.offline` therefore turns this red.
  */
 
-const cotijuba: DestinationData = {
-  destination: loadFixture("cotijuba", "destination"),
-  categories: loadFixture("cotijuba", "categories"),
-  places: loadFixture("cotijuba", "places"),
-};
-
-afterEach(() => {
-  vi.unstubAllGlobals();
+vi.mock("@/data/destination", async () => {
+  const { loadFixture: load } = await import("@guia-la/testing/fixtures");
+  const value = {
+    destination: load("cotijuba", "destination"),
+    categories: load("cotijuba", "categories"),
+    places: load("cotijuba", "places"),
+  };
+  return { getJourneyDataset: () => ({ ok: true as const, value }) };
 });
 
+// This trap lives in packages/testing, which does not resolve the app's
+// native dependencies. Mock the router and the safe-area provider through the
+// app's own node_modules path so the mock id matches what the route imports;
+// the mock replaces the module, it does not change its behaviour.
+vi.mock("../../../apps/app/node_modules/expo-router", async () => {
+  const { createElement } = await import("react");
+  return {
+    Link: ({
+      href,
+      children,
+    }: {
+      href?: unknown;
+      children?: import("react").ReactNode;
+    }) =>
+      createElement(
+        "a",
+        { href: typeof href === "string" ? href : undefined },
+        children,
+      ),
+    useLocalSearchParams: () => ({ locale: "en" }),
+  };
+});
+
+vi.mock(
+  "../../../apps/app/node_modules/react-native-safe-area-context",
+  () => ({
+    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  }),
+);
+
+const { default: PlacesList } = await import("@/app/[locale]/places/index");
+
+const t = createT("en");
+const destination = loadFixture("cotijuba", "destination");
+const places = loadFixture("cotijuba", "places");
+
+const originalOnLine = Object.getOwnPropertyDescriptor(navigator, "onLine");
+
+afterEach(() => {
+  if (originalOnLine) {
+    Object.defineProperty(navigator, "onLine", originalOnLine);
+  } else {
+    delete (navigator as { onLine?: boolean }).onLine;
+  }
+});
+
+function goOffline(): void {
+  Object.defineProperty(navigator, "onLine", {
+    configurable: true,
+    get: () => false,
+  });
+}
+
 describe("legacy-66-offline-nav (#66: navigator.onLine blocks navigation)", () => {
-  it("offline is a hint, not a gate: the bundled journey still loads", () => {
-    vi.stubGlobal("navigator", { onLine: false });
-    expect(isOnline()).toBe(false);
+  it("keeps the loaded Places list visible together with the offline hint", () => {
+    goOffline();
+    const handle = renderWithTheme(createElement(PlacesList));
+    try {
+      const status = handle.container.querySelector('[role="status"]');
+      expect(status).not.toBeNull();
+      expect(status?.textContent).toBe(t("common.offlineHint"));
 
-    let state = initialJourneyState();
-    state = journeyReducer(state, {
-      type: "offlineChanged",
-      offline: !isOnline(),
+      // Offline is a hint, never a gate (legacy #66): the real list still
+      // renders its heading, count and one link per place.
+      const headings = [...handle.container.querySelectorAll("h1")];
+      expect(headings).toHaveLength(1);
+      expect(headings[0]?.textContent).toBe(
+        t("places.listTitle", { destination: destination.name }),
+      );
+      expect(handle.container.textContent).toContain(
+        t("places.count", { count: places.length }),
+      );
+
+      const links = [...handle.container.querySelectorAll("a")];
+      expect(links.map((link) => link.getAttribute("href"))).toEqual(
+        places.map((place) => `/en/places/${place.slug}`),
+      );
+
+      expect(handle.container.querySelector('[role="progressbar"]')).toBeNull();
+      expect(handle.container.querySelector('[role="alert"]')).toBeNull();
+    } finally {
+      handle.unmount();
+    }
+  });
+
+  it("shows the same content while online, with no offline hint", () => {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      get: () => true,
     });
-    state = journeyReducer(state, { type: "loaded", data: cotijuba });
-
-    expect(state.offline).toBe(true);
-    expect(state.status).toBe("loaded");
-    expect(state.data?.places).toHaveLength(7);
-  });
-
-  it("the offline hint toggles without changing a resolved state", () => {
-    let state = initialJourneyState();
-    state = journeyReducer(state, { type: "loaded", data: cotijuba });
-    state = journeyReducer(state, { type: "offlineChanged", offline: true });
-    expect(state.status).toBe("loaded");
-    state = journeyReducer(state, { type: "offlineChanged", offline: false });
-    expect(state.status).toBe("loaded");
-  });
-
-  it("isOnline reports the navigator flag without consulting backend health", () => {
-    vi.stubGlobal("navigator", { onLine: true });
-    expect(isOnline()).toBe(true);
-    vi.stubGlobal("navigator", { onLine: false });
-    expect(isOnline()).toBe(false);
+    const handle = renderWithTheme(createElement(PlacesList));
+    try {
+      const status = handle.container.querySelector('[role="status"]');
+      expect(status?.textContent).toBe("");
+      expect(handle.container.querySelectorAll("h1")).toHaveLength(1);
+      expect(handle.container.querySelectorAll("a")).toHaveLength(
+        places.length,
+      );
+    } finally {
+      handle.unmount();
+    }
   });
 });

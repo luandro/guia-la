@@ -9,9 +9,5 @@
  * not a component the app imports. See expected.json for the verdicts.
  */
 export function SignInButton() {
-  return (
-    <button type="button" aria-label="Entrar">
-      Entrar
-    </button>
-  );
+  return <button aria-label="Entrar">Entrar</button>;
 }
