@@ -8,6 +8,36 @@ import type { ThemeContextValue } from "@guia-la/ui";
 
 import { renderWithTheme } from "./render";
 
+/**
+ * Records the roots `renderWithTheme` creates. React's own failed-render
+ * unwinding leaves a supplied container empty either way, so the DOM alone
+ * cannot prove that the failure path called `root.unmount()`; this wrapper can,
+ * and removing that call fails the suite.
+ */
+const roots = vi.hoisted(() => ({
+  created: [] as Array<{ unmounted: boolean }>,
+}));
+
+vi.mock("react-dom/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-dom/client")>();
+  return {
+    ...actual,
+    createRoot: (...args: Parameters<typeof actual.createRoot>) => {
+      const root = actual.createRoot(...args);
+      const record = { unmounted: false };
+      roots.created.push(record);
+      return {
+        render: (children: Parameters<typeof root.render>[0]) =>
+          root.render(children),
+        unmount: () => {
+          record.unmounted = true;
+          root.unmount();
+        },
+      };
+    },
+  };
+});
+
 function probe(): {
   read: () => ThemeContextValue;
   element: ReturnType<typeof createElement>;
@@ -122,6 +152,7 @@ describe("renderWithTheme", () => {
   it("keeps a caller-supplied container but unmounts its root on failure", () => {
     const container = document.createElement("section");
     document.body.appendChild(container);
+    roots.created.length = 0;
     function Explodes(): never {
       throw new Error("render exploded");
     }
@@ -137,6 +168,8 @@ describe("renderWithTheme", () => {
     }
     expect(document.body.contains(container)).toBe(true);
     expect(container.childElementCount).toBe(0);
+    expect(roots.created).toHaveLength(1);
+    expect(roots.created[0]?.unmounted).toBe(true);
     container.remove();
   });
 });

@@ -3,7 +3,13 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { belemDateKey, belemInstant, belemParts } from "./belem";
+import {
+  BELEM_MAX_YEAR,
+  BELEM_MIN_YEAR,
+  belemDateKey,
+  belemInstant,
+  belemParts,
+} from "./belem";
 import { useBelemClock, withBelemClock } from "./time";
 
 const BELEM_TS = fileURLToPath(new URL("./belem.ts", import.meta.url));
@@ -36,36 +42,69 @@ describe("belemInstant", () => {
     );
   });
 
-  it("rejects a year before the documented 1900-2999 range", () => {
-    expect(() => belemInstant("0099-01-01T00:00")).toThrow(/1900-2999/);
-    expect(() => belemInstant("1899-12-31T23:59")).toThrow(/1900-2999/);
+  it("supports only 1990-2999, where Belem has no offset changes", () => {
+    // Belem's last offset change was the end of DST in 1989; from 1990 the zone
+    // is UTC-3 all year, so every accepted wall time is unambiguous. Documented
+    // as a range rather than resolved case by case.
+    expect(BELEM_MIN_YEAR).toBe(1990);
+    expect(BELEM_MAX_YEAR).toBe(2999);
   });
 
-  it("rejects a year above the documented 1900-2999 range", () => {
-    expect(() => belemInstant("3000-01-01T00:00")).toThrow(/1900-2999/);
+  it("rejects a year before the documented 1990-2999 range", () => {
+    expect(() => belemInstant("0099-01-01T00:00")).toThrow(/1990-2999/);
+    expect(() => belemInstant("1899-12-31T23:59")).toThrow(/1990-2999/);
+    expect(() => belemInstant("1989-12-31T23:59")).toThrow(/1990-2999/);
+  });
+
+  it("rejects a year above the documented 1990-2999 range", () => {
+    expect(() => belemInstant("3000-01-01T00:00")).toThrow(/1990-2999/);
   });
 
   it("accepts both edges of the supported range", () => {
-    // 1900 still uses Belem's LMT offset (-3:13:56), which the formatter
-    // reports in seconds; the round-trip keeps the requested wall time.
-    expect(belemInstant("1900-01-01T00:00").toISOString()).toBe(
-      "1900-01-01T03:13:56.000Z",
+    expect(belemInstant("1990-01-01T00:00").toISOString()).toBe(
+      "1990-01-01T03:00:00.000Z",
     );
     expect(belemInstant("2999-12-31T23:59").toISOString()).toBe(
       "3000-01-01T02:59:00.000Z",
     );
   });
 
-  it("rejects a wall time that falls inside an offset gap", () => {
-    // Belem skipped 1949-12-01T00:00-00:59 when DST began; the conversion
-    // must not silently return the previous local day.
-    expect(() => belemInstant("1949-12-01T00:30")).toThrow(/does not exist/);
+  it("keeps a constant -03:00 offset across the supported range", () => {
+    // Sample dates spread across 1990-2999, including the leap day and the
+    // southern-hemisphere summer. Intl is the source of truth, not a literal
+    // offset: the round-trip through belemParts must give the wall time back.
+    const samples = [
+      { wall: "1990-01-01T00:00", parts: [1990, 1, 1, 0, 0] },
+      { wall: "1990-06-15T12:00", parts: [1990, 6, 15, 12, 0] },
+      { wall: "1995-10-15T12:00", parts: [1995, 10, 15, 12, 0] },
+      { wall: "2000-02-29T12:00", parts: [2000, 2, 29, 12, 0] },
+      { wall: "2010-11-30T12:00", parts: [2010, 11, 30, 12, 0] },
+      { wall: "2018-12-31T23:59", parts: [2018, 12, 31, 23, 59] },
+      { wall: "2026-12-31T21:30", parts: [2026, 12, 31, 21, 30] },
+      { wall: "2500-01-01T00:00", parts: [2500, 1, 1, 0, 0] },
+      { wall: "2999-12-31T23:59", parts: [2999, 12, 31, 23, 59] },
+    ] as const;
+
+    for (const { wall, parts } of samples) {
+      const [year, month, day, hour, minute] = parts;
+      const instant = belemInstant(wall);
+      expect(belemParts(instant)).toEqual({
+        year,
+        month,
+        day,
+        hour,
+        minute,
+      });
+      const wallAsUtc = Date.UTC(year, month - 1, day, hour, minute);
+      // Wall time minus UTC is -03:00.
+      expect(wallAsUtc - instant.getTime()).toBe(-3 * 60 * 60 * 1_000);
+    }
   });
 
-  it("accepts the first wall time after the gap", () => {
-    expect(belemInstant("1949-12-01T01:30").toISOString()).toBe(
-      "1949-12-01T03:30:00.000Z",
-    );
+  it("rejects a historical DST gap as out of range, not as a gap", () => {
+    // Belem skipped 1949-12-01T00:00-00:59 when DST began, but 1949 is outside
+    // 1990-2999: the documented answer is the range error.
+    expect(() => belemInstant("1949-12-01T00:30")).toThrow(/1990-2999/);
   });
 });
 

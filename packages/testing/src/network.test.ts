@@ -1,3 +1,4 @@
+import { Window } from "happy-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { installNetworkFail, networkFail } from "./network";
@@ -13,6 +14,16 @@ afterEach(() => {
 function abortedSignal(reason?: unknown): AbortSignal {
   const controller = new AbortController();
   controller.abort(reason);
+  return controller.signal;
+}
+
+/** An aborted signal whose reason is the explicit `null` native fetch keeps. */
+function nullReasonSignal(): AbortSignal {
+  const controller = new AbortController();
+  controller.abort(null);
+  // Guards the premise of the tests below: abort() with no argument is the
+  // AbortError case, while abort(null) is the null-reason case.
+  expect(controller.signal.reason).toBeNull();
   return controller.signal;
 }
 
@@ -95,9 +106,10 @@ describe("networkFail slow", () => {
     vi.advanceTimersByTime(5_000);
   });
 
-  it("removes the abort listener after a successful request", async () => {
+  it("removes the exact abort listener it registered after success", async () => {
     vi.useFakeTimers();
     const controller = new AbortController();
+    const addListener = vi.spyOn(controller.signal, "addEventListener");
     const removeListener = vi.spyOn(controller.signal, "removeEventListener");
     const fetchSlow = networkFail("slow", { delayMs: 100 });
 
@@ -105,7 +117,11 @@ describe("networkFail slow", () => {
     await vi.advanceTimersByTimeAsync(100);
     await pending;
 
-    expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function));
+    const registered = addListener.mock.calls.find(
+      ([type]) => type === "abort",
+    )?.[1];
+    expect(registered).toBeTypeOf("function");
+    expect(removeListener).toHaveBeenCalledWith("abort", registered);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -161,6 +177,104 @@ describe("networkFail hang", () => {
       fetchHang(REQUEST_URL, { signal: controller.signal }),
     ).rejects.toMatchObject({ name: "AbortError" });
   });
+});
+
+describe("networkFail explicit-null signal semantics", () => {
+  // Native fetch treats `init.signal: null` as "no signal" and does not fall
+  // back to the Request's signal; only an absent init.signal falls back.
+  function abortedRequest(): Request {
+    return new Request(REQUEST_URL, {
+      signal: abortedSignal(new Error("request signal must be ignored")),
+    });
+  }
+
+  it("down ignores the Request signal and fails like the network is down", async () => {
+    await expect(
+      networkFail("down")(abortedRequest(), { signal: null }),
+    ).rejects.toBeInstanceOf(TypeError);
+  });
+
+  it("slow ignores the Request signal and resolves after its delay", async () => {
+    vi.useFakeTimers();
+    const pending = networkFail("slow", { delayMs: 10 })(abortedRequest(), {
+      signal: null,
+    });
+    // Attach the handlers now: a wrong implementation rejects synchronously,
+    // and an unhandled rejection would obscure the real failure.
+    const outcome = pending.then(
+      (response) => ({ kind: "resolved" as const, response }),
+      (error: unknown) => ({ kind: "rejected" as const, error }),
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await outcome).toEqual({
+      kind: "resolved",
+      response: expect.any(Response),
+    });
+  });
+
+  it("hang ignores the Request signal and stays pending", async () => {
+    vi.useFakeTimers();
+    let settled = false;
+    void networkFail("hang")(abortedRequest(), { signal: null }).then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(settled).toBe(false);
+  });
+});
+
+describe("networkFail abort(null) semantics", () => {
+  it.each(["down", "slow", "hang"] as const)(
+    "rejects a pre-aborted %s request with the null reason",
+    async (mode) => {
+      await expect(
+        networkFail(mode, { delayMs: 5_000 })(REQUEST_URL, {
+          signal: nullReasonSignal(),
+        }),
+      ).rejects.toBeNull();
+    },
+  );
+
+  it("rejects a pre-aborted Request carrying the null reason", async () => {
+    const request = new Request(REQUEST_URL, { signal: nullReasonSignal() });
+    await expect(networkFail("hang")(request)).rejects.toBeNull();
+  });
+
+  it.each(["slow", "hang"] as const)(
+    "rejects an active %s request aborted with null",
+    async (mode) => {
+      vi.useFakeTimers();
+      const controller = new AbortController();
+      const pending = networkFail(mode, { delayMs: 5_000 })(REQUEST_URL, {
+        signal: controller.signal,
+      });
+      const assertion = expect(pending).rejects.toBeNull();
+      controller.abort(null);
+      await assertion;
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it.each(["slow", "hang"] as const)(
+    "preserves the caller's exact late-abort reason on %s",
+    async (mode) => {
+      vi.useFakeTimers();
+      const controller = new AbortController();
+      const reason = { code: "deadline" };
+      const pending = networkFail(mode, { delayMs: 5_000 })(REQUEST_URL, {
+        signal: controller.signal,
+      });
+      const assertion = expect(pending).rejects.toBe(reason);
+      controller.abort(reason);
+      await assertion;
+    },
+  );
 });
 
 describe("networkFail abort compatibility with native fetch", () => {
@@ -220,6 +334,61 @@ describe("networkFail abort compatibility with native fetch", () => {
       await expect(
         networkFail(mode)(REQUEST_URL, { signal: abortedSignal(reason) }),
       ).rejects.toBe(reason);
+    }
+  });
+});
+
+describe("networkFail reads the request signal like native fetch", () => {
+  it("reads init.signal only once", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const reason = new Error("first read");
+    controller.abort(reason);
+    let reads = 0;
+    const init: RequestInit = {
+      get signal() {
+        reads += 1;
+        return reads === 1 ? controller.signal : null;
+      },
+    };
+
+    const pending = networkFail("slow", { delayMs: 10 })(REQUEST_URL, init);
+    const outcome = pending.then(
+      () => ({ kind: "resolved" as const }),
+      (error: unknown) => ({ kind: "rejected" as const, error }),
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await outcome).toEqual({ kind: "rejected", error: reason });
+    expect(reads).toBe(1);
+  });
+
+  it("honours a pre-aborted Request from another realm", async () => {
+    vi.useFakeTimers();
+    const window = new Window();
+    try {
+      const controller = new window.AbortController();
+      const reason = new Error("cross-realm abort");
+      controller.abort(reason);
+      const request = new window.Request(REQUEST_URL, {
+        signal: controller.signal,
+      });
+      // The premise: a happy-dom Request is not an instanceof the Node realm's
+      // Request, so detection must look for the request-like shape instead.
+      expect(request instanceof Request).toBe(false);
+
+      let outcome: unknown = "pending";
+      void networkFail("hang")(request as unknown as RequestInfo).then(
+        () => {
+          outcome = "resolved";
+        },
+        (error: unknown) => {
+          outcome = error;
+        },
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(outcome).toBe(reason);
+    } finally {
+      window.close();
     }
   });
 });
