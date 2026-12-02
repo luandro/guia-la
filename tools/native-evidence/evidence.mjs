@@ -21,7 +21,8 @@
 // Usage: node tools/native-evidence/evidence.mjs
 //   env: BUILD_JSON (path to the eas --json output), EVIDENCE_OUT (path to
 //        write), GITHUB_SHA, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT,
-//        GITHUB_REPOSITORY, PLATFORM, PROFILE, GITHUB_STEP_SUMMARY (optional)
+//        GITHUB_REPOSITORY, PLATFORM, PROFILE, PR_HEAD_SHA (optional, the
+//        pull request head), GITHUB_STEP_SUMMARY (optional)
 
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -94,9 +95,13 @@ function buildPageUrl(build) {
   return `https://expo.dev/accounts/${owner}/projects/${slug}/builds/${id}`;
 }
 
-/** Copy `value` onto `target` unless EAS omitted it. */
+/**
+ * Copy `value` onto `target` when it is a plain string, number or boolean.
+ * Anything else (an object or array EAS might start returning) is dropped,
+ * so the allowlist cannot carry nested data in under an allowed key.
+ */
 function put(target, key, value) {
-  if (value !== undefined && value !== null) {
+  if (["string", "number", "boolean"].includes(typeof value)) {
     target[key] = value;
   }
 }
@@ -142,6 +147,15 @@ export function evidenceRecords(builds, context) {
       );
     }
 
+    // EAS reads `git rev-parse HEAD` in the checkout, which is GITHUB_SHA on
+    // every trigger (the merge commit on a pull request). Anything else ties
+    // the build to the wrong commit: fail rather than record it.
+    if (build.gitCommitHash !== context?.sha) {
+      throw new Error(
+        `native-evidence: build ${id} was built from commit ${JSON.stringify(build.gitCommitHash ?? null)}, expected ${JSON.stringify(context?.sha ?? "")}`,
+      );
+    }
+
     const record = {};
     put(record, "id", id);
     put(record, "platform", platform);
@@ -162,6 +176,11 @@ export function evidenceRecords(builds, context) {
       runAttempt: context?.runAttempt,
       repository: context?.repository,
     };
+    // On a pull request, sha is GitHub's merge commit; reviewers look for the
+    // head commit, so record it too when there is one.
+    if (typeof context?.prHeadSha === "string" && context.prHeadSha !== "") {
+      record.workflow.prHeadSha = context.prHeadSha;
+    }
     record.commitMatches = build.gitCommitHash === context?.sha;
 
     return record;
@@ -170,7 +189,10 @@ export function evidenceRecords(builds, context) {
 
 /** Make a value safe for one markdown table cell. */
 function escapeCell(value) {
+  // Backslashes first: escaping only the pipe would turn "\\|" into "\\\\|",
+  // a literal backslash followed by a live cell delimiter.
   return String(value ?? "")
+    .replace(/\\/g, "\\\\")
     .replace(/\|/g, "\\|")
     .replace(/\r\n|\r|\n/g, " ");
 }
@@ -241,6 +263,7 @@ export function main(env = process.env) {
     repository: env.GITHUB_REPOSITORY,
     platform: env.PLATFORM,
     profile: env.PROFILE,
+    prHeadSha: env.PR_HEAD_SHA ?? "",
   };
 
   const records = evidenceRecords(

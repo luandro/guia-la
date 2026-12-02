@@ -241,5 +241,7 @@ is deferred to Phase 05, not settled here
 - `docs/pipeline/retention.md` records the retention of every artifact and log.
 - Diverges from the table: there is no binary checksum yet, because builds run
   with `--no-wait` and none can run before `EXPO_TOKEN` exists. The doc
-  records the manual checksum step as the first follow-up. Not demonstrated
-  live, for the same reason.
+  records the manual checksum step and finished-build log collection as the
+  first follow-ups, so task 10 stays partly open. Not demonstrated live, for
+  the same reason. A build whose commit differs from the workflow's fails the
+  job.

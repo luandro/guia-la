@@ -132,6 +132,8 @@ jobs:
         env:
           PLATFORM: ${{ matrix.platform }}
           PROFILE: ${{ matrix.profile }}
+          # Empty outside pull requests; GITHUB_SHA is the merge commit there.
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BUILD_JSON: ${{ runner.temp }}/eas-build.json
           EVIDENCE_OUT: ${{ runner.temp }}/native-build-evidence.json
         run: node tools/native-evidence/evidence.mjs

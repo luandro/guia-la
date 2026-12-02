@@ -11,7 +11,7 @@ never contain. Facts checked on 2026-12-01.
 | Native build evidence (`native-build-evidence-<platform>-<sha>-<attempt>`) | Actions artifact from `native-builds.yml` | 30 days | `retention-days: 30` |
 | Visual diff images (`visual-diffs-<sha>-<attempt>`, on failure only) | Actions artifact from `ci.yml` | 14 days | `retention-days: 14` |
 | RevEngine review output (`rev-engine-prime-pr-<n>`) | Actions artifact from `review.yml` | 90 days (default) | not set |
-| Job summaries | The run page | As long as the run's logs | GitHub; each step's summary is limited to 1 MiB |
+| Job summaries | The run page | Presumably as long as the run (inferred, not documented) | GitHub; each step's summary is limited to 1 MiB |
 | EAS builds, their logs and binaries | expo.dev | Unknown for the Free plan. Each build carries an `expirationDate`; read it from the first build's evidence record | Expo |
 
 ## Native build evidence
@@ -23,8 +23,10 @@ never contain. Facts checked on 2026-12-01.
 - commit hash;
 - created and expiry dates;
 - the expo.dev build page URL;
-- the workflow's commit, run id and attempt;
-- whether the build's commit matches the workflow's.
+- the workflow's commit, run id and attempt, plus the pull request head commit when there is one (on a pull request the workflow's commit is GitHub's merge commit);
+- the Expo owner account name, as part of the build page URL. For a personal Expo account, that is a username.
+
+Only plain strings, numbers and booleans are copied.
 
 It drops everything else, by construction:
 - commit messages;
@@ -32,9 +34,12 @@ It drops everything else, by construction:
 - signed artifact and log URLs;
 - error text.
 
-It fails the job when EAS returns no build, or a build for another platform or profile.
+It fails the job, and writes no record, in these cases:
+- EAS returns no build;
+- a build is for another platform or profile;
+- a build's commit differs from the workflow's. EAS reads `git rev-parse HEAD` of the checkout, which is `GITHUB_SHA` on every trigger.
 
-**Checksums:** a `--no-wait` submission has no binary yet, so the record has no sha256. It gets one once `EXPO_TOKEN` exists and builds finish: download the binary from the build page, run `sha256sum`, and record it with the build id. That step is not automated yet. It is the first follow-up once real builds run.
+**Checksums:** a `--no-wait` submission has no binary yet, so the record has no sha256. It gets one once `EXPO_TOKEN` exists and builds finish: download the binary from the build page, run `sha256sum`, and record it with the build id. That step is not automated yet, and neither is collecting the finished build's logs. Both are the first follow-ups once real builds run, so phase task 10 stays partly open until then.
 
 ## Never retained
 
