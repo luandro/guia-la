@@ -37,6 +37,15 @@ flips the real `navigator.onLine` flag. The i18n case runs the real
 completeness check. The hardcoded-string case inspects the JSX AST, so a
 comment that still says `Entrar` cannot keep the violating fixture green.
 
+### Location exception
+
+`legacy-60` and `legacy-66` guard app wiring, but they live under
+`packages/testing/regressions/`, as plan row 05-3 pins. They import the app
+through the `@/*` path in `packages/testing/tsconfig.json`. This is a
+test-only dependency from the package on the app; no production package
+depends on the app. If the app's module layout changes, moving these two traps
+to `apps/app` is the follow-up.
+
 ## Pending activation contract (Phase 08)
 
 Phase 08 implements exactly these paths and names; its plan must import them.
