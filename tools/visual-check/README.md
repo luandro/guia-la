@@ -1,8 +1,11 @@
 # Visual diff baselines
 
-`pnpm visual` screenshots every story in the built Storybook on Chromium and
-compares it to the committed PNG in `__screenshots__/`. Baselines are named
-by story id, so a failure points at the story.
+`pnpm visual` screenshots every story in the built Storybook **and the key
+app pages from the static export** on Chromium, then compares each capture to
+its committed PNG in `__screenshots__/`. Story baselines are named by story
+id; page baselines live under `__screenshots__/pages/` and are named by page
+id. A failure points at the story or page. The threshold and update policy
+below also lives in [docs/quality/visual.md](../../docs/quality/visual.md).
 
 ## Failure class it catches
 
@@ -11,10 +14,28 @@ size or spacing, text overflows or truncates in a long locale, a preset's
 colors flip, a focus state disappears, or tall matrices get clipped. It also
 fails a story that renders nothing — the same render check the a11y gate
 uses (`tools/a11y-check/story-render.mjs`) runs before the screenshot, so a
-crashed or empty story cannot silently produce a blank baseline.
+crashed or empty story cannot silently produce a blank baseline. The page
+tests add the routed-page layer: a padding or layout change on the root
+picker, the places list or a place detail is caught by a real page document,
+not only by a component story.
 
 This is a local gate in this PR. Wiring it into CI is a separate governance
 change that needs owner approval.
+
+## App pages
+
+`tools/visual-check/page-targets.mjs` names the captured pages (root
+`/`, `/en/places/`, `/en/places/praia-da-ponta-norte`) and the origin the
+export is served from. `scripts/visual.sh` runs `pnpm export:web` before
+Playwright, and `playwright.visual.config.ts` serves `apps/app/dist` beside
+the Storybook. The expected page set is that list, not the export's file
+tree: a page that disappears from the export fails instead of silently
+losing its baseline. English only, because the `--locales` stories already
+render every locale at the primitive level; the page gate exists for
+routed-page layout, which is locale-independent. Pages are captured
+`fullPage`, so a change below the 390×844 fold still fails. The static
+server resolves an extensionless route to its exported `<route>.html`, as
+the production host does.
 
 ## Why the container is mandatory
 
@@ -46,8 +67,9 @@ two worktrees running at once do not share and relink the same trees.
 
 The thresholds are deliberately strict. Loosen them only with recorded
 evidence of noise from repeat runs; that evidence and the reason belong in
-`docs/features/phase-03-design-system/plan.md`. Baselines are plain git
-files, not LFS.
+the phase's plan (`docs/features/phase-03-design-system/plan.md` for the
+stories, `docs/features/phase-05-tests/plan.md` for the pages). Baselines are
+plain git files, not LFS.
 
 ## Reading a failure
 
@@ -59,8 +81,9 @@ and passes. Playwright writes the actual and diff images under
 - `…-actual.png` is what the container rendered;
 - `…-diff.png` highlights pixels outside the tolerance.
 
-Open the actual image next to the committed PNG in `__screenshots__/` to see
-what moved. The test output names the story id and reports the pixel count.
+Open the actual image next to the committed PNG in `__screenshots__/` (or
+`__screenshots__/pages/`) to see what moved. The test output names the story
+or page id and reports the pixel count.
 
 ## Orphan baselines
 
@@ -69,11 +92,14 @@ modes. It names every `*.png` in `__screenshots__/` whose story id is missing
 from the built Storybook index — an orphaned or undiscovered story would
 otherwise have its committed baseline go unchecked. A story that is present
 but has no baseline already fails in that story's own test, so only the orphan
-direction needs this check.
+direction needs this check. `page baseline set matches the page target set`
+does the same for `__screenshots__/pages/` against
+`tools/visual-check/page-targets.mjs`.
 
-`--update-snapshots` never deletes files. When a story is removed or renamed,
-delete its old PNG from `tools/visual-check/__screenshots__/` by hand in the
-same PR; `pnpm visual:update` will not do it for you.
+`--update-snapshots` never deletes files. When a story or page target is
+removed or renamed, delete its old PNG from
+`tools/visual-check/__screenshots__/` by hand in the same PR;
+`pnpm visual:update` will not do it for you.
 
 ## Updating baselines
 

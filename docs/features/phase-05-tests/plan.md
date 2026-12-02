@@ -83,6 +83,28 @@ The gate extension needed one shared-tool change the row did not name:
   Storybook addon's busy-retry helper is untouched and remains used only by
   `pnpm a11y`.
 
+## Implementation notes (05-6)
+
+Three choices the 05-6 row leaves open:
+
+- **English pages only.** The row says "root, list, detail"; the story set
+  already captures every locale at the primitive level (`--locales` stories),
+  and the page gate exists for routed-page layout, which is locale-independent.
+  Per-locale page baselines would add 18 PNGs and run time for no new failure
+  class. Adding a locale later is one entry in
+  `tools/visual-check/page-targets.mjs`.
+- **Extensionless route fallback.** The page captures need
+  `/en/places/<slug>` served from its exported `<slug>.html`; 05-5 (#50)
+  already added that fallback to `tools/story-server` with containment
+  checks, so this PR reuses it and does not change the server.
+- **Shared capture helper.** Scrollbar hiding, font/image settling and the
+  mouse park moved to `tools/visual-check/capture.mjs` so stories and pages
+  capture under identical conditions. Rendering is unchanged; the story
+  baselines are untouched.
+
+The page baselines sit under `__screenshots__/pages/`, so the existing story
+orphan check keeps its meaning and this PR's git diff adds only new PNGs.
+
 ## Order and workflow batching
 
 Recommended order: **05-1 and 05-7 first**, because they unblock the most
