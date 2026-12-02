@@ -266,7 +266,7 @@ describe("issueTitle", () => {
 describe("issueBody", () => {
   const counts = { android: 12, ios: 3 };
   const evaluation = { ...evaluate(counts), allowance: 15 };
-  const body = issueBody(counts, evaluation, "2026-12");
+  const body = issueBody(counts, evaluation, "2026-12", REPO);
 
   it("tabulates submitted, allowance and threshold per platform", () => {
     expect(body).toContain("| Platform | Submitted | Allowance | Threshold |");
@@ -283,6 +283,16 @@ describe("issueBody", () => {
     expect(body).toContain("docs/pipeline/budget.md");
   });
 
+  it("links the budget notes with an absolute URL, which an issue needs", () => {
+    expect(body).toContain(
+      `https://github.com/${REPO}/blob/main/docs/pipeline/budget.md`,
+    );
+  });
+
+  it("records the counts in a marker the next run compares against", () => {
+    expect(body).toContain("<!-- budget-counts android=12 ios=3 -->");
+  });
+
   it("carries no secret value", () => {
     expect(body).not.toMatch(/EXPO_TOKEN/i);
     expect(body).not.toMatch(/expo_[a-z0-9]{8,}/i);
@@ -294,6 +304,7 @@ function fakeGh(options: {
   runs: string;
   jobs?: Record<string, string>;
   issues?: { number: number; title: string }[];
+  view?: { body: string; comments: { body: string }[] };
   fail?: string;
 }) {
   const calls: Call[] = [];
@@ -312,6 +323,9 @@ function fakeGh(options: {
     }
     if (args[0] === "issue" && args[1] === "list") {
       return JSON.stringify(options.issues ?? []);
+    }
+    if (args[0] === "issue" && args[1] === "view") {
+      return JSON.stringify(options.view ?? { body: "", comments: [] });
     }
     return "";
   };
@@ -375,6 +389,60 @@ describe("main", () => {
     );
     expect(create?.input).toContain("docs/pipeline/budget.md");
     expect(create?.input).toContain("EAS dashboard is authoritative");
+  });
+
+  it("lists open budget issues without a title search", () => {
+    const data = androidRuns(12);
+    const gh = fakeGh({ runs: data.runs, jobs: data.jobs, issues: [] });
+
+    main(env(), gh.run);
+
+    const list = issueCalls(gh.calls).find((call) => call.args[1] === "list");
+    // A title such as "Budget alert: EAS builds" is not a safe search query:
+    // "alert:" reads as a qualifier. The month's issues are few; list them.
+    expect(list?.args).not.toContain("--search");
+    expect(list?.args).toContain("--label");
+    expect(list?.args).toContain("budget");
+  });
+
+  it("does not comment again while the counts are unchanged", () => {
+    const data = androidRuns(12);
+    const gh = fakeGh({
+      runs: data.runs,
+      jobs: data.jobs,
+      issues: [{ number: 42, title: "Budget alert: EAS builds 2026-12" }],
+      view: {
+        body: "<!-- budget-counts android=12 ios=0 -->",
+        comments: [],
+      },
+    });
+
+    const result = main(env(), gh.run);
+
+    expect(result.action).toBe("unchanged");
+    expect(
+      issueCalls(gh.calls).some(
+        (call) => call.args[1] === "comment" || call.args[1] === "create",
+      ),
+    ).toBe(false);
+  });
+
+  it("compares against the latest counts marker, in the last comment", () => {
+    const data = androidRuns(12);
+    const gh = fakeGh({
+      runs: data.runs,
+      jobs: data.jobs,
+      issues: [{ number: 42, title: "Budget alert: EAS builds 2026-12" }],
+      view: {
+        body: "<!-- budget-counts android=12 ios=0 -->",
+        comments: [{ body: "<!-- budget-counts android=13 ios=0 -->" }],
+      },
+    });
+
+    const result = main(env(), gh.run);
+
+    // 12 now, 13 last time: the counts changed, so a comment records it.
+    expect(result.action).toBe("commented");
   });
 
   it("comments on the open issue instead of opening a second one", () => {
