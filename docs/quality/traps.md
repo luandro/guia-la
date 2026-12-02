@@ -115,11 +115,15 @@ pins the contract for the PR 05-7 ESLint rule:
 
 The rule test (`tools/eslint-rules/no-user-facing-literal.test.ts`) lints both
 files with the real rule and compares kind, attribute and literal with
-`expected.json`. Scope: JSX text, braced string and template literals, and the
-user-facing attributes `accessibilityLabel`, `accessibilityHint`,
-`accessibilityValue`, `aria-label`, `aria-description`, `aria-roledescription`,
-`aria-valuetext`, `aria-placeholder`, `title`, `placeholder`, `alt`, `label`,
-`helperText`, `errorMessage`. Test files and `*.stories.tsx` are excluded in
+`expected.json`. Scope: JSX text, braced string, template, ternary, logical and
+concatenated literals, the `text` of `accessibilityValue`, navigator option
+keys, and the user-facing attributes `accessibilityLabel`, `accessibilityHint`,
+`aria-label`, `aria-description`, `aria-roledescription`, `aria-valuetext`,
+`aria-placeholder`, `title`, `placeholder`, `alt`, `label`, `description`,
+`actionLabel`, `retryLabel`, `message`, `hint`, `error`,
+`trailingAccessibilityLabel` (the exported `USER_FACING_ATTRIBUTES`). Out of
+scope: spread props and copy outside JSX
+(see [security-gates.md](security-gates.md)). Test files and `*.stories.tsx` are excluded in
 `eslint.config.js` (they assert on or demo literal copy); a deliberate literal
 (brand name) needs `// eslint-disable-next-line i18n/no-user-facing-literal -- <reason>`.
 The fixture trap test guards that the fixture still represents the violation and the

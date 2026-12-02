@@ -19,12 +19,18 @@ import { findCredentialPrompts } from "./no-credential-rules.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
+// Symlinks are skipped (a broken link or a cycle must not crash the walk or
+// read outside the export).
 function htmlFiles(dir) {
   const out = [];
-  for (const name of readdirSync(dir).sort()) {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) out.push(...htmlFiles(path));
-    else if (name.endsWith(".html")) out.push(path);
+  const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+  for (const entry of entries) {
+    const path = join(dir, entry.name);
+    if (entry.isSymbolicLink()) continue;
+    if (entry.isDirectory()) out.push(...htmlFiles(path));
+    else if (entry.isFile() && entry.name.endsWith(".html")) out.push(path);
   }
   return out;
 }

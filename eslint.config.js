@@ -45,8 +45,8 @@ export default defineConfig(
   // stories are fixtures (they assert on or demo literal copy), so they are
   // excluded here; the rule itself has no file allow-list.
   {
-    files: ["apps/app/src/**/*.tsx", "packages/ui/src/**/*.tsx"],
-    ignores: ["**/*.{test,spec}.tsx", "**/*.stories.tsx"],
+    files: ["apps/app/src/**/*.{tsx,jsx}", "packages/ui/src/**/*.{tsx,jsx}"],
+    ignores: ["**/*.{test,spec}.{tsx,jsx}", "**/*.stories.{tsx,jsx}"],
     plugins: { i18n },
     rules: { "i18n/no-user-facing-literal": "error" },
   },
