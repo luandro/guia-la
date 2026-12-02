@@ -1,0 +1,144 @@
+# Plan: Phase 05 tests, regression traps and security guardrails
+
+Spec: [spec.md](spec.md). PR units follow the phase task table; proposed
+paths may change with the implementation
+([phase-05.md:64-76](../../../planning/src/phases/phase-05.md#L64)). Every
+row names what the repo already has before naming what this phase adds, so no
+task rebuilds an existing gate. Each gate names the failure class it catches
+([decisions.md:124](../../../planning/decisions.md#L124)).
+
+## PR units
+
+| PR | Depends on | Already covered | Gap this phase adds | Governance, evidence, risk |
+| --- | --- | --- | --- | --- |
+| 05-1 | Phase 04 | `ThemeProvider`/`useTheme` and the story decorator ([ThemeProvider.tsx](../../../packages/ui/src/theme/ThemeProvider.tsx), [story-frame.tsx](../../../packages/ui/src/components/story-frame.tsx)); validated fixture loader ([loader.ts](../../../packages/fixtures/src/loader.ts), [parse.ts](../../../packages/fixtures/src/parse.ts)); generic `vi.useFakeTimers` in one hook test ([use-destination.test.ts:28](../../../apps/app/src/hooks/use-destination.test.ts#L28)); three Vitest projects ([vitest.config.ts:15-38](../../../vitest.config.ts#L15)). | New `packages/testing`: `renderWithTheme`, `loadFixture`, `belemInstant`/`belemDateKey`, `networkFail` (down/slow/hang). Add the package to the workspace and Vitest; include `.tsx` in the packages project; pin `TZ=America/Belem` in a setup file. No direct DOM/testing-library dependency exists yet (only transitive). | No workflow. Evidence: helper unit tests, including 21:30 on 31 December resolving to that local day; `pnpm test`. Risk: a new package and lockfile churn; a helper that hides react-native-web instead of exercising it ([phase-05.md:66](../../../planning/src/phases/phase-05.md#L66)). |
+| 05-2 | 05-1 | Journey reducer with an 8 s deadline, empty/error/retry and a non-gating offline flag ([journey.ts:1-70](../../../apps/app/src/state/journey.ts#L1), [journey.test.ts](../../../apps/app/src/state/journey.test.ts)); attempt driver tests for hang/cancel/reject ([use-destination.test.ts:26-120](../../../apps/app/src/hooks/use-destination.test.ts#L26)); static-markup tests asserting one `h1` for empty and error ([journey-ui.test.ts:1-40](../../../apps/app/src/components/journey-ui.test.ts#L1)); `StateMatrix.stories.tsx`. | Full matrix render and interaction assertions: loading, empty, error (`timeout` and `load`), offline hint, loaded, and “retry fires and returns to loading”. Add a DOM environment and make `.tsx` component tests discoverable. | No workflow. Evidence: red first (a removed retry control fails), then `pnpm test` green. Risk: assertions on markup instead of behavior; react-native-web event quirks ([phase-05.md:67](../../../planning/src/phases/phase-05.md#L67)). |
+| 05-3 | 05-1 | Synthetic place sets for Cotijuba (7) and Serra (5), validated by zod ([domain.ts:1-110](../../../packages/core/src/domain.ts#L1)); the i18n completeness check names locale and key ([i18n-check.mjs:1-12](../../../tools/i18n-check/i18n-check.mjs#L1)); the journey already prevents an unbounded spinner; `net.ts` keeps `navigator.onLine` as a hint only ([net.ts:1-16](../../../apps/app/src/lib/net.ts#L1)). | Boat and tide schemas plus fixture JSON; `packages/testing/regressions/` with the six named traps; the `d14-hardcoded-string` rule fixture; the pending mechanism for `legacy-62` and `legacy-64`; a trap-index document. | No workflow. Evidence: every active trap red then green; both pending guards pass now and are proven to fail against a temporary Phase 08 stub; fixtures validate. Risk: scope creep into Phase 08 logic ([phase-05.md:68,80,106-115](../../../planning/src/phases/phase-05.md#L68)). |
+| 05-4 | 05-1 | `@playwright/test` 1.65.1 is pinned; `pnpm s1` exports the web app and asserts title/OG/hreflang in raw HTML ([s1-assert.sh:1-60](../../../scripts/s1-assert.sh#L1)); the story server and `webServer` pattern exist ([playwright.visual.config.ts:40-46](../../../playwright.visual.config.ts#L40), [tools/story-server](../../../tools/story-server)). There is no `apps/app/e2e/` and no Playwright E2E config. | `apps/app/e2e/` and a Chromium E2E config with a JavaScript-disabled project; home, list and detail journeys on fixtures; the backend-down journey through `networkFail` with a 5 s budget; the hanging-load assertion bounded by the 8 s deadline. Add the E2E job to `ci.yml` and to the Fast gate's `needs`, and upload the report here for 05-11. | **Workflow PR: recorded owner approval before merge.** D-16's standing approval covers Phase 04 only ([decisions.md:138](../../../planning/decisions.md#L138)). Evidence: a real run, then the 05-9 spinner demo failing this step. Risk: serving the exported site, hydration timing, E2E flake. |
+| 05-5 | 05-2 | `pnpm a11y` runs axe over every story; `pnpm a11y:app` runs axe over the six exported list pages and checks label-in-name; both run in the existing non-required job ([ci.yml:82-115](../../../.github/workflows/ci.yml#L82)); story-render detection refuses empty stories ([story-render.mjs](../../../tools/a11y-check/story-render.mjs)). | Extend the app gate to the root page and one detail page per locale; write the zero-critical policy (the current serious-or-critical bar is kept); make the job required is an owner branch-protection action. No new job. | No workflow edit; owner action to require ([decisions.md:133](../../../planning/decisions.md#L133)). Evidence: a planted unlabeled button or contrast failure fails with rule and page. Risk: duplicate axe runs with the Storybook addon; keep the busy-retry helper. |
+| 05-6 | 05-2 | `pnpm visual` and `pnpm visual:update`, the pinned Playwright image, 91 committed story baselines, the non-required CI job with diff upload, and the threshold/update policy in the README ([scripts/visual.sh:1-30](../../../scripts/visual.sh#L1), [visual README:38-46](../../../tools/visual-check/README.md#L38)). | Capture the key pages (root, list, detail) in the same Chromium suite; extend `scripts/visual.sh` to export and serve the app; link the policy from `docs/quality/`. Required status is an owner action. | No workflow edit; the job already calls `scripts/visual.sh` ([ci.yml:122-140](../../../.github/workflows/ci.yml#L122)). Evidence: a padding change fails, `visual:update` is the only writer, baseline images get owner review. Risk: font/anti-aliasing noise and a longer run against the 30-minute job timeout. |
+| 05-7 | Phase 04 | trufflehog on staged files and full history ([.pre-commit-config.yaml:9-20](../../../.pre-commit-config.yaml#L9), [ci.yml:16-27](../../../.github/workflows/ci.yml#L16)); `pnpm bundle:scan` inside the Fast-gate workspace job ([ci.yml:61-70](../../../.github/workflows/ci.yml#L61), [tools/bundle-scan](../../../tools/bundle-scan)); `pnpm audit --prod --audit-level high` and `pnpm deps:check`; CodeQL for `actions` and `javascript-typescript`; the i18n completeness check. | gitleaks CI job with redaction; dependency-review action on manifest/lockfile changes; no-credential-prompt check over exported public pages; ESLint rule for hardcoded user-facing strings. Document the existing bundle scan as a standing rule, not a new job. | **Workflow PR: recorded owner approval before merge.** gitleaks is MIT ([gitleaks](https://github.com/gitleaks/gitleaks)); dependency review is free on public repositories ([GitHub docs](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/about-dependency-review)). Evidence: a canary fails gitleaks and the bundle scan, each naming the file and never the value; a planted literal fails lint; a vulnerable dependency fails review. Risk: duplicate scanner noise; lockfile API dependence; the public-repo condition ([phase-05.md:72,126](../../../planning/src/phases/phase-05.md#L72)). |
+| 05-8 | 04b or explicit deferral | `docs/pipeline/simulators.md` records the options, the $0 conclusion and S12/S13 as unmeasured; `native-builds.yml` is weekly/manual and fails closed without `EXPO_TOKEN` ([simulators.md:3-7](../../pipeline/simulators.md#L3), [native-builds.yml:107-110](../../../.github/workflows/native-builds.yml#L107)). | No `.maestro/` flows in this phase. Record the deferral in `docs/quality/budgets.md` and the pipeline note: no EAS build has run (`EXPO_TOKEN` absent), S12/S13 are unmeasured, and the free plan has no Maestro jobs. Name the activation condition: owner creates `EXPO_TOKEN` and S13 is measured. | Docs-only, no workflow. The owner approves the real-device smoke list. Evidence: the recorded blocker reads “native E2E pending — S13/budget/credentials”, never a pass ([phase-05.md:73,81,209](../../../planning/src/phases/phase-05.md#L73)). Risk: a deferral with no activation trigger becomes permanent. |
+| 05-9 | 05-4, 05-7 | Earlier deliberate-failure demos exist: the S1 export/OG demo (02-11a), the planted a11y violation, and the bundle canary CI run 46720870537 ([phase-04 plan.md:70-84](../phase-04-ci/plan.md#L70)). None of the four Phase 05 demonstrations is archived in `docs/quality/`. | Four demonstrations with the exact failing step and output, then the green run after revert: broken error state → E2E; type error → `pnpm typecheck`; canary → gitleaks and `pnpm bundle:scan`; OG/hreflang regression → `pnpm s1` against the static export (no preview exists). Add the TDD pair (one behavior, one bug fix) and archive in `docs/quality/red-green-demo.md` and the PR body. | No workflow; throwaway branch, human reviews the evidence. Evidence: failing and passing excerpts, secrets redacted. Risk: failing the wrong step is itself a defect; evidence leaks a canary value ([phase-05.md:74,82,191-193](../../../planning/src/phases/phase-05.md#L74)). |
+| 05-10 | 05-9 | `review.md` §5 defines the gate table, the under-10-minute target and the quarantine line; `SPEC.md` repeats both; `docs/pipeline/budget.md` holds the spend ceiling and actuals; `docs/pipeline/retention.md` holds artifact retention ([review.md:90-101](../../../planning/review.md#L90), [SPEC.md:126-131](../../../SPEC.md#L126)). `docs/quality/` does not exist. | `docs/quality/budgets.md`: gate composition, the measured fast-gate time or an explicit “not measured” marker, and trap-class coverage instead of a percentage. `docs/quality/flaky-protocol.md`: quarantine label, linked issue, 7-day expiry that fails the run, and owner-only skip/delete. Real-device smoke list for RC. | No workflow; owner approval recorded on the PR, since the protocol binds future agents ([phase-05.md:20,75,233](../../../planning/src/phases/phase-05.md#L75)). Evidence: approval plus the expiry check's own test. Risk: a protocol with no enforcement; the expiry must be scripted, not prose. |
+| 05-11 | 05-4 | The visual job uploads diff images on failure and `docs/pipeline/retention.md` records that artifact; native evidence has its own artifact. No test report reporter or upload exists; Playwright uses the `list` reporter ([ci.yml:133-140](../../../.github/workflows/ci.yml#L133), [playwright.visual.config.ts:20](../../../playwright.visual.config.ts#L20)). | Vitest and Playwright HTML reports, a SHA-named artifact, a job-summary link, and a real PR linking the report. Add a retention row. Pending traps render as “pending — Phase 08”; quarantined tests show label, issue and expiry. Add the preview URL only when 04-2/04-3 land; until then the PR body links the report alone. | Workflow edits are folded into 05-4's single workflow PR, so one owner approval covers both; splitting them adds a second approval. Evidence: the report link on a real PR. Risk: artifact size/retention; fork PR artifact permissions ([phase-05.md:76,152,172](../../../planning/src/phases/phase-05.md#L76)). |
+
+## Order and workflow batching
+
+Recommended order: **05-1 and 05-7 first**, because they unblock the most
+([phase-05.md:243](../../../planning/src/phases/phase-05.md#L243)); then 05-2,
+05-3, 05-4 (with 05-11's upload), 05-5, 05-6, 05-8, 05-9, 05-10, 05-11.
+05-7 depends only on Phase 04 and can run in parallel with 05-1. 05-5 and
+05-6 depend on 05-2; 05-9 needs 05-4 and 05-7; 05-10 needs 05-9.
+
+Only **two PRs touch `.github/workflows/`**: 05-7 (gitleaks and dependency
+review) and 05-4 (E2E job, Fast-gate `needs`, report upload). 05-5 and 05-6
+already have jobs; extending their scripts needs no workflow edit, and making
+them required is branch protection, an owner action. 05-8 is a deferral, and
+05-9/05-10 are docs. Each workflow PR needs a recorded owner approval before
+merge; D-16's standing approval does not extend to Phase 05
+([APPROVAL-LIST.md:9](../../security/APPROVAL-LIST.md#L9),
+[decisions.md:138](../../../planning/decisions.md#L138)).
+
+## Pending trap mechanism (05-3)
+
+`legacy-62-tide-rollover` and `legacy-64-boat-validity` cannot assert behavior
+before Phase 08 ships the pure function. Each trap ships two entries:
+
+1. `it.todo("legacy-62-tide-rollover — activate when the Phase 08 tide function exists")`.
+   The report shows it as **pending**, never as passed.
+2. A real test, `legacy-62-tide-rollover: Phase 08 API is still absent`, that
+   probes the expected module or export through a computed dynamic import and
+   asserts the probe rejects. Today it passes. When Phase 08 adds the
+   function, the probe resolves and this test fails with “Phase 08 API exists
+   — activate legacy-62-tide-rollover”. CI goes red at the exact moment the
+   behavior appears, so the trap cannot be forgotten.
+
+This is not a skip. Nothing is silenced: the guard actively asserts absence
+and fails loudly on arrival, while `it.todo` declares unstarted work rather
+than a passing test. The phase forbids `todo`-ing a **failing** test, not
+declaring an unstarted one ([phase-05.md:57,119](../../../planning/src/phases/phase-05.md#L57)).
+The same shape covers `legacy-64`. The report (05-11) must render both entries
+as pending.
+
+## Deferred native E2E (05-8)
+
+Task 8 is explicitly deferred under phase note 2
+([phase-05.md:81](../../../planning/src/phases/phase-05.md#L81)). The blocking
+reasons, all verified in the repo: no EAS build has run because `EXPO_TOKEN`
+is not created ([credentials.md:16,38](../../pipeline/credentials.md#L16));
+S12 and S13 are unmeasured ([simulators.md:32-37](../../pipeline/simulators.md#L32));
+and the free plan has no Maestro jobs ([budget.md:25](../../pipeline/budget.md#L25)),
+while D-16 requires weekly/manual native builds, never nightly
+([decisions.md:131](../../../planning/decisions.md#L131)).
+The deliverable is a recorded blocker with an activation condition, not a
+`.maestro/` file that cannot run.
+
+## Preview-blocked adaptations (05-9, 05-11)
+
+Phase 04's preview tasks (04-2..04-4) need a Cloudflare token that does not
+exist, so no preview URL is available
+([credentials.md:17](../../pipeline/credentials.md#L17)). Task 9 therefore
+demonstrates the stale-markup class with `pnpm s1`, which asserts title, OG
+and hreflang in the static export's raw HTML
+([s1-assert.sh:1-20](../../../scripts/s1-assert.sh#L1)); the “stale preview”
+label in the phase text maps to a stale **export**, and the evidence says so.
+Task 11 links the test report from the PR body; the preview URL joins the
+comment when 04-2/04-3 land. Neither adaptation weakens the gate: OG/hreflang
+is the same assertion a preview would show.
+
+## Timezone and determinism
+
+All clock-sensitive tests use `belemInstant`, which pins
+`America/Belem` (UTC-3, no DST) explicitly; no test reads the host clock or
+`Date.now()` without a fake timer
+([phase-05.md:101](../../../planning/src/phases/phase-05.md#L101)). The
+year-boundary fixture and the 21:30 local case are the two required edges
+([SPEC.md:101](../../../SPEC.md#L101)). The E2E suite runs with a fixed
+timezone and locale, like the visual suite already does
+([playwright.visual.config.ts:28-30](../../../playwright.visual.config.ts#L28)).
+
+## Tests that prove it
+
+- `pnpm test`: helper tests, the state matrix, active traps, pending guards,
+  and the gate-contract tests for i18n and the hardcoded-string rule.
+- `pnpm test:e2e`: Chromium journeys, JS-disabled raw HTML, backend-down and
+  hanging-load budgets (script name added with the config).
+- `pnpm a11y` and `pnpm a11y:app`: stories and key pages, serious/critical
+  only.
+- `pnpm visual`: stories and key pages against committed baselines.
+- `pnpm typecheck`, `pnpm lint`, `pnpm i18n:check`, `pnpm bundle:scan`:
+  unchanged roles, now with their own traps.
+- The four red/green runs and the TDD pair are the acceptance evidence; a
+  planning document may not claim a pass without them
+  ([PR-EVIDENCE.md:7-16](../evidence/PR-EVIDENCE.md#L7)).
+
+## Risks and owner actions
+
+The riskiest step is 05-9: a demonstration that fails the *wrong* step is a
+defect, not evidence. Run each demo on a throwaway branch, capture the step
+name and exit code, revert, then capture green. The second risk is flakiness
+in 05-4/05-6; the mitigation is the quarantine protocol approved in 05-10,
+not a retry count.
+
+Owner actions, each at the point a PR needs it: approve the two workflow PRs
+(05-7, 05-4); approve the budgets and flaky protocol (05-10); approve the
+real-device smoke list (05-8); make the a11y, visual and new security jobs
+required checks if desired; confirm D-13b or keep the no-login check scoped to
+D-13a ([decisions.md:105-110](../../../planning/decisions.md#L105)). No paid
+tool, account or plan is activated.
+
+## Rejected options
+
+- Porting legacy test code or data: tests are scenarios, fixtures are
+  synthetic (R15, D-11)
+  ([phase-05.md:47,102](../../../planning/src/phases/phase-05.md#L47)).
+- Implementing tide/boat logic here to make the traps “green”: it belongs to
+  Phase 08 and would hide the pending state
+  ([phase-08.md:67](../../../planning/src/phases/phase-08.md#L67)).
+- A live preview for task 9 while 04-2 is blocked: the static export already
+  proves the OG/hreflang failure class.
+- Per-PR Maestro or native builds, paid simulators, and coverage-percentage
+  gates ([phase-05.md:119-124](../../../planning/src/phases/phase-05.md#L119)).
+- Making every new job required in the same PR: branch protection is an owner
+  action, not a workflow edit ([decisions.md:133](../../../planning/decisions.md#L133)).
