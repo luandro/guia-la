@@ -121,6 +121,14 @@ function keyName(prop) {
 
 /** Is this object returned from, or passed as, a navigator options value? */
 function isOptionsObject(obj) {
+  let cur = obj;
+  while (
+    cur.parent &&
+    ["TSAsExpression", "TSSatisfiesExpression"].includes(cur.parent.type)
+  ) {
+    cur = cur.parent;
+  }
+  obj = cur;
   let p = obj.parent;
   if (p?.type === "ReturnStatement") {
     // Block-body callback: climb to the enclosing function.
@@ -229,11 +237,15 @@ const rule = {
             : node.value;
         if (USER_FACING_ATTRIBUTES.has(attribute)) {
           reportLiterals(value, "jsxAttribute", attribute);
-        } else if (
-          attribute === "accessibilityValue" &&
-          value.type === "ObjectExpression"
-        ) {
-          for (const prop of value.properties) {
+        } else if (attribute === "accessibilityValue") {
+          let object = value;
+          while (
+            ["TSAsExpression", "TSSatisfiesExpression"].includes(object.type)
+          ) {
+            object = object.expression;
+          }
+          if (object.type !== "ObjectExpression") return;
+          for (const prop of object.properties) {
             if (prop.type === "Property" && keyName(prop) === "text") {
               reportLiterals(prop.value, "jsxAttribute", attribute);
             }

@@ -28,49 +28,58 @@
 // Not covered: fields created only by client JavaScript after load, and
 // non-text prompts (images).
 
-const S = "(?:\\s+|-)"; // word gap: whitespace (incl. newlines) or hyphen
+const S = "(?:\\s*-\\s*|\\s+)"; // word gap: whitespace (incl. newlines) or hyphen
 
-// Prompt phrases per locale. There is deliberately no negation handling:
-// "sign-in not required" is still a sign-in prompt to the checker, because a
-// false negative hides a real prompt while a false positive only costs a
-// reworded string or an allowlist entry (allowlist.json, exact phrase + reason).
+// Prompt phrases per locale. The list is best-effort: the structural checks
+// (password input, autocomplete tokens, credential fields) are the hard
+// signals. There is deliberately no negation handling: "sign-in not required"
+// is still a sign-in prompt to the checker, because a false negative hides a
+// real prompt while a false positive only costs a reworded string or an
+// allowlist entry (allowlist.json, exact phrase + reason).
 const LOCALES = {
   en: [
-    `sign(?:ing)?${S}?(?:in|into|up)`,
-    `log(?:ging)?${S}?(?:in|into)`,
+    `sign(?:ing)?${S}?(?:in|into|up|on)`,
+    `log(?:ging)?${S}?(?:in|into|on)`,
     "password",
     "passcode",
+    "passphrase",
+    "otp",
     `(?:one${S}time|verification|security)${S}code`,
-    `create${S}(?:an?${S}|your${S}|my${S})?account`,
+    `create${S}(?:an?${S}|your${S}|my${S})?(?:(?:new|free)${S})?account`,
   ],
   pt: [
     "senha",
-    `entr(?:e|ar)${S}na${S}(?:sua${S})?conta`,
+    `entr(?:e|ar)${S}(?:na|em)${S}(?:sua${S})?conta`,
     `acess(?:e|ar)${S}(?:a${S})?(?:sua${S})?conta`,
-    "cadastre-se",
+    `cadastre${S}se`,
     "cadastrar",
-    `fazer${S}cadastro`,
-    `criar${S}(?:uma${S}|sua${S})?conta`,
+    `fa(?:zer|ça)${S}(?:seu${S}|o${S})?cadastro`,
+    `cri(?:ar|e)${S}(?:uma${S}|a${S}|sua${S}|a${S}sua${S})?(?:nova${S})?conta`,
     `inici(?:ar|e)${S}sess(?:ão|ao)`,
-    `c[óo]digo${S}de${S}(?:verifica(?:ç[ãa]o)|seguran[çc]a|uso${S}[úu]nico)`,
+    `c[óo]digo${S}de${S}(?:verifica(?:ç[ãa]o)|confirma(?:ç[ãa]o)|seguran[çc]a|uso${S}[úu]nico)`,
   ],
   es: [
-    `crea(?:r)?${S}(?:una${S}|tu${S})?cuenta`,
+    `cre(?:ar|a|e)${S}(?:una${S}|tu${S}|su${S})?(?:nueva${S})?cuenta`,
     `inici(?:a|e|ar)${S}ses(?:ión|ion)`,
     `contrase(?:ñ|n)a`,
     "reg[ií]stra(?:te|rse)",
-    `acceder${S}a${S}tu${S}cuenta`,
-    `c[óo]digo${S}de${S}(?:verificaci[óo]n|seguridad)`,
+    "reg[ií]strese",
+    `acced(?:er|e|a)${S}a${S}(?:tu|su)${S}cuenta`,
+    `c[óo]digo${S}de${S}(?:verificaci[óo]n|seguridad|un${S}solo${S}uso)`,
   ],
   fr: [
     `(?:se|me|vous|te)${S}connecter`,
     `connectez${S}vous`,
     `connecte${S}toi`,
+    "[smt]['’]identifier",
+    `identifiez${S}vous`,
+    `identifie${S}toi`,
     `page${S}de${S}connexion`,
     `mot${S}de${S}passe`,
-    `cr[ée]{1,2}(?:r|z)${S}(?:un${S}|votre${S}|son${S})?compte`,
-    "s['’]inscrire",
+    `(?:cr[ée]er|cr[ée]ez|cr[ée]e)${S}(?:un${S}|votre${S}|son${S}|mon${S}|ton${S})?compte`,
+    "[smt]['’]inscrire",
     `inscrivez${S}vous`,
+    `inscris${S}toi`,
     `code${S}de${S}(?:v[ée]rification|s[ée]curit[ée])`,
     `code${S}[àa]${S}usage${S}unique`,
   ],
@@ -78,12 +87,14 @@ const LOCALES = {
     "inloggen",
     `in${S}te${S}loggen`,
     "aanmelden",
+    `aan${S}te${S}melden`,
     `meld${S}(?:je|u)${S}aan`,
     `log${S}(?:nu|hier|je|u)${S}in`,
     "registreren",
-    "wachtwoord",
+    "registreer",
     `account${S}aanmaken`,
-    `maak${S}(?:een${S})?account${S}aan`,
+    `account${S}maken`,
+    `maak${S}(?:(?:je|uw|een|jouw)${S})?account${S}aan`,
     "verificatiecode",
     "beveiligingscode",
     `eenmalige${S}code`,
@@ -91,23 +102,37 @@ const LOCALES = {
   de: [
     "anmelden",
     "anzumelden",
-    "anmeldung",
     `melden${S}sie${S}sich${S}an`,
+    `melde${S}dich${S}an`,
     "einloggen",
     "einzuloggen",
     `loggen${S}sie${S}sich${S}ein`,
+    `logg?e?${S}dich${S}ein`,
     "registrier(?:en|ung)",
-    "passwort",
-    "kennwort",
-    `(?:konto|account)${S}(?:erstellen|anlegen)`,
+    `registriere${S}dich`,
+    `erstell(?:e|en)${S}(?:sie${S})?(?:ein${S}|dein${S}|ihr${S})?(?:konto|account)`,
     "best[äa]tigungscode",
     "verifizierungscode",
     "sicherheitscode",
     "einmalcode",
   ],
 };
+// German and Dutch build compounds ("Einmalpasswort", "Benutzerkonto
+// erstellen", "Wachtwoordherstel"): these stems match with no word boundary.
+const COMPOUND_STEMS = [
+  "passwort",
+  "kennwort",
+  "wachtwoord",
+  "anmeldung",
+  "anmeldedaten",
+  "logindaten",
+  "zugangsdaten",
+  "inloggegevens",
+  "inlogcode",
+  `(?:konto|account)${S}(?:erstellen|anlegen)`,
+];
 const PHRASE_RE = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?:${Object.values(LOCALES).flat().join("|")})(?![\\p{L}\\p{N}])`,
+  `(?<![\\p{L}\\p{N}])(?:${Object.values(LOCALES).flat().join("|")})(?![\\p{L}\\p{N}])|${COMPOUND_STEMS.join("|")}`,
   "giu",
 );
 
@@ -123,6 +148,12 @@ export const CREDENTIAL_SEGMENTS = new Set([
   "secret",
   "credential",
   "credentials",
+  "totp",
+  "mfa",
+  "senha",
+  "contrasena",
+  "kennwort",
+  "wachtwoord",
 ]);
 const CREDENTIAL_AUTOCOMPLETE =
   /(?:^|\s)(?:current-password|new-password|one-time-code)(?:\s|$)/i;
@@ -141,6 +172,8 @@ const ENTITIES = {
   quot: '"',
   apos: "'",
   nbsp: " ",
+  rsquo: "’",
+  lsquo: "‘",
   aacute: "á",
   agrave: "à",
   acirc: "â",
@@ -166,6 +199,7 @@ function decodeEntity(body) {
   if (body[0] === "#") {
     const hex = body[1] === "x" || body[1] === "X";
     const n = Number.parseInt(body.slice(hex ? 2 : 1), hex ? 16 : 10);
+    if (n === 0x1f) return " "; // U+001F is the internal block-break marker
     return Number.isFinite(n) && n > 0 && n < 0x110000
       ? String.fromCodePoint(n)
       : null;
@@ -179,7 +213,7 @@ function decode(s, base = 0) {
   const map = [];
   for (let i = 0; i < s.length;) {
     if (s[i] === "&") {
-      const m = /^&(#[xX]?[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/.exec(
+      const m = /^&(#[xX][0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*);/.exec(
         s.slice(i, i + 12),
       );
       const ch = m ? decodeEntity(m[1]) : null;
@@ -278,6 +312,7 @@ const snippet = (s) => s.replace(/\s+/g, " ").slice(0, 80);
 
 function segments(identifier) {
   return identifier
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .toLowerCase()
     .split(/[^a-z0-9]+/)
@@ -305,7 +340,8 @@ export function findCredentialPrompts(html, options = {}) {
   );
   // One left-to-right pass: a "<!--" inside a script must not open a comment.
   const src = blank(
-    html,
+    html.replace(/\u001f/g, " "), // keep U+001F for our own block-break marker only
+
     /<!--[\s\S]*?-->|<script\b[\s\S]*?<\/script\s*>|<style\b[\s\S]*?<\/style\s*>/gi,
   );
   const findings = [];

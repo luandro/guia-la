@@ -39,18 +39,25 @@ function htmlFiles(dir) {
 }
 
 const args = process.argv.slice(2);
+let allowlistExplicit = false;
 let allowlistPath = join(
   dirname(fileURLToPath(import.meta.url)),
   "allowlist.json",
 );
 const positional = [];
 for (let i = 0; i < args.length; i += 1) {
-  if (args[i] === "--allowlist") allowlistPath = resolve(args[(i += 1)] ?? "");
-  else positional.push(args[i]);
+  if (args[i] === "--allowlist") {
+    allowlistPath = resolve(args[(i += 1)] ?? "");
+    allowlistExplicit = true;
+  } else positional.push(args[i]);
 }
 
 function loadAllowlist(path) {
-  if (!existsSync(path)) return [];
+  if (!existsSync(path)) {
+    if (!allowlistExplicit) return [];
+    console.error(`no-credential-check: allowlist not found: ${path}`);
+    process.exit(2);
+  }
   let entries;
   try {
     entries = JSON.parse(readFileSync(path, "utf8")).entries;

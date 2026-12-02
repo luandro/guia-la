@@ -38,7 +38,7 @@ required).
   of components outside `@guia-la/ui` that are not in the attribute list.
 - **Proof:** `no-user-facing-literal.test.ts` lints the D-14 trap fixtures and
   compares with `expected.json`; `no-user-facing-literal.extended.test.ts` and
-  `.round2.test.ts` cover every expression form, every attribute and option key in the
+  `.round2.test.ts` and `.round4.test.ts` cover every expression form, every attribute and option key in the
   exported sets, the JSX-child escape, and loads `eslint.config.js` to prove
   the app and ui paths are enforced and tests/stories are not.
 
@@ -59,14 +59,18 @@ required).
   a form, as react-native-web renders them), where a field is an
   input/textarea/select (not hidden) with a `name`/`id` segment such as
   `password`, `pwd`, `otp`, `token`, `secret` (`footpath`, `passenger` do not
-  match); `login-prompt` for visible text, `aria-label`, `title`,
+  match); `login-prompt` for visible text, `aria-label`, `aria-placeholder`, `title`,
   `placeholder`, `alt` and submit/button values asking to sign in, enter a
   password or verification code, or create an account, in en, pt-BR, es, fr,
   nl and de. Phrases may be split across tags or lines and may use HTML
   entities. Scripts, styles and comments are ignored. There is **no negation
   handling**: "sign-in is not required" is still flagged, because a false
   negative hides a real prompt while a false positive only costs a reworded
-  string or an allowlist entry. Block-level and interactive tags separate
+  string or an allowlist entry. The phrase list is **best-effort**: the
+  structural checks (`password-input`, `credential-autocomplete`,
+  `credential-form`, `credential-field`) are the hard signals and the phrase
+  list only adds a safety net on top. German and Dutch stems such as
+  `passwort` and `wachtwoord` match inside compounds ("Einmalpasswort"). Block-level and interactive tags separate
   phrases; inline tags (`span`, `strong`, ...) do not.
 - **Output:** `<file>:<line>: <rule> — <snippet>`.
 - **Limits:** it reads static HTML; a field injected only by client JavaScript
@@ -79,8 +83,11 @@ required).
   `{ "entries": [{ "phrase": "<exact visible text>", "reason": "<why>" }] }`.
   The phrase must equal, after whitespace collapse, the whole visible text of
   one element (or one `aria-label`/`title`/`placeholder`/`alt`/button value);
-  a longer element that merely contains it is still flagged. Every entry needs
+  a longer element that merely contains it, or an attribute that merely
+  contains it, is still flagged. An entry also hides the phrase when it is a
+  whole `<a>` or block element, so keep entries narrow. An explicit
+  `--allowlist` path that does not exist exits 2. Every entry needs
   a non-empty reason, else the CLI exits 2. The file is empty today; each entry
   needs owner review in the PR that adds it.
-- **Tests:** `no-credential-rules.test.ts`, `.extended.test.ts`, `.round2.test.ts` and `.round3.test.ts`
+- **Tests:** `no-credential-rules.test.ts`, `.extended.test.ts`, `.round2.test.ts` and `.round3.test.ts` and `.round4.test.ts`
   (parsing, phrases, negatives, fields, symlinks, CLI).
