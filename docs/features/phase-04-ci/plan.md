@@ -97,6 +97,85 @@ quote red and green output. Do not weaken failing tests
   secret-named env keys and per-PR or scheduled Workflows triggers, and
   check that every Workflows job names a defined profile.
 
+## PR 04-7 notes
+
+- `.github/workflows/native-builds.yml` runs only on the `native` PR label, a
+  native path change, a weekly Monday 05:17 UTC schedule and a manual
+  `workflow_dispatch` with a `platform` choice (`all`, `android`, `ios`). No
+  push, no nightly, no `pull_request_target`.
+- `tools/native-trigger/decide.mjs` holds the policy as a pure `decide()`
+  function plus a CLI mode that appends `build` and `reason` to
+  `GITHUB_OUTPUT`, so the rule order is testable without Actions: schedule,
+  dispatch, fork rejection, the label, then the path filter.
+- `tools/native-trigger/changed-files.mjs` computes the files this event
+  changed; the decide step receives the SHAs as env vars instead of a shell
+  heredoc. `opened` and `reopened` use the PR `base...head` range.
+  `synchronize` uses the intersection of `before..after` and `base...after`,
+  so merging main into the branch does not count the files main changed, and
+  a labelled PR does not rebuild on every later push. If the pushed-from
+  commit is gone and origin cannot supply it (rewritten history), the policy
+  declines to build and says to apply the native label.
+- Git runs with `-c core.quotePath=false diff --no-renames --name-only -z`
+  and the output splits on NUL. `--no-renames` reports a rename as the old
+  path deleted plus the new one added, so renaming a native file away still
+  shows the native path; raw paths mean a non-ASCII name such as
+  `apps/app/plugins/ação.ts` matches the path filter instead of arriving
+  octal escaped. A non-zero git diff status returns null, not an empty list:
+  an unknown range is "changed files unavailable" for `opened` and
+  `reopened` too, and the policy then declines to build.
+- Opening a PR that already carries the `native` label skips the `opened`
+  event: GitHub sends `labeled` right after, and building both would spend
+  two builds. `reopened` is not skipped, because no `labeled` event fires on
+  reopen: a reopened label PR builds whatever its diff, and an unknown diff
+  does not veto the label there.
+- A closed pull request never builds, whatever the action or path: a label
+  can be applied after the PR closes, and the workflow listens to `labeled`.
+  The policy reads `PR_STATE` (`github.event.pull_request.state`).
+- `NATIVE_PATH_PATTERNS` covers `eas.json`, the app config, `app.json`, the
+  app `package.json`, `metro.config.js`, `tsconfig.json`, the exact assets
+  `app.config.ts` references for native builds (the icon, the
+  `assets/expo.icon` iOS icon directory, the Android adaptive icon
+  foreground, background and monochrome images, and `splash-icon.png`),
+  `.eas/`, `plugins/`, `android/` and `ios/` under `apps/app`. The web
+  favicon and the unreferenced template images are absent: changing them
+  never changes the native artifact. A test reads `app.config.ts`, extracts
+  every `./assets/...` reference except the favicon and asserts each is
+  covered, so an added native image fails before it silently stops
+  triggering builds. `apps/app/src/**` is absent by design: a UI-only PR
+  never builds natively. `pnpm-lock.yaml` is absent too: every tools or
+  Dependabot bump would spend two builds, the weekly schedule catches
+  lockfile-only native changes within a week, and the native label covers
+  urgent ones.
+- The build job matrix is `android` with profile `development` and `ios` with
+  `development-simulator`, and it comes from the decide job: `decide.mjs`
+  writes `matrix={"include":[...]}` with `build` and `reason`, the decide job
+  publishes it, and the build job expands it with
+  `fromJSON(needs.decide.outputs.matrix)`. A manual dispatch of `android` or
+  `ios` yields that one leg; `all` and every other building event yield both.
+  There is no per-step `RUN_LEG` gate any more: the selected legs are the
+  only legs that exist, so every step runs.
+- Budget math: each trigger spends one Android and one iOS simulator build,
+  so the 15 + 15 monthly free allowance holds about 15 triggers. The weekly
+  schedule alone uses 4 or 5 of each per month (a month can have five
+  Mondays); the label and the path filter share the remaining 10 or 11.
+- Concurrency lives on the build job, not the workflow:
+  `native-build-<ref>-<platform>` with `cancel-in-progress: false`. A started
+  EAS build is billed either way; a pending one may be replaced by a newer
+  one, which then builds the newer commit. Skipped decide-only runs never
+  enter the group.
+- The first run step of the build job is `scripts/require-env.sh EXPO_TOKEN`.
+  `EXPO_TOKEN` does not exist yet and no `extra.eas.projectId` is set, so a
+  triggered build fails closed with a message naming the missing secret and
+  the first real build waits on the owner creating the secret and running
+  `eas init` ([credentials.md](../../pipeline/credentials.md)).
+- `--no-wait` means a green build job says the EAS build was submitted, not
+  that it succeeded. A failed submit fails the job; a build that fails on
+  EAS does not. Check the EAS dashboard for the result.
+- `tools/native-trigger/decide.test.ts` pins every rule and the CLI contract;
+  `tools/native-trigger/workflow.test.ts` pins the YAML (SHA-pinned actions,
+  no inline expressions in `run`, `contents: read`, a timeout per job).
+  `actionlint .github/workflows/native-builds.yml` is the syntax gate.
+
 ## Tests that prove it
 
 Run `./scripts/check.sh` for docs, the relevant local gate commands and workflow
