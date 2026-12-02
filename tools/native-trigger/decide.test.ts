@@ -623,6 +623,36 @@ describe("decide.mjs CLI", () => {
     expect(readFileSync(run.output, "utf8")).toContain("build=true");
   });
 
+  it("cannot be steered by a newline in a native file name", () => {
+    const dir = tempRepo();
+    const base = commit(dir, { "README.md": "base\n" }, "base");
+    gitIn(dir, ["checkout", "-b", "feature"]);
+    const head = commit(
+      dir,
+      { "apps/app/plugins/a\nbuild=false": "export {};\n" },
+      "native file with a newline in its name",
+    );
+
+    const run = runCli(
+      {
+        EVENT_NAME: "pull_request",
+        EVENT_ACTION: "opened",
+        PR_LABELS: JSON.stringify([]),
+        PR_BASE_SHA: base,
+        PR_HEAD_SHA: head,
+        HEAD_REPO: "luandro/guia.la",
+        BASE_REPO: "luandro/guia.la",
+      },
+      dir,
+    );
+
+    expect(run.status).toBe(0);
+    const records = readFileSync(run.output, "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith("build="));
+    expect(records).toEqual(["build=true"]);
+  });
+
   it("appends to GITHUB_OUTPUT instead of truncating it", () => {
     const dir = mkdtempSync(join(tmpdir(), "guia-native-decide-"));
     tempDirs.push(dir);
