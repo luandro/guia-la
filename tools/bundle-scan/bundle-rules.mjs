@@ -58,6 +58,11 @@ export const RULES = Object.freeze([
     regex: /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{24,}(?![A-Za-z0-9])/g,
   },
   {
+    id: "supabase-secret-key",
+    description: "Supabase secret key (sb_secret_ + 20 url-safe characters)",
+    regex: /\bsb_secret_[A-Za-z0-9_-]{20,}/g,
+  },
+  {
     id: "google-api-key",
     description: "Google API key (AIza + 35 url-safe characters)",
     // No trailing \b: a key may end in "-" or "_", both word characters, and
@@ -194,8 +199,9 @@ export function collectEnvValues(env) {
 
 /**
  * Values that EXPO_PUBLIC_* vars carry into the bundle by design. A Google
- * key or a non-service-role JWT whose whole text is one of these is expected,
- * not a leak — see scanText. Every other rule still reports a public value.
+ * key or a JWT whose role claim is exactly "anon", and whose whole text is
+ * one of these, is expected, not a leak — see scanText. Every other rule
+ * still reports a public value.
  */
 export function collectPublicValues(env) {
   const values = new Set();
@@ -231,8 +237,8 @@ function positionOf(text, index) {
  * leak EXPO_PUBLIC_* into the report.
  *
  * `publicValues` is the Set from collectPublicValues: only a google-api-key
- * or a non-service-role JWT whose whole match equals a public value is
- * skipped; every other rule reports a public value too.
+ * or a JWT whose role claim is exactly "anon", and whose whole match equals a
+ * public value, is skipped; every other rule reports a public value too.
  */
 export function scanText(
   text,
@@ -249,8 +255,9 @@ export function scanText(
       if (rule.accept && !rule.accept(matched)) continue;
       // A public value is a reason to ship the string, not a reason to stop
       // looking: only a Google key (mobile/web keys are public by design) and
-      // a non-service-role JWT may pass. An OpenAI/Stripe/AWS/GitHub/Slack
-      // key, a PEM header or the canary is a secret even when marked public.
+      // a JWT whose role claim is exactly "anon" may pass. An
+      // OpenAI/Stripe/AWS/GitHub/Slack key, a PEM header or the canary is a
+      // secret even when marked public.
       const publiclyAllowed =
         (rule.id === "google-api-key" || rule.id === "jwt") &&
         isPublicSafeValue(matched);

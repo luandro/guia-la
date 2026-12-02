@@ -74,10 +74,11 @@ quote red and green output. Do not weaken failing tests
   (AWS, GitHub, Slack, Anthropic, OpenAI, Stripe, Google, PEM private keys,
   JWTs, URLs with a password), inline source maps, a `GUIALA_CANARY_` test
   string, the raw or JSON-escaped value of any secret env var (process env
-  plus the `apps/app` dotenv files Expo loads; `EXPO_PUBLIC_*` excluded), and
-  any source map, `.env` or Atlas file. Files are classified by content
-  (UTF-16 by BOM), not extension. It prints file, line, column and rule,
-  never the value. Canary demo: CI run 46720870537 (PR #38 comment).
+  plus the `apps/app` dotenv files Expo loads; an `EXPO_PUBLIC_*` value is
+  exempt only when it is a Google key or a JWT whose role claim is exactly
+  `anon`), and any source map, `.env` or Atlas file. Files are classified by
+  content (UTF-16 by BOM), not extension. It prints file, line, column and
+  rule, never the value. Canary demo: CI run 46720870537 (PR #38 comment).
 - Diverges from the table: it needs only the export that 04-1's gate already
   builds, not the 04-2 preview, so it lands before 04-2. Any preview deploy
   must run after this scan.
