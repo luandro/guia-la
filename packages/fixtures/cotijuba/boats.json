@@ -1,0 +1,35 @@
+[
+  {
+    "id": "fx-boat-001",
+    "route": { "from": "Synthetic Pier A", "to": "Synthetic Pier B" },
+    "operator": "Synthetic River Line",
+    "days": ["mon", "tue", "wed", "thu", "fri"],
+    "departures": ["07:30", "12:30", "17:30"],
+    "validFrom": "2026-01-05",
+    "validUntil": "2026-12-20",
+    "timeZone": "America/Belem",
+    "source": "synthetic"
+  },
+  {
+    "id": "fx-boat-002",
+    "route": { "from": "Synthetic Pier A", "to": "Synthetic Pier B" },
+    "operator": "Synthetic River Line",
+    "days": ["sat", "sun"],
+    "departures": ["08:00", "14:00"],
+    "validFrom": "2026-01-05",
+    "validUntil": "2026-12-20",
+    "timeZone": "America/Belem",
+    "source": "synthetic"
+  },
+  {
+    "id": "fx-boat-003",
+    "route": { "from": "Synthetic Pier B", "to": "Synthetic Pier A" },
+    "operator": "Synthetic Island Ferry",
+    "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+    "departures": ["09:00", "16:00"],
+    "validFrom": "2025-01-01",
+    "validUntil": "2025-12-31",
+    "timeZone": "America/Belem",
+    "source": "synthetic"
+  }
+]

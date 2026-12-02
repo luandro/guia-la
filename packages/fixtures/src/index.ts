@@ -1,3 +1,7 @@
-export { loadDestination } from "./loader";
+export { loadDestination, loadBoats, loadTides } from "./loader";
 export type { DestinationId } from "./loader";
-export { parseDestinationDataset } from "./parse";
+export {
+  parseBoatSchedules,
+  parseDestinationDataset,
+  parseTideSeries,
+} from "./parse";

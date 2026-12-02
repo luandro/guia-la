@@ -1,14 +1,18 @@
 import { z } from "zod";
 
 import {
+  boatScheduleFileSchema,
   categorySchema,
   destinationSchema,
   placeSchema,
+  tideSeriesFileSchema,
+  type BoatSchedule,
   type Category,
   type DestinationData,
   type Destination,
   type Place,
   type Result,
+  type TideSeries,
 } from "@guia-la/core";
 
 /**
@@ -100,6 +104,34 @@ export function parseDestinationDataset(dataset: {
   }
 
   return { ok: true, value: { destination, categories, places } };
+}
+
+/**
+ * Validate one destination's boats.json. Same Result contract as the places
+ * loader: malformed schedules produce `{ ok: false }`, never a throw and never
+ * an empty list that a screen would render as "no boats today".
+ */
+export function parseBoatSchedules(raw: unknown): Result<BoatSchedule[]> {
+  try {
+    return { ok: true, value: boatScheduleFileSchema.parse(raw) };
+  } catch (error) {
+    return {
+      ok: false,
+      error: { message: `boats file invalid: ${zodMessage(error)}` },
+    };
+  }
+}
+
+/** Validate one destination's tides.json (see parseBoatSchedules). */
+export function parseTideSeries(raw: unknown): Result<TideSeries[]> {
+  try {
+    return { ok: true, value: tideSeriesFileSchema.parse(raw) };
+  } catch (error) {
+    return {
+      ok: false,
+      error: { message: `tides file invalid: ${zodMessage(error)}` },
+    };
+  }
 }
 
 function zodMessage(error: unknown): string {

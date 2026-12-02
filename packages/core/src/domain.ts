@@ -94,8 +94,14 @@ export const placeSchema = z.object({
 
 export type Place = z.infer<typeof placeSchema>;
 
-/** "2026-02-31" is regex-shaped but not a real date: round-trip it. */
-function isCalendarDate(value: string): boolean {
+/**
+ * "2026-02-31" is regex-shaped but not a real date: round-trip it.
+ *
+ * Exported for the boat/tide fixture schemas (schedule.ts), which validate
+ * their own date and local-wall-time fields; the fixture contract has one
+ * calendar-date rule, not two.
+ */
+export function isCalendarDate(value: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (match === null) return false;
   const year = Number(match[1]);
