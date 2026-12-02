@@ -102,6 +102,30 @@ describe("startStoryServer", () => {
     }
   });
 
+  it("serves an exported .html file for its extensionless route", async () => {
+    mkdirSync(join(root, "en", "places"), { recursive: true });
+    writeFileSync(
+      join(root, "en", "places", "beach.html"),
+      "<!doctype html><title>beach detail</title>",
+    );
+    const server = await startStoryServer({ root });
+    try {
+      // Static hosting serves /en/places/beach from beach.html; the exported
+      // app's router resolves the same extensionless URL, so the gate must
+      // request that form rather than the file name (the .html URL renders
+      // the app's not-found page).
+      const detail = await fetch(`${server.url}/en/places/beach`);
+      expect(detail.status).toBe(200);
+      expect(detail.headers.get("content-type")).toContain("text/html");
+      expect(await detail.text()).toContain("beach detail");
+
+      const missing = await fetch(`${server.url}/en/places/forest`);
+      expect(missing.status).toBe(404);
+    } finally {
+      await server.close();
+    }
+  });
+
   it("returns 404 for a missing file", async () => {
     const server = await startStoryServer({ root });
     try {
