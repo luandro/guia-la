@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Visual-diff baselines (phase 03, task 9).
+# Visual-diff baselines (phase 03, task 9; key app pages in phase 05, task 6).
 #
 # Everything runs inside the pinned Playwright image so fonts, Skia and
-# anti-aliasing are identical on every host. The repo is bind-mounted at
+# anti-aliasing are identical on every host. Both the built Storybook and the
+# exported app are served from that image: stories on port 6106, pages on
+# 6107 (see playwright.visual.config.ts). The repo is bind-mounted at
 # /work; all node_modules trees are named volumes, so the container's native
 # binaries never mix with the host's. The host uid:gid is used for the test
 # run, so baselines and build output written back to /work stay owned by the
@@ -87,6 +89,11 @@ pnpm() { npx --yes "pnpm@$PNPM_VERSION" "$@"; }
 
 pnpm install --frozen-lockfile
 pnpm storybook:build
+# The app pages (root, places list, place detail) are captured from the
+# static export; the second webServer in playwright.visual.config.ts serves
+# apps/app/dist. Exporting here keeps the page baselines in the same pinned
+# image as the story baselines.
+pnpm export:web
 pnpm exec playwright test -c playwright.visual.config.ts \
   --update-snapshots="$UPDATE_MODE"
 '
