@@ -24,6 +24,7 @@ const raw = readFileSync(
 const workflow = parseYaml(raw) as Record<string, unknown>;
 
 interface Step {
+  if?: string;
   uses?: string;
   run?: string;
   env?: Record<string, unknown>;
@@ -84,6 +85,22 @@ describe("budget-alert.yml", () => {
         expect(step.run ?? "").not.toContain("${{");
       }
     }
+  });
+
+  it("never runs two counts at once, so one month cannot get two issues", () => {
+    expect(workflow.concurrency).toEqual({
+      group: "budget-alert",
+      "cancel-in-progress": false,
+    });
+  });
+
+  it("writes nothing to the repository on a dry run", () => {
+    const label = Object.values(jobs)
+      .flatMap((job) => job.steps ?? [])
+      .find((step) => (step.run ?? "").startsWith("gh label create"));
+    expect(label?.if).toBe(
+      "github.event_name != 'workflow_dispatch' || !inputs.dry_run",
+    );
   });
 
   it("runs the budget counter", () => {

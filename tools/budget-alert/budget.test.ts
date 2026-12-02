@@ -3,8 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parse as parseYaml } from "yaml";
+
+import { BUILD_LEGS as NATIVE_LEGS } from "../native-trigger/decide.mjs";
 
 import {
+  BUILD_JOBS,
+  SUBMIT_STEP,
   countSubmittedBuilds,
   evaluate,
   issueBody,
@@ -32,6 +37,7 @@ const NOW = "2026-12-15T12:00:00Z";
 interface Step {
   name: string;
   conclusion: string;
+  completed_at?: string;
 }
 
 interface Job {
@@ -59,6 +65,45 @@ function submitted(platform: string, conclusion = "success"): Job {
     ],
   };
 }
+
+/** The build job names and submit step, as native-builds.yml defines them. */
+describe("contract with native-builds.yml", () => {
+  const native = parseYaml(
+    readFileSync(
+      join(
+        import.meta.dirname,
+        "..",
+        "..",
+        ".github",
+        "workflows",
+        "native-builds.yml",
+      ),
+      "utf8",
+    ),
+  ) as {
+    jobs: Record<string, { name?: string; steps?: { name?: string }[] }>;
+  };
+  const buildJob = Object.values(native.jobs).find((job) =>
+    (job.steps ?? []).some((step) => step.name === SUBMIT_STEP),
+  );
+
+  it("has a build job with the submit step the counter keys on", () => {
+    // A rename there would make every count a silent zero.
+    expect(buildJob).toBeDefined();
+  });
+
+  it("names each matrix leg exactly as the counter expects", () => {
+    const template = buildJob?.name ?? "";
+    for (const leg of BUILD_JOBS) {
+      expect(template.replace("${{ matrix.platform }}", leg.platform)).toBe(
+        leg.jobName,
+      );
+    }
+    expect(BUILD_JOBS.map((leg) => leg.platform).sort()).toEqual(
+      NATIVE_LEGS.map((leg) => leg.platform).sort(),
+    );
+  });
+});
 
 function workflowRun(id: number, createdAt: string): WorkflowRun {
   return { id, created_at: createdAt };
@@ -173,6 +218,36 @@ describe("countSubmittedBuilds", () => {
 
     expect(countSubmittedBuilds(runs, jobs, MONTH)).toEqual({
       android: 2,
+      ios: 0,
+    });
+  });
+
+  it("dates a build by its submit step, not by when the run was created", () => {
+    // Created on the last evening of November, submitted after midnight UTC
+    // (a queued run, or a re-run of an older run): it spent December's
+    // allowance.
+    const runs = [workflowRun(1, "2026-11-30T23:55:00Z")];
+    const late = submitted("android");
+    late.steps[1] = { ...late.steps[1]!, completed_at: "2026-12-01T00:03:00Z" };
+    const early = submitted("ios");
+    early.steps[1] = {
+      ...early.steps[1]!,
+      completed_at: "2026-11-30T23:58:00Z",
+    };
+
+    expect(countSubmittedBuilds(runs, { "1": [late, early] }, MONTH)).toEqual({
+      android: 1,
+      ios: 0,
+    });
+  });
+
+  it("ignores a submit after the month, when counting a past month", () => {
+    const runs = [workflowRun(1, "2026-12-31T23:59:00Z")];
+    const next = submitted("android");
+    next.steps[1] = { ...next.steps[1]!, completed_at: "2027-01-01T00:01:00Z" };
+
+    expect(countSubmittedBuilds(runs, { "1": [next] }, MONTH)).toEqual({
+      android: 0,
       ios: 0,
     });
   });
@@ -389,6 +464,60 @@ describe("main", () => {
     );
     expect(create?.input).toContain("docs/pipeline/budget.md");
     expect(create?.input).toContain("EAS dashboard is authoritative");
+  });
+
+  it("asks for every attempt's jobs, so a re-run's earlier submit counts", () => {
+    const data = androidRuns(1);
+    const gh = fakeGh({ runs: data.runs, jobs: data.jobs });
+
+    main(env(), gh.run);
+
+    const jobsCall = gh.calls.find((call) =>
+      call.args.some((arg) => /actions\/runs\/\d+\/jobs/.test(arg)),
+    );
+    // The API default is filter=latest: only the newest attempt's jobs.
+    expect(jobsCall?.args.join(" ")).toContain("filter=all");
+    expect(jobsCall?.args).toContain("--paginate");
+  });
+
+  it("counts two submitted attempts of one run as two builds", () => {
+    const runs = `${JSON.stringify(workflowRun(1, "2026-12-02T00:00:00Z"))}\n`;
+    const attempt = submitted("android");
+    const gh = fakeGh({
+      runs,
+      jobs: {
+        "1": `${JSON.stringify(attempt)}\n${JSON.stringify(attempt)}\n`,
+      },
+    });
+
+    expect(main(env(), gh.run).counts).toEqual({ android: 2, ios: 0 });
+  });
+
+  it("looks back far enough to see re-runs of last month's runs", () => {
+    const gh = fakeGh({ runs: "" });
+
+    main(env(), gh.run);
+
+    const runsCall = gh.calls.find((call) =>
+      call.args.some((arg) => arg.includes("native-builds.yml/runs")),
+    );
+    // GitHub allows a re-run up to 30 days after the run was created, so
+    // runs created up to 31 days before the month start are fetched.
+    expect(runsCall?.args.join(" ")).toContain("created=>=2026-10-31");
+    expect(runsCall?.args).toContain("--paginate");
+  });
+
+  it("treats a closed issue for the month as the month's issue", () => {
+    const data = androidRuns(12);
+    const gh = fakeGh({ runs: data.runs, jobs: data.jobs, issues: [] });
+
+    main(env(), gh.run);
+
+    const list = issueCalls(gh.calls).find((call) => call.args[1] === "list");
+    const stateIndex = list?.args.indexOf("--state") ?? -1;
+    // Closing the issue acknowledges the alert; it must not open a second
+    // issue for the same month the next day.
+    expect(list?.args[stateIndex + 1]).toBe("all");
   });
 
   it("lists open budget issues without a title search", () => {
