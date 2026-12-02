@@ -288,7 +288,11 @@ function main() {
   const matrix = JSON.stringify(
     buildMatrix(eventName, env.DISPATCH_PLATFORM ?? ""),
   );
-  const lines = `build=${result.build}\nreason=${result.reason}\nmatrix=${matrix}\n`;
+  // reason can carry a git path, and with -z a path may contain CR or LF:
+  // written raw it could add a record (a second build=) to GITHUB_OUTPUT.
+  // JSON-escape it so every value stays on its own single line.
+  const reason = JSON.stringify(result.reason).slice(1, -1);
+  const lines = `build=${result.build}\nreason=${reason}\nmatrix=${matrix}\n`;
   if (env.GITHUB_OUTPUT) {
     appendFileSync(env.GITHUB_OUTPUT, lines);
   }
