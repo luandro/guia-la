@@ -10,14 +10,21 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": resolve(import.meta.dirname, "apps/app/src"),
+      // Vitest cannot parse react-native's Flow sources. Alias the module to
+      // its web build for every project, so a test (or a helper such as
+      // renderWithTheme) can import @guia-la/ui without a per-file mock.
+      "react-native": "react-native-web",
     },
   },
   test: {
+    // Pins the host TZ to UTC (CI and server zone) for suites that use raw
+    // Date; the helpers compute America/Belem explicitly (vitest.setup.ts).
+    setupFiles: ["./vitest.setup.ts"],
     projects: [
       {
         test: {
           name: "packages",
-          include: ["packages/*/**/*.{test,spec}.ts"],
+          include: ["packages/*/**/*.{test,spec}.{ts,tsx}"],
         },
       },
       {
