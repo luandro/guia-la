@@ -13,9 +13,11 @@
 // trust-marker Chips as adjacent elements with no whitespace between them,
 // so a hand-written aria-label can never contain the concatenated visible
 // text; the name must be composed from the children instead. (3) a planned
-// page missing from the export. This gate reads the same exported HTML a
-// reviewer sees, headlessly, so the regression is caught by CI rather than
-// by a screen-reader user.
+// page missing from the export; (4) a planned detail page that renders the
+// app's not-found screen instead of a place, which would scan a 404 and read
+// as a clean detail page. This gate reads the same exported HTML a reviewer
+// sees, headlessly, so the regression is caught by CI rather than by a
+// screen-reader user.
 //
 // How it works:
 //   1. serves apps/app/dist with the shared tools/story-server module;
@@ -38,7 +40,7 @@
 // Usage: node tools/a11y-check/app-a11y-check.mjs (pnpm a11y:app)
 //   Run pnpm export:web (or pnpm s1) first to produce apps/app/dist.
 
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,6 +56,7 @@ import {
   placeLinkCountValid,
   compareSlugs,
   titleNamePattern,
+  isNotFoundDetail,
 } from "./app-a11y-rules.mjs";
 
 import { startStoryServer } from "../story-server/story-server.mjs";
@@ -98,6 +101,18 @@ function detailSlugs(locale) {
     .map((entry) => entry.name.slice(0, -5));
 }
 
+// The app's not-found heading per locale, read from the same catalogs the
+// export is built from (D-14): a detail page that renders +not-found shows
+// one of these as its h1.
+function notFoundTitles() {
+  const dir = resolve(repoRoot, "apps/app/src/i18n/locales");
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")))
+    .map((catalog) => catalog.notFound?.title)
+    .filter((title) => typeof title === "string" && title.trim() !== "");
+}
+
 async function run() {
   if (!existsSync(appDist)) {
     console.error(
@@ -123,6 +138,8 @@ async function run() {
     }
     process.exit(1);
   }
+
+  const notFoundHeadings = notFoundTitles();
 
   const executablePath = findChromium();
   const { port, close } = await startStoryServer({ root: appDist });
@@ -158,6 +175,22 @@ async function run() {
           nodes: violation.nodes.length,
           help: violation.help,
         });
+      }
+
+      // A detail page that rendered the not-found screen is not the place
+      // the plan promised; its axe result must not count as coverage.
+      if (kind === "detail") {
+        const h1 = (
+          (await page.locator("h1").first().textContent()) ?? ""
+        ).trim();
+        if (isNotFoundDetail({ h1, notFoundTitles: notFoundHeadings })) {
+          findings.push({
+            path,
+            rule: "detail-not-found",
+            nodes: 1,
+            help: `detail page rendered the not-found screen (h1 ${JSON.stringify(h1)}); this scan did not cover a place`,
+          });
+        }
       }
 
       // The label-in-name and list/export agreement checks are list-page

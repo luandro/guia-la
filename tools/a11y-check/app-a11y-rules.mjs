@@ -67,3 +67,18 @@ export function titleNamePattern(title) {
 export function nameContainsTitle(name, title) {
   return Boolean(title) && titleNamePattern(title).test(name);
 }
+
+/**
+ * True when a detail page rendered the app's not-found screen instead of a
+ * place. `apps/app/src/app/+not-found.tsx` renders the localized
+ * `notFound.title` as its h1; a place detail renders the place name.
+ * `notFoundTitles` carries every locale's `notFound.title`, because the
+ * not-found view falls back to `en` when the URL carries no valid locale.
+ * Without this, a page that routes to the not-found screen is still scanned
+ * by axe and can read as a clean detail page.
+ */
+export function isNotFoundDetail({ h1, notFoundTitles = [] }) {
+  const heading = (h1 ?? "").trim();
+  if (!heading) return false;
+  return notFoundTitles.some((title) => (title ?? "").trim() === heading);
+}

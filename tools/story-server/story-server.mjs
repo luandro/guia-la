@@ -9,8 +9,8 @@
 //      serves until killed (used by Playwright's `webServer`).
 
 import { createServer } from "node:http";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, extname, join, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { escapesRoot } from "./static-server-path.mjs";
@@ -33,6 +33,18 @@ const MIME = {
  * the reachable URL, the actual port, and an async `close()`.
  */
 export function startStoryServer({ root, port = 0, host = "127.0.0.1" } = {}) {
+  // The canonical root: every served file is re-checked against this after
+  // realpath, so a symlink inside the tree cannot expose a file outside it.
+  let realRoot;
+  try {
+    realRoot = realpathSync(root);
+  } catch {
+    realRoot = resolve(root);
+  }
+  const realRootPrefix = realRoot.endsWith(sep)
+    ? realRoot
+    : `${realRoot}${sep}`;
+
   const server = createServer((req, res) => {
     let urlPath;
     try {
@@ -62,11 +74,27 @@ export function startStoryServer({ root, port = 0, host = "127.0.0.1" } = {}) {
       res.writeHead(404).end("not found");
       return;
     }
+    // Canonicalize the final path (after the directory-index and .html
+    // fallbacks) and re-check containment against the canonical root. The
+    // lexical check above cannot see a symlink inside the root that points
+    // outside it; realpath in the CodeQL js/path-injection fix (PR #50
+    // review) makes the served path the one that was verified.
+    let realFilePath;
+    try {
+      realFilePath = realpathSync(filePath);
+    } catch {
+      res.writeHead(404).end("not found");
+      return;
+    }
+    if (realFilePath !== realRoot && !realFilePath.startsWith(realRootPrefix)) {
+      res.writeHead(403).end("forbidden");
+      return;
+    }
     res.setHeader(
       "Content-Type",
-      MIME[extname(filePath)] ?? "application/octet-stream",
+      MIME[extname(realFilePath)] ?? "application/octet-stream",
     );
-    res.end(readFileSync(filePath));
+    res.end(readFileSync(realFilePath));
   });
 
   return new Promise((resolvePromise, rejectPromise) => {
