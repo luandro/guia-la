@@ -1,0 +1,59 @@
+# EAS build budget alert (Phase 04, PR 04-8).
+#
+# D-08 and D-16 in planning/decisions.md: $0 ceiling, free tiers only, and an
+# alert at 80% of each free allowance that opens a GitHub issue labelled
+# `budget`. The free Expo plan allows 15 Android and 15 iOS builds per
+# calendar month and cannot incur overage: past the quota new builds are
+# refused until the 1st. So the alert is about running out, not about cost.
+#
+# The count comes from this repository's own Native builds runs (a build job
+# whose "Submit the EAS build" step succeeded), read with the workflow token:
+# no Expo secret is needed. Builds started elsewhere are not counted; the EAS
+# dashboard is authoritative. See docs/pipeline/budget.md.
+
+name: Budget alert
+
+on:
+  schedule:
+    # Daily 06:41 UTC, off the hour. Native builds are weekly or on demand, so
+    # one check a day catches a crossing within a day.
+    - cron: "41 6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the decision without opening or commenting on an issue
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  count:
+    name: Count this month's EAS builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Read the Native builds runs and their jobs.
+      actions: read
+      contents: read
+      # Open the monthly budget issue, or comment on it when counts move.
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      # The issue create step needs the label to exist; --force keeps this
+      # idempotent and only resets the colour and description.
+      - name: Ensure the budget label exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh label create budget --repo "$GITHUB_REPOSITORY" --color d93f0b --description "Free-tier budget alerts (D-16)" --force
+      - name: Count builds and alert at 80%
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Scheduled runs act; a manual run is a dry run unless unticked.
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}
+        run: node tools/budget-alert/budget.mjs
