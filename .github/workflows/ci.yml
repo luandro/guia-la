@@ -208,7 +208,20 @@ jobs:
           REPO_OWNER: ${{ github.repository_owner }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/gitleaks-pr-guard.sh "$BASE_SHA" "$HEAD_SHA"
+        run: |
+          # Run the BASE copy: a PR must not be able to edit its own guard.
+          # On first introduction the base has none; the PR copy runs and the
+          # guard flags the new scripts/ci files as needing owner approval.
+          set -euo pipefail
+          name=gitleaks-pr-guard.sh
+          copy="$RUNNER_TEMP/base-$name"
+          if git cat-file -e "$BASE_SHA:scripts/ci/$name" 2>/dev/null; then
+            git show "$BASE_SHA:scripts/ci/$name" > "$copy"
+          else
+            echo "No base copy of scripts/ci/$name; using the PR copy"
+            cp "scripts/ci/$name" "$copy"
+          fi
+          bash "$copy" "$BASE_SHA" "$HEAD_SHA"
       - name: Scan (PR range on pull requests, full history on push)
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -221,7 +234,9 @@ jobs:
             # secret added only in a conflict resolution is scanned.
             log_opts="-m $BASE_SHA..$HEAD_SHA"
             echo "Scanning PR range $BASE_SHA..$HEAD_SHA (with merge diffs)"
-            "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --no-banner --verbose --exit-code 1 --log-opts="$log_opts" .
+            # Read .gitattributes from the base: a PR-added -diff attribute
+            # would make git (and so gitleaks) skip a file.
+            GIT_ATTR_SOURCE="$BASE_SHA" "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --no-banner --verbose --exit-code 1 --log-opts="$log_opts" .
           else
             echo "Scanning full history (with merge diffs)"
             "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --no-banner --verbose --exit-code 1 --log-opts="-m" .
@@ -253,7 +268,16 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          bash scripts/ci/dependency-review-applies.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
+          # Pull requests run the BASE copy (a PR must not edit its own
+          # decision); push, or a first introduction, runs the checkout copy.
+          name=dependency-review-applies.sh
+          copy="$RUNNER_TEMP/base-$name"
+          if [ "$EVENT_NAME" = "pull_request" ] && git cat-file -e "$BASE_SHA:scripts/ci/$name" 2>/dev/null; then
+            git show "$BASE_SHA:scripts/ci/$name" > "$copy"
+          else
+            cp "scripts/ci/$name" "$copy"
+          fi
+          bash "$copy" "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
       - name: Fail on unexpected decision
         if: ${{ steps.applies.outputs.applies != 'true' && steps.applies.outputs.applies != 'false' }}
         run: |

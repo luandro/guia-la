@@ -26,7 +26,7 @@ fi
 # changes. -z keeps non-ASCII paths unquoted; a git error fails the script.
 list="$(mktemp)"
 trap 'rm -f "$list"' EXIT
-git diff --name-only -z "$base...$head" -- > "$list"
+git diff --name-only --no-renames -z "$base...$head" -- > "$list"
 
 # Manifests and lockfiles dependency review understands, plus workflow files
 # (the action also reviews GitHub Actions versions).

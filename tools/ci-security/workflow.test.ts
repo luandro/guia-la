@@ -368,12 +368,20 @@ describe("gitleaks-pr-guard.sh: guarded changes and owner approval", () => {
   const allow = "gitleaks:" + "allow";
   const APPROVAL = "gitleaks-config-approved";
 
-  type Comment = { user: { login: string }; body: string };
+  type Comment = {
+    user: { login: string };
+    body: string;
+    created_at: string;
+    updated_at: string;
+  };
+  const T0 = "2026-01-01T00:00:00Z";
 
   interface Opts {
     files: Record<string, string>;
     gh?: "comments" | "fail";
     pages?: (head: string) => Comment[][];
+    /** Several head commits, in order; null deletes the file. Overrides files. */
+    commits?: Record<string, string | null>[];
     /** Build the head as an unrelated history (no merge base). */
     unrelated?: boolean;
   }
@@ -411,12 +419,18 @@ describe("gitleaks-pr-guard.sh: guarded changes and owner approval", () => {
       git("checkout", "-q", "--orphan", "other");
       git("rm", "-rqf", ".");
     }
-    for (const [name, body] of Object.entries(opts.files)) {
-      mkdirSync(join(repo, name, ".."), { recursive: true });
-      writeFileSync(join(repo, name), body);
-    }
-    git("add", "-A");
-    git("commit", "-qm", "head");
+    (opts.commits ?? [opts.files]).forEach((files, i) => {
+      for (const [name, body] of Object.entries(files)) {
+        if (body === null) {
+          rmSync(join(repo, name), { force: true });
+          continue;
+        }
+        mkdirSync(join(repo, name, ".."), { recursive: true });
+        writeFileSync(join(repo, name), body);
+      }
+      git("add", "-A");
+      git("commit", "-qm", "head " + i);
+    });
     const head = git("rev-parse", "HEAD");
     const fixture = join(dir, "comments.json");
     writeFileSync(fixture, JSON.stringify(opts.pages?.(head) ?? [[]]));
@@ -449,6 +463,8 @@ describe("gitleaks-pr-guard.sh: guarded changes and owner approval", () => {
   const approve = (login: string, sha: string, extra = ""): Comment => ({
     user: { login },
     body: extra + APPROVAL + " " + sha + "\n",
+    created_at: T0,
+    updated_at: T0,
   });
 
   describe("what is guarded", () => {
@@ -457,6 +473,8 @@ describe("gitleaks-pr-guard.sh: guarded changes and owner approval", () => {
       [".gitleaks.toml"],
       ["sub/.gitleaksignore"],
       ["scripts/ci/anything.sh"],
+      [".gitattributes"],
+      ["sub/.gitattributes"],
     ])("%s needs approval and fails without it", (file) => {
       const r = setup({ files: { [file]: "x\n" }, pages: () => [[]] }).run();
       expect(r.code).not.toBe(0);
@@ -481,6 +499,38 @@ describe("gitleaks-pr-guard.sh: guarded changes and owner approval", () => {
       expect(s.called()).toBe(false);
     });
 
+    it("an added line starting with '++ ' still counts (not a diff header)", () => {
+      const r = setup({
+        files: { "src.ts": `++ i; // ${allow}\n` },
+        pages: () => [[]],
+      }).run();
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain("owner review");
+    });
+
+    it("a directive added in one commit and removed in the next still counts", () => {
+      const r = setup({
+        files: {},
+        commits: [
+          { "src.ts": `const k = "x"; // ${allow}\n` },
+          { "src.ts": null },
+        ],
+        pages: () => [[]],
+      }).run();
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain("owner review");
+    });
+
+    it("an early directive is not lost behind more than 64 KB of added lines", () => {
+      const filler = "x".repeat(79) + "\n";
+      const r = setup({
+        files: { "big.txt": `// ${allow}\n` + filler.repeat(3000) },
+        pages: () => [[]],
+      }).run();
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain("owner review");
+    });
+
     it("fails closed when git diff fails (no merge base)", () => {
       const s = setup({
         files: { ".gitleaksignore": "x\n" },
@@ -499,7 +549,7 @@ describe("gitleaks-pr-guard.sh: guarded changes and owner approval", () => {
       const r = s.run();
       expect(r.code).toBe(0);
       expect(r.out).toContain("approved");
-      expect(r.out).not.toContain("no gitleaks config change");
+      expect(r.out).not.toContain("no guarded change");
     });
 
     it("matches the owner login case-insensitively and finds it on a later page", () => {
@@ -521,6 +571,16 @@ describe("gitleaks-pr-guard.sh: guarded changes and owner approval", () => {
       expect(s.run().code).not.toBe(0);
     });
 
+    it("an edited approval comment does not count", () => {
+      const s = setup({
+        files,
+        pages: (h) => [
+          [{ ...approve("owner", h), updated_at: "2026-01-02T00:00:00Z" }],
+        ],
+      });
+      expect(s.run().code).not.toBe(0);
+    });
+
     it("fails when someone else posted the line", () => {
       const s = setup({ files, pages: (h) => [[approve("mallory", h)]] });
       expect(s.run().code).not.toBe(0);
@@ -534,7 +594,16 @@ describe("gitleaks-pr-guard.sh: guarded changes and owner approval", () => {
     ])("fails for a line with %s", (_n, line) => {
       const s = setup({
         files,
-        pages: (h) => [[{ user: { login: "owner" }, body: line(h) }]],
+        pages: (h) => [
+          [
+            {
+              user: { login: "owner" },
+              body: line(h),
+              created_at: T0,
+              updated_at: T0,
+            },
+          ],
+        ],
       });
       expect(s.run().code).not.toBe(0);
     });
@@ -572,5 +641,84 @@ describe("gitleaks-pr-guard.sh: guarded changes and owner approval", () => {
       expect(s.run().code).toBe(0);
       expect(s.called()).toBe(false);
     });
+  });
+});
+
+describe("ci.yml runs the base copy of the gate scripts", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  const stepRun = (job: Job, id: string): string =>
+    (job.steps ?? []).find((s) => s.run?.includes(id))?.run ?? "";
+
+  function repoWithScripts(baseHas: boolean) {
+    const dir = mkdtempSync(join(tmpdir(), "basecopy-"));
+    dirs.push(dir);
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+    ) as NodeJS.ProcessEnv;
+    const git = (...a: string[]) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], {
+        cwd: dir,
+        env,
+        encoding: "utf8",
+      }).trim();
+    git("init", "-q", "-b", "main");
+    mkdirSync(join(dir, "scripts", "ci"), { recursive: true });
+    const put = (who: string) => {
+      for (const n of [
+        "gitleaks-pr-guard.sh",
+        "dependency-review-applies.sh",
+      ]) {
+        writeFileSync(
+          join(dir, "scripts", "ci", n),
+          `#!/bin/bash\necho "ran ${who} copy"\necho applies=false\n`,
+        );
+      }
+    };
+    writeFileSync(join(dir, "a.txt"), "a");
+    if (baseHas) put("BASE");
+    git("add", "-A");
+    git("commit", "-qm", "base");
+    const base = git("rev-parse", "HEAD");
+    put("PR");
+    git("add", "-A");
+    git("commit", "-qm", "head");
+    return { dir, base, head: git("rev-parse", "HEAD"), env };
+  }
+
+  function exec(run: string, r: ReturnType<typeof repoWithScripts>): string {
+    return execFileSync("bash", ["-c", run], {
+      cwd: r.dir,
+      encoding: "utf8",
+      env: {
+        ...r.env,
+        RUNNER_TEMP: r.dir,
+        GITHUB_OUTPUT: join(r.dir, "gh-output"),
+        EVENT_NAME: "pull_request",
+        BASE_SHA: r.base,
+        HEAD_SHA: r.head,
+      },
+    });
+  }
+
+  const guardRun = stepRun(gitleaks, "gitleaks-pr-guard.sh");
+  const applyRun = stepRun(review, "dependency-review-applies.sh");
+
+  it.each([
+    ["guard", guardRun],
+    ["applicability", applyRun],
+  ])("%s step executes the base copy when the base has one", (_n, run) => {
+    expect(run).not.toBe("");
+    expect(exec(run, repoWithScripts(true))).toContain("ran BASE copy");
+  });
+
+  it.each([
+    ["guard", guardRun],
+    ["applicability", applyRun],
+  ])("%s step falls back to the PR copy on first introduction", (_n, run) => {
+    expect(exec(run, repoWithScripts(false))).toContain("ran PR copy");
   });
 });
