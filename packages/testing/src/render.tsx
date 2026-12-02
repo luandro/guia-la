@@ -78,9 +78,10 @@ export function renderWithTheme(
       });
     } catch {
       // The render error is the one the caller needs to see.
-    }
-    if (!provided) {
-      container.remove();
+    } finally {
+      if (!provided) {
+        container.remove();
+      }
     }
     throw error;
   }
@@ -93,11 +94,16 @@ export function renderWithTheme(
       });
     },
     unmount: () => {
-      act(() => {
-        root.unmount();
-      });
-      if (!provided) {
-        container.remove();
+      try {
+        act(() => {
+          root.unmount();
+        });
+      } finally {
+        // A cleanup error must still reach the caller, but an owned container
+        // must never leak into document.body because of it.
+        if (!provided) {
+          container.remove();
+        }
       }
     },
   };

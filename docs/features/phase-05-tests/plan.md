@@ -37,10 +37,20 @@ Four deliberate divergences from the 05-1 row, all smaller than planned:
   react-native's Flow sources. This replaces the per-file
   `vi.mock("react-native")` pattern for new suites (older suites keep theirs
   and still pass) and lets the `/render` subpath exercise the real provider.
+  The alias only intercepts modules Vite itself transforms: a `node_modules`
+  dependency that does `require("react-native")` is resolved by Node and still
+  gets the real package. No dependency is known to do that today, but a future
+  native-only dependency will need its own alias or mock rather than assuming
+  this one covers it.
 - **Host TZ pinned to UTC, not Belem.** `vitest.setup.ts` sets `TZ=UTC`, the
   zone of CI and of the server that runs schedule and tide math (SPEC.md §9).
   A Belem host would hide code that wrongly reads the host's local date, the
   legacy #62 rollover class. Belem time comes only from the explicit helpers.
+  The flip side is that app code calling a local `Date` method is exercised in
+  a UTC process, never in the device's Belem zone; a test that needs the
+  device-zone behaviour must pass a zone explicitly. 05-2 or 05-4 should
+  consider an extra app-project run with `TZ=America/Belem` so the local-date
+  path runs under the device zone too.
 - **Subpath entry points, not one barrel.** The root exports only the
   runner-agnostic helpers (`network`, `fixtures`, `belem`); `clock` (Vitest
   fake timers) and `render` (react-dom plus `@guia-la/ui`) are separate

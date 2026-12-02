@@ -9,7 +9,7 @@
  *
  * Abort semantics follow native fetch: the signal comes from `init.signal`
  * when that property is present and non-null, otherwise from the `signal` of a
- * request-like input; `init.signal: null` means "no signal" and suppresses the
+ * `Request` input; `init.signal: null` means "no signal" and suppresses the
  * request's signal; a pre-aborted signal rejects in every mode; and the
  * rejection carries `signal.reason` verbatim (an `AbortError` DOMException
  * when the caller aborted without one, `null` when it aborted with `null`).
@@ -132,20 +132,24 @@ const hangingFetch: FetchLike = (input, init) =>
  * The signal native fetch would honour. `init.signal` is read exactly once so
  * an accessor sees one read; an explicit `null` means "no signal" and does not
  * fall back to a `Request` input's signal, while an absent (or `undefined`)
- * property does. Request detection is realm-independent: `instanceof Request`
- * fails for a DOM implementation from another realm.
+ * property does. Only a genuine `Request` contributes a signal: Request
+ * detection is realm-independent because `instanceof Request` fails for a DOM
+ * implementation from another realm, and duck-typing any object with a
+ * `signal` property would wrongly honour a `URL` carrying a `signal` expando.
  */
 function effectiveSignal(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): AbortSignal | undefined {
   const declared = init?.signal;
-  if (declared === null) return undefined;
-  if (declared !== undefined) return declared;
-  if (typeof input === "object" && input !== null && "signal" in input) {
-    return (input as { signal?: AbortSignal }).signal;
-  }
+  if (declared !== undefined) return declared ?? undefined;
+  if (isRequest(input)) return input.signal;
   return undefined;
+}
+
+/** Realm-independent Request brand check (`[object Request]`). */
+function isRequest(input: unknown): input is Request {
+  return Object.prototype.toString.call(input) === "[object Request]";
 }
 
 /** A fresh, unconsumed response for one invocation. */

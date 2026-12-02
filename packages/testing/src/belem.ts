@@ -54,10 +54,11 @@ const PARTS_FORMATTER = new Intl.DateTimeFormat("en-US", {
  *
  * Supported years are 1990-2999 (`BELEM_MIN_YEAR`/`BELEM_MAX_YEAR`): from 1990
  * Belem has a constant -03:00 offset, so every wall time maps to exactly one
- * instant, while earlier years contain DST transitions that made some wall
- * times ambiguous or nonexistent. A wall time that the zone skipped is
- * rejected rather than mapped to the neighbouring hour; the round-trip check
- * stays as a safety net in case the zone rules ever change.
+ * instant. Earlier years contain DST transitions that made some wall times
+ * ambiguous or nonexistent, which is why they are rejected by range. The
+ * second offset pass and the round-trip check below are a safety net for the
+ * case where the zone rules change; inside 1990-2999 they always agree with
+ * the first pass, so no test can make them matter.
  */
 export function belemInstant(isoLocal: string): Date {
   const match = WALL_TIME.exec(isoLocal);
@@ -91,8 +92,10 @@ export function belemInstant(isoLocal: string): Date {
     parts.second,
   );
   // Two passes: the first assumes the UTC guess is in the same offset, the
-  // second re-reads the offset at the candidate instant (covers a DST edge
-  // even though Belem has none today).
+  // second re-reads the offset at the candidate instant. Inside 1990-2999 the
+  // offset is a constant -03:00, so the second pass always returns the same
+  // instant; it only matters if the zone rules ever gain a transition, which
+  // no test can reach today.
   let instant = asUtc - zoneOffsetMs(new Date(asUtc));
   instant = asUtc - zoneOffsetMs(new Date(instant));
   const converted = new Date(instant);
@@ -183,9 +186,11 @@ function assertRealWallTime(
 }
 
 /**
- * Reject a wall time the zone skipped (an offset transition moved the clock
- * forward over it): formatting the converted instant must give back exactly
- * the requested wall time, seconds included.
+ * Safety net for a wall time the zone skipped (an offset transition moved the
+ * clock forward over it): formatting the converted instant must give back
+ * exactly the requested wall time, seconds included. Inside the supported
+ * 1990-2999 range Belem has no offset transitions, so this check cannot fail
+ * and no test can reach it; it exists only in case the zone rules change.
  */
 function assertExistingWallTime(
   isoLocal: string,
