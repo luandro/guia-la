@@ -121,4 +121,26 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           PLATFORM: ${{ matrix.platform }}
           PROFILE: ${{ matrix.profile }}
-        run: pnpm dlx eas-cli@27.11.0 build --platform "$PLATFORM" --profile "$PROFILE" --non-interactive --no-wait
+        # --json prints the submitted build objects on stdout and every log
+        # line on stderr; --silent keeps pnpm's own output off stdout so the
+        # file holds JSON only. The evidence step below reads it.
+        run: pnpm --silent dlx eas-cli@27.11.0 build --platform "$PLATFORM" --profile "$PROFILE" --non-interactive --no-wait --json > "$RUNNER_TEMP/eas-build.json"
+      # Evidence (PR 04-10): an allowlisted record of the submitted build (id,
+      # profile, commit, build page) plus a job summary. No binary exists yet
+      # under --no-wait, so no checksum; see docs/pipeline/retention.md.
+      - name: Record the build evidence
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          PROFILE: ${{ matrix.profile }}
+          # Empty outside pull requests; GITHUB_SHA is the merge commit there.
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BUILD_JSON: ${{ runner.temp }}/eas-build.json
+          EVIDENCE_OUT: ${{ runner.temp }}/native-build-evidence.json
+        run: node tools/native-evidence/evidence.mjs
+      - name: Upload the build evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-build-evidence-${{ matrix.platform }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-build-evidence.json
+          if-no-files-found: error
+          retention-days: 30
