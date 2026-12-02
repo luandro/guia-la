@@ -166,6 +166,90 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
 
+  # Phase 05 PR 05-7b. gitleaks runs as the MIT binary, not gitleaks-action
+  # (the action needs a GITLEAKS_LICENSE on organization repos and is not MIT
+  # since v2). The tarball is verified against a SHA-256 pinned here before it
+  # is extracted or run. Checksum source (official release checksums file):
+  # https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_checksums.txt
+  # Bump GITLEAKS_VERSION and GITLEAKS_SHA256 together. --redact keeps the
+  # secret out of the log; the report names rule, file and line only.
+  # Pull requests scan the PR commit range; pushes to main scan full history.
+  gitleaks:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb # gitleaks_8.30.1_linux_x64.tar.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks (checksum verified before use)
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict -
+          mkdir "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/gitleaks" gitleaks
+      - name: Scan (PR range on pull requests, full history on push)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            log_opts="$BASE_SHA..$HEAD_SHA"
+            echo "Scanning PR range $log_opts"
+            "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --no-banner --verbose --exit-code 1 --log-opts="$log_opts" .
+          else
+            echo "Scanning full history"
+            "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --no-banner --verbose --exit-code 1 .
+          fi
+
+  # Phase 05 PR 05-7b. Always runs and decides inside itself: no job-level
+  # path filter and no error-swallowing flag, because a skipped job is not
+  # "success" and would fail the Fast gate. On push, or when no manifest or
+  # lockfile changed, the first step records "not applicable" and the action
+  # steps are skipped while the job still succeeds. When applicable, any
+  # high or critical advisory fails the job (no warn-only). Free on public
+  # repositories; needs the dependency graph (on by default there).
+  dependency-review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide whether dependency review applies
+        id: applies
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/dependency-review-applies.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
+      - name: Not applicable
+        if: ${{ steps.applies.outputs.applies != 'true' }}
+        env:
+          REASON: ${{ steps.applies.outputs.reason }}
+        run: echo "Dependency review not applicable - $REASON"
+      - name: Review dependency changes
+        if: ${{ steps.applies.outputs.applies == 'true' }}
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: never
+
   # The one check branch protection will require once it has been green on
   # three consecutive PRs (D-16); the owner changes branch protection. It
   # fails unless every fast job succeeded, so a skipped or cancelled job
@@ -174,7 +258,8 @@ jobs:
   gate:
     name: Fast gate
     if: always()
-    needs: [secrets, docs, workspace, codeql]
+    needs:
+      [secrets, gitleaks, dependency-review, docs, workspace, codeql]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
