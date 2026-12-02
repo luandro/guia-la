@@ -136,9 +136,10 @@ export function issueTitle(monthStartIso) {
  * @param {{ android: number, ios: number }} counts
  * @param {{ threshold: number, allowance?: number }} evaluation
  * @param {string} monthLabel  "YYYY-MM"
+ * @param {string} repo  "owner/name", for the absolute link an issue needs
  * @returns {string}
  */
-export function issueBody(counts, evaluation, monthLabel) {
+export function issueBody(counts, evaluation, monthLabel, repo) {
   const allowance = evaluation.allowance ?? DEFAULT_ALLOWANCE;
   const { threshold } = evaluation;
   const percent = Math.round((threshold / allowance) * 100);
@@ -156,9 +157,33 @@ export function issueBody(counts, evaluation, monthLabel) {
     "Counts come from the `Submit the EAS build` step of submitted GitHub Actions jobs in this repository's Native builds workflow.",
     "Builds started outside this workflow (for example from a laptop or the Expo dashboard) are not counted, so the EAS dashboard is authoritative.",
     "",
-    "See [the native build budget](docs/pipeline/budget.md).",
+    `See [the native build budget](https://github.com/${repo}/blob/main/docs/pipeline/budget.md).`,
+    "",
+    countsMarker(counts),
     "",
   ].join("\n");
+}
+
+/** The hidden line the next run reads to tell whether the counts moved. */
+function countsMarker(counts) {
+  return `<!-- budget-counts android=${counts.android} ios=${counts.ios} -->`;
+}
+
+/** The counts the latest marker in an issue body or comment recorded. */
+function lastRecordedMarker(view) {
+  const texts = [
+    view?.body ?? "",
+    ...(view?.comments ?? []).map((comment) => comment?.body ?? ""),
+  ];
+  let last = null;
+  for (const text of texts) {
+    for (const match of String(text).matchAll(
+      /<!-- budget-counts android=\d+ ios=\d+ -->/g,
+    )) {
+      last = match[0];
+    }
+  }
+  return last;
 }
 
 /** Run gh and return stdout. The default runner; tests inject their own. */
@@ -240,7 +265,7 @@ function parseIssueList(stdout) {
  *
  * @param {Record<string, string | undefined>} [env]
  * @param {(args: string[], input?: string) => string} [run]
- * @returns {{ counts: { android: number, ios: number }, evaluation: { alert: boolean, threshold: number, over: string[], allowance: number }, title?: string, action: "none" | "dry-run" | "created" | "commented" }}
+ * @returns {{ counts: { android: number, ios: number }, evaluation: { alert: boolean, threshold: number, over: string[], allowance: number }, title?: string, action: "none" | "dry-run" | "created" | "commented" | "unchanged" }}
  */
 export function main(env = process.env, run = defaultRun) {
   const repo = env.GITHUB_REPOSITORY;
@@ -303,7 +328,7 @@ export function main(env = process.env, run = defaultRun) {
   }
 
   const title = issueTitle(start);
-  const body = issueBody(counts, evaluation, monthLabel);
+  const body = issueBody(counts, evaluation, monthLabel, repo);
 
   if (env.DRY_RUN === "1") {
     process.stdout.write(`dry-run=1 title=${JSON.stringify(title)}\n`);
@@ -320,14 +345,39 @@ export function main(env = process.env, run = defaultRun) {
       "budget",
       "--state",
       "open",
-      "--search",
-      `in:title ${title}`,
+      // No --search: "Budget alert: ..." would read "alert:" as a qualifier.
+      // Open budget issues are few, so list them and match the title here.
+      "--limit",
+      "100",
       "--json",
       "number,title",
     ]),
   );
   const existing = open.find((issue) => issue?.title === title);
   if (existing !== undefined) {
+    // The workflow runs daily; once over the threshold it would comment every
+    // day. Comment only when the counts moved since the last recorded marker.
+    let view;
+    try {
+      view = JSON.parse(
+        callIssue(run, [
+          "issue",
+          "view",
+          String(existing.number),
+          "--repo",
+          repo,
+          "--json",
+          "body,comments",
+        ]),
+      );
+    } catch (error) {
+      throw new Error(
+        `budget-alert: could not read issue ${existing.number}: ${error.message}`,
+      );
+    }
+    if (lastRecordedMarker(view) === countsMarker(counts)) {
+      return { counts, evaluation, title, action: "unchanged" };
+    }
     // One issue per month: a second alert comments on the first, so the
     // count history stays in one thread.
     callIssue(
