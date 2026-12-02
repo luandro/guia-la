@@ -87,12 +87,10 @@ The gate extension needed one shared-tool change the row did not name:
 
 Three choices the 05-6 row leaves open:
 
-- **English pages only.** The row says "root, list, detail"; the story set
-  already captures every locale at the primitive level (`--locales` stories),
-  and the page gate exists for routed-page layout, which is locale-independent.
-  Per-locale page baselines would add 18 PNGs and run time for no new failure
-  class. Adding a locale later is one entry in
-  `tools/visual-check/page-targets.mjs`.
+- **English pages only (accepted gap).** The story set renders `en`,
+  `pt-BR` and `de` primitives with story fixture copy, not the routed pages, so
+  `es`, `fr` and `nl` page text and date formats are not captured here.
+  Adding a locale is one entry in `tools/visual-check/page-targets.mjs`.
 - **Extensionless route fallback.** The page captures need
   `/en/places/<slug>` served from its exported `<slug>.html`; 05-5 (#50)
   already added that fallback to `tools/story-server` with containment

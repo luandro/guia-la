@@ -19,23 +19,38 @@ tests add the routed-page layer: a padding or layout change on the root
 picker, the places list or a place detail is caught by a real page document,
 not only by a component story.
 
-This is a local gate in this PR. Wiring it into CI is a separate governance
-change that needs owner approval.
+This is a local gate that also runs in CI: the `visual` job in
+`.github/workflows/ci.yml` calls `scripts/visual.sh` with the same pinned
+image. Making it a required status check is an owner branch-protection
+action, not a workflow change.
 
 ## App pages
 
 `tools/visual-check/page-targets.mjs` names the captured pages (root
-`/`, `/en/places/`, `/en/places/praia-da-ponta-norte`) and the origin the
-export is served from. `scripts/visual.sh` runs `pnpm export:web` before
+`/`, `/en/places/`, `/en/places/praia-da-ponta-norte`), the origin the
+export is served from, and each page's readiness marker (a selector plus its
+expected `h1`, so a page that stops rendering fails loudly instead of
+capturing the empty shell). `scripts/visual.sh` runs `pnpm export:web` before
 Playwright, and `playwright.visual.config.ts` serves `apps/app/dist` beside
 the Storybook. The expected page set is that list, not the export's file
 tree: a page that disappears from the export fails instead of silently
 losing its baseline. English only, because the `--locales` stories already
 render every locale at the primitive level; the page gate exists for
-routed-page layout, which is locale-independent. Pages are captured
-`fullPage`, so a change below the 390×844 fold still fails. The static
-server resolves an extensionless route to its exported `<route>.html`, as
-the production host does.
+routed-page layout, which is locale-independent. The static server resolves
+an extensionless route to its exported `<route>.html`, as the production
+host does.
+
+Pages are captured `fullPage` after
+`expandPageForFullPageCapture` (in `capture.mjs`) unrolls the viewport-sized
+shell: Expo's `ScrollViewStyleReset` pins `html`, `body` and `#root` to the
+viewport with `body` overflow hidden, and each page scrolls inside a
+react-native-web `ScrollView`. Without that step the capture stops at the
+first 390×844 viewport and a change below the fold would produce an
+identical PNG. The helper finds scroll containers by computed overflow (not
+a hashed atomic class), marks them and their ancestors up to `#root`, sets
+`height: auto`/`overflow: visible` (with `min-height: 100vh` so shorter
+pages are unchanged), and fails the test if the expanded layout overflows
+horizontally. A change below the fold therefore fails.
 
 ## Why the container is mandatory
 

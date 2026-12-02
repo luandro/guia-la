@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 
-import { settleRendering } from "./capture.mjs";
+import { expandPageForFullPageCapture, settleRendering } from "./capture.mjs";
 import { APP_ORIGIN, PAGE_TARGETS } from "./page-targets.mjs";
 
 /**
@@ -47,7 +47,7 @@ test("page baseline set matches the page target set", () => {
   ).toEqual([]);
 });
 
-for (const { id, path } of PAGE_TARGETS) {
+for (const { id, path, readySelector, heading } of PAGE_TARGETS) {
   test(`page: ${id}`, async ({ page }) => {
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(String(error)));
@@ -57,40 +57,34 @@ for (const { id, path } of PAGE_TARGETS) {
     });
     expect(response?.status(), `visual: ${id} served ${path}`).toBe(200);
 
-    // Same bounded readiness as the story spec: wait for rendered content,
-    // not for the shell, so a crashed page cannot produce a blank baseline.
+    // Page-specific readiness, and no catch: a screen that never renders
+    // must fail this test, not produce a viewport-sized baseline of the
+    // empty shell. The h1 pins which page was captured.
     await page
-      .waitForFunction(
-        () => {
-          const root = document.getElementById("root");
-          const element = root?.firstElementChild;
-          return Boolean(element && element.childElementCount > 0);
-        },
-        undefined,
-        { timeout: 15_000 },
-      )
-      .catch(() => {});
+      .locator(readySelector)
+      .first()
+      .waitFor({ state: "visible", timeout: 15_000 });
+    await expect(
+      page.getByRole("heading", { level: 1 }),
+      `visual: ${id} rendered an unexpected page`,
+    ).toHaveText(heading);
 
-    const state = await page.evaluate(() => {
-      const root = document.getElementById("root");
-      return {
-        firstChildElementCount: root?.firstElementChild?.childElementCount ?? 0,
-        headings: document.querySelectorAll("h1").length,
-      };
-    });
     if (pageErrors.length > 0) {
       throw new Error(`visual: ${id} raised — ${pageErrors.join("; ")}`);
-    }
-    if (state.firstChildElementCount <= 0 || state.headings === 0) {
-      throw new Error(
-        `visual: ${id} did not render — root children: ${state.firstChildElementCount}, h1: ${state.headings}`,
-      );
     }
 
     await settleRendering(page);
 
-    // Full page on purpose: a list or a detail page can grow past the
-    // 390x844 viewport, and a change below the fold is still a regression.
+    // The export pins the document to the viewport and scrolls inside the
+    // RN-web ScrollView, so `fullPage` alone would stop at 844px. Expand
+    // the document to its content first: a change below the fold is still
+    // a regression.
+    const { height } = await expandPageForFullPageCapture(page);
+    expect(
+      height,
+      `visual: ${id} produced a document shorter than the viewport`,
+    ).toBeGreaterThanOrEqual(844);
+
     await expect(page).toHaveScreenshot(["pages", `${id}.png`], {
       fullPage: true,
     });

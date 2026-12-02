@@ -45,13 +45,15 @@ to make a failing PR pass.
 
 `tools/visual-check/page-targets.mjs` names the captured pages: the root
 locale picker (`/`), one places list (`/en/places/`) and one place detail
-(`/en/places/praia-da-ponta-norte`). English only: the `--locales` stories
-already render every locale at the primitive level, so a per-locale page
-matrix would multiply baselines and run time without adding a failure class.
-The page gate exists for routed-page layout, which is locale-independent.
-Pages are captured `fullPage`, so a change below the 390×844 fold still
-fails. Adding a page means adding it to that list; a baseline whose target is
-gone fails the orphan check.
+(`/en/places/praia-da-ponta-norte`). English only, an accepted gap: the story set renders `en`, `pt-BR` and `de` primitives with story fixture copy, not these routed pages, so `es`, `fr` and `nl` page text (and locale date formats) can wrap differently and is not captured here. Adding a locale is one entry in `page-targets.mjs`; the owner may ask for a
+long-locale capture.
+
+Pages are captured `fullPage` after `expandPageForFullPageCapture` unrolls
+the viewport-sized Expo shell (`html`/`body`/`#root` pinned to the viewport,
+page content scrolling inside a react-native-web `ScrollView`), so a change
+below the 390×844 fold still fails. Adding a page means adding it to that
+list together with its readiness marker; a baseline whose target is gone
+fails the orphan check.
 
 ## Who may write a baseline
 
