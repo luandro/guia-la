@@ -91,6 +91,15 @@ describe("scripts/require-env.sh", () => {
     expect(result.stderr).not.toContain(value);
   });
 
+  it("rejects a non-ASCII name even under a UTF-8 locale", () => {
+    // In a UTF-8 locale bash's [A-Za-z] ranges also match letters such as
+    // "é", so name validation must not depend on the caller's locale.
+    const result = run(["BUILDÉ_NAME"], { LC_ALL: "en_US.UTF-8" });
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("invalid name");
+  });
+
   it("rejects an invalid name with exit 2 before expanding it", () => {
     const marker = join(tmpdir(), `require-env-${process.pid}-${Date.now()}`);
     const result = run([`x[$(touch ${marker})]`]);

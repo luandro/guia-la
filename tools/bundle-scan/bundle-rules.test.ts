@@ -55,6 +55,8 @@ const OPENAI_SVCACCT_KEY = fake(
 const OPENAI_ADMIN_KEY = fake("sk", "-admin-", "Zz9_", "g".repeat(34));
 const STRIPE_LIVE_KEY = fake("sk", "_live_", "51H", "a".repeat(20), "Q2");
 const STRIPE_TEST_KEY = fake("rk", "_test_", "Zx9", "b".repeat(21));
+const SUPABASE_SECRET_KEY = fake("sb", "_secret_", "s".repeat(24));
+const SUPABASE_PUBLISHABLE_KEY = fake("sb", "_publishable_", "p".repeat(24));
 const GOOGLE_KEY = fake("AI", "za", "F".repeat(35));
 const GOOGLE_KEY_HYPHEN_END = fake("AI", "za", "G".repeat(34), "-");
 const GOOGLE_KEY_UNDERSCORE_END = fake("AI", "za", "H".repeat(34), "_");
@@ -97,6 +99,7 @@ const SECRETS: ReadonlyArray<readonly [string, string]> = [
   ["openai-key", OPENAI_ADMIN_KEY],
   ["stripe-key", STRIPE_LIVE_KEY],
   ["stripe-key", STRIPE_TEST_KEY],
+  ["supabase-secret-key", SUPABASE_SECRET_KEY],
   ["google-api-key", GOOGLE_KEY],
   ["private-key", PRIVATE_KEY],
   ["jwt", JWT],
@@ -114,6 +117,7 @@ describe("RULES", () => {
       "anthropic-key",
       "openai-key",
       "stripe-key",
+      "supabase-secret-key",
       "google-api-key",
       "private-key",
       "jwt",
@@ -170,6 +174,16 @@ describe("scanText: google-api-key boundaries", () => {
 
   it("does not match when another key character follows the 35-character body", () => {
     expect(scanText(fake("AI", "za", "I".repeat(36)))).toEqual([]);
+  });
+});
+
+describe("scanText: supabase-secret-key boundaries", () => {
+  it("does not report a publishable key", () => {
+    expect(scanText(`t="${SUPABASE_PUBLISHABLE_KEY}"`)).toEqual([]);
+  });
+
+  it("does not report a short secret-shaped lookalike", () => {
+    expect(scanText(fake("sb", "_secret_", "short"))).toEqual([]);
   });
 });
 
