@@ -230,3 +230,16 @@ is deferred to Phase 05, not settled here
 - It records S12 and S13 as not measured. S12 waits on `EXPO_TOKEN`; S13 waits
   on Phase 05's first Maestro flow. It says how Phase 05 measures both and
   leaves the decision to Phase 05.
+
+## PR 04-10 notes
+
+- The submit step of `native-builds.yml` now uses `--json`.
+  `tools/native-evidence/evidence.mjs` writes an allowlisted evidence record,
+  appends a job-summary table and fails closed on a mismatched build. The
+  workflow uploads the record as `native-build-evidence-<platform>-<sha>-<attempt>`
+  and keeps it for 30 days.
+- `docs/pipeline/retention.md` records the retention of every artifact and log.
+- Diverges from the table: there is no binary checksum yet, because builds run
+  with `--no-wait` and none can run before `EXPO_TOKEN` exists. The doc
+  records the manual checksum step as the first follow-up. Not demonstrated
+  live, for the same reason.
