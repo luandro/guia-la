@@ -51,10 +51,17 @@ routed pages, so `es`, `fr` and `nl` page text (and locale date formats) can
 wrap differently and is not captured here. Adding a locale is one entry in
 `page-targets.mjs`; the owner may ask for a long-locale capture.
 
-Pages are captured `fullPage` after `expandPageForFullPageCapture` unrolls
-the viewport-sized Expo shell (`html`/`body`/`#root` pinned to the viewport,
-page content scrolling inside a react-native-web `ScrollView`), so a change
-below the 390×844 fold still fails. Adding a page means adding it to that
+Pages are captured `fullPage` without overriding any app CSS. The Expo
+shell pins `html`/`body`/`#root` to the viewport and page content scrolls
+inside a react-native-web `ScrollView`, so the capture helper
+(`growViewportToContent`) grows the *viewport* until no vertical scroller
+overflows (bounded to 5 growths), then the page is captured. The root page
+has no scroller and is captured untouched at 390×844. The helper fails
+loudly, rather than healing, when a scroller that overflows does not reach
+the bottom of the viewport (a clipped box), when a scroller still overflows
+after growth, or when the document overflows horizontally. Horizontal
+scrollers are never expanded. A change below the fold therefore changes the
+capture's size or pixels and fails. Adding a page means adding it to that
 list together with its readiness marker; a baseline whose target is gone
 fails the orphan check.
 

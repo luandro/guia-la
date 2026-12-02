@@ -4,7 +4,11 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 
-import { expandPageForFullPageCapture, settleRendering } from "./capture.mjs";
+import {
+  assertNoVerticalScrollOverflow,
+  growViewportToContent,
+  settleRendering,
+} from "./capture.mjs";
 import { APP_ORIGIN, PAGE_TARGETS } from "./page-targets.mjs";
 
 /**
@@ -73,20 +77,22 @@ for (const { id, path, readySelector, heading } of PAGE_TARGETS) {
       throw new Error(`visual: ${id} raised — ${pageErrors.join("; ")}`);
     }
 
-    await settleRendering(page);
-
     // The export pins the document to the viewport and scrolls inside the
-    // RN-web ScrollView, so `fullPage` alone would stop at 844px. Expand
-    // the document to its content first: a change below the fold is still
-    // a regression.
-    const { height } = await expandPageForFullPageCapture(page);
-    expect(
-      height,
-      `visual: ${id} produced a document shorter than the viewport`,
-    ).toBeGreaterThanOrEqual(844);
+    // RN-web ScrollView, so `fullPage` alone would stop at the first
+    // viewport. Grow the viewport (no app CSS is touched) until no vertical
+    // scroller clips content; it throws if a scroller is clipped by the
+    // app's own layout. A page with no scroller (root) is left as is.
+    await growViewportToContent(page);
+    await assertNoVerticalScrollOverflow(page);
+
+    // After growth: images and fonts of the newly exposed content.
+    await settleRendering(page);
 
     await expect(page).toHaveScreenshot(["pages", `${id}.png`], {
       fullPage: true,
     });
+
+    // A late runtime error must not hide behind a matching screenshot.
+    expect(pageErrors, `visual: ${id} raised after capture`).toEqual([]);
   });
 }

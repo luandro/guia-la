@@ -41,17 +41,31 @@ primitives with story fixture copy, not the routed pages, so `es`, `fr` and
 an extensionless route to its exported `<route>.html`, as the production
 host does.
 
-Pages are captured `fullPage` after
-`expandPageForFullPageCapture` (in `capture.mjs`) unrolls the viewport-sized
-shell: Expo's `ScrollViewStyleReset` pins `html`, `body` and `#root` to the
-viewport with `body` overflow hidden, and each page scrolls inside a
-react-native-web `ScrollView`. Without that step the capture stops at the
-first 390×844 viewport and a change below the fold would produce an
-identical PNG. The helper finds scroll containers by computed overflow (not
-a hashed atomic class), marks them and their ancestors up to `#root`, sets
-`height: auto`/`overflow: visible` (with `min-height: 100vh` so shorter
-pages are unchanged), and fails the test if the expanded layout overflows
-horizontally. A change below the fold therefore fails.
+Pages are captured `fullPage`, and no app CSS is overridden. Expo's
+`ScrollViewStyleReset` pins `html`, `body` and `#root` to the viewport with
+`body` overflow hidden, and a page scrolls inside a react-native-web
+`ScrollView`, so a plain capture would stop at the first 390×844 viewport.
+`growViewportToContent` (in `capture.mjs`) handles it without touching the
+layout:
+
+- It measures the vertical scroll containers: computed `overflow-y`
+  `auto`/`scroll`, rendered, with `scrollHeight > clientHeight + 1`. Horizontal
+  scrollers are not matched, so a carousel is never expanded.
+- Nothing overflows (the root locale picker has no scroller): the untouched
+  DOM is captured at the configured viewport.
+- A scroller overflows: it must already reach the bottom of the viewport
+  (`rect.bottom >= viewportHeight - 1`). A scroller that ends higher is an
+  artificially clipped box, for example a broken `height`, and the test
+  fails loudly instead of healing it.
+- Otherwise the viewport (read from `page.viewportSize()`) grows by the
+  overflow, the layout is re-measured, and this repeats at most 5 times. It
+  fails if a scroller still overflows, or if the document overflows
+  horizontally (`scrollWidth > clientWidth + 1`).
+
+`pages.spec.ts` then asserts no vertical scroller still clips content, runs
+`settleRendering` (fonts and images of the newly exposed content), takes the
+screenshot, and asserts no `pageerror` was raised. A change below the fold
+changes the capture's height or pixels and fails.
 
 ## Why the container is mandatory
 

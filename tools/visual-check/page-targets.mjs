@@ -14,10 +14,11 @@
 export const APP_ORIGIN = "http://127.0.0.1:6107";
 
 // `readySelector` is a page-specific element that only exists once the
-// screen has rendered (the app mounts client-side), and `heading` is the
-// expected h1: together they prove the capture is the intended page rather
-// than its shell, and a page that stops rendering fails loudly instead of
-// timing out silently. English is the only language captured (see above).
+// screen has rendered, and `heading` is the expected h1. The pages are
+// pre-rendered in the export, but the app hydrates and the navigator mounts
+// after load, so these checks wait for that and prove the capture is the
+// intended page rather than a half-ready shell; a page that stops rendering
+// fails loudly instead of timing out silently. English is the only language captured (see above).
 export const PAGE_TARGETS = [
   {
     id: "root",
