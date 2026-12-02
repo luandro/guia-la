@@ -7,7 +7,7 @@ import {
 
 const rules = (html: string) => findCredentialPrompts(html).map((f) => f.rule);
 
-describe("negation counts only next to the phrase, in one text node", () => {
+describe("a negation never hides a prompt", () => {
   it("still flags prompts beside unrelated negations in other elements", () => {
     for (const html of [
       "<div><h1>Page not found</h1><button>Sign in</button></div>",
@@ -33,10 +33,9 @@ describe("negation counts only next to the phrase, in one text node", () => {
     }
   });
 
-  it("uses each locale's own negation words", () => {
+  it("flags negated sentences too (negation suppression was removed)", () => {
     for (const t of [
       "Sign-in is not required",
-      "Sign in isn't needed",
       "You can use the app without a password",
       "Não é preciso criar conta",
       "Sem senha",
@@ -48,7 +47,7 @@ describe("negation counts only next to the phrase, in one text node", () => {
       "Kein Passwort nötig",
       "Ohne Passwort",
     ]) {
-      expect(rules(`<p>${t}</p>`), t).toEqual([]);
+      expect(rules(`<p>${t}</p>`), t).toContain("login-prompt");
     }
   });
 

@@ -63,19 +63,24 @@ required).
   `placeholder`, `alt` and submit/button values asking to sign in, enter a
   password or verification code, or create an account, in en, pt-BR, es, fr,
   nl and de. Phrases may be split across tags or lines and may use HTML
-  entities. A phrase next to one of its own locale's negation words (within three
-  words, same text node and clause: "sign-in not required", "nicht nötig") is
-  not a prompt; a negation in another element never counts, and Portuguese "no"
-  ("in the") is not a negation. English "no" counts only directly before the
-  phrase. Scripts, styles and comments are ignored.
+  entities. Scripts, styles and comments are ignored. There is **no negation
+  handling**: "sign-in is not required" is still flagged, because a false
+  negative hides a real prompt while a false positive only costs a reworded
+  string or an allowlist entry. Block-level and interactive tags separate
+  phrases; inline tags (`span`, `strong`, ...) do not.
 - **Output:** `<file>:<line>: <rule> — <snippet>`.
 - **Limits:** it reads static HTML; a field injected only by client JavaScript
   after load, passkey/WebAuthn flows, and prompts rendered as images are
   outside it (the JS-disabled E2E and the a11y gate cover rendered pages).
-  The phrase list is a heuristic. German "anmelden" also matches non-account
-  uses such as tour booking ("Für die Tour anmelden"): reword that copy.
-  Other copy that legitimately uses a listed phrase
-  without a negation needs the phrase reworded or the list narrowed with a
-  negative test.
-- **Tests:** `no-credential-rules.test.ts`, `.extended.test.ts` and `.round2.test.ts`
+  The phrase list is a heuristic and errs toward flagging (German "anmelden"
+  also matches "Für die Tour anmelden").
+- **Allowlist:** copy that legitimately trips the list goes in
+  `tools/no-credential-check/allowlist.json`:
+  `{ "entries": [{ "phrase": "<exact visible text>", "reason": "<why>" }] }`.
+  The phrase must equal, after whitespace collapse, the whole visible text of
+  one element (or one `aria-label`/`title`/`placeholder`/`alt`/button value);
+  a longer element that merely contains it is still flagged. Every entry needs
+  a non-empty reason, else the CLI exits 2. The file is empty today; each entry
+  needs owner review in the PR that adds it.
+- **Tests:** `no-credential-rules.test.ts`, `.extended.test.ts`, `.round2.test.ts` and `.round3.test.ts`
   (parsing, phrases, negatives, fields, symlinks, CLI).

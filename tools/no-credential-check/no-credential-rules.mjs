@@ -19,8 +19,9 @@
 // A credential field is an input, textarea or select (not type=hidden) whose
 // name or id has an identifier segment (split on non-alphanumerics and camel
 // case) in CREDENTIAL_SEGMENTS: "footpath" or "passenger" do not match.
-// A prompt phrase inside a clause that also holds a negation ("sign-in not
-// required", "Das Anmelden ist nicht nötig") is not a prompt.
+// There is no negation handling: "sign-in not required" is still a prompt
+// phrase. Legitimate copy that trips the list is listed in allowlist.json
+// (exact visible text of one element or attribute, plus a reason).
 //
 // Scripts, styles and comments are blanked first: a bundle may legitimately
 // contain the word "login" in code; the check is about what the page shows.
@@ -29,113 +30,86 @@
 
 const S = "(?:\\s+|-)"; // word gap: whitespace (incl. newlines) or hyphen
 
-// Prompt phrases per locale. Negation words are locale-specific so that, for
-// example, Portuguese "no" (= "in the") cannot hide a Portuguese prompt.
+// Prompt phrases per locale. There is deliberately no negation handling:
+// "sign-in not required" is still a sign-in prompt to the checker, because a
+// false negative hides a real prompt while a false positive only costs a
+// reworded string or an allowlist entry (allowlist.json, exact phrase + reason).
 const LOCALES = {
-  en: {
-    phrases: [
-      `sign${S}?in`,
-      `sign${S}up`,
-      `log${S}?in`,
-      "password",
-      "passcode",
-      `(?:one${S}time|verification|security)${S}code`,
-      `create${S}(?:an?${S})?account`,
-    ],
-    negations: [
-      "not",
-      "never",
-      "without",
-      "isn't",
-      "aren't",
-      "don't",
-      "doesn't",
-      "won't",
-      "needn't",
-      "cannot",
-      "can't",
-    ],
-    // "no" negates only when it directly precedes the phrase ("No sign in").
-    negationsBefore1: ["no"],
-  },
-  pt: {
-    phrases: [
-      "senha",
-      `entre${S}na${S}sua${S}conta`,
-      `entrar${S}na${S}conta`,
-      `criar${S}(?:uma${S})?conta`,
-      `c[óo]digo${S}de${S}verifica(?:ç[ãa]o|ci[óo]n)`,
-      `iniciar${S}sess(?:ão|ao)`,
-    ],
-    negations: ["não", "nao", "nem", "sem", "nunca"],
-  },
-  es: {
-    phrases: [
-      `crear${S}(?:una${S})?cuenta`,
-      `inicia(?:r)?${S}ses(?:ión|ion)`,
-      `contrase(?:ñ|n)a`,
-      `c[óo]digo${S}de${S}verificaci[óo]n`,
-    ],
-    negations: ["no", "sin", "nunca", "ni"],
-  },
-  fr: {
-    phrases: [
-      `se${S}connecter`,
-      `connectez${S}vous`,
-      `page${S}de${S}connexion`,
-      `mot${S}de${S}passe`,
-      `cr[ée]er${S}un${S}compte`,
-      `code${S}de${S}v[ée]rification`,
-    ],
-    negations: ["pas", "sans", "jamais", "aucun", "aucune", "ne", "non"],
-  },
-  nl: {
-    phrases: [
-      "inloggen",
-      "wachtwoord",
-      `account${S}aanmaken`,
-      "verificatiecode",
-    ],
-    negations: ["niet", "geen", "zonder", "nooit"],
-  },
-  de: {
-    phrases: [
-      "anmelden",
-      "einloggen",
-      "passwort",
-      `konto${S}erstellen`,
-      "best[äa]tigungscode",
-      "verifizierungscode",
-    ],
-    negations: [
-      "nicht",
-      "kein",
-      "keine",
-      "keinen",
-      "keiner",
-      "ohne",
-      "nie",
-      "niemals",
-    ],
-  },
+  en: [
+    `sign(?:ing)?${S}?(?:in|into|up)`,
+    `log(?:ging)?${S}?(?:in|into)`,
+    "password",
+    "passcode",
+    `(?:one${S}time|verification|security)${S}code`,
+    `create${S}(?:an?${S}|your${S}|my${S})?account`,
+  ],
+  pt: [
+    "senha",
+    `entr(?:e|ar)${S}na${S}(?:sua${S})?conta`,
+    `acess(?:e|ar)${S}(?:a${S})?(?:sua${S})?conta`,
+    "cadastre-se",
+    "cadastrar",
+    `fazer${S}cadastro`,
+    `criar${S}(?:uma${S}|sua${S})?conta`,
+    `inici(?:ar|e)${S}sess(?:ão|ao)`,
+    `c[óo]digo${S}de${S}(?:verifica(?:ç[ãa]o)|seguran[çc]a|uso${S}[úu]nico)`,
+  ],
+  es: [
+    `crea(?:r)?${S}(?:una${S}|tu${S})?cuenta`,
+    `inici(?:a|e|ar)${S}ses(?:ión|ion)`,
+    `contrase(?:ñ|n)a`,
+    "reg[ií]stra(?:te|rse)",
+    `acceder${S}a${S}tu${S}cuenta`,
+    `c[óo]digo${S}de${S}(?:verificaci[óo]n|seguridad)`,
+  ],
+  fr: [
+    `(?:se|me|vous|te)${S}connecter`,
+    `connectez${S}vous`,
+    `connecte${S}toi`,
+    `page${S}de${S}connexion`,
+    `mot${S}de${S}passe`,
+    `cr[ée]{1,2}(?:r|z)${S}(?:un${S}|votre${S}|son${S})?compte`,
+    "s['’]inscrire",
+    `inscrivez${S}vous`,
+    `code${S}de${S}(?:v[ée]rification|s[ée]curit[ée])`,
+    `code${S}[àa]${S}usage${S}unique`,
+  ],
+  nl: [
+    "inloggen",
+    `in${S}te${S}loggen`,
+    "aanmelden",
+    `meld${S}(?:je|u)${S}aan`,
+    `log${S}(?:nu|hier|je|u)${S}in`,
+    "registreren",
+    "wachtwoord",
+    `account${S}aanmaken`,
+    `maak${S}(?:een${S})?account${S}aan`,
+    "verificatiecode",
+    "beveiligingscode",
+    `eenmalige${S}code`,
+  ],
+  de: [
+    "anmelden",
+    "anzumelden",
+    "anmeldung",
+    `melden${S}sie${S}sich${S}an`,
+    "einloggen",
+    "einzuloggen",
+    `loggen${S}sie${S}sich${S}ein`,
+    "registrier(?:en|ung)",
+    "passwort",
+    "kennwort",
+    `(?:konto|account)${S}(?:erstellen|anlegen)`,
+    "best[äa]tigungscode",
+    "verifizierungscode",
+    "sicherheitscode",
+    "einmalcode",
+  ],
 };
-const BOUNDARY = "(?<![\\p{L}\\p{N}])";
-const BOUNDARY_END = "(?![\\p{L}\\p{N}])";
-const LOCALE_RES = Object.entries(LOCALES).map(([lang, def]) => ({
-  lang,
-  ...def,
-  re: new RegExp(
-    `${BOUNDARY}(?:${def.phrases.join("|")})${BOUNDARY_END}`,
-    "giu",
-  ),
-  neg: new Set(def.negations),
-  neg1: new Set(def.negationsBefore1 ?? []),
-}));
-
-// Characters that end a clause. U+001F marks a block-level tag boundary in
-// the visible text, so a negation in another element never counts.
-const CLAUSE_END = /[.!?;:,\n\u001f]/;
-const WINDOW = 3;
+const PHRASE_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:${Object.values(LOCALES).flat().join("|")})(?![\\p{L}\\p{N}])`,
+  "giu",
+);
 
 export const CREDENTIAL_SEGMENTS = new Set([
   "password",
@@ -322,12 +296,17 @@ function isCredentialField(tag) {
 
 /**
  * @param {string} html
+ * @param {{ allowlist?: { phrase: string, reason: string }[] }} [options]
  * @returns {{ rule: string, line: number, snippet: string }[]}
  */
-export function findCredentialPrompts(html) {
+export function findCredentialPrompts(html, options = {}) {
+  const allowed = new Set(
+    (options.allowlist ?? []).map((e) => normalize(e.phrase)),
+  );
+  // One left-to-right pass: a "<!--" inside a script must not open a comment.
   const src = blank(
-    blank(blank(html, /<!--[\s\S]*?-->/g), /<script\b[\s\S]*?<\/script\s*>/gi),
-    /<style\b[\s\S]*?<\/style\s*>/gi,
+    html,
+    /<!--[\s\S]*?-->|<script\b[\s\S]*?<\/script\s*>|<style\b[\s\S]*?<\/style\s*>/gi,
   );
   const findings = [];
   const add = (rule, index, text) =>
@@ -356,7 +335,7 @@ export function findCredentialPrompts(html) {
       labels.push(["value", tag.attrs.get("value")]);
     }
     for (const [a, v] of labels) {
-      if (v && matchesPrompt(v)) {
+      if (v && !allowed.has(normalize(v)) && matchesPrompt(v)) {
         add("login-prompt", tag.start, `${a}="${v}"`);
       }
     }
@@ -379,7 +358,7 @@ export function findCredentialPrompts(html) {
   // interactive tags leave a U+001F clause break so a phrase or negation never
   // spans two elements; inline formatting tags become plain spaces so
   // "<span>Sign</span> <span>in</span>" is still one phrase.
-  const chars = [...src];
+  const chars = src.split(""); // UTF-16 units: offsets match parseTags
   const blankSpan = (start, end, brk) => {
     for (let k = start; k < end; k += 1) {
       if (chars[k] !== "\n") chars[k] = " ";
@@ -400,6 +379,7 @@ export function findCredentialPrompts(html) {
   }
   const { text, map } = decode(chars.join(""));
   for (const hit of promptsIn(text)) {
+    if (allowed.has(normalize(segmentAt(text, hit.index)))) continue;
     add("login-prompt", map[hit.index] ?? 0, hit.text);
   }
   return findings.sort((a, b) => a.line - b.line);
@@ -427,17 +407,13 @@ const INLINE_TAGS = new Set([
   "time",
 ]);
 
-/** Prompt phrases in `text` that are not negated next to the phrase. */
+/** Prompt phrases in `text`. */
 function promptsIn(text) {
   const hits = [];
-  for (const loc of LOCALE_RES) {
-    loc.re.lastIndex = 0;
-    let m;
-    while ((m = loc.re.exec(text))) {
-      if (!negated(loc, text, m.index, m.index + m[0].length)) {
-        hits.push({ index: m.index, text: m[0] });
-      }
-    }
+  PHRASE_RE.lastIndex = 0;
+  let m;
+  while ((m = PHRASE_RE.exec(text))) {
+    hits.push({ index: m.index, text: m[0] });
   }
   return hits;
 }
@@ -445,22 +421,13 @@ function promptsIn(text) {
 // Attribute values are already entity-decoded by parseTags.
 const matchesPrompt = (value) => promptsIn(value).length > 0;
 
-const WORD = /[\p{L}\p{N}']+/gu;
-const words = (s) => (s.match(WORD) ?? []).map((w) => w.toLowerCase());
+const normalize = (s) => s.replace(/\s+/g, " ").trim();
 
-/**
- * A negation counts only when it is one of the locale's own negation words,
- * inside the same clause (one text node, no punctuation between) and within
- * WINDOW words of the phrase.
- */
-function negated(loc, text, start, end) {
-  let from = start;
-  while (from > 0 && !CLAUSE_END.test(text[from - 1])) from -= 1;
-  let to = end;
-  while (to < text.length && !CLAUSE_END.test(text[to])) to += 1;
-  const before = words(text.slice(from, start));
-  const after = words(text.slice(end, to));
-  if (before.slice(-WINDOW).some((w) => loc.neg.has(w))) return true;
-  if (after.slice(0, WINDOW).some((w) => loc.neg.has(w))) return true;
-  return before.length > 0 && loc.neg1.has(before.at(-1));
+/** The visible text of the element (block-boundary run) holding `index`. */
+function segmentAt(text, index) {
+  let from = index;
+  while (from > 0 && text[from - 1] !== "\u001f") from -= 1;
+  let to = index;
+  while (to < text.length && text[to] !== "\u001f") to += 1;
+  return text.slice(from, to);
 }

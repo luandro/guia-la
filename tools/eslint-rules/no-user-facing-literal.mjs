@@ -9,8 +9,9 @@
 //     (USER_FACING_ATTRIBUTES: the HTML/ARIA attributes and the string props
 //     of the @guia-la/ui components), and the `text` of accessibilityValue;
 //   - navigator option keys (NAVIGATOR_OPTION_KEYS) with a literal, inside an
-//     `options` / `screenOptions` JSX attribute or property, or a
-//     `setOptions({...})` call.
+//     `options` / `screenOptions` JSX attribute (concise or block-body
+//     callback), or a `setOptions({...})` call; plain data objects with an
+//     `options` key are not flagged.
 //
 // Allowed
 //   - text without a letter (numbers, punctuation, symbols);

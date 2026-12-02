@@ -5,10 +5,13 @@
 // credential field leaks onto a public page, which the product promises never
 // to show.
 //
-// Usage: node tools/no-credential-check/no-credential-check.mjs [dir]
-//        (default apps/app/dist, run pnpm export:web first)
+// Usage: node tools/no-credential-check/no-credential-check.mjs [dir] [--allowlist <file>]
+//        (default dir apps/app/dist, run pnpm export:web first; default
+//        allowlist tools/no-credential-check/allowlist.json)
+// Allowlist: { "entries": [{ "phrase": "<exact visible text>", "reason": "<why>" }] };
+// every entry needs a non-empty phrase and reason, else exit 2.
 // Exit codes: 0 clean, 1 finding(s), 2 nothing to check (missing dir or no
-// .html page: that is not a pass).
+// .html page: that is not a pass) or an invalid allowlist.
 // Output: <file>:<line>: <rule> — <snippet>
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -35,7 +38,49 @@ function htmlFiles(dir) {
   return out;
 }
 
-const dir = resolve(process.argv[2] ?? join(root, "apps/app/dist"));
+const args = process.argv.slice(2);
+let allowlistPath = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "allowlist.json",
+);
+const positional = [];
+for (let i = 0; i < args.length; i += 1) {
+  if (args[i] === "--allowlist") allowlistPath = resolve(args[(i += 1)] ?? "");
+  else positional.push(args[i]);
+}
+
+function loadAllowlist(path) {
+  if (!existsSync(path)) return [];
+  let entries;
+  try {
+    entries = JSON.parse(readFileSync(path, "utf8")).entries;
+  } catch (error) {
+    console.error(
+      `no-credential-check: unreadable allowlist ${path}: ${error.message}`,
+    );
+    process.exit(2);
+  }
+  const valid =
+    Array.isArray(entries) &&
+    entries.every(
+      (e) =>
+        e &&
+        typeof e.phrase === "string" &&
+        e.phrase.trim() !== "" &&
+        typeof e.reason === "string" &&
+        e.reason.trim() !== "",
+    );
+  if (!valid) {
+    console.error(
+      `no-credential-check: invalid allowlist ${path}: every entry needs a non-empty phrase and reason`,
+    );
+    process.exit(2);
+  }
+  return entries;
+}
+const allowlist = loadAllowlist(allowlistPath);
+
+const dir = resolve(positional[0] ?? join(root, "apps/app/dist"));
 if (!existsSync(dir) || !statSync(dir).isDirectory()) {
   console.error(`no-credential-check: not a directory: ${dir}`);
   process.exit(2);
@@ -48,7 +93,9 @@ if (files.length === 0) {
 
 let failures = 0;
 for (const file of files) {
-  for (const f of findCredentialPrompts(readFileSync(file, "utf8"))) {
+  for (const f of findCredentialPrompts(readFileSync(file, "utf8"), {
+    allowlist,
+  })) {
     failures += 1;
     console.log(`${relative(dir, file)}:${f.line}: ${f.rule} — ${f.snippet}`);
   }

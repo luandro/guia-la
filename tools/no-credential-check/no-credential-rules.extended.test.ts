@@ -87,9 +87,6 @@ describe("login prompt coverage", () => {
     for (const t of [
       "Pas de connexion internet",
       "Connexion Wi-Fi disponible",
-      "Sign-in not required",
-      "No sign in is required",
-      "Das Anmelden ist nicht nötig",
       "Passengers board at nine",
       "Passagem de barco",
     ]) {
