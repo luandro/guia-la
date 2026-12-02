@@ -92,6 +92,15 @@ function literalNodes(node, out = []) {
         literalNodes(node.right, out);
       }
       break;
+    case "CallExpression":
+      // String("Hi"): the literal passes straight through.
+      if (node.callee.type === "Identifier" && node.callee.name === "String") {
+        literalNodes(node.arguments[0], out);
+      }
+      break;
+    case "ArrayExpression":
+      for (const e of node.elements) literalNodes(e, out);
+      break;
     case "TSAsExpression":
     case "TSSatisfiesExpression":
     case "TSNonNullExpression":
@@ -109,10 +118,34 @@ function keyName(prop) {
   return null;
 }
 
-/** Is this object the value of an options / screenOptions / setOptions? */
+/** Is this object returned from, or passed as, a navigator options value? */
 function isOptionsObject(obj) {
   let p = obj.parent;
-  if (p?.type === "ArrowFunctionExpression" && p.body === obj) p = p.parent;
+  if (p?.type === "ReturnStatement") {
+    // Block-body callback: climb to the enclosing function.
+    let fn = p.parent;
+    while (
+      fn &&
+      ![
+        "ArrowFunctionExpression",
+        "FunctionExpression",
+        "FunctionDeclaration",
+      ].includes(fn.type)
+    ) {
+      fn = fn.parent;
+    }
+    p = fn;
+  } else if (p?.type === "ArrowFunctionExpression" && p.body === obj) {
+    // Concise-body callback.
+  } else if (
+    p?.type !== "JSXExpressionContainer" &&
+    p?.type !== "CallExpression"
+  ) {
+    return false;
+  }
+  if (p && p.type !== "JSXExpressionContainer" && p.type !== "CallExpression") {
+    p = p.parent;
+  }
   if (!p) return false;
   if (p.type === "JSXExpressionContainer") {
     return (
@@ -124,12 +157,12 @@ function isOptionsObject(obj) {
   if (p.type === "CallExpression") {
     const c = p.callee;
     return (
-      c.type === "MemberExpression" &&
-      !c.computed &&
-      c.property.name === "setOptions"
+      (c.type === "Identifier" && c.name === "setOptions") ||
+      (c.type === "MemberExpression" &&
+        !c.computed &&
+        c.property.name === "setOptions")
     );
   }
-  if (p.type === "Property") return OPTIONS_NAMES.has(keyName(p) ?? "");
   return false;
 }
 

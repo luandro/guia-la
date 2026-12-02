@@ -1,8 +1,10 @@
 # Security and content gates (Phase 05, PR 05-7a)
 
-Two gates that need no workflow. CI wiring is part of PR 05-7b (the workflow
-PR, owner approval required); until then they run locally and in
-`pnpm lint` / `pnpm test`.
+Two gates that need no workflow. The string rule runs in `pnpm lint` (and so
+in `pnpm check` and the CI lint step). The credential check is a manual
+command today; only its unit tests run in `pnpm test`. CI wiring of the
+credential check is part of PR 05-7b (the workflow PR, owner approval
+required).
 
 ## Hardcoded user-facing strings (D-14)
 
@@ -14,11 +16,13 @@ PR, owner approval required); until then they run locally and in
   `packages/ui/src/**/*.{tsx,jsx}`. Its unit tests run in `pnpm test`.
 - **Flags:** JSX text with a letter; string literals with a letter reached
   from a JSX child expression, including `{"x"}`, templates, ternaries,
-  `||`/`??`/`&&` right sides, `+` concatenation and `as` assertions; the
+  `||`/`??`/`&&` right sides, `+` concatenation, `as` assertions, `String("x")` and array children; the
   same forms as values of user-facing attributes; the `text` of
   `accessibilityValue`; and navigator option keys (`title`, `headerTitle`,
   `headerBackTitle`, `tabBarLabel`, `drawerLabel`) inside `options` /
-  `screenOptions` attributes or properties and `setOptions({...})`. The attribute
+  `screenOptions` JSX attributes (concise or block-body callbacks) and
+  `setOptions({...})` calls; a plain data object with an `options` key is not
+  flagged. The attribute
   list is `USER_FACING_ATTRIBUTES` in the rule (see
   [traps.md](traps.md#d14-hardcoded-string-expected-verdicts)).
 - **Allowed:** text without letters (numbers, punctuation, symbols);
@@ -33,8 +37,8 @@ PR, owner approval required); until then they run locally and in
   (constants, hooks, `Alert.alert`, `document.title`); `.ts` files; props
   of components outside `@guia-la/ui` that are not in the attribute list.
 - **Proof:** `no-user-facing-literal.test.ts` lints the D-14 trap fixtures and
-  compares with `expected.json`; `no-user-facing-literal.extended.test.ts`
-  covers every expression form, every attribute and option key in the
+  compares with `expected.json`; `no-user-facing-literal.extended.test.ts` and
+  `.round2.test.ts` cover every expression form, every attribute and option key in the
   exported sets, the JSX-child escape, and loads `eslint.config.js` to prove
   the app and ui paths are enforced and tests/stories are not.
 
@@ -59,14 +63,19 @@ PR, owner approval required); until then they run locally and in
   `placeholder`, `alt` and submit/button values asking to sign in, enter a
   password or verification code, or create an account, in en, pt-BR, es, fr,
   nl and de. Phrases may be split across tags or lines and may use HTML
-  entities. A phrase in a clause with a negation ("sign-in not required",
-  "nicht nötig") is not a prompt. Scripts, styles and comments are ignored.
+  entities. A phrase next to one of its own locale's negation words (within three
+  words, same text node and clause: "sign-in not required", "nicht nötig") is
+  not a prompt; a negation in another element never counts, and Portuguese "no"
+  ("in the") is not a negation. English "no" counts only directly before the
+  phrase. Scripts, styles and comments are ignored.
 - **Output:** `<file>:<line>: <rule> — <snippet>`.
 - **Limits:** it reads static HTML; a field injected only by client JavaScript
   after load, passkey/WebAuthn flows, and prompts rendered as images are
   outside it (the JS-disabled E2E and the a11y gate cover rendered pages).
-  The phrase list is a heuristic: copy that legitimately uses a listed phrase
+  The phrase list is a heuristic. German "anmelden" also matches non-account
+  uses such as tour booking ("Für die Tour anmelden"): reword that copy.
+  Other copy that legitimately uses a listed phrase
   without a negation needs the phrase reworded or the list narrowed with a
   negative test.
-- **Tests:** `no-credential-rules.test.ts` and `no-credential-rules.extended.test.ts`
+- **Tests:** `no-credential-rules.test.ts`, `.extended.test.ts` and `.round2.test.ts`
   (parsing, phrases, negatives, fields, symlinks, CLI).

@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 import { ESLint, Linter } from "eslint";
 import tseslint from "typescript-eslint";
 import { describe, expect, it } from "vitest";
@@ -58,7 +60,6 @@ describe("attributes and option keys", () => {
   it("flags every attribute in the exported set", () => {
     expect(USER_FACING_ATTRIBUTES.size).toBeGreaterThanOrEqual(15);
     for (const attr of USER_FACING_ATTRIBUTES) {
-      if (attr === "accessibilityValue") continue;
       expect(ids(`const a = <i ${attr}="Texto" />;`), attr).toEqual([
         "jsxAttribute",
       ]);
@@ -131,7 +132,7 @@ describe("JSX child escape and positions", () => {
 
 describe("eslint.config.js wiring", () => {
   const eslint = new ESLint({
-    cwd: new URL("../../", import.meta.url).pathname,
+    cwd: fileURLToPath(new URL("../../", import.meta.url)),
   });
   const rule = async (path: string) => {
     const [r] = await eslint.lintText("export const A = () => <p>Oi</p>;\n", {
