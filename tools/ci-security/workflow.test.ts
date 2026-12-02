@@ -82,8 +82,10 @@ describe("ci.yml security jobs", () => {
     expect(scanIdx).toBeGreaterThan(guardIdx);
     const scan = steps[scanIdx].run ?? "";
     expect(scan).toContain('"-m $BASE_SHA..$HEAD_SHA"');
+    // .gitattributes must come from the base, not the PR (gitleaks honors -diff).
+    expect(scan).toContain('GIT_ATTR_SOURCE="$BASE_SHA"');
     expect(steps[guardIdx].run).toContain('"$BASE_SHA" "$HEAD_SHA"');
-    // Label approval is queried live, so the guard step needs the API env.
+    // The approval comment is queried live, so the guard step needs the API env.
     const genv = steps[guardIdx].env;
     expect(genv?.GH_TOKEN).toContain("github.token");
     expect(genv?.PR_NUMBER).toContain("github.event.pull_request.number");
@@ -382,6 +384,10 @@ describe("gitleaks-pr-guard.sh: guarded changes and owner approval", () => {
     pages?: (head: string) => Comment[][];
     /** Several head commits, in order; null deletes the file. Overrides files. */
     commits?: Record<string, string | null>[];
+    /** Files present in the base commit, besides a.txt. */
+    baseFiles?: Record<string, string>;
+    /** Head becomes a merge commit whose resolution alone adds these files. */
+    mergeResolution?: Record<string, string>;
     /** Build the head as an unrelated history (no merge base). */
     unrelated?: boolean;
   }
@@ -412,6 +418,10 @@ describe("gitleaks-pr-guard.sh: guarded changes and owner approval", () => {
       }).trim();
     git("init", "-q", "-b", "main");
     writeFileSync(join(repo, "a.txt"), "a\n");
+    for (const [name, body] of Object.entries(opts.baseFiles ?? {})) {
+      mkdirSync(join(repo, name, ".."), { recursive: true });
+      writeFileSync(join(repo, name), body);
+    }
     git("add", "-A");
     git("commit", "-qm", "base");
     const base = git("rev-parse", "HEAD");
@@ -431,6 +441,19 @@ describe("gitleaks-pr-guard.sh: guarded changes and owner approval", () => {
       git("add", "-A");
       git("commit", "-qm", "head " + i);
     });
+    if (opts.mergeResolution) {
+      git("checkout", "-q", "-b", "side", base);
+      writeFileSync(join(repo, "side.txt"), "s\n");
+      git("add", "-A");
+      git("commit", "-qm", "side");
+      git("checkout", "-q", "main");
+      git("merge", "--no-ff", "--no-commit", "side");
+      for (const [name, body] of Object.entries(opts.mergeResolution)) {
+        writeFileSync(join(repo, name), body);
+      }
+      git("add", "-A");
+      git("commit", "-qm", "merge");
+    }
     const head = git("rev-parse", "HEAD");
     const fixture = join(dir, "comments.json");
     writeFileSync(fixture, JSON.stringify(opts.pages?.(head) ?? [[]]));
@@ -525,6 +548,38 @@ describe("gitleaks-pr-guard.sh: guarded changes and owner approval", () => {
       const filler = "x".repeat(79) + "\n";
       const r = setup({
         files: { "big.txt": `// ${allow}\n` + filler.repeat(3000) },
+        pages: () => [[]],
+      }).run();
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain("owner review");
+    });
+
+    it("a directive added only in a merge resolution counts (-m)", () => {
+      const r = setup({
+        files: { "b.txt": "x\n" },
+        mergeResolution: { "res.ts": `k(); // ${allow}\n` },
+        pages: () => [[]],
+      }).run();
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain("owner review");
+    });
+
+    it("a rename of a guarded file counts (--no-renames)", () => {
+      const body = "line\n".repeat(50);
+      const s = setup({
+        baseFiles: { "scripts/ci/x.sh": body },
+        files: {},
+        commits: [{ "scripts/ci/x.sh": null, "moved.sh": body }],
+        pages: () => [[]],
+      });
+      const r = s.run();
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain("owner review");
+    });
+
+    it("a directive inside a file git treats as binary still counts (--text)", () => {
+      const r = setup({
+        files: { "blob.dat": `\0\n// ${allow}\n` },
         pages: () => [[]],
       }).run();
       expect(r.code).not.toBe(0);
@@ -689,16 +744,21 @@ describe("ci.yml runs the base copy of the gate scripts", () => {
     return { dir, base, head: git("rev-parse", "HEAD"), env };
   }
 
-  function exec(run: string, r: ReturnType<typeof repoWithScripts>): string {
+  function exec(
+    run: string,
+    r: ReturnType<typeof repoWithScripts>,
+    baseSha: string = r.base,
+  ): string {
     return execFileSync("bash", ["-c", run], {
       cwd: r.dir,
       encoding: "utf8",
+      stdio: "pipe",
       env: {
         ...r.env,
         RUNNER_TEMP: r.dir,
         GITHUB_OUTPUT: join(r.dir, "gh-output"),
         EVENT_NAME: "pull_request",
-        BASE_SHA: r.base,
+        BASE_SHA: baseSha,
         HEAD_SHA: r.head,
       },
     });
@@ -714,6 +774,29 @@ describe("ci.yml runs the base copy of the gate scripts", () => {
     expect(run).not.toBe("");
     expect(exec(run, repoWithScripts(true))).toContain("ran BASE copy");
   });
+
+  it.each([
+    ["guard", guardRun],
+    ["applicability", applyRun],
+  ])(
+    "%s step fails closed when BASE_SHA is empty or unresolvable (never runs the PR copy)",
+    (_n, run) => {
+      // The PR copy is poisoned: it would print "ran PR copy" and succeed.
+      for (const bad of ["", "0".repeat(40), "not-a-sha"]) {
+        for (const has of [true, false]) {
+          let out = "";
+          let failed = false;
+          try {
+            out = exec(run, repoWithScripts(has), bad);
+          } catch {
+            failed = true;
+          }
+          expect(failed).toBe(true);
+          expect(out).not.toContain("ran PR copy");
+        }
+      }
+    },
+  );
 
   it.each([
     ["guard", guardRun],

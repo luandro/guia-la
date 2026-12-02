@@ -215,6 +215,13 @@ jobs:
           set -euo pipefail
           name=gitleaks-pr-guard.sh
           copy="$RUNNER_TEMP/base-$name"
+          # Fail closed first: an empty BASE_SHA would resolve against the
+          # index (the PR copy), and an unresolvable one must not fall through
+          # to the first-introduction branch.
+          if [ -z "$BASE_SHA" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "BASE_SHA is empty or not a commit; refusing to run any copy of the guard" >&2
+            exit 1
+          fi
           if git cat-file -e "$BASE_SHA:scripts/ci/$name" 2>/dev/null; then
             git show "$BASE_SHA:scripts/ci/$name" > "$copy"
           else
@@ -272,6 +279,10 @@ jobs:
           # decision); push, or a first introduction, runs the checkout copy.
           name=dependency-review-applies.sh
           copy="$RUNNER_TEMP/base-$name"
+          if [ "$EVENT_NAME" = "pull_request" ] && { [ -z "$BASE_SHA" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; }; then
+            echo "BASE_SHA is empty or not a commit; refusing to run any copy of the script" >&2
+            exit 1
+          fi
           if [ "$EVENT_NAME" = "pull_request" ] && git cat-file -e "$BASE_SHA:scripts/ci/$name" 2>/dev/null; then
             git show "$BASE_SHA:scripts/ci/$name" > "$copy"
           else
