@@ -21,7 +21,7 @@ historical limits in older notes differ from current ones.
 
 | Service | Free allowance | When exceeded | Source |
 | --- | --- | --- | --- |
-| EAS Build | 15 Android + 15 iOS builds per month, low-priority queue (90+ minute waits at peak), 45-minute build timeout | New builds are refused until the 1st of the next calendar month; "Free plan accounts do not incur overage charges" | [pricing](https://expo.dev/pricing), [billing FAQ](https://docs.expo.dev/billing/faq/) |
+| EAS Build | 15 Android + 15 iOS builds per month, low-priority queue (the pricing page's plain-text version notes "wait times of 90+ minutes" at peak), 45-minute build timeout | New builds are refused until the 1st of the next calendar month; "Free plan accounts do not incur overage charges" | [pricing](https://expo.dev/pricing) ([plain text](https://expo.dev/pricing.md)), [billing FAQ](https://docs.expo.dev/billing/faq/) |
 | EAS Workflows | 60 CI/CD minutes per month; build jobs use the 15 + 15 builds; no Maestro jobs on Free | Refused | [pricing](https://expo.dev/pricing) |
 | EAS Update | 1,000 monthly active users | No overage on Free | [pricing](https://expo.dev/pricing) |
 | Expo Hosting | 100,000 requests per month | Refused | [pricing](https://expo.dev/pricing) |
@@ -53,14 +53,25 @@ same allowance and is not counted by the alert below.
 06:41 UTC and on manual dispatch (dry run by default). It runs
 `tools/budget-alert/budget.mjs`, which:
 
-1. Lists this calendar month's (UTC) Native builds runs and their jobs with the
-   workflow token. No Expo secret is needed.
+1. Lists the Native builds runs created since 31 days before the month start,
+   and every attempt's jobs (`filter=all`), with the workflow token. No Expo
+   secret is needed. The lookback covers re-runs, which GitHub allows for 30
+   days.
 2. Counts per platform the build jobs whose `Submit the EAS build` step
-   succeeded.
+   succeeded and completed inside the month. The submit time decides, not when
+   the run was created, and each submitted re-run attempt counts.
 3. At 12 of 15 (80%, rounded up) on either platform, opens the issue
    "Budget alert: EAS builds YYYY-MM" labelled `budget`. A later run comments on
-   that issue only when the counts changed.
+   that issue only when the counts changed. Closing the issue acknowledges the
+   alert: no second issue opens that month, and later changes still comment on
+   it.
 4. Fails the job when the GitHub API cannot be read, rather than report zero.
+5. Runs one at a time (a `concurrency` group), and a manual dry run writes
+   nothing to the repository.
+
+The month is the UTC calendar month. Expo says the quota resets "on the first
+day of the next calendar month" without naming a time zone, so UTC is an
+inference (open question).
 
 Limits of this count: it is a lower bound. It misses builds started outside
 the workflow, and a submitted build that EAS later rejects still counts. The

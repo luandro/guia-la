@@ -26,25 +26,40 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-/** The job names the native-builds.yml matrix produces, per platform. */
-const BUILD_JOBS = [
+/**
+ * The job names the native-builds.yml matrix produces, per platform.
+ * budget.test.ts parses native-builds.yml and fails if these drift from it.
+ */
+export const BUILD_JOBS = [
   { platform: "android", jobName: "EAS build (android)" },
   { platform: "ios", jobName: "EAS build (ios)" },
 ];
 
 /** The last step of the build job; its success means EAS accepted the build. */
-const SUBMIT_STEP = "Submit the EAS build";
+export const SUBMIT_STEP = "Submit the EAS build";
 
 const DEFAULT_ALLOWANCE = 15;
 const DEFAULT_RATIO = 0.8;
 
 /**
+ * Days before the month start whose runs are fetched. GitHub allows a re-run
+ * up to 30 days after a run was created, and a re-run that submits in this
+ * month spends this month's allowance.
+ */
+const LOOKBACK_DAYS = 31;
+
+/**
  * Submitted EAS builds per platform this month.
  *
- * A build counts when the run started at or after `monthStartIso`, the job
- * name is exactly a build leg, and the job has a "Submit the EAS build" step
- * that concluded `success`. Decide-only runs, unknown job names and a failed,
- * skipped or cancelled submit count zero: the build was not spent.
+ * A build counts when the job name is exactly a build leg, the job has a
+ * "Submit the EAS build" step that concluded `success`, and that submit
+ * completed inside the month. The submit time decides, not the run's
+ * creation: a run created before midnight, or a re-run of an older run, that
+ * submits this month spends this month's allowance. When the step carries no
+ * completion time the job's, then the run's creation time stand in.
+ * Decide-only runs, unknown job names and a failed, skipped or cancelled
+ * submit count zero: the build was not spent. Pass every attempt's jobs
+ * (the API's filter=all): each submitted attempt spent a build.
  *
  * @param {{ id: number, created_at: string }[]} runs
  * @param {Record<string, { name: string, steps?: { name: string, conclusion: string }[] }[]>} jobsByRunId
@@ -53,30 +68,43 @@ const DEFAULT_RATIO = 0.8;
  */
 export function countSubmittedBuilds(runs, jobsByRunId, monthStartIso) {
   const since = Date.parse(monthStartIso);
+  const until = Date.parse(nextMonthStart(monthStartIso));
   const counts = { android: 0, ios: 0 };
 
   for (const workflowRun of runs ?? []) {
-    const createdAt = Date.parse(workflowRun?.created_at ?? "");
-    // An unparseable date is not "this month": skip rather than count it.
-    if (!Number.isFinite(createdAt) || !(createdAt >= since)) {
-      continue;
-    }
-
-    for (const job of jobsByRunId?.[workflowRun.id] ?? []) {
+    for (const job of jobsByRunId?.[workflowRun?.id] ?? []) {
       const leg = BUILD_JOBS.find((entry) => entry.jobName === job?.name);
       if (leg === undefined) {
         continue;
       }
-      const submitted = (job.steps ?? []).some(
+      const submit = (job.steps ?? []).find(
         (step) => step?.name === SUBMIT_STEP && step.conclusion === "success",
       );
-      if (submitted) {
+      if (submit === undefined) {
+        continue;
+      }
+      const at = Date.parse(
+        submit.completed_at ??
+          job.completed_at ??
+          workflowRun?.created_at ??
+          "",
+      );
+      // An unparseable date is not "this month": skip rather than count it.
+      if (Number.isFinite(at) && at >= since && at < until) {
         counts[leg.platform] += 1;
       }
     }
   }
 
   return counts;
+}
+
+/** The first instant of the month after `monthStartIso`, in UTC. */
+function nextMonthStart(monthStartIso) {
+  const start = new Date(monthStartIso);
+  return new Date(
+    Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1),
+  ).toISOString();
 }
 
 /**
@@ -281,10 +309,12 @@ export function main(env = process.env, run = defaultRun) {
   const ratio = numberFrom(env.RATIO, DEFAULT_RATIO, "RATIO");
 
   const start = monthStart(now);
-  // The API filter is a date, and the exact month start is re-checked in
-  // countSubmittedBuilds, so a build from the last seconds of the previous
-  // month cannot slip in through the date string alone.
-  const since = start.slice(0, 10);
+  // Fetch runs created up to LOOKBACK_DAYS before the month: a re-run of one
+  // of them can submit this month. countSubmittedBuilds then keeps only the
+  // submits that completed inside the month.
+  const since = new Date(Date.parse(start) - LOOKBACK_DAYS * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
 
   const runs = callLines(run, [
     "api",
@@ -299,7 +329,9 @@ export function main(env = process.env, run = defaultRun) {
     jobsByRunId[workflowRun.id] = callLines(run, [
       "api",
       "--paginate",
-      `repos/${repo}/actions/runs/${workflowRun.id}/jobs?per_page=100`,
+      // filter=all: every attempt's jobs. The default, latest, would hide a
+      // submit from an attempt that a re-run superseded.
+      `repos/${repo}/actions/runs/${workflowRun.id}/jobs?filter=all&per_page=100`,
       "--jq",
       ".jobs[]",
     ]);
@@ -343,8 +375,11 @@ export function main(env = process.env, run = defaultRun) {
       repo,
       "--label",
       "budget",
+      // all, not open: closing the month's issue acknowledges the alert and
+      // must not open a second one the next day. Later count changes still
+      // comment on the closed issue.
       "--state",
-      "open",
+      "all",
       // No --search: "Budget alert: ..." would read "alert:" as a qualifier.
       // Open budget issues are few, so list them and match the title here.
       "--limit",

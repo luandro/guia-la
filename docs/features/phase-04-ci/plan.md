@@ -211,7 +211,8 @@ is deferred to Phase 05, not settled here
   which counts this month's submitted Native builds jobs per platform from the
   Actions API. At 12 of 15 it opens one `budget` issue per month. It comments
   again only when the counts change, and it fails closed when the API cannot be
-  read.
+  read. Builds are dated by the submit step's completion time, every re-run
+  attempt counts (`filter=all`), and a closed monthly issue is not recreated.
 - Diverges from the table: the count is a lower bound from Actions history,
   not EAS usage, because reading EAS needs `EXPO_TOKEN` (owner action). The
   preview-host request alert waits for 04-2 to pick a host.
