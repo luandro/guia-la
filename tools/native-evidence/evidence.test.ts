@@ -1,5 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -185,12 +191,42 @@ describe("evidenceRecords platform and commit", () => {
     expect(record.commitMatches).toBe(true);
   });
 
-  it("marks the commit as not matching", () => {
+  it("throws when the build's commit differs from the workflow's", () => {
+    // EAS reads `git rev-parse HEAD` of the checkout, which is GITHUB_SHA on
+    // every trigger (the merge commit on a pull request). A different hash
+    // means the evidence would tie the build to the wrong commit.
+    expect(() =>
+      evidenceRecords(
+        [build({ gitCommitHash: "0000000000000000000000000000000000000000" })],
+        CONTEXT,
+      ),
+    ).toThrow(/commit/);
+  });
+
+  it("throws when the build carries no commit hash", () => {
+    expect(() =>
+      evidenceRecords([build({ gitCommitHash: undefined })], CONTEXT),
+    ).toThrow(/commit/);
+  });
+
+  it("keeps only plain values: a nested object in an allowlisted field is dropped", () => {
     const [record] = evidenceRecords(
-      [build({ gitCommitHash: "0000000000000000000000000000000000000000" })],
+      [build({ status: { leaked: "nested-secret" }, appVersion: ["x"] })],
       CONTEXT,
     );
-    expect(record.commitMatches).toBe(false);
+    expect(record.status).toBeUndefined();
+    expect(record.appVersion).toBeUndefined();
+    expect(JSON.stringify(record)).not.toContain("nested-secret");
+  });
+
+  it("records the pull request head commit when one is given", () => {
+    const [record] = evidenceRecords([build()], {
+      ...CONTEXT,
+      prHeadSha: "abcdef0123456789abcdef0123456789abcdef01",
+    });
+    expect(record.workflow).toMatchObject({
+      prHeadSha: "abcdef0123456789abcdef0123456789abcdef01",
+    });
   });
 
   it("wraps a single build object in an array", () => {
@@ -256,6 +292,16 @@ describe("summaryMarkdown", () => {
     expect(summary).toContain("docs/pipeline/retention.md");
   });
 
+  it("escapes a backslash before a pipe, so the pipe cannot end the cell", () => {
+    const summary = summaryMarkdown(
+      evidenceRecords([build({ status: "queued\\| forged" })], CONTEXT),
+    );
+
+    // Backslash first, then pipe: \| becomes \\\| (an escaped backslash,
+    // then an escaped pipe), never \\| (a literal backslash and a live pipe).
+    expect(summary).toContain("queued\\\\\\| forged");
+  });
+
   it("escapes pipes and newlines in a value", () => {
     const summary = summaryMarkdown(
       evidenceRecords([build({ status: "a|b\nc" })], CONTEXT),
@@ -315,7 +361,7 @@ describe("main", () => {
     expect(stdout.join("")).toBe("evidence: 1 build(s), commit matches: yes\n");
   });
 
-  it("reports a commit mismatch in the stdout line", () => {
+  it("exits 1 and writes no evidence when the commit differs", () => {
     const dir = tempDir();
     const env = envFor(
       dir,
@@ -323,10 +369,47 @@ describe("main", () => {
         build({ gitCommitHash: "0000000000000000000000000000000000000000" }),
       ]),
     );
+    const cli = join(import.meta.dirname, "evidence.mjs");
+
+    const result = spawnSync(process.execPath, [cli], {
+      encoding: "utf8",
+      env: { ...process.env, ...env },
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("commit");
+    expect(existsSync(env.EVIDENCE_OUT)).toBe(false);
+  });
+
+  it("exits 1 and writes no evidence when the profile differs", () => {
+    const dir = tempDir();
+    const env = envFor(
+      dir,
+      JSON.stringify([build({ buildProfile: "preview" })]),
+    );
+    const cli = join(import.meta.dirname, "evidence.mjs");
+
+    const result = spawnSync(process.execPath, [cli], {
+      encoding: "utf8",
+      env: { ...process.env, ...env },
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("profile");
+    expect(existsSync(env.EVIDENCE_OUT)).toBe(false);
+  });
+
+  it("records PR_HEAD_SHA in the evidence when set", () => {
+    const dir = tempDir();
+    const env = envFor(dir, JSON.stringify([build()]));
+    env.PR_HEAD_SHA = "abcdef0123456789abcdef0123456789abcdef01";
 
     main(env);
 
-    expect(stdout.join("")).toBe("evidence: 1 build(s), commit matches: no\n");
+    const [record] = JSON.parse(readFileSync(env.EVIDENCE_OUT, "utf8")) as {
+      workflow: Record<string, string>;
+    }[];
+    expect(record?.workflow.prHeadSha).toBe(env.PR_HEAD_SHA);
   });
 
   it("exits 1 and writes the error to stderr on invalid JSON", () => {
