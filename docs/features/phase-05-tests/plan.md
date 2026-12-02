@@ -102,6 +102,12 @@ extend to Phase 05
 ([APPROVAL-LIST.md:18](../../security/APPROVAL-LIST.md#L18),
 [decisions.md:138](../../../planning/decisions.md#L138)).
 
+## Implementation notes (05-7b)
+
+- The workflow half of 05-7 landed as `gitleaks` and `dependency-review` jobs in `ci.yml`; see [security-gates.md](../../quality/security-gates.md). The applicability decision lives in `scripts/ci/dependency-review-applies.sh` so it is testable.
+- Divergence: gitleaks full-history scan found one false positive (a runtime-assembled fixture in `tools/bundle-scan/bundle-rules.test.ts`); it is allowlisted by fingerprint in `.gitleaksignore`.
+- Deferred: wiring `pnpm credentials:check` into CI waits for PR #53.
+
 ## Fixture scope (05-3)
 
 `spec.md:52` names `{cotijuba,serra}` as the destinations that gain boat and
