@@ -260,3 +260,17 @@ account or plan is activated.
   gates ([phase-05.md:119-124](../../../planning/src/phases/phase-05.md#L119)).
 - Making every new job required in the same PR: branch protection is an owner
   action, not a workflow edit ([decisions.md:133](../../../planning/decisions.md#L133)).
+
+## Implementation notes (05-10)
+
+- **Expiry runs in `pnpm check`, not a new `check.sh` line.** `check.sh` runs
+  `pnpm check` when dependencies are installed, and CI's workspace job runs the
+  same script, so `quarantine:check` joins that chain: one place, same gate.
+- **Marker adds `since`.** `// quarantine: #<issue> since <date> until <date>`;
+  the 7-day cap is enforced as `until - since`, since the tool cannot see git
+  history. It cannot verify the issue or the owner yes; review does.
+- **`it.todo` is not a skip**: no marker needed (pending Phase 08 traps).
+  `.only` always fails.
+- **Measured at $0, no workflow edit.** `pnpm ci:fast-gate-stats` reads
+  `gh run list`/`gh run view`; budgets.md quotes the 2026-12-02 numbers.
+- **Needs a recorded owner approval before merge** (the protocol binds agents).

@@ -1,0 +1,10 @@
+import { it } from "vitest";
+
+// quarantine: #104 until 2026-12-08
+it.skip("no since", () => {});
+
+// quarantine: #105 since 2026-12-01 until 2026-12-20
+it.skip("too long", () => {});
+
+// quarantine: #106 since 2026-02-31 until 2026-12-08
+it.skip("bad date", () => {});

@@ -17,6 +17,8 @@
     "deps:check": "APP_ENV=development APP_VARIANT=flagship pnpm --dir apps/app exec expo install --check",
     "i18n:check": "node tools/i18n-check/i18n-check.mjs",
     "brand-colors:check": "node tools/brand-colors-check/brand-colors-check.mjs",
+    "quarantine:check": "node tools/flaky-quarantine/quarantine.mjs",
+    "ci:fast-gate-stats": "node tools/quality-budgets/stats.mjs",
     "bundle:scan": "node tools/bundle-scan/bundle-scan.mjs",
     "dev": "APP_ENV=development APP_VARIANT=flagship pnpm --dir apps/app exec expo start",
     "export:web": "APP_ENV=development APP_VARIANT=cotijuba-web pnpm --dir apps/app exec expo export -p web",
@@ -27,7 +29,7 @@
     "visual": "bash scripts/visual.sh",
     "visual:update": "bash scripts/visual.sh --update",
     "s1": "pnpm export:web && ./scripts/s1-assert.sh cotijuba",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm i18n:check && pnpm brand-colors:check && pnpm test"
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm i18n:check && pnpm brand-colors:check && pnpm quarantine:check && pnpm test"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
