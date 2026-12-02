@@ -45,8 +45,11 @@ to make a failing PR pass.
 
 `tools/visual-check/page-targets.mjs` names the captured pages: the root
 locale picker (`/`), one places list (`/en/places/`) and one place detail
-(`/en/places/praia-da-ponta-norte`). English only, an accepted gap: the story set renders `en`, `pt-BR` and `de` primitives with story fixture copy, not these routed pages, so `es`, `fr` and `nl` page text (and locale date formats) can wrap differently and is not captured here. Adding a locale is one entry in `page-targets.mjs`; the owner may ask for a
-long-locale capture.
+(`/en/places/praia-da-ponta-norte`). English only, an accepted gap: the story set
+renders `en`, `pt-BR` and `de` primitives with story fixture copy, not these
+routed pages, so `es`, `fr` and `nl` page text (and locale date formats) can
+wrap differently and is not captured here. Adding a locale is one entry in
+`page-targets.mjs`; the owner may ask for a long-locale capture.
 
 Pages are captured `fullPage` after `expandPageForFullPageCapture` unrolls
 the viewport-sized Expo shell (`html`/`body`/`#root` pinned to the viewport,

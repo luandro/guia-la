@@ -34,9 +34,10 @@ capturing the empty shell). `scripts/visual.sh` runs `pnpm export:web` before
 Playwright, and `playwright.visual.config.ts` serves `apps/app/dist` beside
 the Storybook. The expected page set is that list, not the export's file
 tree: a page that disappears from the export fails instead of silently
-losing its baseline. English only, because the `--locales` stories already
-render every locale at the primitive level; the page gate exists for
-routed-page layout, which is locale-independent. The static server resolves
+losing its baseline. English only, an accepted gap: the story set renders `en`, `pt-BR` and `de`
+primitives with story fixture copy, not the routed pages, so `es`, `fr` and
+`nl` page text and date formats are not captured here (see
+`docs/quality/visual.md`). The static server resolves
 an extensionless route to its exported `<route>.html`, as the production
 host does.
 
