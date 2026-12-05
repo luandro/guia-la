@@ -27,7 +27,9 @@
     "visual": "bash scripts/visual.sh",
     "visual:update": "bash scripts/visual.sh --update",
     "s1": "pnpm export:web && ./scripts/s1-assert.sh cotijuba",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm i18n:check && pnpm brand-colors:check && pnpm test"
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm i18n:check && pnpm brand-colors:check && pnpm test",
+    "e2e": "playwright test -c playwright.e2e.config.ts",
+    "test:report": "node tools/test-report/test-report.mjs --run"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

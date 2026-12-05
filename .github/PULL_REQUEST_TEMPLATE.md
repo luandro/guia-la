@@ -28,6 +28,8 @@ One paragraph: what and why.
 
 -
 
+Test report: <link to the `test-report-<sha>` artifact of this PR's CI run>
+
 ## Risks
 
 What could still be wrong.
