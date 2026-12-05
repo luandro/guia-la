@@ -29,8 +29,8 @@
 // blankHidden).
 // Not covered: fields created only by client JavaScript after load, non-text
 // prompts (images), script data double escaping ("<!--<script>" inside a
-// script), and foreign content (a self-closed <style/> inside <svg> is read
-// as an HTML <style>).
+// script), and the full tree builder for foreign content (svg, math): only
+// enough of it is tracked to err towards showing text.
 
 const S = "(?:\\s*-\\s*|\\s+)"; // word gap: whitespace (incl. newlines) or hyphen
 
@@ -240,20 +240,36 @@ function decode(s, base = 0) {
 // HTML whitespace only: not \s, which also takes NBSP and vertical tab.
 const HTML_SPACE = new Set(["\t", "\n", "\f", "\r", " "]);
 const endsName = (c) => HTML_SPACE.has(c) || c === "/" || c === ">";
-// Their content is not shown as written.
-const BLANKED_ELEMENTS = new Set(["script", "style"]);
-// Their content is text: "<!--" or "<script" in it opens nothing.
-const TEXT_ELEMENTS = new Set([
-  "textarea",
-  "title",
-  "xmp",
+// Their content is never shown as written.
+const BLANKED_ELEMENTS = new Set([
+  "script",
+  "style",
   "iframe",
   "noembed",
   "noframes",
 ]);
+// Their content is shown as text: "<!--" or "<script" in it opens nothing.
+const TEXT_ELEMENTS = new Set(["textarea", "title", "xmp"]);
+// In svg and math these two are ordinary elements: markup inside them is
+// parsed, and a self-closed one has no body.
+const FOREIGN_HIDDEN = new Set(["script", "style"]);
+const FOREIGN_ROOTS = new Set(["svg", "math"]);
+// Elements of a foreign root whose content is HTML again.
+const INTEGRATION_POINTS = {
+  svg: new Set(["foreignobject", "desc", "title"]),
+  math: new Set(["mi", "mo", "mn", "ms", "mtext"]),
+};
+// Start tags (and the end tags </p>, </br>) that break out of foreign content.
+const BREAKOUT = new Set(
+  (
+    "b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 " +
+    "h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span " +
+    "strong strike sub sup table tt u ul var font"
+  ).split(" "),
+);
 
 /**
- * Index just past the ">" that closes the tag whose name ends at `i`, or the
+ * Consume the tag whose name ends at `i`: `end` is just past its ">", or the
  * length of `src` if unterminated. A quote opens a value only after "=".
  */
 function tagEnd(src, i) {
@@ -262,9 +278,13 @@ function tagEnd(src, i) {
     while (i < n && HTML_SPACE.has(src[i])) i += 1;
   };
   while (i < n) {
-    while (i < n && (HTML_SPACE.has(src[i]) || src[i] === "/")) i += 1;
+    let slash = false; // "/" right before ">" makes the tag self-closing
+    while (i < n && (HTML_SPACE.has(src[i]) || src[i] === "/")) {
+      slash = src[i] === "/";
+      i += 1;
+    }
     if (i >= n) break;
-    if (src[i] === ">") return i + 1;
+    if (src[i] === ">") return { end: i + 1, selfClosing: slash };
     i += 1; // first char of an attribute name, even if it is a quote or "="
     while (i < n && !endsName(src[i]) && src[i] !== "=") i += 1;
     skipSpace();
@@ -279,7 +299,7 @@ function tagEnd(src, i) {
       while (i < n && !HTML_SPACE.has(src[i]) && src[i] !== ">") i += 1;
     }
   }
-  return n;
+  return { end: n, selfClosing: false };
 }
 
 /** Index just past the comment opened by the "<!--" at `lt`. */
@@ -299,11 +319,15 @@ function rawTextEnd(src, name, from) {
 }
 
 /**
- * Replace comments and whole script and style elements by spaces, keeping
- * newlines so line numbers survive. A single left-to-right, linear pass: each
- * construct is consumed before the next one is looked for, so "<!--" inside a
- * script or a quoted attribute value opens nothing. Unterminated ones run to
- * the end of the file.
+ * Replace comments and never-rendered elements by spaces, keeping newlines so
+ * line numbers survive. A single left-to-right, linear pass: each construct is
+ * consumed before the next one is looked for, so "<!--" inside a script or a
+ * quoted attribute value opens nothing. Unterminated ones run to the end of the
+ * file.
+ *
+ * `open` holds the svg and math roots and their integration points. An end tag
+ * pops only the innermost entry, and breakout tags do not pop: wrongly staying
+ * in foreign content shows more text, wrongly leaving it could hide some.
  */
 function blankHidden(src) {
   const n = src.length;
@@ -316,25 +340,60 @@ function blankHidden(src) {
     );
     kept = end;
   };
-  const tagOpen = /<(?:!--|[!?]|(\/?)([a-zA-Z])|\/)/g;
+  const open = [];
+  let hidden = null; // script or style being read inside svg or math
+  const reveal = (end) => {
+    blank(hidden.start, end);
+    hidden = null;
+  };
+  const tagOpen = /<(?:!--|!\[CDATA\[|[!?]|(\/?)([a-zA-Z])|\/)/g;
   let m;
   while ((m = tagOpen.exec(src))) {
     const lt = m.index;
+    const foreign = FOREIGN_ROOTS.has(open.at(-1));
     let next;
     if (m[0] === "<!--") {
       next = commentEnd(src, lt);
-      blank(lt, next);
+      if (!hidden) blank(lt, next);
+    } else if (m[0] === "<![CDATA[" && open.length > 0) {
+      const close = src.indexOf("]]>", tagOpen.lastIndex);
+      next = close === -1 ? n : close + 3;
     } else if (m[2]) {
       let i = tagOpen.lastIndex;
       while (i < n && !endsName(src[i])) i += 1;
       const name = src.slice(lt + 1 + m[1].length, i).toLowerCase();
-      next = tagEnd(src, i);
-      if (!m[1] && BLANKED_ELEMENTS.has(name)) {
-        const close = rawTextEnd(src, name, next);
-        next = close === n ? n : tagEnd(src, close + name.length + 2);
-        blank(lt, next);
-      } else if (!m[1] && TEXT_ELEMENTS.has(name)) {
-        next = rawTextEnd(src, name, next); // text stays visible to the check
+      const isEnd = m[1] === "/";
+      const { end, selfClosing } = tagEnd(src, i);
+      next = end;
+      if (hidden) {
+        if (isEnd && name === hidden.name) reveal(end);
+        else if (
+          isEnd
+            ? FOREIGN_ROOTS.has(name) || name === "p" || name === "br"
+            : BREAKOUT.has(name)
+        ) {
+          reveal(lt);
+        }
+      }
+      const parent = open.at(-1);
+      if (isEnd) {
+        if (name === parent) open.pop();
+      } else if (
+        FOREIGN_ROOTS.has(name) ||
+        INTEGRATION_POINTS[parent]?.has(name)
+      ) {
+        if (!selfClosing) open.push(name);
+      } else if (foreign) {
+        if (!hidden && !selfClosing && FOREIGN_HIDDEN.has(name)) {
+          hidden = { name, start: lt };
+        }
+      } else if (BLANKED_ELEMENTS.has(name)) {
+        // HTML ignores "/>" here: a self-closed <style/> still opens raw text.
+        const close = rawTextEnd(src, name, end);
+        next = close === n ? n : tagEnd(src, close + name.length + 2).end;
+        if (!hidden) blank(lt, next);
+      } else if (TEXT_ELEMENTS.has(name)) {
+        next = rawTextEnd(src, name, end); // text stays visible to the check
       }
     } else {
       // Doctype, bogus comment or "</>": ends at the first ">". Left in place.
@@ -343,6 +402,7 @@ function blankHidden(src) {
     }
     tagOpen.lastIndex = next;
   }
+  if (hidden) reveal(n);
   out.push(src.slice(kept));
   return out.join("");
 }
