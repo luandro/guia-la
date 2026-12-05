@@ -181,3 +181,10 @@ describe("elements whose content is never rendered", () => {
     expect(rules(hidden + shown)).toEqual(["login-prompt"]);
   });
 });
+
+describe("labels on unrendered elements", () => {
+  it.each(["title", "aria-label"])("checks an <iframe> %s", (attr) => {
+    const html = `<iframe ${attr}="Sign in" src="/x"></iframe>`;
+    expect(rules(html)).toEqual(["login-prompt"]);
+  });
+});
