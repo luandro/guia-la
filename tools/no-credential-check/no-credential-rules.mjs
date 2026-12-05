@@ -259,6 +259,8 @@ const INTEGRATION_POINTS = {
   svg: new Set(["foreignobject", "desc", "title"]),
   math: new Set(["mi", "mo", "mn", "ms", "mtext"]),
 };
+// <font> breaks out only with one of these attributes.
+const FONT_BREAKOUT = /[\t\n\f\r /](?:color|face|size)(?=[\t\n\f\r /=>])/i;
 const HTML_ENCODING =
   /[\t\n\f\r /]encoding[\t\n\f\r ]*=[\t\n\f\r ]*["']?(?:text\/html|application\/xhtml\+xml)(?=["'\t\n\f\r />])/i;
 // Start tags (and the end tags </p>, </br>) that break out of foreign content.
@@ -329,7 +331,7 @@ function rawTextEnd(src, name, from) {
  *
  * `open` holds the svg and math roots and their integration points. An end tag
  * pops only the innermost entry; a breakout tag pops every root above the
- * nearest integration point, as a browser does. Any <font> counts as one.
+ * nearest integration point, as a browser does.
  */
 function blankHidden(src) {
   const n = src.length;
@@ -367,19 +369,20 @@ function blankHidden(src) {
       const isEnd = m[1] === "/";
       const { end, selfClosing } = tagEnd(src, i);
       next = end;
+      const breaksOut = isEnd
+        ? name === "p" || name === "br"
+        : name === "font"
+          ? FONT_BREAKOUT.test(decode(src.slice(i, end)).text)
+          : BREAKOUT.has(name);
       if (hidden) {
         if (isEnd && name === hidden.name) reveal(end);
-        else if (
-          isEnd
-            ? FOREIGN_ROOTS.has(name) || name === "p" || name === "br"
-            : BREAKOUT.has(name)
-        ) {
+        else if (breaksOut || (isEnd && FOREIGN_ROOTS.has(name))) {
           reveal(lt);
         }
       }
       // A breakout tag ends foreign content, back to the nearest integration
       // point, and is then read as HTML.
-      if (isEnd ? name === "p" || name === "br" : BREAKOUT.has(name)) {
+      if (breaksOut) {
         while (FOREIGN_ROOTS.has(open.at(-1))) open.pop();
         foreign = false;
       }
