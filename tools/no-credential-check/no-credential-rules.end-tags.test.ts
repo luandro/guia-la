@@ -208,3 +208,10 @@ describe("MathML annotation-xml with an HTML encoding", () => {
     },
   );
 });
+
+describe("MathML annotation-xml with an encoded encoding value", () => {
+  it("decodes character references before comparing", () => {
+    const html = `<math><annotation-xml encoding="text&#47;html"><script>t="<p>Sign in</p>";</script></annotation-xml></math>`;
+    expect(rules(html)).toEqual([]);
+  });
+});
