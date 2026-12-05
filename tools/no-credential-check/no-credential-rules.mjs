@@ -392,7 +392,7 @@ function blankHidden(src) {
         // HTML resumes here only with an HTML encoding.
         (parent === "math" &&
           name === "annotation-xml" &&
-          HTML_ENCODING.test(src.slice(i, end)))
+          HTML_ENCODING.test(decode(src.slice(i, end)).text))
       ) {
         if (!selfClosing) open.push(name);
       } else if (foreign) {
