@@ -127,3 +127,57 @@ describe("hostile input stays fast", () => {
     120_000,
   );
 });
+
+describe("foreign content", () => {
+  it.each([
+    "<svg><style/><rect/></svg>",
+    "<svg><script/></svg>",
+    "<svg><style />",
+    "<math><style/><mi>x</mi></math>",
+    "<math><script/></math>",
+    "<svg><svg></svg><style/></svg>",
+  ])("gives a self-closed element no body in %s", (markup) => {
+    expect(rules(markup + shown)).toEqual(["login-prompt"]);
+  });
+
+  it.each([
+    "<style/>",
+    "<svg></svg><style/>",
+    "<math></math><script/>",
+    "<svg/><style/>",
+    "<svg><svg></svg></svg><style/>",
+    "<svg><foreignObject><style/></foreignObject></svg>",
+  ])("opens raw text for a self-closed element in HTML: %s", (markup) => {
+    expect(rules(markup + shown)).toEqual([]);
+  });
+
+  it.each(["<svg><style a=b/>", "<svg><style>"])(
+    "still blanks the body of %s",
+    (open) => {
+      expect(
+        rules(`${open}.x::after{content:'Sign in'}</style></svg>`),
+      ).toEqual([]);
+    },
+  );
+
+  it.each([
+    "<svg><style></svg>",
+    "<math><script></math>",
+    "<svg><style>",
+    "<svg><style><!-- </style> -->",
+    "<svg><![CDATA[><!--]]></svg>",
+    "<svg><iframe/></svg>",
+    "<svg><textarea></textarea><style/></svg>",
+    "<svg><foreignObject></svg></foreignObject><style/></svg>",
+  ])("hides no visible text after %s", (markup) => {
+    expect(rules(`${markup}${shown}<!-- b -->`)).toEqual(["login-prompt"]);
+  });
+});
+
+describe("elements whose content is never rendered", () => {
+  it.each(["iframe", "noembed", "noframes"])("blanks <%s> content", (name) => {
+    const hidden = `<${name}><script>x='Sign in'</script><p>Sign in</p></${name}>`;
+    expect(rules(hidden)).toEqual([]);
+    expect(rules(hidden + shown)).toEqual(["login-prompt"]);
+  });
+});
