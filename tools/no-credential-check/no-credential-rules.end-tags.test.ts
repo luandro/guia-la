@@ -190,7 +190,7 @@ describe("labels on unrendered elements", () => {
 });
 
 describe("breakout tags leave foreign content", () => {
-  it.each(["<p>a</p>", "<div>", "<font>"])(
+  it.each(["<p>a</p>", "<div>", '<font color="red">'])(
     "reads a script after %s as raw text again",
     (tag) => {
       const html = `<svg><path/>${tag}<script>var a="<!--";</script>${shown}`;
@@ -212,6 +212,14 @@ describe("MathML annotation-xml with an HTML encoding", () => {
 describe("MathML annotation-xml with an encoded encoding value", () => {
   it("decodes character references before comparing", () => {
     const html = `<math><annotation-xml encoding="text&#47;html"><script>t="<p>Sign in</p>";</script></annotation-xml></math>`;
+    expect(rules(html)).toEqual([]);
+  });
+});
+
+describe("a <font> without color, face or size", () => {
+  it("stays in svg, so a stylesheet holding it stays blanked", () => {
+    const html =
+      '<svg><style>.a::after { content: "<font>Sign in</font>"; }</style></svg>';
     expect(rules(html)).toEqual([]);
   });
 });
