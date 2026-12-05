@@ -198,3 +198,13 @@ describe("breakout tags leave foreign content", () => {
     },
   );
 });
+
+describe("MathML annotation-xml with an HTML encoding", () => {
+  it.each(["text/html", "application/xhtml+xml"])(
+    "reads a script as raw text under encoding %s",
+    (encoding) => {
+      const html = `<math><annotation-xml encoding="${encoding}"><script>t="<p>Sign in</p>";</script></annotation-xml></math>`;
+      expect(rules(html)).toEqual([]);
+    },
+  );
+});
