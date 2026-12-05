@@ -391,7 +391,10 @@ function blankHidden(src) {
         // HTML ignores "/>" here: a self-closed <style/> still opens raw text.
         const close = rawTextEnd(src, name, end);
         next = close === n ? n : tagEnd(src, close + name.length + 2).end;
-        if (!hidden) blank(lt, next);
+        // iframe, noembed and noframes keep their start tag: its title and
+        // aria-label are still announced, only the content is never rendered.
+        const from = name === "script" || name === "style" ? lt : end;
+        if (!hidden) blank(from, next);
       } else if (TEXT_ELEMENTS.has(name)) {
         next = rawTextEnd(src, name, end); // text stays visible to the check
       }
