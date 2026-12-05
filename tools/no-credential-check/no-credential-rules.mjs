@@ -326,8 +326,8 @@ function rawTextEnd(src, name, from) {
  * file.
  *
  * `open` holds the svg and math roots and their integration points. An end tag
- * pops only the innermost entry, and breakout tags do not pop: wrongly staying
- * in foreign content shows more text, wrongly leaving it could hide some.
+ * pops only the innermost entry; a breakout tag pops every root above the
+ * nearest integration point, as a browser does. Any <font> counts as one.
  */
 function blankHidden(src) {
   const n = src.length;
@@ -350,7 +350,7 @@ function blankHidden(src) {
   let m;
   while ((m = tagOpen.exec(src))) {
     const lt = m.index;
-    const foreign = FOREIGN_ROOTS.has(open.at(-1));
+    let foreign = FOREIGN_ROOTS.has(open.at(-1));
     let next;
     if (m[0] === "<!--") {
       next = commentEnd(src, lt);
@@ -374,6 +374,12 @@ function blankHidden(src) {
         ) {
           reveal(lt);
         }
+      }
+      // A breakout tag ends foreign content, back to the nearest integration
+      // point, and is then read as HTML.
+      if (isEnd ? name === "p" || name === "br" : BREAKOUT.has(name)) {
+        while (FOREIGN_ROOTS.has(open.at(-1))) open.pop();
+        foreign = false;
       }
       const parent = open.at(-1);
       if (isEnd) {
