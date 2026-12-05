@@ -25,8 +25,12 @@
 //
 // Scripts, styles and comments are blanked first: a bundle may legitimately
 // contain the word "login" in code; the check is about what the page shows.
-// Not covered: fields created only by client JavaScript after load, and
-// non-text prompts (images).
+// One left-to-right scanner finds them, following the HTML tokenizer (see
+// blankHidden).
+// Not covered: fields created only by client JavaScript after load, non-text
+// prompts (images), script data double escaping ("<!--<script>" inside a
+// script), and foreign content (a self-closed <style/> inside <svg> is read
+// as an HTML <style>).
 
 const S = "(?:\\s*-\\s*|\\s+)"; // word gap: whitespace (incl. newlines) or hyphen
 
@@ -233,9 +237,114 @@ function decode(s, base = 0) {
   return { text, map };
 }
 
-/** Replace matches by spaces, keeping newlines so line numbers survive. */
-function blank(html, re) {
-  return html.replace(re, (m) => m.replace(/[^\n]/g, " "));
+// HTML whitespace only: not \s, which also takes NBSP and vertical tab.
+const HTML_SPACE = new Set(["\t", "\n", "\f", "\r", " "]);
+const endsName = (c) => HTML_SPACE.has(c) || c === "/" || c === ">";
+// Their content is not shown as written.
+const BLANKED_ELEMENTS = new Set(["script", "style"]);
+// Their content is text: "<!--" or "<script" in it opens nothing.
+const TEXT_ELEMENTS = new Set([
+  "textarea",
+  "title",
+  "xmp",
+  "iframe",
+  "noembed",
+  "noframes",
+]);
+
+/**
+ * Index just past the ">" that closes the tag whose name ends at `i`, or the
+ * length of `src` if unterminated. A quote opens a value only after "=".
+ */
+function tagEnd(src, i) {
+  const n = src.length;
+  const skipSpace = () => {
+    while (i < n && HTML_SPACE.has(src[i])) i += 1;
+  };
+  while (i < n) {
+    while (i < n && (HTML_SPACE.has(src[i]) || src[i] === "/")) i += 1;
+    if (i >= n) break;
+    if (src[i] === ">") return i + 1;
+    i += 1; // first char of an attribute name, even if it is a quote or "="
+    while (i < n && !endsName(src[i]) && src[i] !== "=") i += 1;
+    skipSpace();
+    if (src[i] !== "=") continue;
+    i += 1;
+    skipSpace();
+    if (src[i] === '"' || src[i] === "'") {
+      const close = src.indexOf(src[i], i + 1);
+      if (close === -1) break;
+      i = close + 1;
+    } else {
+      while (i < n && !HTML_SPACE.has(src[i]) && src[i] !== ">") i += 1;
+    }
+  }
+  return n;
+}
+
+/** Index just past the comment opened by the "<!--" at `lt`. */
+function commentEnd(src, lt) {
+  if (src[lt + 4] === ">") return lt + 5;
+  if (src.startsWith("->", lt + 4)) return lt + 6;
+  const close = /--!?>/g;
+  close.lastIndex = lt + 4;
+  return close.exec(src) ? close.lastIndex : src.length;
+}
+
+/** Index of the end tag closing raw text from `from`, or the length of `src`. */
+function rawTextEnd(src, name, from) {
+  const close = new RegExp(`</${name}[\\t\\n\\f\\r />]`, "gi");
+  close.lastIndex = from;
+  return close.exec(src)?.index ?? src.length;
+}
+
+/**
+ * Replace comments and whole script and style elements by spaces, keeping
+ * newlines so line numbers survive. A single left-to-right, linear pass: each
+ * construct is consumed before the next one is looked for, so "<!--" inside a
+ * script or a quoted attribute value opens nothing. Unterminated ones run to
+ * the end of the file.
+ */
+function blankHidden(src) {
+  const n = src.length;
+  const out = [];
+  let kept = 0; // start of the text not yet copied to `out`
+  const blank = (start, end) => {
+    out.push(
+      src.slice(kept, start),
+      src.slice(start, end).replace(/[^\n]/g, " "),
+    );
+    kept = end;
+  };
+  const tagOpen = /<(?:!--|[!?]|(\/?)([a-zA-Z])|\/)/g;
+  let m;
+  while ((m = tagOpen.exec(src))) {
+    const lt = m.index;
+    let next;
+    if (m[0] === "<!--") {
+      next = commentEnd(src, lt);
+      blank(lt, next);
+    } else if (m[2]) {
+      let i = tagOpen.lastIndex;
+      while (i < n && !endsName(src[i])) i += 1;
+      const name = src.slice(lt + 1 + m[1].length, i).toLowerCase();
+      next = tagEnd(src, i);
+      if (!m[1] && BLANKED_ELEMENTS.has(name)) {
+        const close = rawTextEnd(src, name, next);
+        next = close === n ? n : tagEnd(src, close + name.length + 2);
+        blank(lt, next);
+      } else if (!m[1] && TEXT_ELEMENTS.has(name)) {
+        next = rawTextEnd(src, name, next); // text stays visible to the check
+      }
+    } else {
+      // Doctype, bogus comment or "</>": ends at the first ">". Left in place.
+      const gt = src.indexOf(">", lt + 2);
+      next = gt === -1 ? n : gt + 1;
+    }
+    tagOpen.lastIndex = next;
+  }
+  out.push(src.slice(kept));
+  return out.join("");
 }
 
 function lineOf(source, index) {
@@ -338,12 +447,8 @@ export function findCredentialPrompts(html, options = {}) {
   const allowed = new Set(
     (options.allowlist ?? []).map((e) => normalize(e.phrase)),
   );
-  // One left-to-right pass: a "<!--" inside a script must not open a comment.
-  const src = blank(
-    html.replace(/\u001f/g, " "), // keep U+001F for our own block-break marker only
-
-    /<!--[\s\S]*?--!?>|<script\b[\s\S]*?<\/script(?=[\s/>])[^>]*>|<style\b[\s\S]*?<\/style(?=[\s/>])[^>]*>/gi,
-  );
+  // Keep U+001F for our own block-break marker only.
+  const src = blankHidden(html.replace(/\u001f/g, " "));
   const findings = [];
   const add = (rule, index, text) =>
     findings.push({ rule, line: lineOf(src, index), snippet: snippet(text) });
@@ -404,9 +509,13 @@ export function findCredentialPrompts(html, options = {}) {
   for (const tag of tags)
     blankSpan(tag.start, tag.end, !INLINE_TAGS.has(tag.name));
   const rest = chars.join("");
-  const closeRe = /<\/([a-zA-Z][^\s>]*)[^>]*>|<![^>]*>|<\?[^>]*>/g;
+  // "|$" consumes an unterminated match once instead of rescanning to the end
+  // from every later "<"; such a match is left unblanked.
+  const closeRe =
+    /<\/([a-zA-Z][^\s>]*)[^>]*(?:>|$)|<![^>]*(?:>|$)|<\?[^>]*(?:>|$)/g;
   let c;
   while ((c = closeRe.exec(rest))) {
+    if (!c[0].endsWith(">")) break;
     blankSpan(
       c.index,
       c.index + c[0].length,
