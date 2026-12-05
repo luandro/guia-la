@@ -259,6 +259,8 @@ const INTEGRATION_POINTS = {
   svg: new Set(["foreignobject", "desc", "title"]),
   math: new Set(["mi", "mo", "mn", "ms", "mtext"]),
 };
+const HTML_ENCODING =
+  /[\t\n\f\r /]encoding[\t\n\f\r ]*=[\t\n\f\r ]*["']?(?:text\/html|application\/xhtml\+xml)(?=["'\t\n\f\r />])/i;
 // Start tags (and the end tags </p>, </br>) that break out of foreign content.
 const BREAKOUT = new Set(
   (
@@ -386,7 +388,11 @@ function blankHidden(src) {
         if (name === parent) open.pop();
       } else if (
         FOREIGN_ROOTS.has(name) ||
-        INTEGRATION_POINTS[parent]?.has(name)
+        INTEGRATION_POINTS[parent]?.has(name) ||
+        // HTML resumes here only with an HTML encoding.
+        (parent === "math" &&
+          name === "annotation-xml" &&
+          HTML_ENCODING.test(src.slice(i, end)))
       ) {
         if (!selfClosing) open.push(name);
       } else if (foreign) {
