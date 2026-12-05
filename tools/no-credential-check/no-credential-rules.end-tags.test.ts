@@ -188,3 +188,13 @@ describe("labels on unrendered elements", () => {
     expect(rules(html)).toEqual(["login-prompt"]);
   });
 });
+
+describe("breakout tags leave foreign content", () => {
+  it.each(["<p>a</p>", "<div>", "<font>"])(
+    "reads a script after %s as raw text again",
+    (tag) => {
+      const html = `<svg><path/>${tag}<script>var a="<!--";</script>${shown}`;
+      expect(rules(html)).toEqual(["login-prompt"]);
+    },
+  );
+});
