@@ -27,3 +27,103 @@ describe("end tags with trailing junk", () => {
     expect(rules("<script>'</scripts>'; 'Sign in'</script>")).toEqual([]);
   });
 });
+
+// Blanking follows the HTML tokenizer: what a browser shows stays checked, and
+// what it never shows stays blanked.
+const shown = "<p>Sign in</p>";
+
+describe("comments", () => {
+  it.each(["<!-->", "<!--->"])("closes %s at once", (comment) => {
+    expect(rules(`${comment}${shown}<!-- b -->`)).toEqual(["login-prompt"]);
+  });
+
+  it("runs an unterminated comment to the end of the file", () => {
+    expect(rules(`<p>ok</p><!-- ${shown}`)).toEqual([]);
+  });
+
+  it.each(["<!x <!-->", "<?x <!-->", "</ <!-->"])(
+    "opens no comment inside the bogus comment %s",
+    (bogus) => {
+      expect(rules(`${bogus}${shown}<!-- b -->`)).toEqual(["login-prompt"]);
+    },
+  );
+});
+
+describe("markup inside tags and text-only elements", () => {
+  it.each([
+    '<div title="<!--">',
+    "<div data-x='<script>'>",
+    '<div data-x = "<style>">',
+    '</div data-x="<!--">',
+  ])("opens nothing from a quoted value in %s", (tag) => {
+    const html = `${tag}${shown}<!-- b --><script></script><style></style>`;
+    expect(rules(html)).toEqual(["login-prompt"]);
+  });
+
+  it.each(["textarea", "title"])("opens no comment inside <%s>", (name) => {
+    const html = `<${name}><!--</${name}>${shown}<!-- b -->`;
+    expect(rules(html)).toEqual(["login-prompt"]);
+  });
+});
+
+describe("script and style boundaries", () => {
+  it.each(["script-x", "style-x", "script\xa0", "style\x0b"])(
+    "does not treat <%j> as raw text",
+    (name) => {
+      const html = `<${name}>${shown}<script></script><style></style>`;
+      expect(rules(html)).toEqual(["login-prompt"]);
+    },
+  );
+
+  it.each(["\xa0", "\x0b"])(
+    "does not end a script at </script followed by %j",
+    (space) => {
+      const html = `<script>x</script${space}>'Sign in'</script>`;
+      expect(rules(html)).toEqual([]);
+    },
+  );
+
+  it("consumes the end tag quote-aware", () => {
+    expect(rules('<script></SCRIPT data-x=">Sign in">')).toEqual([]);
+  });
+
+  it("starts raw text after the quote-aware start tag", () => {
+    expect(rules(`<script data-x="</script>">'Sign in'</script>`)).toEqual([]);
+  });
+
+  it.each(["script", "style"])(
+    "runs an unterminated <%s> to the end of the file",
+    (name) => {
+      expect(rules(`<${name}>${shown}`)).toEqual([]);
+    },
+  );
+
+  it("keeps line numbers across blanked spans", () => {
+    const html = `<!--\n\n-->\n<script>\n</script\n>\n${shown}`;
+    expect(findCredentialPrompts(html).map((f) => f.line)).toEqual([7]);
+  });
+});
+
+describe("hostile input stays fast", () => {
+  it.each([
+    ["repeated script pairs", "<script></script ".repeat(20000)],
+    // Small on purpose: a cubic matcher still finishes, only far too late.
+    [
+      "unclosed script starts and ends",
+      "<script".repeat(1500) + "</script ".repeat(1500),
+    ],
+    ["unclosed script start tags", "<script ".repeat(20000)],
+    ["unclosed comment starts", "<!--".repeat(50000)],
+    ["unclosed end tags", "</a ".repeat(50000)],
+    ["unclosed declarations", "<!x ".repeat(50000)],
+    ["unclosed processing instructions", "<?x ".repeat(50000)],
+  ])(
+    "finishes well under 2 s: %s",
+    (_name, html) => {
+      const started = performance.now();
+      findCredentialPrompts(html);
+      expect(performance.now() - started).toBeLessThan(2000);
+    },
+    120_000,
+  );
+});
