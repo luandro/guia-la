@@ -342,7 +342,7 @@ export function findCredentialPrompts(html, options = {}) {
   const src = blank(
     html.replace(/\u001f/g, " "), // keep U+001F for our own block-break marker only
 
-    /<!--[\s\S]*?-->|<script\b[\s\S]*?<\/script\s*>|<style\b[\s\S]*?<\/style\s*>/gi,
+    /<!--[\s\S]*?--!?>|<script\b[\s\S]*?<\/script(?=[\s/>])[^>]*>|<style\b[\s\S]*?<\/style(?=[\s/>])[^>]*>/gi,
   );
   const findings = [];
   const add = (rule, index, text) =>
