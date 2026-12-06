@@ -1,0 +1,45 @@
+# Human to-do
+
+Items only the owner can do. Agents add rows here and keep working; they do not
+wait. Check a row off when done and note the date. Approvals must be a comment
+or review from the owner on the PR, or an entry in `planning/decisions.md`.
+
+## Phase 05 PRs waiting on the owner
+
+- [ ] #51 — approve the 3 new visual baseline PNGs (root, list, detail pages).
+- [ ] #52 — approve the quality-budgets and flaky-test protocol.
+- [ ] #54 — governance approval; post the exact comment
+      `gitleaks-config-approved ef2462c87e0ac79e2715f76191927c19d57fe230`; enable
+      the Dependency graph (Settings, Code security) so Dependency review stops
+      failing with `Forbidden`.
+- [ ] #55 — governance approval; decide whether fork PRs upload the test-report artifact.
+- [ ] #56 — review the red/green evidence (partial 05-9 until #54 and #55 land).
+
+## Decisions
+
+- [ ] Keep `pnpm deps:check` as a per-PR gate, or move it to a scheduled job. Expo patch releases broke it on every branch for three days.
+- [ ] D-13b (no visitor accounts) is still `proposed`; does the credential check also serve it?
+- [ ] Record in `planning/decisions.md`: negation suppression removed in the credential check (#53); #54 approval by head-SHA comment instead of a label.
+- [ ] D-04 (Workers + Hono + D1 + R2) is still `proposed`. Phase 07 code is built on it; confirm or redirect.
+
+## Accounts, secrets and settings (Phase 04 and later)
+
+- [ ] `EXPO_TOKEN` and `eas init` (EAS build jobs fail only for want of the token).
+- [ ] Cloudflare API token (Workers preview deploys, and Phase 07 staging D1/R2).
+- [ ] Make the Fast gate a required check (branch protection).
+- [ ] Remove the stale CodeQL default-setup configuration in Security settings.
+- [ ] Board task T297: rotate the legacy Cotiju WorldTides and StormGlass keys (D-12).
+
+## Phase 07 (API)
+
+Source: docs/features/phase-07-api/plan.md. Agents keep building locally while these wait.
+
+- [ ] Confirm `node:sqlite` as the gating D1 stand-in with a non-gating workerd parity run (manual `pnpm test:parity`), or choose workerd as the gate. This deviates from the phase page's Miniflare-per-PR line.
+- [ ] Confirm roles live in D1 (`editor_roles`) with Cloudflare Access as authentication only (inside approved D-09). Record the auth and role-scope approval.
+- [ ] Approve audit rows that keep editor identity (approval-list item 13) and a retention period (24 months proposed, inferred).
+- [ ] Provide the Serra timezone; approve the Serra boat/tide fixture choice.
+- [ ] Cloudflare steps, each needing a recorded yes: staging D1 and R2, an Access application and audience tag, `CLOUDFLARE_API_TOKEN`, `wrangler.toml` and any deploy.
+- [ ] Approve a scheduled parity or restore-drill workflow, if wanted (none is added by this feature).
+- [ ] Read the Workers Free daily request and D1 read limits; decide whether public reads need an edge cache rule or rate limit.
+- [ ] After staging exists: remote D1 smoke run; measure Worker CPU p95.
+- [ ] Quarterly human-witnessed restore drill. Units 07-7 (media), 07-8 (console), 07-11 (rebuild hook) wait on these.
