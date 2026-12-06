@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import type { CacheClass } from "@guia-la/contracts";
 
 import { injectedBuildInfo, parseBuildInfo } from "./build-info";
-import { installErrorHandlers } from "./middleware/error";
+import { defaultNoStore } from "./middleware/cache";
+import { installErrorHandlers, normalizeThrown } from "./middleware/error";
 import { requestId } from "./middleware/request-id";
 import { metaRoutes } from "./routes/v1/meta";
 
@@ -25,6 +26,8 @@ export function createApp(opts: AppOptions = {}) {
   const app = new Hono<ApiEnv>();
   const now = opts.now ?? (() => new Date());
   app.use("*", requestId());
+  app.use("*", normalizeThrown());
+  app.use("*", defaultNoStore());
   app.use("*", async (c, next) => {
     c.set("now", now);
     await next();

@@ -19,19 +19,32 @@ export const ROUTE_TABLE: RouteRow[] = [
   },
 ];
 
-/** RED stub: replaced in the green commit. */
+/**
+ * Global middleware registers as method ALL on these paths and is not an
+ * endpoint. Anything else, including app.all(), must have a row. A sub-app
+ * with its own wildcard middleware must add its path here on purpose.
+ */
+export const MIDDLEWARE_PATHS: ReadonlySet<string> = new Set(["/*"]);
+
+/** The real endpoints of an app, method ALL included. */
 export function mountedRoutes(app: {
   routes: { method: string; path: string }[];
 }) {
   return app.routes
-    .filter((r) => r.method !== "ALL")
+    .filter((r) => !(r.method === "ALL" && MIDDLEWARE_PATHS.has(r.path)))
     .map((r) => ({ method: r.method, path: r.path }));
 }
 
-/** RED stub */
+/** Rows listed more than once (a Set would hide them). */
 export function findDuplicates(table: RouteRow[]): string[] {
-  void table;
-  return [];
+  const seen = new Set<string>();
+  const dup = new Set<string>();
+  for (const r of table) {
+    const k = key(r);
+    if (seen.has(k)) dup.add(k);
+    seen.add(k);
+  }
+  return [...dup].sort();
 }
 
 const key = (r: { method: string; path: string }) => `${r.method} ${r.path}`;

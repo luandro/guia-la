@@ -28,5 +28,23 @@ export const cache =
       "Cache-Control",
       ok ? CACHE_CONTROL[effective] : "no-store",
     );
+    // Credentialed requests are served no-store, so a shared cache must never
+    // answer them from a public entry. Locale is a ?locale= query parameter,
+    // already part of the URL cache key; a route that picks locale from
+    // Accept-Language must add that header to Vary itself.
+    if (ok && effective.startsWith("public")) {
+      c.res.headers.set("Vary", CREDENTIALS_VARY);
+    }
     c.res.headers.delete("Set-Cookie");
+  };
+
+const CREDENTIALS_VARY = "Authorization, Cookie, Cf-Access-Jwt-Assertion";
+
+/** Fail closed: a route that never called cache() is no-store. */
+export const defaultNoStore =
+  (): MiddlewareHandler<ApiEnv> => async (c, next) => {
+    await next();
+    if (c.get("cacheClass") === undefined) {
+      c.res.headers.set("Cache-Control", "no-store");
+    }
   };

@@ -9,7 +9,7 @@ const app = createApp();
 // app { repo }, never the binding. A missing binding fails closed with a
 // generic 500 envelope.
 export default {
-  fetch(
+  async fetch(
     request: Request,
     env: Parameters<typeof createRepositoryContext>[0],
     ctx: Parameters<typeof app.fetch>[2],
@@ -20,6 +20,10 @@ export default {
     } catch {
       return internalErrorResponse();
     }
-    return app.fetch(request, { repo }, ctx);
+    try {
+      return await app.fetch(request, { repo }, ctx);
+    } catch {
+      return internalErrorResponse();
+    }
   },
 };

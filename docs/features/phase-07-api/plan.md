@@ -160,7 +160,13 @@ schemas and the error-code list; the six-locale error catalogs live in
 `apps/api/src/i18n/error-codes.<locale>.json` (non-en flagged
 `machineTranslated` in `error-codes.meta.json`). Credentialed requests
 (Authorization, Cookie, Cf-Access-Jwt-Assertion) never get a public cache
-class; every non-2xx is `no-store`.
+class; every non-2xx is `no-store`. Review round (2026-12-06): public classes
+send `Vary: Authorization, Cookie, Cf-Access-Jwt-Assertion`; a route that never
+calls `cache()` is `no-store`; the route table tracks method ALL (only the
+`/*` middleware path is exempt) and rejects duplicate rows; non-Error throws
+are normalized by `normalizeThrown` and the entry; the error log carries a
+fixed category only; other 4xx `HTTPException`s keep their status; 405 only
+when the path exists and the method (HEAD as GET) is not served.
 
 **Binding handoff.** The Worker entry calls `createRepositoryContext(env)`
 exported from `packages/db`, the only module that reads `env.DB`. `apps/api`
