@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5d5225dd-9eb3-4d86-b27b-c7c3e33a6108",
+  "id": "3970a5ee-107b-4e07-936b-88e5d798bd1a",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "content_audit": {
@@ -76,6 +76,27 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "route": {
+          "name": "route",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "before_summary": {
+          "name": "before_summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "after_summary": {
+          "name": "after_summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -106,6 +127,10 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {
+        "content_audit_actor": {
+          "name": "content_audit_actor",
+          "value": "length(trim(\"content_audit\".\"editor\")) > 0 AND length(trim(\"content_audit\".\"source\")) > 0"
+        },
         "content_audit_checked_at": {
           "name": "content_audit_checked_at",
           "value": "typeof(\"content_audit\".\"checked_at\") = 'integer' AND \"content_audit\".\"checked_at\" > 0"
@@ -116,7 +141,7 @@
         },
         "content_audit_source_url": {
           "name": "content_audit_source_url",
-          "value": "(\"content_audit\".\"source_url\" LIKE 'http://%' OR \"content_audit\".\"source_url\" LIKE 'https://%')"
+          "value": "(\"content_audit\".\"source_url\" GLOB 'http://?*' OR \"content_audit\".\"source_url\" GLOB 'https://?*')"
         },
         "content_audit_action": {
           "name": "content_audit_action",
@@ -498,7 +523,7 @@
         },
         "media_source_url": {
           "name": "media_source_url",
-          "value": "(\"media\".\"source_url\" LIKE 'http://%' OR \"media\".\"source_url\" LIKE 'https://%')"
+          "value": "(\"media\".\"source_url\" GLOB 'http://?*' OR \"media\".\"source_url\" GLOB 'https://?*')"
         },
         "media_checked_at": {
           "name": "media_checked_at",
@@ -728,13 +753,17 @@
           "name": "places_content_json",
           "value": "json_valid(\"places\".\"content\") AND json_type(\"places\".\"content\") = 'object'"
         },
+        "places_lat_lng": {
+          "name": "places_lat_lng",
+          "value": "typeof(\"places\".\"lat\") IN ('real', 'integer') AND \"places\".\"lat\" BETWEEN -90 AND 90 AND typeof(\"places\".\"lng\") IN ('real', 'integer') AND \"places\".\"lng\" BETWEEN -180 AND 180"
+        },
         "places_provenance_nonempty": {
           "name": "places_provenance_nonempty",
           "value": "length(trim(\"places\".\"source\")) > 0 AND length(trim(\"places\".\"license\")) > 0"
         },
         "places_source_url": {
           "name": "places_source_url",
-          "value": "(\"places\".\"source_url\" LIKE 'http://%' OR \"places\".\"source_url\" LIKE 'https://%')"
+          "value": "(\"places\".\"source_url\" GLOB 'http://?*' OR \"places\".\"source_url\" GLOB 'https://?*')"
         },
         "places_checked_at": {
           "name": "places_checked_at",
