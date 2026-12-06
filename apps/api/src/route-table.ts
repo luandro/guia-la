@@ -17,6 +17,17 @@ export const ROUTE_TABLE: RouteRow[] = [
     tenancy: "none",
     cacheClass: "public-short",
   },
+  ...[
+    "/v1/destinations/:slug",
+    "/v1/destinations/:slug/places",
+    "/v1/destinations/:slug/places/:placeSlug",
+  ].map((path) => ({
+    method: "GET",
+    path,
+    auth: "public" as const,
+    tenancy: "scoped" as const,
+    cacheClass: "public-short" as const,
+  })),
 ];
 
 /**

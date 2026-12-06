@@ -168,6 +168,19 @@ are normalized by `normalizeThrown` and the entry; the error log carries a
 fixed category only; other 4xx `HTTPException`s keep their status; 405 only
 when the path exists and the method (HEAD as GET) is not served.
 
+**07-4a as built (2026-12-06).** Public reads: `GET /v1/destinations/:slug`,
+`.../places` (`?locale=&category=&limit=`), `.../places/:placeSlug`. Repository
+access is one accessor, `apps/api/src/context.ts` (`repoOf`, `scopeOf`): the
+db-boundary rule bans any `.env` read in apps, so the entry now builds
+`createApp({ repo })` per request and a middleware sets the `repo` variable.
+Only `status='published'` rows with default-locale text are served; an
+unservable row is 404/omitted. Locale is `?locale=` only (must be one of the
+destination's locales, else 400 `unsupported_locale`); Accept-Language is not
+honored yet, so no `Vary: Accept-Language`. Unknown or repeated query
+parameters are 400 so a cache key cannot be varied for free. `places.list`
+gained a `categoryId` filter in `packages/db`. Deferred: a categories route
+(the spec lists none) and Accept-Language negotiation.
+
 **Binding handoff.** The Worker entry calls `createRepositoryContext(env)`
 exported from `packages/db`, the only module that reads `env.DB`. `apps/api`
 receives the repository context and never the binding, so the lint rule has

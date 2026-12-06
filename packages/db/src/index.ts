@@ -12,6 +12,7 @@ export type {
   EditorRole,
   ListOptions,
   Page,
+  PlaceListOptions,
   Repository,
   Status,
 } from "./repository";
