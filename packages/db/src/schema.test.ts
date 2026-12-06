@@ -211,6 +211,8 @@ describe("migration application", () => {
       .map((f) => readFileSync(join(MIGRATIONS_DIR, f), "utf8"))
       .join("\n");
     // Intentional schema change: regenerate, review the SQL, update this hash.
-    expect(createHash("sha256").update(sql).digest("hex")).toBe("PENDING");
+    expect(createHash("sha256").update(sql).digest("hex")).toBe(
+      "5b627edf1c347af4edbed8fbd3acc615aa639efd4c3c49dfbc9c7ebf5df521f2",
+    );
   });
 });

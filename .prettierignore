@@ -6,6 +6,9 @@ dist/
 .worktrees/
 example/
 
+# drizzle-kit output (SQL and meta JSON), committed as generated
+packages/db/drizzle/
+
 # Lockfile
 pnpm-lock.yaml
 

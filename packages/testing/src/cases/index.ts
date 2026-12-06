@@ -71,6 +71,7 @@ export const expectedD1CaseNames: string[] = [
   "run() equals all()",
   "an empty batch is rejected",
   "exec creates every statement written on one line",
+  "generated migrations enforce tenancy and provenance",
 ];
 
 export const d1Cases: D1Case[] = [
@@ -241,6 +242,62 @@ export const d1Cases: D1Case[] = [
     async run(db) {
       await db.exec("CREATE TABLE a (x); CREATE TABLE b (y);");
       check((await tables(db)).join(",") === "a,b", "tables after exec");
+    },
+  },
+  {
+    name: "generated migrations enforce tenancy and provenance",
+    // Self-contained (no import of packages/db): it re-reads drizzle/*.sql and
+    // splits on drizzle's breakpoint marker itself, one prepare().run() per
+    // statement, because workerd exec() rejects multi-line statements.
+    async run(db) {
+      const fs = await import("node:fs/promises");
+      const dir = new URL("../../../db/drizzle/", import.meta.url);
+      const files = (await fs.readdir(dir)).filter((f) => f.endsWith(".sql"));
+      files.sort();
+      for (const f of files) {
+        const text = await fs.readFile(new URL(f, dir), "utf8");
+        for (const part of text.split("--> statement-breakpoint")) {
+          if (part.trim()) await db.prepare(part.trim()).run();
+        }
+      }
+      const ins = (sql: string) => db.prepare(sql).run();
+      await ins(
+        "INSERT INTO destinations (id, slug, name, default_locale, locales, time_zone) VALUES ('a', 'a', 'A', 'pt-BR', '[]', 'America/Belem'), ('b', 'b', 'B', 'pt-BR', '[]', 'America/Belem')",
+      );
+      await ins(
+        "INSERT INTO categories (id, destination_id, label) VALUES ('beach', 'a', '{}'), ('beach', 'b', '{}')",
+      );
+      const place = (id: string, dest: string, slug: string, license: string) =>
+        "INSERT INTO places (id, destination_id, slug, category_id, lat, lng, content, source, source_url, checked_at, license) VALUES ('" +
+        id +
+        "', '" +
+        dest +
+        "', '" +
+        slug +
+        "', 'beach', 0, 0, '{}', 's', 'u', 1, " +
+        license +
+        ")";
+      await ins(place("p1", "a", "x", "'CC0'"));
+      await ins(place("p2", "b", "x", "'CC0'"));
+      await rejects(
+        () => ins(place("p3", "a", "x", "'CC0'")),
+        /UNIQUE/i,
+        "duplicate slug in one destination",
+      );
+      await rejects(
+        () => ins(place("p4", "a", "y", "NULL")),
+        /NOT NULL/i,
+        "place without license",
+      );
+      await rejects(
+        () =>
+          ins(
+            "INSERT INTO media (id, destination_id, place_id, storage_key, attribution, rights_note, alt, source, source_url, checked_at, license) VALUES ('m', 'b', 'p1', 'k', 'a', 'n', '{}', 's', 'u', 1, 'CC0')",
+          ),
+        /FOREIGN KEY/i,
+        "media pointing at another destination's place",
+      );
+      check((await count(db, "places")) === 2, "only the two valid places");
     },
   },
 ];
