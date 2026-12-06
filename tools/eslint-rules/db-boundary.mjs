@@ -17,6 +17,22 @@ import path from "node:path";
 const ENTRY = "apps/api/src/index.ts";
 const FACTORY = "createRepositoryContext";
 const HANDLERS = new Set(["fetch", "scheduled", "queue", "email", "tail"]);
+const SENSITIVE = new Set([
+  "c",
+  "ctx",
+  "context",
+  "bindings",
+  "env",
+  "globalThis",
+  "self",
+  "window",
+]);
+const REFLECT_READS = new Set([
+  "get",
+  "has",
+  "getOwnPropertyDescriptor",
+  "set",
+]);
 const ENV_TYPES = new Set(["Env", "Bindings"]);
 const D1_TYPES = new Set([
   "D1Database",
@@ -235,20 +251,77 @@ const rule = {
       n.type === "FunctionExpression" || n.type === "ArrowFunctionExpression"
         ? n
         : null;
+    const keyOf = (holder) =>
+      holder.computed
+        ? staticText(holder.key)
+        : String(holder.key.name ?? holder.key.value);
+    const REFERENCE = new Set([
+      "Identifier",
+      "MemberExpression",
+      "CallExpression",
+    ]);
+    /** Handlers must be inline: the entry's are checked, any other is rejected. */
     const checkHandler = (holder) => {
+      if (!strictEnv) return;
+      if (
+        holder.type === "Property" &&
+        holder.parent.type !== "ObjectExpression"
+      ) {
+        return;
+      }
+      const key = keyOf(holder);
+      if (!HANDLERS.has(key)) return;
       const fn = fnNode(holder.value);
-      if (!fn || holder.computed) return;
-      if (!HANDLERS.has(holder.key.name ?? holder.key.value)) return;
-      if (!strictEnv || fn.params.length < 2) return;
+      if (!fn) {
+        // A handler referenced by name hides its parameters from this rule.
+        if (
+          holder.type === "Property" &&
+          !isTest &&
+          REFERENCE.has(holder.value.type) &&
+          (isEntry || key !== "email")
+        ) {
+          report(holder, "a Worker handler referenced by name");
+        }
+        return;
+      }
       if (!isEntry) {
-        if (!isTest)
+        if (
+          !isTest &&
+          (fn.params.length >= 2 ||
+            fn.params.some((q) => q.type === "RestElement"))
+        ) {
           report(holder, "a Worker handler outside apps/api/src/index.ts");
-      } else if (!(
-        fn.params[1].type === "Identifier" && fn.params[1].name === "env"
-      )) {
-        report(fn.params[1], "a Worker env parameter not named env");
+        }
+        return;
+      }
+      for (const q of fn.params) {
+        if (q.type !== "Identifier") {
+          report(
+            q,
+            "a Worker handler parameter that is not a plain identifier",
+          );
+        }
+      }
+      const second = fn.params[1];
+      if (second && !(second.type === "Identifier" && second.name === "env")) {
+        report(second, "a Worker env parameter not named env");
       }
     };
+
+    /** Objects that carry bindings: indexing them with a computed key is rejected. */
+    const sensitive = (o) =>
+      (o.type === "Identifier" && SENSITIVE.has(o.name)) ||
+      (o.type === "MemberExpression" &&
+        !o.computed &&
+        (o.property.name === "env" || o.property.name === "var"));
+    const fixedKey = (k) =>
+      isStr(k) ||
+      (k.type === "Literal" && typeof k.value === "number") ||
+      (k.type === "TemplateLiteral" && k.expressions.length === 0);
+    const propKey = (q) =>
+      q.computed ? staticText(q.key) : String(q.key.name ?? q.key.value);
+    const memberKey = (m) =>
+      m.computed ? staticText(m.property) : String(m.property.name ?? "");
 
     const envIdentifier = (n) => {
       const p = n.parent;
@@ -309,39 +382,53 @@ const rule = {
         ) {
           report(n, "reflective access to the DB binding");
         }
+        if (
+          strictEnv &&
+          c.type === "MemberExpression" &&
+          c.object.type === "Identifier" &&
+          c.object.name === "Reflect" &&
+          REFLECT_READS.has(c.property.name) &&
+          n.arguments[0] &&
+          sensitive(n.arguments[0]) &&
+          !(n.arguments[1] && fixedKey(n.arguments[1]))
+        ) {
+          report(
+            n,
+            "a computed Reflect lookup on an object that carries bindings",
+          );
+        }
         leak(n);
       },
       NewExpression: leak,
       Identifier(n) {
         if (D1_TYPES.has(n.name)) report(n, "a D1 type (" + n.name + ")");
-        if (strictEnv && n.name === "env") envIdentifier(n);
+        if (!strictEnv) return;
+        if (n.name === "env") envIdentifier(n);
+        if (n.name === "arguments") report(n, "the arguments object");
       },
       MemberExpression(n) {
-        if (
-          isNamed(n.property, "DB") &&
-          (!n.computed || n.property.type !== "Identifier")
-        ) {
-          report(n, "reading the DB binding");
-        }
+        if (memberKey(n) === "DB") report(n, "reading the DB binding");
         if (!strictEnv) return;
-        if (
-          isNamed(n.property, "env") &&
-          (!n.computed || n.property.type !== "Identifier")
-        ) {
-          report(n, "a .env member");
-        } else if (
-          n.computed &&
-          !isStr(n.property) &&
-          n.object.type === "Identifier" &&
-          ["globalThis", "self", "window"].includes(n.object.name)
-        ) {
-          report(n, "computed access on the global object");
+        if (memberKey(n) === "env") report(n, "a .env member");
+        else if (n.computed && !fixedKey(n.property) && sensitive(n.object)) {
+          report(n, "a computed key on an object that carries bindings");
         }
       },
       ObjectPattern(n) {
-        for (const p of n.properties) {
-          if (p.type === "Property" && !p.computed && isNamed(p.key, "DB")) {
-            report(p, "destructuring the DB binding");
+        const parent = n.parent;
+        const init =
+          parent.type === "VariableDeclarator" && parent.id === n
+            ? parent.init
+            : parent.type === "AssignmentExpression" && parent.left === n
+              ? parent.right
+              : null;
+        for (const q of n.properties) {
+          if (q.type !== "Property") continue;
+          if (propKey(q) === "DB") report(q, "destructuring the DB binding");
+          if (!strictEnv) continue;
+          if (propKey(q) === "env") report(q, "destructuring env");
+          else if (q.computed && !fixedKey(q.key) && init && sensitive(init)) {
+            report(q, "a computed key on an object that carries bindings");
           }
         }
       },

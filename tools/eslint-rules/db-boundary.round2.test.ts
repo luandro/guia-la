@@ -42,7 +42,9 @@ async function activation(eslint: ESLint) {
   for (const dir of DIRS) {
     for (const ext of EXTENSIONS) {
       const file = dir + "/planted." + ext;
-      const [res] = await eslint.lintText(PLANTED, { filePath: file });
+      // .cjs defaults to commonjs, where an import statement is a parse error.
+      const code = ext === "cjs" ? 'require("drizzle-orm");\n' : PLANTED;
+      const [res] = await eslint.lintText(code, { filePath: file });
       const hit = res?.messages.find(
         (m) => m.ruleId === "db-boundary/no-raw-db",
       );

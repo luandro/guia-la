@@ -20,7 +20,7 @@ export default defineConfig(
     "apps/app/.rnstorybook/storybook.requires.ts",
   ]),
   {
-    files: ["apps/app/**/*.{js,jsx,mjs,cjs,ts,tsx}"],
+    files: ["apps/app/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
     extends: [expoConfig],
     settings: {
       // Resolve the app's `@/*` tsconfig path alias for import/no-unresolved
@@ -34,9 +34,9 @@ export default defineConfig(
   },
   {
     files: [
-      "packages/**/*.{js,jsx,mjs,cjs,ts,tsx}",
-      "apps/api/**/*.{js,jsx,mjs,cjs,ts,tsx}",
-      "apps/storybook/**/*.{js,jsx,mjs,cjs,ts,tsx}",
+      "packages/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+      "apps/api/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+      "apps/storybook/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
       "tools/**/*.{js,mjs,cjs,ts}",
       "*.{js,mjs,cjs,ts}",
       "scripts/**/*.{js,mjs,cjs,ts}",

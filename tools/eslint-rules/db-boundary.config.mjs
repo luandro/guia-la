@@ -8,8 +8,8 @@ export default [
     // apps and packages only: tools and scripts pass process env around and
     // have no D1.
     files: [
-      "apps/**/*.{js,jsx,mjs,cjs,ts,tsx}",
-      "packages/**/*.{js,jsx,mjs,cjs,ts,tsx}",
+      "apps/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+      "packages/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
     ],
     plugins: { "db-boundary": plugin },
     rules: { "db-boundary/no-raw-db": "error" },
