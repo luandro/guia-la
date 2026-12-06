@@ -6,7 +6,10 @@
 // statement (also for each statement inside a batch), 50 queries per Worker
 // invocation on Free (1000 on Paid), where one db.batch() call counts as ONE
 // query. D1 has no interactive transactions; batch is the only atomic path.
+// Foreign keys are always enforced; there is no option to turn them off.
 import { DatabaseSync } from "node:sqlite";
+
+import { d1Error as fail, scan } from "./d1-sql";
 
 export interface D1Options {
   /** Default 100. */
@@ -15,21 +18,23 @@ export interface D1Options {
   maxQueriesPerInvocation?: number;
   /** Bytes of SQL text. Default 100000. */
   maxStatementBytes?: number;
-  /** Default true. */
-  foreignKeys?: boolean;
 }
 
 export interface D1Meta {
   served_by: string;
   duration: number;
+  /** Rows changed by the statement itself (sqlite3_changes): trigger rows excluded. */
   changes: number;
   last_row_id: number;
   changed_db: boolean;
-  // node:sqlite exposes no sqlite3_stmt_status scan counters, so rows_read is
-  // the number of rows the statement returned and rows_written is the number
-  // of rows it changed (sqlite total_changes delta). Best effort: D1 also
-  // counts rows scanned by the query plan, so real values can be higher.
+  /**
+   * A LOWER BOUND. node:sqlite exposes no sqlite3_stmt_status scan counters,
+   * so this is the number of rows the statement returned. D1 also counts rows
+   * scanned by the query plan, so real values are higher. Tests must never
+   * assert an upper bound on rows_read.
+   */
   rows_read: number;
+  /** Rows written including trigger writes (sqlite total_changes delta). */
   rows_written: number;
 }
 
@@ -45,119 +50,6 @@ interface Executed {
   rows: unknown[][];
   cols: string[];
   meta: D1Meta;
-}
-
-const fail = (message: string) => new Error(`D1_ERROR: ${message}`);
-const TX_WORDS = new Set([
-  "begin",
-  "commit",
-  "end",
-  "rollback",
-  "savepoint",
-  "release",
-]);
-const NO_TX =
-  "interactive transactions are not supported by D1 (BEGIN, COMMIT, ROLLBACK, SAVEPOINT, RELEASE); use batch() for atomic writes";
-const FK_PRAGMA = /^pragma\s+(?:\w+\s*\.\s*)?foreign_keys\s*[=(]/i;
-
-interface Scanned {
-  /** Trimmed text of each statement. */
-  statements: string[];
-  /** Highest parameter index, as sqlite3_bind_parameter_count reports it. */
-  slots: number;
-}
-
-// Walks the SQL text, skipping comments and quoted text. It rejects a
-// statement that starts with a transaction keyword, or that writes PRAGMA
-// foreign_keys (D1 keeps enforcement on). It splits statements on ";" except
-// inside a CREATE TRIGGER body (BEGIN ... END, with CASE ... END nested), and
-// counts parameter slots (?, ?N, :x, @x, $x).
-function scan(sql: string): Scanned {
-  const statements: string[] = [];
-  const names = new Map<string, number>();
-  let slots = 0;
-  let start = -1;
-  let first = "";
-  let isTrigger = false;
-  let inBody = false;
-  let caseDepth = 0;
-  const endStatement = (at: number) => {
-    if (start >= 0) statements.push(sql.slice(start, at).trim());
-    start = -1;
-    first = "";
-    isTrigger = false;
-    inBody = false;
-  };
-  let i = 0;
-  while (i < sql.length) {
-    const c = sql[i] as string;
-    const d = sql[i + 1];
-    if (c === "-" && d === "-") {
-      const e = sql.indexOf("\n", i);
-      i = e < 0 ? sql.length : e + 1;
-      continue;
-    }
-    if (c === "/" && d === "*") {
-      const e = sql.indexOf("*/", i + 2);
-      i = e < 0 ? sql.length : e + 2;
-      continue;
-    }
-    if (/\s/.test(c)) {
-      i++;
-      continue;
-    }
-    if (c === ";" && !inBody) {
-      endStatement(i);
-      i++;
-      continue;
-    }
-    if (start < 0 && c !== ";") {
-      start = i;
-      const word = /^[A-Za-z]+/.exec(sql.slice(i))?.[0]?.toLowerCase() ?? "";
-      if (TX_WORDS.has(word)) throw fail(NO_TX);
-      if (word === "pragma" && FK_PRAGMA.test(sql.slice(i))) {
-        throw fail(
-          "PRAGMA foreign_keys cannot be changed: D1 always enforces foreign keys",
-        );
-      }
-      first = word;
-    }
-    if (c === "'" || c === '"' || c === "`" || c === "[") {
-      const close = c === "[" ? "]" : c;
-      i++;
-      while (i < sql.length) {
-        if (sql[i] !== close) i++;
-        else if (close !== "]" && sql[i + 1] === close) i += 2;
-        else break;
-      }
-      i++;
-    } else if (/[A-Za-z_]/.test(c)) {
-      const word = /^[A-Za-z_][A-Za-z0-9_$]*/.exec(sql.slice(i))?.[0] as string;
-      i += word.length;
-      const w = word.toLowerCase();
-      if (first === "create" && w === "trigger") isTrigger = true;
-      else if (isTrigger && !inBody && w === "begin") inBody = true;
-      else if (inBody && w === "case") caseDepth++;
-      else if (inBody && w === "end") {
-        if (caseDepth > 0) caseDepth--;
-        else inBody = false;
-      }
-    } else if (/[0-9]/.test(c)) {
-      i += /^[0-9][\w.]*/.exec(sql.slice(i))?.[0].length ?? 1;
-    } else if (c === "?") {
-      const digits = /^[0-9]+/.exec(sql.slice(i + 1))?.[0] ?? "";
-      slots = digits ? Math.max(slots, Number(digits)) : slots + 1;
-      i += 1 + digits.length;
-    } else if (c === ":" || c === "@" || c === "$") {
-      const name = /^[A-Za-z_][A-Za-z0-9_$]*/.exec(sql.slice(i + 1))?.[0];
-      if (name) {
-        if (!names.has(c + name)) names.set(c + name, ++slots);
-        i += 1 + name.length;
-      } else i++;
-    } else i++;
-  }
-  endStatement(sql.length);
-  return { statements, slots };
 }
 
 function toSql(value: unknown): SqlValue {
@@ -194,21 +86,39 @@ interface Engine {
 
 function createEngine(o: Required<D1Options>): Engine {
   const db = new DatabaseSync(":memory:", {
-    enableForeignKeyConstraints: o.foreignKeys,
+    enableForeignKeyConstraints: true,
   });
-  db.exec(`PRAGMA foreign_keys = ${o.foreignKeys ? "ON" : "OFF"}`);
+  db.exec("PRAGMA foreign_keys = ON");
+  // changes() is the last INSERT/UPDATE/DELETE's own count (triggers excluded)
+  // but keeps its old value across statements that change nothing, so it is
+  // only trusted when total_changes() moved.
   const probe = db.prepare(
-    "SELECT total_changes() AS c, last_insert_rowid() AS r",
+    "SELECT changes() AS ch, total_changes() AS c, last_insert_rowid() AS r",
   );
-  const snapshot = () => probe.get() as { c: number; r: number };
+  const snapshot = () => probe.get() as { ch: number; c: number; r: number };
+  const fkProbe = db.prepare("PRAGMA foreign_keys");
   const tooLong = () =>
     fail(`SQL statement too long: over ${o.maxStatementBytes} bytes`);
   let queries = 0;
+
+  // Backstop behind the scanner: no entry point may leave a transaction open
+  // or foreign keys off, whatever SQL text got through.
+  const verify = () => {
+    if (db.isTransaction) {
+      db.exec("ROLLBACK");
+      throw fail("statement left a transaction open; rolled back");
+    }
+    if ((fkProbe.get() as { foreign_keys: number }).foreign_keys !== 1) {
+      db.exec("PRAGMA foreign_keys = ON");
+      throw fail("foreign_keys was switched off; restored ON");
+    }
+  };
 
   // Validates one prepared statement and returns its sqlite bind values.
   const check = (sql: string, values: readonly unknown[]): SqlValue[] => {
     if (Buffer.byteLength(sql) > o.maxStatementBytes) throw tooLong();
     const { statements, slots } = scan(sql);
+    if (statements.length === 0) throw fail("empty SQL statement");
     if (statements.length > 1) {
       throw fail(
         "prepare() accepts one statement; use exec() or batch() for several",
@@ -239,15 +149,15 @@ function createEngine(o: Required<D1Options>): Engine {
     if (cols.length > 0) rows = stmt.all(...params) as unknown as unknown[][];
     else stmt.run(...params);
     const after = snapshot();
-    const changes = after.c - before.c;
+    const written = after.c - before.c;
     const meta: D1Meta = {
       served_by: "guia-la-testing-d1",
       duration: performance.now() - start,
-      changes,
+      changes: written > 0 ? after.ch : 0,
       last_row_id: after.r,
-      changed_db: changes > 0,
+      changed_db: written > 0,
       rows_read: rows.length,
-      rows_written: changes,
+      rows_written: written,
     };
     return { rows, cols, meta };
   };
@@ -263,7 +173,11 @@ function createEngine(o: Required<D1Options>): Engine {
         );
       }
     },
-    query: (sql, values) => execute(sql, check(sql, values)),
+    query(sql, values) {
+      const out = execute(sql, check(sql, values));
+      verify();
+      return out;
+    },
     // The only place a transaction opens. It stays in this closure: exec()
     // and prepare() reject transaction text, so callers cannot reach it.
     batch(items) {
@@ -275,18 +189,33 @@ function createEngine(o: Required<D1Options>): Engine {
       try {
         const out = prepared.map((p) => execute(p.sql, p.params));
         db.exec("COMMIT");
+        verify();
         return out;
       } catch (error) {
         if (db.isTransaction) db.exec("ROLLBACK");
         throw error;
       }
     },
+    // Framing differs from the Worker binding, which splits exec() input on
+    // lines; the parity run in 07-0b compares the two. Here statements split
+    // on ";" and the size limit applies to each executed segment, comments
+    // included.
     exec(sql) {
       const start = performance.now();
-      const { statements } = scan(sql);
-      if (statements.some((s) => Buffer.byteLength(s) > o.maxStatementBytes))
+      const { statements, extra, slots } = scan(sql);
+      if (slots > 0)
+        throw fail(
+          "exec() does not accept bound parameters; use prepare().bind()",
+        );
+      if (
+        [...statements, ...extra].some(
+          (t) => Buffer.byteLength(t) > o.maxStatementBytes,
+        )
+      ) {
         throw tooLong();
+      }
       db.exec(sql);
+      verify();
       return { count: statements.length, duration: performance.now() - start };
     },
   };
@@ -358,7 +287,6 @@ export class TestD1 {
       maxBoundParameters: 100,
       maxQueriesPerInvocation: 50,
       maxStatementBytes: 100_000,
-      foreignKeys: true,
       ...options,
     });
   }
@@ -376,6 +304,8 @@ export class TestD1 {
       throw fail("batch() needs at least one statement");
     const items = statements.map((s) => {
       const own = internals.get(s);
+      // Stricter than D1 on purpose: a foreign statement would run outside
+      // this handle's transaction and break atomicity, so it is rejected.
       if (own?.engine !== this.#engine) {
         throw fail(
           "batch() statement was prepared on a different database handle",

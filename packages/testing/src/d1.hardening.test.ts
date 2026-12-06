@@ -53,9 +53,9 @@ describe("foreign keys cannot be switched off through SQL", () => {
       await expect(d1.exec(text)).rejects.toThrow(/foreign_keys/);
       await expect(d1.prepare(text).run()).rejects.toThrow(/foreign_keys/);
     }
-    await expect(
-      d1.prepare("PRAGMA foreign_keys").all(),
-    ).resolves.toBeDefined();
+    await expect(d1.prepare("PRAGMA foreign_keys").all()).rejects.toThrow(
+      /foreign_keys/,
+    );
     await expect(
       d1.prepare("INSERT INTO c (pid) VALUES (9)").run(),
     ).rejects.toThrow(/FOREIGN KEY/);

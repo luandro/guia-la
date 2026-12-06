@@ -121,7 +121,7 @@ describe("D1 stand-in transactions", () => {
 });
 
 describe("D1 stand-in rules and results", () => {
-  it("enforces foreign keys by default and can switch them off", async () => {
+  it("enforces foreign keys", async () => {
     const ddl = [
       "CREATE TABLE p (id INTEGER PRIMARY KEY)",
       "CREATE TABLE c (pid INTEGER REFERENCES p(id))",
@@ -131,11 +131,6 @@ describe("D1 stand-in rules and results", () => {
     await expect(
       d1.prepare("INSERT INTO c (pid) VALUES (9)").run(),
     ).rejects.toThrow(/FOREIGN KEY/);
-    const off = createTestD1({ foreignKeys: false });
-    await off.exec(ddl);
-    await expect(
-      off.prepare("INSERT INTO c (pid) VALUES (9)").run(),
-    ).resolves.toBeDefined();
   });
 
   it("rejects undefined and unsupported bind values", async () => {
