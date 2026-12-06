@@ -18,9 +18,9 @@ import { places } from "./places";
 type Content = Partial<Record<Locale, ContentEntry>>;
 
 /**
- * Business contact data. Publishing needs BOTH flags: the person agreed to be
- * listed (contact_consent) and the editor chose to show the contact
- * (publish_contact). place_id is NOT NULL for the composite FK (see media).
+ * Business contact data. A contact may be shown (publish_contact) only with the
+ * person's consent (contact_consent), in any status; a published service
+ * need not show a contact. place_id is NOT NULL for the composite FK (see media).
  */
 export const localServices = sqliteTable(
   "local_services",
@@ -57,8 +57,8 @@ export const localServices = sqliteTable(
       sql`${t.contactConsent} IN (0, 1) AND ${t.publishContact} IN (0, 1)`,
     ),
     check(
-      "local_services_published_consent",
-      sql`${t.status} <> 'published' OR (${t.contactConsent} = 1 AND ${t.publishContact} = 1)`,
+      "local_services_contact_consent",
+      sql`${t.publishContact} = 0 OR ${t.contactConsent} = 1`,
     ),
     ...provenanceChecks(t, "local_services"),
   ],

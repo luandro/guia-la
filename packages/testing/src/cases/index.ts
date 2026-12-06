@@ -337,12 +337,17 @@ export const d1Cases: D1Case[] = [
       await rejects(
         () =>
           ins(
-            "INSERT INTO local_services (id, destination_id, slug, place_id, content, contact_consent, publish_contact, status, source, source_url, checked_at, license) VALUES ('ls', 'a', 's', 'p1', '{}', 1, 0, 'published', " +
+            "INSERT INTO local_services (id, destination_id, slug, place_id, content, contact_consent, publish_contact, status, source, source_url, checked_at, license) VALUES ('ls', 'a', 's', 'p1', '{}', 0, 1, 'published', " +
               prov +
               ")",
           ),
         /CHECK/i,
-        "published local service without publish_contact",
+        "contact shown without consent",
+      );
+      await ins(
+        "INSERT INTO local_services (id, destination_id, slug, place_id, content, contact_consent, publish_contact, status, source, source_url, checked_at, license) VALUES ('ls2', 'a', 's2', 'p1', '{}', 1, 0, 'published', " +
+          prov +
+          ")",
       );
     },
   },

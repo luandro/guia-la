@@ -56,6 +56,17 @@ export const boatSchedules = sqliteTable(
       "boat_schedules_days_of_week",
       sql`typeof(${t.daysOfWeek}) = 'integer' AND ${t.daysOfWeek} BETWEEN 1 AND 127`,
     ),
+    unique("boat_schedules_route_start").on(
+      t.destinationId,
+      t.routeFrom,
+      t.routeTo,
+      t.operator,
+      t.validFrom,
+    ),
+    check(
+      "boat_schedules_names",
+      sql`length(trim(${t.routeFrom})) > 0 AND length(trim(${t.routeTo})) > 0 AND length(trim(${t.operator})) > 0`,
+    ),
     check("boat_schedules_departures", isJsonArray(t.departures)),
     check("boat_schedules_exceptions", isJsonArray(t.exceptions)),
     check("boat_schedules_valid_from", isLocalDate(t.validFrom)),
@@ -76,7 +87,7 @@ export const tideObservations = sqliteTable(
     fetchedAt: instant("fetched_at").notNull(),
     validFrom: instant("valid_from").notNull(),
     validUntil: instant("valid_until").notNull(),
-    /** JSON array of { at (local wall time), heightM, kind }. */
+    /** JSON array of { at (UTC epoch ms), height_m }, strictly increasing; shape is tidePointsSchema (validators.ts). */
     points: text("points", { mode: "json" }).$type<unknown[]>().notNull(),
   },
   (t) => [
@@ -85,7 +96,6 @@ export const tideObservations = sqliteTable(
     unique("tide_observations_series").on(
       t.destinationId,
       t.stationId,
-      t.source,
       t.validFrom,
     ),
     index("tide_observations_destination_station_idx").on(
@@ -101,24 +111,27 @@ export const tideObservations = sqliteTable(
     check("tide_observations_valid_from", isInstant(t.validFrom)),
     check("tide_observations_valid_until", isInstant(t.validUntil)),
     check("tide_observations_window", sql`${t.validUntil} >= ${t.validFrom}`),
-    check("tide_observations_points", isJsonArray(t.points)),
+    check(
+      "tide_observations_points",
+      sql`${isJsonArray(t.points)} AND json_array_length(${t.points}) > 0 AND json_type(json_extract(${t.points}, '$[0]')) = 'object'`,
+    ),
   ],
 );
 
-/** One row per destination and provider. Never holds tide values. */
+/** One row per destination and source (the same name as tide_observations.source). Never holds tide values. */
 export const tideFetchStatus = sqliteTable(
   "tide_fetch_status",
   {
     destinationId: destinationId(),
-    provider: text("provider").notNull(),
+    source: text("source").notNull(),
     lastAttemptAt: instant("last_attempt_at").notNull(),
     lastSuccessAt: instant("last_success_at"),
     status: text("status", { enum: ["ok", "failed", "stale"] }).notNull(),
     failureReason: text("failure_reason"),
   },
   (t) => [
-    primaryKey({ columns: [t.destinationId, t.provider] }),
-    check("tide_fetch_status_provider", sql`length(trim(${t.provider})) > 0`),
+    primaryKey({ columns: [t.destinationId, t.source] }),
+    check("tide_fetch_status_source", sql`length(trim(${t.source})) > 0`),
     check(
       "tide_fetch_status_status",
       sql`${t.status} IN ('ok', 'failed', 'stale')`,
@@ -129,8 +142,13 @@ export const tideFetchStatus = sqliteTable(
       sql`${t.lastSuccessAt} IS NULL OR (typeof(${t.lastSuccessAt}) = 'integer' AND ${t.lastSuccessAt} > 0)`,
     ),
     check(
+      "tide_fetch_status_success_not_after_attempt",
+      sql`${t.lastSuccessAt} IS NULL OR ${t.lastSuccessAt} <= ${t.lastAttemptAt}`,
+    ),
+    // ok means the latest attempt succeeded.
+    check(
       "tide_fetch_status_ok_has_success",
-      sql`${t.status} <> 'ok' OR ${t.lastSuccessAt} IS NOT NULL`,
+      sql`${t.status} <> 'ok' OR ${t.lastSuccessAt} IS ${t.lastAttemptAt}`,
     ),
     check(
       "tide_fetch_status_failed_has_reason",
