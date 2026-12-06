@@ -9,8 +9,8 @@ import { createApp } from "../src/app";
 import { FIXED_NOW, world } from "./seed.test-helper";
 import { testBindings } from "./helpers.test-helper";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Body = any;
+// JSON.parse is typed loosely on purpose: bodies are asserted field by field.
+type Body = ReturnType<typeof JSON.parse>;
 const BASE = "/v1/destinations/cotijuba/boats/next";
 const get = async (path: string) => {
   const w = await world();

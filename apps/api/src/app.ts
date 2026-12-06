@@ -8,6 +8,7 @@ import { installErrorHandlers, normalizeThrown } from "./middleware/error";
 import { requestId } from "./middleware/request-id";
 import { destinationRoutes } from "./routes/v1/destinations";
 import { metaRoutes } from "./routes/v1/meta";
+import { boatRoutes } from "./routes/v1/boats";
 import { placeRoutes } from "./routes/v1/places";
 
 /** Hono env: per-request variables only. Bindings stay in the Worker entry. */
@@ -18,6 +19,11 @@ export interface ApiEnv {
     now: () => Date;
     /** Set when createApp got a repository; read only through context.repoOf. */
     repo: RepositoryContext;
+    /**
+     * Seconds of freshness left in the response (set by a route whose answer
+     * expires). The cache middleware never sends a larger max-age.
+     */
+    maxAgeCap?: number;
   };
 }
 
@@ -46,6 +52,7 @@ export function createApp(opts: AppOptions = {}) {
   );
   app.route("/v1/destinations", destinationRoutes());
   app.route("/v1/destinations/:slug/places", placeRoutes());
+  app.route("/v1/destinations/:slug/boats", boatRoutes());
   installErrorHandlers(app);
   return app;
 }

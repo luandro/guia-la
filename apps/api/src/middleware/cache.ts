@@ -29,7 +29,9 @@ export const cache =
     const ok = c.res.status >= 200 && c.res.status < 300;
     c.res.headers.set(
       "Cache-Control",
-      ok ? CACHE_CONTROL[effective] : "no-store",
+      ok
+        ? freshControl(CACHE_CONTROL[effective], c.get("maxAgeCap"))
+        : "no-store",
     );
     // Credentialed requests are served no-store, so a shared cache must never
     // answer them from a public entry. Locale is a ?locale= query parameter,
@@ -45,6 +47,18 @@ export const cache =
     }
     c.res.headers.delete("Set-Cookie");
   };
+
+/**
+ * A response whose answer expires never outlives it: max-age is the smaller
+ * of the class value and the seconds left, and nothing left means no-store.
+ */
+function freshControl(base: string, remaining: number | undefined): string {
+  if (remaining === undefined) return base;
+  const match = /^public, max-age=(\d+)$/.exec(base);
+  if (match === null) return base;
+  if (remaining <= 0) return "no-store";
+  return "public, max-age=" + Math.min(Number(match[1]), remaining);
+}
 
 const CREDENTIALS_VARY = "Authorization, Cookie, Cf-Access-Jwt-Assertion";
 

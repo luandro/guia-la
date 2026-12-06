@@ -377,6 +377,39 @@ export const runtimeCases: { name: string; run(): Promise<void> }[] = [
         throw new Error("local time wrong");
     },
   },
+  {
+    name: "boats: local wall time to UTC instant and local weekday in America/Belem",
+    async run() {
+      const fmt = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/Belem",
+        hourCycle: "h23",
+        weekday: "long",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      const read = (instant: Date) => {
+        const g: Record<string, string> = {};
+        for (const p of fmt.formatToParts(instant)) g[p.type] = p.value;
+        return g;
+      };
+      // 21:30 local on 31 Dec is 00:30Z on 1 Jan (the schedule crossing).
+      const crossing = read(new Date("2027-01-01T00:30:00Z"));
+      if (
+        crossing.year + "-" + crossing.month + "-" + crossing.day !==
+        "2026-12-31"
+      )
+        throw new Error("crossing day was " + JSON.stringify(crossing));
+      if (crossing.hour + ":" + crossing.minute !== "21:30")
+        throw new Error("crossing time was " + JSON.stringify(crossing));
+      // 02:30Z on a UTC Monday is still Sunday 23:30 locally.
+      const late = read(new Date("2026-12-07T02:30:00Z"));
+      if (late.weekday !== "Sunday" || late.day !== "06" || late.hour !== "23")
+        throw new Error("02:30Z local was " + JSON.stringify(late));
+    },
+  },
 ];
 
 export interface D1Divergence {

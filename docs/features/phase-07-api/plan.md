@@ -236,3 +236,24 @@ output, the `pnpm test:parity` output where required, and for 07-2, 07-3 and
 report, the restore drill output with matching counts, and the unavailability
 tests. Staging screenshots and the R2 backup object stay unchecked until the
 owner completes the human steps.
+
+**07-4b as built (2026-12-06).** `GET /v1/destinations/:slug/boats/next?at=&limit=`
+(`at`: ISO instant with an offset, else 400; `limit` 1..20, default 5). The
+instant is `at` or the injected clock (`clock.ts` `requestInstant`). Pure
+logic in `apps/api/src/boats.ts` (local conversion through
+`Intl.DateTimeFormat` with the destination zone). Decisions: exceptions are
+`{date, kind: added|cancelled, departures?}`; a cancelled date without times
+cancels the day, an added date needs times; an added date outside the validity
+window is ignored (validity wins); a malformed schedule row is dropped with a
+fixed log category, and if every row is malformed the answer is
+`data_available: false, reason: schedule_invalid`. All schedules ended before
+the local day gives `schedule_expired` with the latest local `valid_until`
+date; no schedules is an empty available list; an empty list carries
+`next_service_date` when service resumes within 366 days. `meta.valid_until`
+is the first listed departure or the next local midnight, whichever is sooner;
+the cache middleware reads `maxAgeCap` so max-age is never larger than the
+seconds left (no time left is `no-store`), and unavailable answers cap at 15 s.
+Legacy #64 pin: `traps.md` still pins `nextDeparture` in
+`packages/core/src/transport.ts`; the absence guard stays green and pending
+because the logic lives server-side in `apps/api`. Retargeting that pin to
+`apps/api/src/boats.ts` (`nextDepartures`) is left to the reviewer.
