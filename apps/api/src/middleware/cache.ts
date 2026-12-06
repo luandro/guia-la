@@ -3,7 +3,7 @@ import type { MiddlewareHandler } from "hono";
 
 import type { ApiEnv } from "../app";
 
-const HEADER: Record<CacheClass, string> = {
+export const CACHE_CONTROL: Record<CacheClass, string> = {
   "public-short": "public, max-age=60",
   "public-static": "public, max-age=86400",
   "no-store": "no-store",
@@ -24,6 +24,9 @@ export const cache =
     c.set("cacheClass", effective);
     await next();
     const ok = c.res.status >= 200 && c.res.status < 300;
-    c.res.headers.set("Cache-Control", ok ? HEADER[effective] : "no-store");
+    c.res.headers.set(
+      "Cache-Control",
+      ok ? CACHE_CONTROL[effective] : "no-store",
+    );
     c.res.headers.delete("Set-Cookie");
   };

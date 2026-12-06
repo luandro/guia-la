@@ -61,4 +61,45 @@ describe("cache classes", () => {
     expect(res.status).toBe(400);
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
+
+  // Locale is a query parameter (already in the URL cache key), so no
+  // Accept-Language here; a route keyed by that header must add it itself.
+  it.each(["public-short", "public-static"])(
+    "%s varies on every credential header",
+    async (cls) => {
+      const res = await appWithClasses().request(
+        "/v1/t/" + cls,
+        {},
+        await testBindings(),
+      );
+      expect(res.headers.get("vary")).toBe(
+        "Authorization, Cookie, Cf-Access-Jwt-Assertion",
+      );
+    },
+  );
+
+  it("a route without a cache class fails closed to no-store", async () => {
+    const app = appWithClasses();
+    app.get("/v1/t/unclassified", (c) => c.text("x"));
+    app.all("/v1/t/unclassified-all", (c) => c.text("x"));
+    for (const p of ["unclassified", "unclassified-all"]) {
+      const res = await app.request("/v1/t/" + p, {}, await testBindings());
+      expect(res.headers.get("cache-control"), p).toBe("no-store");
+    }
+  });
+
+  it("each response carries its own request id", async () => {
+    const app = appWithClasses();
+    const ids: string[] = [];
+    for (const id of ["caller-one", "caller-two"]) {
+      const res = await app.request(
+        "/v1/t/public-short",
+        { headers: { "x-request-id": id } },
+        await testBindings(),
+      );
+      expect(res.headers.get("cache-control")).toBe("public, max-age=60");
+      ids.push(res.headers.get("x-request-id") ?? "");
+    }
+    expect(ids).toEqual(["caller-one", "caller-two"]);
+  });
 });

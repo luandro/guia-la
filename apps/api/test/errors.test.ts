@@ -1,6 +1,6 @@
 import { errorEnvelopeSchema } from "@guia-la/contracts";
 import { HTTPException } from "hono/http-exception";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../src/app";
 import { cache } from "../src/middleware/cache";
@@ -74,6 +74,107 @@ describe("error envelope", () => {
     expect(errorEnvelopeSchema.parse(JSON.parse(text)).error.code).toBe(
       "method_not_allowed",
     );
-    expect(res.headers.get("allow")).toBe("GET");
+    expect(res.headers.get("allow")).toBe("GET, HEAD");
+  });
+});
+
+describe("error handling hardening", () => {
+  it("logs a fixed category, never the error name or message", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const app = createApp();
+      app.get("/v1/leaky", () => {
+        const e = new Error("msg-" + SECRET);
+        e.name = "Name-" + SECRET;
+        throw e;
+      });
+      await call(app, "/v1/leaky");
+      const logged = JSON.stringify(spy.mock.calls);
+      expect(logged).toContain("unhandled_error");
+      expect(logged).not.toContain(SECRET);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each([
+    [
+      "a string",
+      () => {
+        throw "plain-" + SECRET;
+      },
+    ],
+    [
+      "an object",
+      () => {
+        throw { a: SECRET };
+      },
+    ],
+    [
+      "null",
+      () => {
+        throw null;
+      },
+    ],
+    ["a rejected non-Error", () => Promise.reject("rej-" + SECRET)],
+  ])("%s thrown is a generic 500 envelope", async (_n, handler) => {
+    const app = createApp();
+    app.get("/v1/odd", handler as never);
+    const { res, text } = await call(app, "/v1/odd");
+    expect(res.status).toBe(500);
+    const body = errorEnvelopeSchema.parse(JSON.parse(text));
+    expect(body.error.code).toBe("internal_error");
+    expect(body.error.requestId).toBe(res.headers.get("x-request-id"));
+    expect(text).not.toContain(SECRET);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it.each([
+    [406, "bad_request"],
+    [413, "bad_request"],
+    [415, "bad_request"],
+    [418, "bad_request"],
+    [429, "rate_limited"],
+  ])("HTTPException %i keeps its status", async (status, code) => {
+    const app = createApp();
+    app.get("/v1/h", () => {
+      throw new HTTPException(status as 406);
+    });
+    const { res, text } = await call(app, "/v1/h");
+    expect(res.status).toBe(status);
+    expect(errorEnvelopeSchema.parse(JSON.parse(text)).error.code).toBe(code);
+  });
+
+  it("a handler calling c.notFound() is 404, not 405", async () => {
+    const app = createApp();
+    app.get("/v1/gone", (c) => c.notFound());
+    const { res, text } = await call(app, "/v1/gone");
+    expect(res.status).toBe(404);
+    expect(errorEnvelopeSchema.parse(JSON.parse(text)).error.code).toBe(
+      "not_found",
+    );
+  });
+
+  it("a trailing slash stays 404", async () => {
+    const { res } = await call(createApp(), "/v1/meta/build/");
+    expect(res.status).toBe(404);
+  });
+
+  it("HEAD counts as GET: allowed on a GET route, 405 on a POST-only route", async () => {
+    const app = createApp();
+    app.post("/v1/only-post", (c) => c.text("x"));
+    expect(
+      (await call(app, "/v1/meta/build", { method: "HEAD" })).res.status,
+    ).toBe(200);
+    const { res } = await call(app, "/v1/only-post", { method: "HEAD" });
+    expect(res.status).toBe(405);
+    expect(res.headers.get("allow")).toBe("POST");
+  });
+
+  it("an app.all route allows every method, so no 405", async () => {
+    const app = createApp();
+    app.all("/v1/anyone", (c) => c.notFound());
+    const { res } = await call(app, "/v1/anyone", { method: "PUT" });
+    expect(res.status).toBe(404);
   });
 });

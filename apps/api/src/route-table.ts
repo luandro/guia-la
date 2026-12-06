@@ -19,6 +19,21 @@ export const ROUTE_TABLE: RouteRow[] = [
   },
 ];
 
+/** RED stub: replaced in the green commit. */
+export function mountedRoutes(app: {
+  routes: { method: string; path: string }[];
+}) {
+  return app.routes
+    .filter((r) => r.method !== "ALL")
+    .map((r) => ({ method: r.method, path: r.path }));
+}
+
+/** RED stub */
+export function findDuplicates(table: RouteRow[]): string[] {
+  void table;
+  return [];
+}
+
 const key = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
 
 /** missing: mounted without a row; extra: a row with no mounted route. */
