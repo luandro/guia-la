@@ -38,7 +38,7 @@ CREATE TABLE `local_services` (
 	FOREIGN KEY (`destination_id`,`place_id`) REFERENCES `places`(`destination_id`,`id`) ON UPDATE no action ON DELETE no action,
 	CONSTRAINT "local_services_content_json" CHECK(json_valid("local_services"."content") AND json_type("local_services"."content") = 'object'),
 	CONSTRAINT "local_services_consent_flags" CHECK("local_services"."contact_consent" IN (0, 1) AND "local_services"."publish_contact" IN (0, 1)),
-	CONSTRAINT "local_services_published_consent" CHECK("local_services"."status" <> 'published' OR ("local_services"."contact_consent" = 1 AND "local_services"."publish_contact" = 1)),
+	CONSTRAINT "local_services_contact_consent" CHECK("local_services"."publish_contact" = 0 OR "local_services"."contact_consent" = 1),
 	CONSTRAINT "local_services_provenance_nonempty" CHECK(length(trim("local_services"."source")) > 0 AND length(trim("local_services"."license")) > 0),
 	CONSTRAINT "local_services_source_url" CHECK(("local_services"."source_url" GLOB 'http://?*' OR "local_services"."source_url" GLOB 'https://?*')),
 	CONSTRAINT "local_services_checked_at" CHECK(typeof("local_services"."checked_at") = 'integer' AND "local_services"."checked_at" > 0),
@@ -90,6 +90,7 @@ CREATE TABLE `boat_schedules` (
 	`status` text DEFAULT 'draft' NOT NULL,
 	FOREIGN KEY (`destination_id`) REFERENCES `destinations`(`id`) ON UPDATE no action ON DELETE no action,
 	CONSTRAINT "boat_schedules_days_of_week" CHECK(typeof("boat_schedules"."days_of_week") = 'integer' AND "boat_schedules"."days_of_week" BETWEEN 1 AND 127),
+	CONSTRAINT "boat_schedules_names" CHECK(length(trim("boat_schedules"."route_from")) > 0 AND length(trim("boat_schedules"."route_to")) > 0 AND length(trim("boat_schedules"."operator")) > 0),
 	CONSTRAINT "boat_schedules_departures" CHECK(json_valid("boat_schedules"."departures") AND json_type("boat_schedules"."departures") = 'array'),
 	CONSTRAINT "boat_schedules_exceptions" CHECK(json_valid("boat_schedules"."exceptions") AND json_type("boat_schedules"."exceptions") = 'array'),
 	CONSTRAINT "boat_schedules_valid_from" CHECK(typeof("boat_schedules"."valid_from") = 'text' AND "boat_schedules"."valid_from" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date("boat_schedules"."valid_from") IS "boat_schedules"."valid_from"),
@@ -103,20 +104,22 @@ CREATE TABLE `boat_schedules` (
 --> statement-breakpoint
 CREATE INDEX `boat_schedules_destination_status_idx` ON `boat_schedules` (`destination_id`,`status`);--> statement-breakpoint
 CREATE UNIQUE INDEX `boat_schedules_destination_id_id` ON `boat_schedules` (`destination_id`,`id`);--> statement-breakpoint
+CREATE UNIQUE INDEX `boat_schedules_route_start` ON `boat_schedules` (`destination_id`,`route_from`,`route_to`,`operator`,`valid_from`);--> statement-breakpoint
 CREATE TABLE `tide_fetch_status` (
 	`destination_id` text NOT NULL,
-	`provider` text NOT NULL,
+	`source` text NOT NULL,
 	`last_attempt_at` integer NOT NULL,
 	`last_success_at` integer,
 	`status` text NOT NULL,
 	`failure_reason` text,
-	PRIMARY KEY(`destination_id`, `provider`),
+	PRIMARY KEY(`destination_id`, `source`),
 	FOREIGN KEY (`destination_id`) REFERENCES `destinations`(`id`) ON UPDATE no action ON DELETE no action,
-	CONSTRAINT "tide_fetch_status_provider" CHECK(length(trim("tide_fetch_status"."provider")) > 0),
+	CONSTRAINT "tide_fetch_status_source" CHECK(length(trim("tide_fetch_status"."source")) > 0),
 	CONSTRAINT "tide_fetch_status_status" CHECK("tide_fetch_status"."status" IN ('ok', 'failed', 'stale')),
 	CONSTRAINT "tide_fetch_status_last_attempt_at" CHECK(typeof("tide_fetch_status"."last_attempt_at") = 'integer' AND "tide_fetch_status"."last_attempt_at" > 0),
 	CONSTRAINT "tide_fetch_status_last_success_at" CHECK("tide_fetch_status"."last_success_at" IS NULL OR (typeof("tide_fetch_status"."last_success_at") = 'integer' AND "tide_fetch_status"."last_success_at" > 0)),
-	CONSTRAINT "tide_fetch_status_ok_has_success" CHECK("tide_fetch_status"."status" <> 'ok' OR "tide_fetch_status"."last_success_at" IS NOT NULL),
+	CONSTRAINT "tide_fetch_status_success_not_after_attempt" CHECK("tide_fetch_status"."last_success_at" IS NULL OR "tide_fetch_status"."last_success_at" <= "tide_fetch_status"."last_attempt_at"),
+	CONSTRAINT "tide_fetch_status_ok_has_success" CHECK("tide_fetch_status"."status" <> 'ok' OR "tide_fetch_status"."last_success_at" IS "tide_fetch_status"."last_attempt_at"),
 	CONSTRAINT "tide_fetch_status_failed_has_reason" CHECK("tide_fetch_status"."status" <> 'failed' OR coalesce(length(trim("tide_fetch_status"."failure_reason")), 0) > 0)
 );
 --> statement-breakpoint
@@ -135,9 +138,9 @@ CREATE TABLE `tide_observations` (
 	CONSTRAINT "tide_observations_valid_from" CHECK(typeof("tide_observations"."valid_from") = 'integer' AND "tide_observations"."valid_from" > 0),
 	CONSTRAINT "tide_observations_valid_until" CHECK(typeof("tide_observations"."valid_until") = 'integer' AND "tide_observations"."valid_until" > 0),
 	CONSTRAINT "tide_observations_window" CHECK("tide_observations"."valid_until" >= "tide_observations"."valid_from"),
-	CONSTRAINT "tide_observations_points" CHECK(json_valid("tide_observations"."points") AND json_type("tide_observations"."points") = 'array')
+	CONSTRAINT "tide_observations_points" CHECK(json_valid("tide_observations"."points") AND json_type("tide_observations"."points") = 'array' AND json_array_length("tide_observations"."points") > 0 AND json_type(json_extract("tide_observations"."points", '$[0]')) = 'object')
 );
 --> statement-breakpoint
 CREATE INDEX `tide_observations_destination_station_idx` ON `tide_observations` (`destination_id`,`station_id`,`valid_from`);--> statement-breakpoint
 CREATE UNIQUE INDEX `tide_observations_destination_id_id` ON `tide_observations` (`destination_id`,`id`);--> statement-breakpoint
-CREATE UNIQUE INDEX `tide_observations_series` ON `tide_observations` (`destination_id`,`station_id`,`source`,`valid_from`);
+CREATE UNIQUE INDEX `tide_observations_series` ON `tide_observations` (`destination_id`,`station_id`,`valid_from`);

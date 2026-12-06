@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "c21ad3ac-de15-43b6-80bf-47e0d5bddfb6",
+  "id": "0d5946b0-f783-4158-ac9c-598805dbeff0",
   "prevId": "3970a5ee-107b-4e07-936b-88e5d798bd1a",
   "tables": {
     "content_audit": {
@@ -685,9 +685,9 @@
           "name": "local_services_consent_flags",
           "value": "\"local_services\".\"contact_consent\" IN (0, 1) AND \"local_services\".\"publish_contact\" IN (0, 1)"
         },
-        "local_services_published_consent": {
-          "name": "local_services_published_consent",
-          "value": "\"local_services\".\"status\" <> 'published' OR (\"local_services\".\"contact_consent\" = 1 AND \"local_services\".\"publish_contact\" = 1)"
+        "local_services_contact_consent": {
+          "name": "local_services_contact_consent",
+          "value": "\"local_services\".\"publish_contact\" = 0 OR \"local_services\".\"contact_consent\" = 1"
         },
         "local_services_provenance_nonempty": {
           "name": "local_services_provenance_nonempty",
@@ -1381,6 +1381,17 @@
             "id"
           ],
           "isUnique": true
+        },
+        "boat_schedules_route_start": {
+          "name": "boat_schedules_route_start",
+          "columns": [
+            "destination_id",
+            "route_from",
+            "route_to",
+            "operator",
+            "valid_from"
+          ],
+          "isUnique": true
         }
       },
       "foreignKeys": {
@@ -1404,6 +1415,10 @@
         "boat_schedules_days_of_week": {
           "name": "boat_schedules_days_of_week",
           "value": "typeof(\"boat_schedules\".\"days_of_week\") = 'integer' AND \"boat_schedules\".\"days_of_week\" BETWEEN 1 AND 127"
+        },
+        "boat_schedules_names": {
+          "name": "boat_schedules_names",
+          "value": "length(trim(\"boat_schedules\".\"route_from\")) > 0 AND length(trim(\"boat_schedules\".\"route_to\")) > 0 AND length(trim(\"boat_schedules\".\"operator\")) > 0"
         },
         "boat_schedules_departures": {
           "name": "boat_schedules_departures",
@@ -1453,8 +1468,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "provider": {
-          "name": "provider",
+        "source": {
+          "name": "source",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -1506,19 +1521,19 @@
         }
       },
       "compositePrimaryKeys": {
-        "tide_fetch_status_destination_id_provider_pk": {
+        "tide_fetch_status_destination_id_source_pk": {
           "columns": [
             "destination_id",
-            "provider"
+            "source"
           ],
-          "name": "tide_fetch_status_destination_id_provider_pk"
+          "name": "tide_fetch_status_destination_id_source_pk"
         }
       },
       "uniqueConstraints": {},
       "checkConstraints": {
-        "tide_fetch_status_provider": {
-          "name": "tide_fetch_status_provider",
-          "value": "length(trim(\"tide_fetch_status\".\"provider\")) > 0"
+        "tide_fetch_status_source": {
+          "name": "tide_fetch_status_source",
+          "value": "length(trim(\"tide_fetch_status\".\"source\")) > 0"
         },
         "tide_fetch_status_status": {
           "name": "tide_fetch_status_status",
@@ -1532,9 +1547,13 @@
           "name": "tide_fetch_status_last_success_at",
           "value": "\"tide_fetch_status\".\"last_success_at\" IS NULL OR (typeof(\"tide_fetch_status\".\"last_success_at\") = 'integer' AND \"tide_fetch_status\".\"last_success_at\" > 0)"
         },
+        "tide_fetch_status_success_not_after_attempt": {
+          "name": "tide_fetch_status_success_not_after_attempt",
+          "value": "\"tide_fetch_status\".\"last_success_at\" IS NULL OR \"tide_fetch_status\".\"last_success_at\" <= \"tide_fetch_status\".\"last_attempt_at\""
+        },
         "tide_fetch_status_ok_has_success": {
           "name": "tide_fetch_status_ok_has_success",
-          "value": "\"tide_fetch_status\".\"status\" <> 'ok' OR \"tide_fetch_status\".\"last_success_at\" IS NOT NULL"
+          "value": "\"tide_fetch_status\".\"status\" <> 'ok' OR \"tide_fetch_status\".\"last_success_at\" IS \"tide_fetch_status\".\"last_attempt_at\""
         },
         "tide_fetch_status_failed_has_reason": {
           "name": "tide_fetch_status_failed_has_reason",
@@ -1625,7 +1644,6 @@
           "columns": [
             "destination_id",
             "station_id",
-            "source",
             "valid_from"
           ],
           "isUnique": true
@@ -1671,7 +1689,7 @@
         },
         "tide_observations_points": {
           "name": "tide_observations_points",
-          "value": "json_valid(\"tide_observations\".\"points\") AND json_type(\"tide_observations\".\"points\") = 'array'"
+          "value": "json_valid(\"tide_observations\".\"points\") AND json_type(\"tide_observations\".\"points\") = 'array' AND json_array_length(\"tide_observations\".\"points\") > 0 AND json_type(json_extract(\"tide_observations\".\"points\", '$[0]')) = 'object'"
         }
       }
     }
