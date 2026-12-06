@@ -134,7 +134,7 @@ export const tideFetchStatus = sqliteTable(
     ),
     check(
       "tide_fetch_status_failed_has_reason",
-      sql`${t.status} <> 'failed' OR length(trim(${t.failureReason})) > 0`,
+      sql`${t.status} <> 'failed' OR coalesce(length(trim(${t.failureReason})), 0) > 0`,
     ),
   ],
 );
