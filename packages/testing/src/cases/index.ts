@@ -102,9 +102,16 @@ export const d1Cases: D1Case[] = [
     name: "bound-parameter arity mismatch is an error",
     async run(db) {
       await db.exec("CREATE TABLE t (a TEXT, b TEXT)");
+      // Control: the right number of values works, so the rejections below
+      // are about arity and nothing else.
+      await db
+        .prepare("INSERT INTO t (a, b) VALUES (?, ?)")
+        .bind("x", "y")
+        .run();
+      check((await count(db, "t")) === 1, "valid bind control: one row");
       await rejects(
         () => db.prepare("INSERT INTO t (a, b) VALUES (?, ?)").bind("x").run(),
-        /./,
+        /parameter bindings|bound param/i,
         "two placeholders, one value",
       );
       await rejects(
@@ -113,27 +120,39 @@ export const d1Cases: D1Case[] = [
             .prepare("INSERT INTO t (a, b) VALUES (?, ?)")
             .bind("x", "y", "z")
             .run(),
-        /./,
+        /parameter bindings|bound param/i,
         "two placeholders, three values",
       );
-      check((await count(db, "t")) === 0, "no row may be stored");
+      check((await count(db, "t")) === 1, "only the control row may be stored");
     },
   },
   {
     name: "transaction text is rejected",
     async run(db) {
       await db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY)");
-      for (const text of ["BEGIN TRANSACTION", "BEGIN", "COMMIT", "ROLLBACK"]) {
+      for (const text of [
+        "BEGIN TRANSACTION",
+        "BEGIN",
+        "COMMIT",
+        "ROLLBACK",
+        "SAVEPOINT s1",
+        "RELEASE s1",
+      ]) {
         await rejects(
           () => db.prepare(text).run(),
-          /./,
+          /transaction|SAVEPOINT/i,
           "prepare(" + text + ")",
         );
       }
       await rejects(
         () => db.exec("BEGIN; COMMIT;"),
-        /./,
+        /transaction|SAVEPOINT/i,
         "exec(BEGIN; COMMIT)",
+      );
+      await rejects(
+        () => db.exec("SAVEPOINT s1; RELEASE s1;"),
+        /transaction|SAVEPOINT/i,
+        "exec(SAVEPOINT s1; RELEASE s1)",
       );
     },
   },
@@ -158,28 +177,6 @@ export const d1Cases: D1Case[] = [
     },
   },
   {
-    name: "21:30 on 31 Dec in America/Belem is that local day",
-    async run() {
-      // 21:30 at UTC-3 is 00:30 UTC on 1 Jan: the UTC date is the wrong day.
-      const instant = new Date("2026-01-01T00:30:00Z");
-      const parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "America/Belem",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-      }).formatToParts(instant);
-      const get = (type: string) => parts.find((p) => p.type === type)?.value;
-      check(
-        get("year") + "-" + get("month") + "-" + get("day") === "2025-12-31",
-        "local day was " + get("year") + "-" + get("month") + "-" + get("day"),
-      );
-      check(get("hour") + ":" + get("minute") === "21:30", "local time wrong");
-    },
-  },
-  {
     name: "run() equals all()",
     async run(db) {
       await db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
@@ -197,5 +194,129 @@ export const d1Cases: D1Case[] = [
         "run() and all() meta differ",
       );
     },
+  },
+  {
+    name: "an empty batch is rejected",
+    async run(db) {
+      await rejects(
+        () => db.batch([]),
+        /No SQL statements detected/i,
+        "batch([])",
+      );
+    },
+  },
+  {
+    name: "exec creates every statement written on one line",
+    async run(db) {
+      await db.exec("CREATE TABLE a (x); CREATE TABLE b (y);");
+      check((await tables(db)).join(",") === "a,b", "tables after exec");
+    },
+  },
+];
+
+// Cases that need no database handle. Each is a self-contained function (no
+// closure, no import) so the parity runner can also run it inside workerd and
+// compare against the Node run.
+export const runtimeCases: { name: string; run(): Promise<void> }[] = [
+  {
+    name: "21:30 on 31 Dec in America/Belem is that local day",
+    async run() {
+      // 21:30 at UTC-3 is 00:30 UTC on 1 Jan: the UTC date is the wrong day.
+      const instant = new Date("2026-01-01T00:30:00Z");
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Belem",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).formatToParts(instant);
+      const get = (type: string) => parts.find((p) => p.type === type)?.value;
+      const day = get("year") + "-" + get("month") + "-" + get("day");
+      if (day !== "2025-12-31") throw new Error("local day was " + day);
+      if (get("hour") + ":" + get("minute") !== "21:30")
+        throw new Error("local time wrong");
+    },
+  },
+];
+
+export interface D1Divergence {
+  name: string;
+  /** A short, stable description of what this engine did. */
+  observe(db: D1Like): Promise<string>;
+  /** Observed on the node:sqlite stand-in. */
+  standIn: string;
+  /** Observed on workerd D1 (miniflare 4.20260730.0, 2026-12-06). */
+  workerd: string;
+}
+
+async function tables(db: D1Like): Promise<string[]> {
+  const r = await db
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' " +
+        "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' " +
+        "AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY name",
+    )
+    .all();
+  return (r.results as { name: string }[]).map((x) => x.name);
+}
+
+async function outcome(work: () => Promise<string>): Promise<string> {
+  try {
+    return await work();
+  } catch {
+    return "rejected";
+  }
+}
+
+// Documented differences, recorded in tools/d1-parity/DIFFERENCES.md. Both
+// runners assert their own column, so the record cannot go stale unnoticed.
+export const d1Divergences: D1Divergence[] = [
+  {
+    name: "exec count for two statements on one line",
+    async observe(db) {
+      const r = (await db.exec("CREATE TABLE a (x); CREATE TABLE b (y);")) as {
+        count: number;
+      };
+      return "count=" + r.count + ";tables=" + (await tables(db)).join(",");
+    },
+    standIn: "count=2;tables=a,b",
+    workerd: "count=1;tables=a,b",
+  },
+  {
+    name: "exec of one statement spanning lines",
+    async observe(db) {
+      return outcome(async () => {
+        const r = (await db.exec(
+          "CREATE TABLE c (\n  x INTEGER,\n  y TEXT\n)",
+        )) as {
+          count: number;
+        };
+        return "count=" + r.count + ";tables=" + (await tables(db)).join(",");
+      });
+    },
+    standIn: "count=1;tables=c",
+    workerd: "rejected",
+  },
+  {
+    name: "PRAGMA foreign_keys=OFF",
+    async observe(db) {
+      await db.exec(
+        "CREATE TABLE p (id INTEGER PRIMARY KEY);" +
+          "CREATE TABLE q (pid INTEGER REFERENCES p(id));",
+      );
+      const pragma = await outcome(async () => {
+        await db.prepare("PRAGMA foreign_keys=OFF").run();
+        return "accepted";
+      });
+      const fk = await outcome(async () => {
+        await db.prepare("INSERT INTO q (pid) VALUES (9)").run();
+        return "not enforced";
+      });
+      return pragma + ";" + (fk === "rejected" ? "enforced" : fk);
+    },
+    standIn: "rejected;enforced",
+    workerd: "accepted;enforced",
   },
 ];

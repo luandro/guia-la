@@ -40,6 +40,9 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [ ] Provide the Serra timezone; approve the Serra boat/tide fixture choice.
 - [ ] Cloudflare steps, each needing a recorded yes: staging D1 and R2, an Access application and audience tag, `CLOUDFLARE_API_TOKEN`, `wrangler.toml` and any deploy.
 - [ ] Approve a scheduled parity or restore-drill workflow, if wanted (none is added by this feature).
+- [ ] Confirm the declined `allowBuilds` entry `workerd: false` in `pnpm-workspace.yaml` (07-0b; `pnpm test:parity` passes with the workerd install script blocked). Flip it to `true` only if a future install needs the script.
+- [ ] Merge the stacked hard PRs in order: #60, then 07-0b, then the rest. Each is a hard PR: merge it yourself or authorize `SKIP_BUGHUNT=1` on the PR.
+- [ ] Approve a CI job that runs `pnpm test:parity`, if wanted (needs a workflow edit; parity is a manual evidence gate until then).
 - [ ] Read the Workers Free daily request and D1 read limits; decide whether public reads need an edge cache rule or rate limit.
 - [ ] After staging exists: remote D1 smoke run; measure Worker CPU p95.
 - [ ] Quarterly human-witnessed restore drill. Units 07-7 (media), 07-8 (console), 07-11 (rebuild hook) wait on these.

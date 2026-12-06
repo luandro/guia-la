@@ -9,6 +9,9 @@ packages:
 # already ran on it before this allowlist existed, spike S9).
 allowBuilds:
   esbuild: true
-  # workerd (via miniflare, tools/d1-parity only): its postinstall only
-  # validates the prebuilt @cloudflare/workerd-<platform> binary.
-  workerd: true
+  # workerd (pulled in by miniflare, tools/d1-parity only) is declined on
+  # purpose. Its install.js can download a binary from the npm registry when
+  # the platform package is missing; the pinned platform optional dependency
+  # (@cloudflare/workerd-<platform>) already ships the binary, and test:parity
+  # passes with the script blocked (checked 2026-12-06, workerd 1.20260730.1).
+  workerd: false

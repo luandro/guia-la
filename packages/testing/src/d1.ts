@@ -304,9 +304,8 @@ export class TestD1 {
   async batch<T = Row>(
     statements: D1PreparedStatement[],
   ): Promise<D1Result<T>[]> {
-    // Inferred D1 behaviour: an empty batch is an error.
-    if (statements.length === 0)
-      throw fail("batch() needs at least one statement");
+    // Real workerd D1 rejects an empty batch with this text (parity probe).
+    if (statements.length === 0) throw fail("No SQL statements detected.");
     const items = statements.map((s) => {
       const own = internals.get(s);
       // Stricter than D1 on purpose: a foreign statement would run outside
