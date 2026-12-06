@@ -1,13 +1,13 @@
-import { sql } from "drizzle-orm";
 import {
   check,
+  index,
   foreignKey,
   sqliteTable,
   text,
   unique,
 } from "drizzle-orm/sqlite-core";
 
-import { provenance, provenanceChecks } from "./columns";
+import { isJsonObject, provenance, provenanceChecks } from "./columns";
 import { destinationId } from "./destinations";
 import { places } from "./places";
 import type { LocalizedText } from "./places";
@@ -32,7 +32,8 @@ export const media = sqliteTable(
       columns: [t.destinationId, t.placeId],
       foreignColumns: [places.destinationId, places.id],
     }),
-    check("media_alt_json", sql`json_valid(${t.alt})`),
+    check("media_alt_json", isJsonObject(t.alt)),
+    index("media_destination_place_idx").on(t.destinationId, t.placeId),
     ...provenanceChecks(t, "media"),
   ],
 );

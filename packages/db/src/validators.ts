@@ -24,9 +24,37 @@ export const ianaZoneSchema = z.string().refine((zone) => {
 
 export const flagsSchema = z.record(z.string(), z.boolean());
 
+/**
+ * A published place needs real content in the destination's default locale
+ * (the API falls back to it, D-14). A draft may hold translations only.
+ */
 export const publishablePlaceSchema = z
-  .any()
-  .refine(() => false, "not implemented");
+  .object({
+    status: z.enum(["draft", "published"]),
+    defaultLocale: localeSchema,
+    content: placeContentSchema,
+  })
+  .refine(
+    (p) => p.status === "draft" || p.content[p.defaultLocale] !== undefined,
+    {
+      path: ["content"],
+      message: "published place needs default-locale content",
+    },
+  );
+
+/**
+ * What the destinations CHECKs cannot say alone: SQLite forbids subqueries in
+ * CHECK, so "default_locale is in locales" is enforced there with instr() and
+ * here with the real array.
+ */
 export const destinationRowSchema = z
-  .any()
-  .refine(() => false, "not implemented");
+  .object({
+    defaultLocale: localeSchema,
+    locales: z.array(localeSchema).min(1),
+    timeZone: ianaZoneSchema,
+    flags: flagsSchema,
+  })
+  .refine((d) => d.locales.includes(d.defaultLocale), {
+    path: ["defaultLocale"],
+    message: "default locale must be one of locales",
+  });

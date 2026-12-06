@@ -251,9 +251,9 @@ export const d1Cases: D1Case[] = [
   },
   {
     name: "generated migrations enforce tenancy and provenance",
-    // Self-contained (no import of packages/db): it re-reads drizzle/*.sql and
-    // splits on drizzle's breakpoint marker itself, one prepare().run() per
-    // statement, because workerd exec() rejects multi-line statements.
+    // Reads drizzle/*.sql and splits it with the shared splitter (the same
+    // function packages/db uses); one prepare().run() per statement, because
+    // workerd exec() rejects multi-line statements.
     async run(db) {
       const fs = await import("node:fs/promises");
       const dir = new URL("../../../db/drizzle/", import.meta.url);
@@ -261,13 +261,13 @@ export const d1Cases: D1Case[] = [
       files.sort();
       for (const f of files) {
         const text = await fs.readFile(new URL(f, dir), "utf8");
-        for (const part of text.split("--> statement-breakpoint")) {
-          if (part.trim()) await db.prepare(part.trim()).run();
+        for (const statement of splitStatements(text)) {
+          await db.prepare(statement).run();
         }
       }
       const ins = (sql: string) => db.prepare(sql).run();
       await ins(
-        "INSERT INTO destinations (id, slug, name, default_locale, locales, time_zone) VALUES ('a', 'a', 'A', 'pt-BR', '[]', 'America/Belem'), ('b', 'b', 'B', 'pt-BR', '[]', 'America/Belem')",
+        "INSERT INTO destinations (id, slug, name, default_locale, locales, time_zone) VALUES ('a', 'a', 'A', 'pt-BR', '[\"pt-BR\"]', 'America/Belem'), ('b', 'b', 'B', 'pt-BR', '[\"pt-BR\"]', 'America/Belem')",
       );
       await ins(
         "INSERT INTO categories (id, destination_id, label) VALUES ('beach', 'a', '{}'), ('beach', 'b', '{}')",
@@ -279,7 +279,7 @@ export const d1Cases: D1Case[] = [
         dest +
         "', '" +
         slug +
-        "', 'beach', 0, 0, '{}', 's', 'u', 1, " +
+        "', 'beach', 0, 0, '{}', 's', 'https://u.invalid', 1, " +
         license +
         ")";
       await ins(place("p1", "a", "x", "'CC0'"));
@@ -297,7 +297,7 @@ export const d1Cases: D1Case[] = [
       await rejects(
         () =>
           ins(
-            "INSERT INTO media (id, destination_id, place_id, storage_key, attribution, rights_note, alt, source, source_url, checked_at, license) VALUES ('m', 'b', 'p1', 'k', 'a', 'n', '{}', 's', 'u', 1, 'CC0')",
+            "INSERT INTO media (id, destination_id, place_id, storage_key, attribution, rights_note, alt, source, source_url, checked_at, license) VALUES ('m', 'b', 'p1', 'k', 'a', 'n', '{}', 's', 'https://u.invalid', 1, 'CC0')",
           ),
         /FOREIGN KEY/i,
         "media pointing at another destination's place",

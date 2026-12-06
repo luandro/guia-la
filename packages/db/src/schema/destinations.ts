@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
 import { check, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
+import { UI_LOCALES } from "@guia-la/core";
 import type { Locale } from "@guia-la/core";
 
-import { instant } from "./columns";
+import { instant, isJsonObject } from "./columns";
 
 export const destinations = sqliteTable(
   "destinations",
@@ -30,9 +31,20 @@ export const destinations = sqliteTable(
       "destinations_time_zone_nonempty",
       sql`length(trim(${t.timeZone})) > 0`,
     ),
+    check("destinations_flags", isJsonObject(t.flags)),
     check(
-      "destinations_json",
-      sql`json_valid(${t.locales}) AND json_valid(${t.flags})`,
+      "destinations_locales",
+      sql`json_valid(${t.locales}) AND json_type(${t.locales}) = 'array' AND json_array_length(${t.locales}) > 0`,
+    ),
+    check(
+      "destinations_default_locale",
+      sql`${t.defaultLocale} IN (${sql.raw(UI_LOCALES.map((l) => "'" + l + "'").join(", "))})`,
+    ),
+    // No subquery is allowed in CHECK, so membership is a substring test on
+    // the quoted JSON string; destinationRowSchema checks the real array.
+    check(
+      "destinations_default_in_locales",
+      sql`instr(${t.locales}, '"' || ${t.defaultLocale} || '"') > 0`,
     ),
   ],
 );

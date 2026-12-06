@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { check, integer, text } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
@@ -7,11 +8,23 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 // (Place.content: Partial<Record<Locale, ContentEntry>>), so the API's
 // per-field fallback (resolveContent) reads one row and needs no join. Per-
 // locale rows would add a join and a second tenant key for no gain at this
-// size. The DB checks only json_valid; zod (validators.ts) checks the shape.
+// size. The DB checks the JSON type (an object); zod (validators.ts) checks
+// the per-locale shape and that a published place has default-locale text.
 
 /** UTC instant as epoch milliseconds. Wall-clock schedule times are text. */
 export const instant = (name: string) =>
   integer(name, { mode: "timestamp_ms" });
+
+/** json_valid first, so json_type never sees malformed text. */
+export const isJsonObject = (c: SQLiteColumn): SQL =>
+  sql`json_valid(${c}) AND json_type(${c}) = 'object'`;
+
+/** A stored instant is a positive integer; 'unknown', 0 and 1.5 are not. */
+export const isInstant = (c: SQLiteColumn): SQL =>
+  sql`typeof(${c}) = 'integer' AND ${c} > 0`;
+
+export const isHttpUrl = (c: SQLiteColumn): SQL =>
+  sql`(${c} LIKE 'http://%' OR ${c} LIKE 'https://%')`;
 
 /** Required provenance (spec requirement 1): the database rejects a row without it. */
 export const provenance = () => ({
@@ -25,7 +38,7 @@ export const provenance = () => ({
 });
 
 type ProvenanceColumns = Record<
-  "source" | "sourceUrl" | "license" | "status",
+  "source" | "sourceUrl" | "checkedAt" | "license" | "status",
   SQLiteColumn
 >;
 
@@ -33,7 +46,9 @@ type ProvenanceColumns = Record<
 export const provenanceChecks = (t: ProvenanceColumns, prefix: string) => [
   check(
     `${prefix}_provenance_nonempty`,
-    sql`length(trim(${t.source})) > 0 AND length(trim(${t.sourceUrl})) > 0 AND length(trim(${t.license})) > 0`,
+    sql`length(trim(${t.source})) > 0 AND length(trim(${t.license})) > 0`,
   ),
+  check(`${prefix}_source_url`, isHttpUrl(t.sourceUrl)),
+  check(`${prefix}_checked_at`, isInstant(t.checkedAt)),
   check(`${prefix}_status`, sql`${t.status} IN ('draft', 'published')`),
 ];

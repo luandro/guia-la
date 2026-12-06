@@ -276,19 +276,14 @@ describe("drift", () => {
     const dir = mkdtempSync(join(tmpdir(), "drift-"));
     const out = join(dir, "drizzle");
     cpSync(MIGRATIONS_DIR, out, { recursive: true });
-    const config = join(dir, "drizzle.config.ts");
+    // drizzle-kit prefixes "./" to out, so run from the temp dir with a
+    // relative out and an absolute schema path.
     writeFileSync(
-      config,
-      `export default { dialect: "sqlite", schema: ${JSON.stringify(join(import.meta.dirname, "schema/index.ts"))}, out: ${JSON.stringify(out)} };`,
+      join(dir, "drizzle.config.ts"),
+      `export default { dialect: "sqlite", schema: ${JSON.stringify(join(import.meta.dirname, "schema/index.ts"))}, out: "./drizzle" };`,
     );
-    const r = spawnSync(
-      "pnpm",
-      ["exec", "drizzle-kit", "generate", "--config", config],
-      {
-        cwd: join(import.meta.dirname, ".."),
-        encoding: "utf8",
-      },
-    );
+    const kit = join(import.meta.dirname, "../node_modules/.bin/drizzle-kit");
+    const r = spawnSync(kit, ["generate"], { cwd: dir, encoding: "utf8" });
     expect(r.stdout + r.stderr).toMatch(/No schema changes/i);
     expect(hashMigrationDir(out)).toBe(hashMigrationDir(MIGRATIONS_DIR));
   }, 60_000);

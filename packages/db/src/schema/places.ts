@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import {
   check,
   foreignKey,
@@ -12,7 +11,7 @@ import {
 
 import type { ContentEntry, Locale } from "@guia-la/core";
 
-import { provenance, provenanceChecks } from "./columns";
+import { isJsonObject, provenance, provenanceChecks } from "./columns";
 import { destinationId } from "./destinations";
 
 export type LocalizedText = Partial<
@@ -29,7 +28,7 @@ export const categories = sqliteTable(
   },
   (t) => [
     primaryKey({ columns: [t.destinationId, t.id] }),
-    check("categories_label_json", sql`json_valid(${t.label})`),
+    check("categories_label_json", isJsonObject(t.label)),
   ],
 );
 
@@ -56,7 +55,8 @@ export const places = sqliteTable(
       columns: [t.destinationId, t.categoryId],
       foreignColumns: [categories.destinationId, categories.id],
     }),
-    check("places_content_json", sql`json_valid(${t.content})`),
+    check("places_content_json", isJsonObject(t.content)),
+    index("places_destination_category_idx").on(t.destinationId, t.categoryId),
     ...provenanceChecks(t, "places"),
   ],
 );

@@ -155,15 +155,16 @@ describe("tenancy and provenance", () => {
   it("requires destination_id on audit rows and enforces the foreign key", async () => {
     const audit = (d: string | null) =>
       run(
-        "INSERT INTO content_audit (destination_id, source, source_url, checked_at, editor) VALUES (?, 's', 'https://example.invalid', ?, 'e@example.invalid')",
+        "INSERT INTO content_audit (destination_id, source, source_url, checked_at, editor, entity_type, entity_id, action, occurred_at) VALUES (?, 's', 'https://example.invalid', ?, 'e@example.invalid', 'place', 'p', 'create', ?)",
         d,
+        NOW,
         NOW,
       );
     await expect(audit(null)).rejects.toThrow(/NOT NULL/);
     await expect(audit("nope")).rejects.toThrow(/FOREIGN KEY/);
     await audit("d1");
     await run(
-      "INSERT INTO migrations_log (name, hash, applied_at) VALUES ('0000_init', 'h', ?)",
+      "INSERT INTO migrations_log (name, hash, applied_at) VALUES ('0001_other', 'h', ?)",
       NOW,
     );
   });
@@ -203,6 +204,8 @@ describe("migration application", () => {
 
   it("snapshot: the generated SQL, journal and snapshot are the reviewed ones", () => {
     // Intentional schema change: regenerate, review the SQL, update this hash.
-    expect(hashMigrationDir(MIGRATIONS_DIR)).toBe("PENDING");
+    expect(hashMigrationDir(MIGRATIONS_DIR)).toBe(
+      "5f869311cb6950855661feaacc5b8aff248527b14bc1d983ea850b38e82893ef",
+    );
   });
 });

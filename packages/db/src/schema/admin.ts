@@ -8,7 +8,7 @@ import {
   unique,
 } from "drizzle-orm/sqlite-core";
 
-import { instant } from "./columns";
+import { instant, isHttpUrl, isInstant } from "./columns";
 import { destinationId } from "./destinations";
 
 /** Cloudflare Access authenticates; this table says who may edit which destination. */
@@ -26,7 +26,7 @@ export const editorRoles = sqliteTable(
     check("editor_roles_role", sql`${t.role} IN ('editor', 'admin')`),
     check(
       "editor_roles_email_lower",
-      sql`${t.email} = lower(${t.email}) AND length(${t.email}) > 0`,
+      sql`${t.email} = lower(${t.email}) AND ${t.email} = trim(${t.email}) AND length(${t.email}) > 0`,
     ),
   ],
 );
@@ -40,11 +40,29 @@ export const contentAudit = sqliteTable(
     sourceUrl: text("source_url").notNull(),
     checkedAt: instant("checked_at").notNull(),
     editor: text("editor").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    action: text("action", {
+      enum: ["create", "update", "publish", "unpublish", "delete"],
+    }).notNull(),
+    /** When the change happened (UTC instant); checked_at is when the source was checked. */
+    occurredAt: instant("occurred_at").notNull(),
   },
   (t) => [
     index("content_audit_destination_checked_idx").on(
       t.destinationId,
       t.checkedAt,
+    ),
+    check("content_audit_checked_at", isInstant(t.checkedAt)),
+    check("content_audit_occurred_at", isInstant(t.occurredAt)),
+    check("content_audit_source_url", isHttpUrl(t.sourceUrl)),
+    check(
+      "content_audit_action",
+      sql`${t.action} IN ('create', 'update', 'publish', 'unpublish', 'delete')`,
+    ),
+    check(
+      "content_audit_entity",
+      sql`length(trim(${t.entityType})) > 0 AND length(trim(${t.entityId})) > 0`,
     ),
   ],
 );
