@@ -1,10 +1,23 @@
 // db-boundary/no-raw-db (spec 07, requirement 2): outside packages/db nothing
 // may reach D1 or Drizzle except through the repository. The Worker entry
-// calls createRepositoryContext(env) and apps receive the context, never the
-// binding. Inside packages/db the rule does not apply.
+// (apps/api/src/index.ts) is the one place that hands env to
+// createRepositoryContext; apps receive the context ({ repo }), never env.
+//
+// DELIBERATELY OVER-STRICT. A name- and shape-matching rule cannot be perfect,
+// so the policy is structural: in apps/** the identifier `env`, any `.env`
+// member and any Env/Bindings type are rejected everywhere except the one
+// allowlisted entry file, and there only as the direct argument of a
+// createRepositoryContext that scope analysis proves is imported from
+// "@guia-la/db". Paths are resolved against the importing file and anchored at
+// packages/db. A false positive is cheaper than a missed route to the binding.
+// Inside packages/db the rule does not apply.
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
-const INSIDE_DB = /(^|[\\/])packages[\\/]db[\\/]/;
-const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
+const ENTRY = "apps/api/src/index.ts";
+const FACTORY = "createRepositoryContext";
+const HANDLERS = new Set(["fetch", "scheduled", "queue", "email", "tail"]);
+const ENV_TYPES = new Set(["Env", "Bindings"]);
 const D1_TYPES = new Set([
   "D1Database",
   "D1DatabaseSession",
@@ -12,39 +25,61 @@ const D1_TYPES = new Set([
   "D1Result",
   "D1ExecResult",
 ]);
-const TEST_ONLY = new Set(["test-support", "test-migrate"]);
-const ALLOWED_CALLEE = "createRepositoryContext";
+const TEST_FILE = /\.(test|spec|test-helper)\.[cm]?[jt]sx?$/;
+const TEST_TARGET = /\.(test|spec|test-helper)(\.[cm]?[jt]sx?)?$/;
 
-/** Why a module specifier is forbidden here, or null. */
-function specifierProblem(value, isTest) {
-  if (value === "drizzle-orm" || value.startsWith("drizzle-orm/")) {
-    return "importing drizzle-orm";
+const posix = (p) => p.split(path.sep).join("/");
+const dbExports = new Map();
+/** Subpaths packages/db lists in package.json exports, other than "." (all test-only). */
+function exportedSubpaths(cwd) {
+  if (!dbExports.has(cwd)) {
+    let subs = new Set();
+    try {
+      const pkg = JSON.parse(
+        readFileSync(path.join(cwd, "packages/db/package.json"), "utf8"),
+      );
+      subs = new Set(
+        Object.keys(pkg.exports ?? {})
+          .filter((k) => k !== ".")
+          .map((k) => k.replace(/^\.\//, "")),
+      );
+    } catch {
+      // no package.json: nothing is exported, so every subpath is rejected
+    }
+    dbExports.set(cwd, subs);
   }
-  if (/(^|\/)packages\/db(\/|$)/.test(value)) {
-    return "a path into packages/db";
+  return dbExports.get(cwd);
+}
+
+const isStr = (n) => n?.type === "Literal" && typeof n.value === "string";
+const isNamed = (node, name) =>
+  (node.type === "Identifier" && node.name === name) ||
+  (isStr(node) && node.value === name);
+
+/** The literal text a specifier expression is certain to contain. */
+function staticText(n) {
+  if (!n) return "";
+  if (isStr(n)) return n.value;
+  if (n.type === "TemplateLiteral") {
+    return n.quasis.map((q) => q.value.cooked ?? "").join("");
   }
-  const sub = /^@guia-la\/db\/(.+)$/.exec(value);
-  if (sub) {
-    if (!TEST_ONLY.has(sub[1])) return "a packages/db subpath";
-    return isTest ? null : "a test-only packages/db subpath in non-test source";
+  if (n.type === "BinaryExpression" && n.operator === "+") {
+    return staticText(n.left) + staticText(n.right);
   }
-  if (
-    value === "@guia-la/testing/d1" ||
-    /(^|\/)packages\/testing\/src\/d1(\.|$)/.test(value)
-  ) {
-    return isTest ? null : "the D1 stand-in in non-test source";
+  return "";
+}
+const isPlainSpecifier = (n) =>
+  isStr(n) || (n?.type === "TemplateLiteral" && n.expressions.length === 0);
+
+function findVariable(scope, name) {
+  for (let s = scope; s; s = s.upper) {
+    const v = s.set.get(name);
+    if (v) return v;
   }
   return null;
 }
 
-const isNamed = (node, name) =>
-  (node.type === "Identifier" && node.name === name) ||
-  (node.type === "Literal" && node.value === name) ||
-  (node.type === "TemplateLiteral" &&
-    node.expressions.length === 0 &&
-    node.quasis[0].value.cooked === name);
-
-/** Does this expression hand the Worker env (or c.env) onward? */
+/** Does this expression hand the Worker env (or x.env) onward? */
 function leaksEnv(node) {
   if (!node) return false;
   switch (node.type) {
@@ -75,18 +110,27 @@ function leaksEnv(node) {
   }
 }
 
-const calleeName = (callee) =>
-  callee.type === "Identifier"
-    ? callee.name
-    : callee.type === "MemberExpression" && !callee.computed
-      ? callee.property.name
-      : "";
+/** Is this a cast to DestinationId (as, <T>x, or an explicit type argument)? */
+function forging(node) {
+  for (let p = node.parent; p; p = p.parent) {
+    if (p.type === "TSAsExpression" || p.type === "TSTypeAssertion")
+      return true;
+    if (
+      p.type === "TSTypeParameterInstantiation" &&
+      (p.parent.type === "CallExpression" || p.parent.type === "NewExpression")
+    ) {
+      return true;
+    }
+    if (!p.type.startsWith("TS")) return false;
+  }
+  return false;
+}
 
 const rule = {
   meta: {
     type: "problem",
-    // checkEnv: false drops only the "passing env" check, for code whose
-    // `env` is a build-time process environment (the Expo app config).
+    // checkEnv: false drops the env policy only, for code whose `env` is a
+    // build-time process environment (the Expo app config).
     schema: [
       {
         type: "object",
@@ -96,58 +140,181 @@ const rule = {
     ],
     messages: {
       forbidden:
-        "{{what}} is not allowed outside packages/db: go through createRepositoryContext(env) and forDestination (spec 07, requirement 2).",
+        "{{what}} is not allowed outside packages/db: go through createRepositoryContext(env) in apps/api/src/index.ts and forDestination (spec 07, requirement 2).",
     },
   },
   create(context) {
-    const filename = context.filename;
-    if (INSIDE_DB.test(filename)) return {};
-    const isTest = TEST_FILE.test(filename);
+    const cwd = context.cwd ?? process.cwd();
+    const rel = posix(path.relative(cwd, path.resolve(cwd, context.filename)));
+    if (rel.startsWith("packages/db/")) return {};
+    const isTest = TEST_FILE.test(rel);
+    const inApps = rel.startsWith("apps/");
+    const isEntry = rel === ENTRY;
     const checkEnv = context.options[0]?.checkEnv !== false;
+    const strictEnv = checkEnv && inApps;
+    const sourceCode = context.sourceCode;
     const report = (node, what) =>
       context.report({ node, messageId: "forbidden", data: { what } });
-    const source = (node, value) => {
-      if (typeof value !== "string") return;
-      const problem = specifierProblem(value, isTest);
-      if (problem) report(node, problem);
+
+    /** The imported createRepositoryContext of @guia-la/db, proven by scope analysis. */
+    const isFactory = (callee) => {
+      if (callee?.type !== "Identifier") return false;
+      const v = findVariable(sourceCode.getScope(callee), callee.name);
+      const def = v?.defs[0];
+      return (
+        def?.type === "ImportBinding" &&
+        def.node.type === "ImportSpecifier" &&
+        def.node.imported.name === FACTORY &&
+        def.parent.source.value === "@guia-la/db"
+      );
     };
-    const literal = (n) =>
-      n && n.type === "Literal"
-        ? n.value
-        : n && n.type === "TemplateLiteral" && n.expressions.length === 0
-          ? n.quasis[0].value.cooked
-          : undefined;
-    const call = (node) => {
-      if (calleeName(node.callee) === ALLOWED_CALLEE) return;
-      if (checkEnv && node.arguments.some(leaksEnv))
+
+    /** A module specifier: report what is forbidden for this file. */
+    const source = (node, spec, isExport) => {
+      let problem = null;
+      let seed = false; // db/testing test-only modules: never re-exported
+      let testOnly = false;
+      if (spec === "drizzle-orm" || spec.startsWith("drizzle-orm/")) {
+        problem = "importing drizzle-orm";
+      } else if (spec.startsWith("@guia-la/db/")) {
+        const sub = spec.slice("@guia-la/db/".length);
+        if (exportedSubpaths(cwd).has(sub)) {
+          seed = testOnly = true;
+          problem = "a test-only packages/db subpath in non-test source";
+        } else {
+          problem = "a packages/db subpath that its exports do not list";
+        }
+      } else if (spec === "@guia-la/testing/d1") {
+        seed = testOnly = true;
+        problem = "the D1 stand-in in non-test source";
+      } else {
+        const target = spec.startsWith(".")
+          ? path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec))
+          : spec;
+        if (/^packages\/db(\/|$)/.test(target)) {
+          problem = "a path into packages/db";
+        } else if (/^packages\/testing\/src\/d1(\.|$)/.test(target)) {
+          seed = testOnly = true;
+          problem = "the D1 stand-in in non-test source";
+        } else if (spec.startsWith(".") && TEST_TARGET.test(target)) {
+          testOnly = true;
+          problem = "test code imported by production code";
+        }
+      }
+      if (!problem) return;
+      if (testOnly && !(isExport && seed) && isTest) return;
+      report(node, problem);
+    };
+
+    /** import(x) and require(x): literal specifiers go through source(). */
+    const dynamic = (node, arg) => {
+      if (isPlainSpecifier(arg)) return source(node, staticText(arg), false);
+      if (staticText(arg).includes("drizzle")) {
+        return report(node, "a dynamic import of drizzle");
+      }
+      if (!isTest) report(node, "a non-literal module specifier");
+    };
+
+    const leak = (node) => {
+      if (strictEnv || !checkEnv) return;
+      if (isFactory(node.callee)) return;
+      if (node.arguments.some(leaksEnv))
         report(node, "passing env to a function");
     };
-    const asDestinationId = (node) => {
-      const t = node.typeAnnotation;
-      if (
-        t?.type === "TSTypeReference" &&
-        t.typeName.name === "DestinationId"
-      ) {
-        report(node, "casting to DestinationId");
+
+    const handlerOf = (fn) => {
+      const holder = fn.parent;
+      if (holder?.type !== "Property" && holder?.type !== "MethodDefinition") {
+        return false;
+      }
+      return (
+        !holder.computed && HANDLERS.has(holder.key.name ?? holder.key.value)
+      );
+    };
+    const fnNode = (n) =>
+      n.type === "FunctionExpression" || n.type === "ArrowFunctionExpression"
+        ? n
+        : null;
+    const checkHandler = (holder) => {
+      const fn = fnNode(holder.value);
+      if (!fn || holder.computed) return;
+      if (!HANDLERS.has(holder.key.name ?? holder.key.value)) return;
+      if (!strictEnv || fn.params.length < 2) return;
+      if (!isEntry) {
+        if (!isTest)
+          report(holder, "a Worker handler outside apps/api/src/index.ts");
+      } else if (!(
+        fn.params[1].type === "Identifier" && fn.params[1].name === "env"
+      )) {
+        report(fn.params[1], "a Worker env parameter not named env");
       }
     };
+
+    const envIdentifier = (n) => {
+      const p = n.parent;
+      if (p.type === "MemberExpression" && p.property === n && !p.computed)
+        return;
+      if (
+        [
+          "Property",
+          "PropertyDefinition",
+          "MethodDefinition",
+          "TSPropertySignature",
+        ].includes(p.type) &&
+        p.key === n &&
+        !p.computed &&
+        !p.shorthand
+      ) {
+        return;
+      }
+      if (isEntry) {
+        const fn = fnNode(p);
+        if (fn && fn.params.includes(n) && handlerOf(fn)) return;
+        if (
+          p.type === "CallExpression" &&
+          p.arguments[0] === n &&
+          isFactory(p.callee)
+        )
+          return;
+      }
+      report(n, "the Worker env");
+    };
+
     return {
-      ImportDeclaration: (n) => source(n, n.source.value),
-      ExportAllDeclaration: (n) => source(n, n.source.value),
-      ExportNamedDeclaration: (n) => n.source && source(n, n.source.value),
-      ImportExpression: (n) => source(n, literal(n.source)),
-      TSImportType: (n) =>
-        source(n, literal(n.argument?.literal ?? n.argument)),
-      TSExternalModuleReference: (n) => source(n, literal(n.expression)),
+      ImportDeclaration: (n) => source(n, n.source.value, false),
+      ExportAllDeclaration: (n) => source(n, n.source.value, true),
+      ExportNamedDeclaration: (n) =>
+        n.source && source(n, n.source.value, true),
+      ImportExpression: (n) => dynamic(n, n.source),
+      TSImportType(n) {
+        const arg = n.argument?.literal ?? n.argument;
+        if (isPlainSpecifier(arg)) source(n, staticText(arg), false);
+        const q = n.qualifier;
+        const name = q?.type === "TSQualifiedName" ? q.right.name : q?.name;
+        if (name === "DestinationId" && forging(n)) {
+          report(n, "casting to DestinationId");
+        }
+      },
+      TSExternalModuleReference: (n) => dynamic(n, n.expression),
       CallExpression(n) {
         if (n.callee.type === "Identifier" && n.callee.name === "require") {
-          source(n, literal(n.arguments[0]));
+          dynamic(n, n.arguments[0]);
         }
-        call(n);
+        const c = n.callee;
+        if (
+          c.type === "MemberExpression" &&
+          c.object.type === "Identifier" &&
+          (c.object.name === "Reflect" || c.object.name === "Object") &&
+          n.arguments.some((a) => isStr(a) && a.value === "DB")
+        ) {
+          report(n, "reflective access to the DB binding");
+        }
+        leak(n);
       },
-      NewExpression: call,
+      NewExpression: leak,
       Identifier(n) {
         if (D1_TYPES.has(n.name)) report(n, "a D1 type (" + n.name + ")");
+        if (strictEnv && n.name === "env") envIdentifier(n);
       },
       MemberExpression(n) {
         if (
@@ -155,6 +322,20 @@ const rule = {
           (!n.computed || n.property.type !== "Identifier")
         ) {
           report(n, "reading the DB binding");
+        }
+        if (!strictEnv) return;
+        if (
+          isNamed(n.property, "env") &&
+          (!n.computed || n.property.type !== "Identifier")
+        ) {
+          report(n, "a .env member");
+        } else if (
+          n.computed &&
+          !isStr(n.property) &&
+          n.object.type === "Identifier" &&
+          ["globalThis", "self", "window"].includes(n.object.name)
+        ) {
+          report(n, "computed access on the global object");
         }
       },
       ObjectPattern(n) {
@@ -164,8 +345,23 @@ const rule = {
           }
         }
       },
-      TSAsExpression: asDestinationId,
-      TSTypeAssertion: asDestinationId,
+      TSTypeReference(n) {
+        const t = n.typeName;
+        const name = t.type === "TSQualifiedName" ? t.right.name : t.name;
+        if (name === "DestinationId" && forging(n)) {
+          report(n, "casting to DestinationId");
+        }
+        if (strictEnv && !isEntry && ENV_TYPES.has(name)) {
+          report(n, "an Env/Bindings type");
+        }
+      },
+      TSPropertySignature(n) {
+        if (strictEnv && !n.computed && isNamed(n.key, "Bindings")) {
+          report(n, "a Bindings type");
+        }
+      },
+      Property: checkHandler,
+      MethodDefinition: checkHandler,
     };
   },
 };

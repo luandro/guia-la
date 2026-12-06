@@ -131,7 +131,13 @@ fixture and parity cases are `*.test-helper.ts` files so the production-source
 guard in `round2.test.ts` still holds. The parity runner loads packages/db
 through `tools/d1-parity/ts-resolve.mjs` (extensionless imports). The lint
 rule covers apps/ and packages/ (not tools/), exempts packages/testing, and
-takes `checkEnv: false` for the Expo app.
+takes `checkEnv: false` for the Expo app. Review round (2026-12-06): handles
+record the issuing db; `resolveEditorRole` throws past 100 roles and
+`resolveEditorRoleFor(db, email, slug)` is the 07-5 lookup; the rule resolves
+paths against `packages/db` and is deliberately over-strict in apps/**: only
+`apps/api/src/index.ts` may touch `env`, only as the direct argument of a
+`createRepositoryContext` proven (scope analysis) to come from
+`@guia-la/db`; apps receive `{ repo }`.
 
 **Binding handoff.** The Worker entry calls `createRepositoryContext(env)`
 exported from `packages/db`, the only module that reads `env.DB`. `apps/api`
