@@ -34,10 +34,7 @@ const WORD = /^[A-Za-z_][A-Za-z0-9_$]*/;
 export function scan(sql: string): Scanned {
   const statements: string[] = [];
   const extra: string[] = [];
-  const names = new Map<string, number>();
   let slots = 0;
-  let positional = false;
-  let named = false;
   let segStart = 0;
   let started = false;
   let lead: string[] = []; // first three tokens of the statement ("" = not a word)
@@ -120,16 +117,17 @@ export function scan(sql: string): Scanned {
         const digits = /^[0-9]+/.exec(sql.slice(i + 1))?.[0] ?? "";
         slots = digits ? Math.max(slots, Number(digits)) : slots + 1;
         i += 1 + digits.length;
-        positional = true;
         token("");
-      } else if (c === ":" || c === "@" || c === "$") {
-        const name = WORD.exec(sql.slice(i + 1))?.[0];
-        if (name) {
-          if (!names.has(c + name)) names.set(c + name, ++slots);
-          i += 1 + name.length;
-          named = true;
-        } else i++;
-        token("");
+      } else if (
+        (c === ":" || c === "@" || c === "$") &&
+        /[A-Za-z0-9_]/.test(d ?? "")
+      ) {
+        // Inferred from the Workers binding docs, which only show ? and ?N: D1
+        // binds positionally, so every named form (:x, @x, $x, and digit-led
+        // names such as :1, @2, $3x) is rejected rather than half-supported.
+        throw d1Error(
+          "named parameters (:name, @name, $name) are not supported; bind positionally with ? or ?N",
+        );
       } else {
         i++;
         token("");
@@ -137,10 +135,5 @@ export function scan(sql: string): Scanned {
     }
   }
   end(sql.length);
-  if (named && positional) {
-    throw d1Error(
-      "mixing named (:a, @a, $a) and positional (?, ?N) parameters is not supported",
-    );
-  }
   return { statements, extra, slots };
 }

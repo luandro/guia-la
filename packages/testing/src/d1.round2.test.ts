@@ -99,7 +99,9 @@ describe("exec() text rules", () => {
       "SELECT @a",
       "SELECT $a",
     ]) {
-      await expect(d1.exec(text)).rejects.toThrow(/bound parameters/);
+      await expect(d1.exec(text)).rejects.toThrow(
+        /bound parameters|named parameters/,
+      );
     }
     expect(await d1.prepare("SELECT COUNT(*) AS n FROM t").first("n")).toBe(0);
   });
@@ -146,11 +148,11 @@ describe("empty SQL and mixed parameter styles", () => {
   );
 
   it.each(["SELECT :a, ?", "SELECT ?1, @b", "SELECT $c, ?"])(
-    "rejects mixing named and positional parameters in %j",
+    "rejects named parameters, mixed or not, in %j",
     async (text) => {
       const d1 = createTestD1();
       await expect(d1.prepare(text).bind(1, 2).all()).rejects.toThrow(
-        /^D1_ERROR: .*mixing/i,
+        /^D1_ERROR: .*named parameters/i,
       );
     },
   );

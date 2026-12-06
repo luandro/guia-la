@@ -56,6 +56,11 @@ function toSql(value: unknown): SqlValue {
   if (value === undefined) {
     throw fail("Type 'undefined' not supported for value 'undefined'");
   }
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    // The real binding JSON-serializes NaN and Infinity to null, which can turn
+    // "(?1 IS NULL OR destination_id = ?1)" into a fail-open predicate.
+    throw fail(`Bind value must be a finite number, got ${value}`);
+  }
   if (
     value === null ||
     typeof value === "number" ||
