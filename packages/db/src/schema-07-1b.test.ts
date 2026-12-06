@@ -55,14 +55,14 @@ const obs = (over: Record<string, unknown> = {}) =>
     fetched_at: NOW,
     valid_from: NOW,
     valid_until: NOW + 86_400_000,
-    points: '[{"at":"2026-12-06T03:10","heightM":2.4,"kind":"high"}]',
+    points: '[{"at":1796540000000,"height_m":2.4}]',
     ...over,
   });
 
 const fetchStatus = (over: Record<string, unknown> = {}) =>
   insert("tide_fetch_status", {
     destination_id: "d1",
-    provider: "p",
+    source: "p",
     last_attempt_at: NOW,
     last_success_at: NOW,
     status: "ok",
@@ -236,15 +236,61 @@ describe("07-1b tenancy", () => {
 });
 
 describe("07-1b checks", () => {
-  it("rejects a published local service without both consent flags", async () => {
+  it("shows a contact only with consent, in any status", async () => {
+    for (const status of ["draft", "published"]) {
+      await expect(
+        service({ id: "x" + status, slug: status, status, contact_consent: 0 }),
+      ).rejects.toThrow(/CHECK/);
+    }
+    await service({
+      id: "s8",
+      slug: "a",
+      status: "published",
+      publish_contact: 0,
+    });
+    await service({ id: "s9", slug: "b", status: "published" });
+    await service({
+      id: "s7",
+      slug: "c",
+      contact_consent: 0,
+      publish_contact: 0,
+    });
+  });
+
+  it("boat schedules need non-empty route and operator, one schedule per route, operator and start", async () => {
+    for (const col of ["route_from", "route_to", "operator"]) {
+      await expect(boat({ [col]: "  " })).rejects.toThrow(/CHECK/);
+    }
+    await boat();
+    await expect(boat({ id: "b2" })).rejects.toThrow(/UNIQUE/);
+    await boat({ id: "b3", valid_from: "2026-02-01" });
+    await boat({ id: "b4", destination_id: "d2" });
+  });
+
+  it("tide points must be a non-empty array of objects", async () => {
+    await expect(obs({ points: "[]" })).rejects.toThrow(/CHECK/);
+    await expect(obs({ points: "[1]" })).rejects.toThrow(/CHECK/);
+  });
+
+  it("one tide series per destination, station and window start, whatever the source", async () => {
+    await obs();
+    await expect(obs({ id: "t2", source: "other" })).rejects.toThrow(/UNIQUE/);
+    await obs({ id: "t3", destination_id: "d2" });
+    await obs({ id: "t4", valid_from: NOW + 1 });
+  });
+
+  it("fetch status: last success never after the last attempt; ok means the last attempt succeeded", async () => {
     await expect(
-      service({ status: "published", contact_consent: 0 }),
+      fetchStatus({ status: "stale", last_success_at: NOW + 1 }),
     ).rejects.toThrow(/CHECK/);
     await expect(
-      service({ status: "published", publish_contact: 0 }),
+      fetchStatus({ source: "u", status: "ok", last_success_at: NOW - 1 }),
     ).rejects.toThrow(/CHECK/);
-    await service({ status: "draft", contact_consent: 0, publish_contact: 0 });
-    await service({ id: "s9", slug: "ok", status: "published" });
+    await fetchStatus({
+      source: "v",
+      status: "stale",
+      last_success_at: NOW - 1,
+    });
   });
 
   it("rejects a boat schedule whose valid_until precedes valid_from", async () => {
@@ -274,18 +320,18 @@ describe("07-1b checks", () => {
   it("tide_fetch_status rejects an unknown status and holds no tide values", async () => {
     await expect(fetchStatus({ status: "great" })).rejects.toThrow(/CHECK/);
     await expect(
-      fetchStatus({ provider: "q", status: "failed", failure_reason: null }),
+      fetchStatus({ source: "q", status: "failed", failure_reason: null }),
     ).rejects.toThrow(/CHECK/);
     await expect(
-      fetchStatus({ provider: "r", status: "ok", last_success_at: null }),
+      fetchStatus({ source: "r", status: "ok", last_success_at: null }),
     ).rejects.toThrow(/CHECK/);
     await fetchStatus({
-      provider: "s",
+      source: "s",
       status: "failed",
       last_success_at: null,
       failure_reason: "timeout",
     });
-    await fetchStatus({ provider: "t", status: "stale" });
+    await fetchStatus({ source: "t", status: "stale" });
     await expect(fetchStatus()).resolves.toBeDefined();
     await expect(fetchStatus()).rejects.toThrow(/UNIQUE|PRIMARY/);
     const cols = (
@@ -298,7 +344,7 @@ describe("07-1b checks", () => {
       "failure_reason",
       "last_attempt_at",
       "last_success_at",
-      "provider",
+      "source",
       "status",
     ]);
   });

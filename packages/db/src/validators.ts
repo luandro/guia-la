@@ -12,6 +12,9 @@ export const localizedTextSchema = z.partialRecord(
   z.object({ text: z.string().min(1), machineTranslated: z.boolean() }),
 );
 
+/** Stub so the red test type-checks; replaced in the next commit. */
+export const tidePointsSchema = z.array(z.unknown());
+
 /** A real IANA zone, as the runtime's ICU knows it. */
 export const ianaZoneSchema = z.string().refine((zone) => {
   try {
