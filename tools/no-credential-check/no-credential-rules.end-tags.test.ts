@@ -223,3 +223,12 @@ describe("a <font> without color, face or size", () => {
     expect(rules(html)).toEqual([]);
   });
 });
+
+describe("a nested svg inside an svg stylesheet", () => {
+  it("ends blanking only at the end tag of the outer svg", () => {
+    const html =
+      '<svg><style>a{background:url("data:image/svg+xml,<svg></svg>")} [aria-label="Sign in"]{fill:red}</style></svg>' +
+      shown;
+    expect(rules(html)).toEqual(["login-prompt"]);
+  });
+});
