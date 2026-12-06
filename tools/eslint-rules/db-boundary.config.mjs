@@ -5,9 +5,20 @@ import plugin from "./db-boundary.mjs";
 
 export default [
   {
-    files: ["**/*.{js,jsx,mjs,cjs,ts,tsx}"],
+    // apps and packages only: tools and scripts pass process env around and
+    // have no D1.
+    files: [
+      "apps/**/*.{js,jsx,mjs,cjs,ts,tsx}",
+      "packages/**/*.{js,jsx,mjs,cjs,ts,tsx}",
+    ],
     plugins: { "db-boundary": plugin },
     rules: { "db-boundary/no-raw-db": "error" },
+  },
+  // The Expo app's `env` is its build-time process environment, not a Worker
+  // binding bag. Every other check still applies there.
+  {
+    files: ["apps/app/**"],
+    rules: { "db-boundary/no-raw-db": ["error", { checkEnv: false }] },
   },
   // The stand-in D1 and its tests legitimately build on drizzle and D1 types.
   {

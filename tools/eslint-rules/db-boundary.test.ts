@@ -118,6 +118,27 @@ describe("outside packages/db", () => {
   });
 });
 
+describe("option checkEnv: false", () => {
+  const lintOpt = (code: string) =>
+    new Linter().verify(
+      code,
+      [
+        {
+          files: ["**/*.ts"],
+          languageOptions: { parser: tseslint.parser },
+          plugins: { "db-boundary": plugin },
+          rules: { "db-boundary/no-raw-db": ["error", { checkEnv: false }] },
+        },
+      ],
+      { filename: "apps/app/app.config.ts" },
+    );
+  it("allows passing env but still flags env.DB and drizzle", () => {
+    expect(lintOpt("helper(env);")).toEqual([]);
+    expect(lintOpt("const d = env.DB;")).not.toEqual([]);
+    expect(lintOpt('import "drizzle-orm";')).not.toEqual([]);
+  });
+});
+
 describe("inside packages/db", () => {
   for (const [name, code] of Object.entries(VIOLATIONS)) {
     it("does not flag " + name, () => {

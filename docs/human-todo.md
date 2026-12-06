@@ -47,3 +47,5 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [ ] Read the Workers Free daily request and D1 read limits; decide whether public reads need an edge cache rule or rate limit.
 - [ ] After staging exists: remote D1 smoke run; measure Worker CPU p95.
 - [ ] Quarterly human-witnessed restore drill. Units 07-7 (media), 07-8 (console), 07-11 (rebuild hook) wait on these.
+- [ ] 07-2: governance approval for the db-boundary lint wiring (`eslint.config.js`, `eslint.db-boundary.config.mjs`, `pnpm lint:db-boundary`). Decide whether the rule also covers `tools/` (today apps/ and packages/ only: tools pass process `env` around) and whether `apps/app` keeps `checkEnv: false`.
+- [ ] 07-2: confirm `resolveDestination` returns `null` (not a thrown error) for an unknown slug, and that the Worker entry may not pass `env` to `app.fetch` (the rule forbids it; 07-3 must hand the context in another way).

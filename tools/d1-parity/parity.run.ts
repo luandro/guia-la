@@ -17,11 +17,21 @@ import {
   runtimeCases,
 } from "../../packages/testing/src/cases/index.ts";
 import type { D1Like } from "../../packages/testing/src/cases/index.ts";
+import {
+  parityCaseNames,
+  repositoryParityCases,
+} from "../../packages/db/src/parity-cases.test-helper.ts";
 
 assert.deepEqual(
   d1Cases.map((c) => c.name),
   expectedD1CaseNames,
   "the shared case set changed",
+);
+
+assert.deepEqual(
+  repositoryParityCases.map((c) => c.name),
+  parityCaseNames,
+  "the repository parity case set changed",
 );
 
 const root = await mkdtemp(join(tmpdir(), "d1-parity-"));
@@ -50,6 +60,19 @@ describe("shared D1 cases on real workerd D1 (miniflare)", () => {
     it(c.name, async () => {
       // A fresh Miniflare and persist directory per case: an empty database.
       const mf = miniflare("case" + index);
+      try {
+        await c.run((await mf.getD1Database("DB")) as unknown as D1Like);
+      } finally {
+        await mf.dispose();
+      }
+    });
+  }
+});
+
+describe("repository isolation on real workerd D1 (07-2)", () => {
+  for (const [index, c] of repositoryParityCases.entries()) {
+    it(c.name, async () => {
+      const mf = miniflare("repo" + index);
       try {
         await c.run((await mf.getD1Database("DB")) as unknown as D1Like);
       } finally {

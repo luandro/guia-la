@@ -4,6 +4,7 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import expoConfig from "eslint-config-expo/flat.js";
 import tseslint from "typescript-eslint";
 
+import dbBoundary from "./tools/eslint-rules/db-boundary.config.mjs";
 import i18n from "./tools/eslint-rules/index.mjs";
 
 export default defineConfig(
@@ -34,6 +35,7 @@ export default defineConfig(
   {
     files: [
       "packages/**/*.{js,jsx,mjs,cjs,ts,tsx}",
+      "apps/api/**/*.{js,jsx,mjs,cjs,ts,tsx}",
       "apps/storybook/**/*.{js,jsx,mjs,cjs,ts,tsx}",
       "tools/**/*.{js,mjs,cjs,ts}",
       "*.{js,mjs,cjs,ts}",
@@ -50,4 +52,7 @@ export default defineConfig(
     plugins: { i18n },
     rules: { "i18n/no-user-facing-literal": "error" },
   },
+  // Spec 07 req. 2: outside packages/db nothing reaches D1 or Drizzle except
+  // through the repository (also runnable alone: pnpm lint:db-boundary).
+  ...dbBoundary,
 );

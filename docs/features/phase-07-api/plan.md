@@ -123,6 +123,16 @@ before the first data route; each route PR adds its own rows, so no route
 exists without tenancy coverage. Line budgets: each unit about 400 changed
 lines, generated files counted apart.
 
+**07-2 as built (2026-12-06).** `DestinationId` is an opaque interface with a
+unique-symbol key, registered in a WeakMap at runtime (a cast forgery throws).
+`resolveDestination` returns `null` for an unknown slug. Seeding lives in
+`@guia-la/db/test-support` (test-only, destination-scoped), and the A/B
+fixture and parity cases are `*.test-helper.ts` files so the production-source
+guard in `round2.test.ts` still holds. The parity runner loads packages/db
+through `tools/d1-parity/ts-resolve.mjs` (extensionless imports). The lint
+rule covers apps/ and packages/ (not tools/), exempts packages/testing, and
+takes `checkEnv: false` for the Expo app.
+
 **Binding handoff.** The Worker entry calls `createRepositoryContext(env)`
 exported from `packages/db`, the only module that reads `env.DB`. `apps/api`
 receives the repository context and never the binding, so the lint rule has
