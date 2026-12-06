@@ -1,0 +1,363 @@
+// GET /v1/destinations/:slug/tides (07-4c; legacy #62). The default world has
+// a covering series per destination (see seed.test-helper.ts): Cotijuba's
+// points are 01:00Z 6 Dec (22:00 local on 5 Dec), then 4 points on local
+// Sunday 6 Dec, then 05:00Z 7 Dec (02:00 local on 7 Dec). Status A is ok,
+// status B is failed. FIXED_NOW is 09:00 local on 6 Dec.
+import { tideResponseSchema } from "@guia-la/contracts";
+import { seedRows } from "@guia-la/db/test-support";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { FIXED_NOW, world } from "./seed.test-helper";
+
+type Body = ReturnType<typeof JSON.parse>;
+const BASE = "/v1/destinations/cotijuba/tides";
+const maxAge = (res: Response) =>
+  Number(/max-age=(\d+)/.exec(res.headers.get("cache-control") ?? "")?.[1]);
+
+interface Custom {
+  series?: {
+    id: string;
+    fetchedAt?: string;
+    validFrom?: string;
+    validUntil?: string;
+    points?: unknown;
+  }[];
+  status?: {
+    status: "ok" | "failed" | "stale";
+    lastSuccessAt?: string | null;
+  };
+}
+const SERIES_POINTS = [
+  { at: Date.parse("2026-12-06T12:00:00Z"), height_m: 1.5 },
+];
+
+/** A world with no default tide rows, plus the rows of one test, in Cotijuba. */
+async function custom(c: Custom, now = FIXED_NOW.toISOString()) {
+  const w = await world({ now: () => new Date(now), tides: false });
+  const rows = (c.series ?? []).map((s, i) => ({
+    id: s.id,
+    stationId: "st-" + s.id,
+    source: "src",
+    fetchedAt: new Date(s.fetchedAt ?? "2026-12-05T12:00:00Z"),
+    validFrom: new Date(s.validFrom ?? "2026-12-01T03:00:00Z"),
+    validUntil: new Date(s.validUntil ?? "2026-12-31T03:00:00Z"),
+    points: (s.points ?? SERIES_POINTS) as unknown[],
+    ...(i < 0 ? {} : {}),
+  }));
+  if (rows.length > 0) await seedRows(w.stand, w.a, "tideObservations", rows);
+  if (c.status !== undefined) {
+    const at = new Date("2026-12-05T12:00:00Z");
+    const last =
+      c.status.lastSuccessAt === undefined
+        ? at
+        : c.status.lastSuccessAt === null
+          ? null
+          : new Date(c.status.lastSuccessAt);
+    await seedRows(w.stand, w.a, "tideFetchStatus", [
+      {
+        source: "src",
+        lastAttemptAt: at,
+        lastSuccessAt: c.status.status === "ok" ? at : last,
+        status: c.status.status,
+        failureReason: c.status.status === "failed" ? "provider down" : null,
+      },
+    ]);
+  }
+  const res = await w.get(BASE);
+  return { res, body: (await res.json()) as Body, w };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("tides: available", () => {
+  it("serves the local day's points and the contract", async () => {
+    const w = await world();
+    const res = await w.get(BASE);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Body;
+    const parsed = tideResponseSchema.parse(body);
+    if (!parsed.data.data_available) throw new Error("expected available");
+    expect(parsed.data.timezone).toBe("America/Belem");
+    expect(parsed.data.local_date).toBe("2026-12-06");
+    expect(parsed.data.points.map((p) => [p.local_time, p.height_m])).toEqual([
+      ["01:10", 1.2],
+      ["07:25", 1.3],
+      ["13:40", 1.4],
+      ["19:55", 1.5],
+    ]);
+    expect(parsed.data.points[0]?.at).toBe("2026-12-06T04:10:00.000Z");
+    expect(parsed.data.series.valid_until).toBe("2026-12-31T02:59:59.000Z");
+    expect(parsed.meta.destination).toBe("cotijuba");
+    expect(body.meta.generated_at).toBe(FIXED_NOW.toISOString());
+    expect(body.meta.valid_until).toBe("2026-12-07T03:00:00.000Z");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=60");
+  });
+
+  it("never carries a point from another local day", async () => {
+    const w = await world();
+    const text = JSON.stringify(await (await w.get(BASE)).json());
+    expect(text).not.toContain("2026-12-06T01:00:00"); // 22:00 on 5 Dec local
+    expect(text).not.toContain("2026-12-07T05:00:00"); // 02:00 on 7 Dec local
+  });
+
+  it("21:30 local on 6 Dec (UTC already 7 Dec) is still 6 Dec", async () => {
+    const w = await world({ now: () => new Date("2026-12-07T00:30:00Z") });
+    const body = (await (await w.get(BASE)).json()) as Body;
+    expect(body.data.local_date).toBe("2026-12-06");
+    expect(body.data.points).toHaveLength(4);
+  });
+
+  it("23:59:59 is the old day with 1 s of cache; 00:00:00 is the next day", async () => {
+    const edge = await world({ now: () => new Date("2026-12-07T02:59:59Z") });
+    const r1 = await edge.get(BASE);
+    const b1 = (await r1.json()) as Body;
+    expect(b1.data.local_date).toBe("2026-12-06");
+    expect(maxAge(r1)).toBe(1);
+    const next = await world({ now: () => new Date("2026-12-07T03:00:00Z") });
+    const r2 = await next.get(BASE);
+    const b2 = (await r2.json()) as Body;
+    expect(b2.data.local_date).toBe("2026-12-07");
+    expect(b2.data.points.map((p: Body) => p.local_time)).toEqual(["02:00"]);
+  });
+
+  it("21:30 on 31 Dec local is that day when UTC is 1 Jan", async () => {
+    const points = [
+      "2026-12-31T03:10",
+      "2026-12-31T09:25",
+      "2026-12-31T21:30",
+      "2027-01-01T04:00",
+    ].map((l, i) => ({ at: Date.parse(l + ":00-03:00"), height_m: i + 1 }));
+    const { body } = await custom(
+      {
+        series: [
+          {
+            id: "ny",
+            validFrom: "2026-12-30T03:00:00Z",
+            validUntil: "2027-01-03T03:00:00Z",
+            fetchedAt: "2027-01-01T00:00:00Z",
+            points,
+          },
+        ],
+      },
+      "2027-01-01T00:30:00Z",
+    );
+    expect(body.data.local_date).toBe("2026-12-31");
+    expect(body.data.points.map((p: Body) => p.local_time)).toEqual([
+      "03:10",
+      "09:25",
+      "21:30",
+    ]);
+  });
+
+  it("a point exactly at local midnight belongs to the new day", async () => {
+    const points = [
+      { at: Date.parse("2026-12-07T02:59:59.999Z"), height_m: 1 },
+      { at: Date.parse("2026-12-07T03:00:00.000Z"), height_m: 2 },
+    ];
+    const s = { series: [{ id: "m", points }] };
+    const day1 = await custom(s, "2026-12-06T12:00:00Z");
+    expect(day1.body.data.points.map((p: Body) => p.height_m)).toEqual([1]);
+    const day2 = await custom(s, "2026-12-07T03:00:00Z");
+    expect(day2.body.data.points.map((p: Body) => p.height_m)).toEqual([2]);
+  });
+
+  it("a failed latest fetch does not hide a real covering series", async () => {
+    const { body } = await custom({
+      series: [{ id: "x" }],
+      status: { status: "failed" },
+    });
+    expect(body.data.data_available).toBe(true);
+  });
+
+  it("max-age never passes the staleness horizon of the series", async () => {
+    // Fetched 7 days minus 30 s ago: the answer turns stale in 30 s.
+    const { res, body } = await custom({
+      series: [{ id: "x", fetchedAt: "2026-11-29T12:00:30Z" }],
+    });
+    expect(body.data.data_available).toBe(true);
+    expect(body.meta.valid_until).toBe("2026-12-06T12:00:30.000Z");
+    expect(maxAge(res)).toBe(30);
+  });
+
+  it("the newest covering series wins and a malformed one is skipped and logged", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { body } = await custom({
+      series: [
+        { id: "good", fetchedAt: "2026-12-01T00:00:00Z" },
+        {
+          id: "bad",
+          fetchedAt: "2026-12-05T00:00:00Z",
+          points: [
+            { at: Date.parse("2026-12-06T13:00:00Z"), height_m: 9 },
+            { at: Date.parse("2026-12-06T12:00:00Z"), height_m: 8 },
+          ],
+        },
+      ],
+    });
+    expect(body.data.data_available).toBe(true);
+    expect(body.data.points.map((p: Body) => p.height_m)).toEqual([1.5]);
+    expect(err).toHaveBeenCalledWith("response row dropped", {
+      category: "contract_violation",
+      kind: "tide_series",
+    });
+  });
+});
+
+describe("tides: honest unavailable states", () => {
+  const noPoints = (body: Body) => {
+    expect(body.data.data_available).toBe(false);
+    expect(body.data).not.toHaveProperty("points");
+    expect(JSON.stringify(body)).not.toMatch(/height_m|"series"|"points"/);
+  };
+
+  it("no series: no_series, 200, no points, short cache", async () => {
+    const { res, body } = await custom({});
+    expect(res.status).toBe(200);
+    tideResponseSchema.parse(body);
+    expect(body.data).toEqual({
+      data_available: false,
+      reason: "no_series",
+      timezone: "America/Belem",
+      local_date: "2026-12-06",
+      last_good_fetch_at: null,
+    });
+    noPoints(body);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=15");
+  });
+
+  it("unavailable cache is also capped by the seconds left in the day", async () => {
+    const { res } = await custom({}, "2026-12-07T02:59:55Z");
+    expect(maxAge(res)).toBe(5);
+  });
+
+  it("an ok status with no series still reports the last good fetch", async () => {
+    const { body } = await custom({ status: { status: "ok" } });
+    expect(body.data.reason).toBe("no_series");
+    expect(body.data.last_good_fetch_at).toBe("2026-12-05T12:00:00.000Z");
+  });
+
+  it("a series that ended before today is stale with last_good_fetch_at", async () => {
+    const { res, body } = await custom({
+      series: [{ id: "old", validUntil: "2026-12-04T03:00:00Z" }],
+      status: { status: "ok" },
+    });
+    expect(body.data.reason).toBe("stale");
+    expect(body.data.last_good_fetch_at).toBe("2026-12-05T12:00:00.000Z");
+    noPoints(body);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=15");
+  });
+
+  it("an ok status but a series older than 7 days is stale", async () => {
+    const { body } = await custom({
+      series: [{ id: "x", fetchedAt: "2026-11-20T00:00:00Z" }],
+      status: { status: "ok", lastSuccessAt: "2026-11-20T00:00:00Z" },
+    });
+    expect(body.data.reason).toBe("stale");
+    noPoints(body);
+  });
+
+  it("a stale status is stale", async () => {
+    const { body } = await custom({
+      series: [{ id: "x" }],
+      status: { status: "stale" },
+    });
+    expect(body.data.reason).toBe("stale");
+  });
+
+  it("a failed fetch and no covering series is provider_failed", async () => {
+    const { body } = await custom({
+      status: { status: "failed", lastSuccessAt: "2026-12-01T00:00:00Z" },
+    });
+    expect(body.data.reason).toBe("provider_failed");
+    expect(body.data.last_good_fetch_at).toBe("2026-12-01T00:00:00.000Z");
+    noPoints(body);
+  });
+
+  it("yesterday's series is never served as today's", async () => {
+    const { body } = await custom({
+      series: [
+        {
+          id: "y",
+          validFrom: "2026-12-04T03:00:00Z",
+          validUntil: "2026-12-06T02:59:59Z",
+          points: [{ at: Date.parse("2026-12-05T12:00:00Z"), height_m: 6 }],
+        },
+      ],
+    });
+    noPoints(body);
+  });
+
+  it("everything failing or malformed gives no fabricated data", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { res, body } = await custom({
+      series: [{ id: "bad", points: [{ at: "garbage" }] }],
+      status: { status: "failed", lastSuccessAt: null },
+    });
+    expect(res.status).toBe(200);
+    expect(body.data.reason).toBe("provider_failed");
+    expect(body.data.last_good_fetch_at).toBeNull();
+    noPoints(body);
+  });
+
+  it("only malformed series and no status is no_series", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { body } = await custom({
+      series: [{ id: "bad", points: [{ at: "x", height_m: 1 }] }],
+    });
+    expect(body.data.reason).toBe("no_series");
+    expect(err).toHaveBeenCalledWith("response row dropped", {
+      category: "contract_violation",
+      kind: "tide_series",
+    });
+    noPoints(body);
+  });
+
+  it("more overlapping series than the cap fails closed", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const series = Array.from({ length: 51 }, (_, i) => ({
+      id: "s" + i,
+      validFrom: new Date(
+        Date.parse("2026-12-01T03:00:00Z") + i * 60_000,
+      ).toISOString(),
+    }));
+    const { body } = await custom({ series });
+    expect(body.data.reason).toBe("series_invalid");
+    noPoints(body);
+    expect(err).toHaveBeenCalledWith("response truncated", {
+      category: "truncated",
+      kind: "tide_series",
+    });
+  });
+});
+
+describe("tides: request shape", () => {
+  it("rejects every query key", async () => {
+    const w = await world();
+    for (const q of ["?day=2026-12-01", "?at=2026-12-01", "?limit=1", "?x="]) {
+      const res = await w.get(BASE + q);
+      expect(res.status, q).toBe(400);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+    }
+  });
+
+  it("an unknown destination is 404 and no-store", async () => {
+    const w = await world();
+    const res = await w.get("/v1/destinations/nowhere/tides");
+    expect(res.status).toBe(404);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("reads the injected clock exactly once", async () => {
+    const now = vi.fn(() => FIXED_NOW);
+    const w = await world({ now });
+    now.mockClear();
+    await w.get(BASE);
+    expect(now).toHaveBeenCalledTimes(1);
+  });
+
+  it("a credentialed request is never given a public cache header", async () => {
+    const w = await world();
+    const res = await w.get(BASE, { headers: { authorization: "Bearer x" } });
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+  });
+});

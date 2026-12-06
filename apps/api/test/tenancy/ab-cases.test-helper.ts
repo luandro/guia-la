@@ -33,6 +33,22 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       expect(res.status, id).toBe(404);
     }
   },
+  "GET /v1/destinations/:slug/tides": async (w) => {
+    const [ta, tb] = [
+      await text(await w.get("/v1/destinations/cotijuba/tides")),
+      await text(await w.get("/v1/destinations/serra/tides")),
+    ];
+    // Each sees only its own series, source and heights; B's failed fetch
+    // status never shows in A, and A's data never shows in B.
+    expect(ta).toContain("SEED-A-src");
+    expect(ta).not.toMatch(/SEED-B|Sao_Paulo|9\.\d/);
+    expect(tb).toContain("SEED-B-src");
+    expect(tb).not.toMatch(/SEED-A|Belem/);
+    for (const id of ["d-a", "d-b"]) {
+      const res = await w.get("/v1/destinations/" + id + "/tides");
+      expect(res.status, id).toBe(404);
+    }
+  },
   "GET /v1/destinations/:slug/places": async (w) => {
     const [ta, tb] = [
       await text(await w.get("/v1/destinations/cotijuba/places?limit=100")),

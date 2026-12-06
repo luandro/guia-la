@@ -105,7 +105,7 @@ describe("tenant A/B rows", () => {
         .filter((k) => !scoped.includes(k))
         .sort(),
     ).toEqual([]);
-    expect(scoped.length).toBe(4);
+    expect(scoped.length).toBe(5);
   });
 
   it.each(Object.keys(AB_CASES))("A/B: %s", async (k) => {

@@ -55,6 +55,14 @@ export interface Repository {
       at: number,
     ): Promise<Row<typeof s.tideObservations> | null>;
     latest(stationId: string): Promise<Row<typeof s.tideObservations> | null>;
+    /** Series of the destination whose window overlaps [from, to] (epoch ms), newest fetch first. limit 1..100. */
+    window(
+      from: number,
+      to: number,
+      limit: number,
+    ): Promise<Row<typeof s.tideObservations>[]>;
+    /** The series with the latest window end strictly before the instant (epoch ms). */
+    endedBefore(at: number): Promise<Row<typeof s.tideObservations> | null>;
   };
   tideFetchStatus: {
     list(): Promise<Row<typeof s.tideFetchStatus>[]>;
@@ -241,6 +249,13 @@ export function forDestination(
             .orderBy(desc(tide.validFrom))
             .limit(1),
         );
+      },
+      // RED STUBS (07-4c): behaviour arrives in the green commit.
+      async window() {
+        return [];
+      },
+      async endedBefore() {
+        return null;
       },
     },
     tideFetchStatus: {

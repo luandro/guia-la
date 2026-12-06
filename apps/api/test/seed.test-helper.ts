@@ -38,6 +38,8 @@ export const IDS = {
 export interface WorldOptions {
   /** The injected clock (default: FIXED_NOW). */
   now?: () => Date;
+  /** Seed a covering series and a fetch status per destination (default true). */
+  tides?: boolean;
   /** Called after each boat-schedule page is read, to model slow reads. */
   onBoatRead?: () => void;
 }
@@ -207,6 +209,41 @@ export async function world(opts: WorldOptions = {}) {
     }),
   ]);
   await seedRows(stand, b, "boatSchedules", [boat("bb-1", "B")]);
+  if (opts.tides !== false) {
+    for (const [d, t, base] of [
+      [a, "A", 1],
+      [b, "B", 9],
+    ] as const) {
+      // UTC-3 zones: local Sunday 2026-12-06 is 03:00Z to 03:00Z next day.
+      await seedRows(stand, d, "tideObservations", [
+        {
+          id: "t" + t.toLowerCase() + "-1",
+          stationId: "SEED-" + t + "-station",
+          source: "SEED-" + t + "-src",
+          fetchedAt: new Date("2026-12-05T12:00:00Z"),
+          validFrom: new Date("2026-12-01T03:00:00Z"),
+          validUntil: new Date("2026-12-31T02:59:59Z"),
+          points: [
+            { at: Date.parse("2026-12-06T01:00:00Z"), height_m: base + 0.1 },
+            { at: Date.parse("2026-12-06T04:10:00Z"), height_m: base + 0.2 },
+            { at: Date.parse("2026-12-06T10:25:00Z"), height_m: base + 0.3 },
+            { at: Date.parse("2026-12-06T16:40:00Z"), height_m: base + 0.4 },
+            { at: Date.parse("2026-12-06T22:55:00Z"), height_m: base + 0.5 },
+            { at: Date.parse("2026-12-07T05:00:00Z"), height_m: base + 0.6 },
+          ],
+        },
+      ]);
+      await seedRows(stand, d, "tideFetchStatus", [
+        {
+          source: "SEED-" + t + "-src",
+          lastAttemptAt: new Date("2026-12-05T12:00:00Z"),
+          lastSuccessAt: new Date("2026-12-05T12:00:00Z"),
+          status: t === "A" ? "ok" : "failed",
+          failureReason: t === "A" ? null : "SEED-B provider down",
+        },
+      ]);
+    }
+  }
   // Name "" passes the database but fails the destination contract.
   await seedDestination(stand, {
     id: "d-v",
@@ -241,7 +278,14 @@ export async function world(opts: WorldOptions = {}) {
   return {
     app,
     stand,
-    get: (path: string, init: RequestInit = {}) => app.request(path, init),
+    a,
+    b,
+    // Each request is its own Worker invocation (own 50-query budget), as in
+    // production; seeding does not eat into it.
+    get: (path: string, init: RequestInit = {}) => {
+      stand.resetInvocation();
+      return app.request(path, init);
+    },
   };
 }
 export type World = Awaited<ReturnType<typeof world>>;
