@@ -14,9 +14,13 @@ export interface RepositoryContext {
 export function createRepositoryContext(env: {
   DB?: D1Like;
 }): RepositoryContext {
-  void env;
-  void resolveDestination;
-  void forDestination;
-  void resolveEditorRole;
-  throw new Error("not implemented");
+  const db = env?.DB;
+  if (!db || typeof db.prepare !== "function") {
+    throw new Error("env.DB is missing: refusing to build a repository");
+  }
+  return {
+    resolveDestination: (slug) => resolveDestination(db, slug),
+    forDestination: (id) => forDestination(db, id),
+    resolveEditorRole: (email) => resolveEditorRole(db, email),
+  };
 }

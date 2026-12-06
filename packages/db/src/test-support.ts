@@ -6,8 +6,8 @@ import type { Locale } from "@guia-la/core";
 
 import { mintDestinationId, unwrapDestinationId } from "./destination-id";
 import type { DestinationId } from "./destination-id";
-import { orm } from "./repository";
-import type { D1Like } from "./repository";
+import { orm } from "./d1";
+import type { D1Like } from "./d1";
 import * as s from "./schema";
 import { destinationRowSchema } from "./validators";
 

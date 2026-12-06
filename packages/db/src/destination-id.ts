@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
 
+import { orm, str } from "./d1";
+import type { D1Like } from "./d1";
 import { destinations } from "./schema";
-import { orm } from "./repository";
-import type { D1Like } from "./repository";
 
 declare const brand: unique symbol;
 
@@ -27,7 +27,8 @@ export function mintDestinationId(id: string): DestinationId {
 
 /** INTERNAL: the row id behind a handle; throws on anything resolveDestination did not mint. */
 export function unwrapDestinationId(handle: DestinationId): string {
-  const id = minted.get(handle);
+  const id =
+    typeof handle === "object" && handle ? minted.get(handle) : undefined;
   if (id === undefined) throw new TypeError("not a DestinationId");
   return id;
 }
@@ -37,10 +38,10 @@ export async function resolveDestination(
   db: D1Like,
   slug: string,
 ): Promise<DestinationId | null> {
-  void db;
-  void slug;
-  void eq;
-  void destinations;
-  void orm;
-  throw new Error("not implemented");
+  const [row] = await orm(db)
+    .select({ id: destinations.id })
+    .from(destinations)
+    .where(eq(destinations.slug, str(slug, "slug")))
+    .limit(1);
+  return row ? mintDestinationId(row.id) : null;
 }
