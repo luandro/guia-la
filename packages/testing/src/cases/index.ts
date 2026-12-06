@@ -61,23 +61,52 @@ async function count(db: D1Like, table: string): Promise<number> {
   return row.n;
 }
 
+/** Asserted by both runners, so a case cannot be dropped silently. */
+export const expectedD1CaseNames: string[] = [
+  "batch rolls back atomically",
+  "foreign keys are enforced",
+  "bound-parameter arity mismatch is an error",
+  "transaction text is rejected",
+  "meta.changes is 0 for an update matching no rows",
+  "run() equals all()",
+  "an empty batch is rejected",
+  "exec creates every statement written on one line",
+];
+
 export const d1Cases: D1Case[] = [
   {
     name: "batch rolls back atomically",
     async run(db) {
       await db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
       await db.prepare("INSERT INTO t (id, v) VALUES (1, 'a')").run();
+      // Control: a batch of valid statements commits, so the failure below is
+      // about the duplicate key and nothing else.
+      try {
+        await db.batch([
+          db.prepare("INSERT INTO t (id, v) VALUES (2, 'b')"),
+          db.prepare("INSERT INTO t (id, v) VALUES (3, 'c')"),
+        ]);
+      } catch (error) {
+        throw new Error(
+          "control batch of valid statements failed: " + String(error),
+        );
+      }
+      check((await count(db, "t")) === 3, "control batch: three rows stored");
       await rejects(
         () =>
           db.batch([
-            db.prepare("INSERT INTO t (id, v) VALUES (2, 'b')"),
+            db.prepare("INSERT INTO t (id, v) VALUES (4, 'd')"),
             db.prepare("INSERT INTO t (id, v) VALUES (1, 'dup')"),
           ]),
-        /UNIQUE|constraint/i,
+        /UNIQUE constraint failed/i,
         "batch with a duplicate key",
       );
       check(
-        (await count(db, "t")) === 1,
+        (await db.prepare("SELECT v FROM t WHERE id = 1").first("v")) === "a",
+        "the original row must survive the failed batch with its value",
+      );
+      check(
+        (await count(db, "t")) === 3,
         "the first statement of a failed batch must be rolled back",
       );
     },
@@ -178,6 +207,8 @@ export const d1Cases: D1Case[] = [
   },
   {
     name: "run() equals all()",
+    // The stand-in defines run() as all(), so on it this case is close to
+    // tautological. The parity run against workerd is the real check.
     async run(db) {
       await db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
       await db.prepare("INSERT INTO t (id, v) VALUES (1, 'a'), (2, 'b')").run();
@@ -262,11 +293,21 @@ async function tables(db: D1Like): Promise<string[]> {
   return (r.results as { name: string }[]).map((x) => x.name);
 }
 
-async function outcome(work: () => Promise<string>): Promise<string> {
+/** "rejected" only for the expected error; any other error propagates. */
+async function outcome(
+  work: () => Promise<string>,
+  expected: RegExp,
+): Promise<string> {
   try {
     return await work();
-  } catch {
-    return "rejected";
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    const cause =
+      error instanceof Error && error.cause instanceof Error
+        ? error.cause.message
+        : "";
+    if (expected.test(text) || expected.test(cause)) return "rejected";
+    throw error;
   }
 }
 
@@ -287,17 +328,17 @@ export const d1Divergences: D1Divergence[] = [
   {
     name: "exec of one statement spanning lines",
     async observe(db) {
-      return outcome(async () => {
+      const result = await outcome(async () => {
         const r = (await db.exec(
           "CREATE TABLE c (\n  x INTEGER,\n  y TEXT\n)",
-        )) as {
-          count: number;
-        };
-        return "count=" + r.count + ";tables=" + (await tables(db)).join(",");
-      });
+        )) as { count: number };
+        return "count=" + r.count;
+      }, /incomplete input/i);
+      // Schema state is read separately, after a rejection too.
+      return result + ";tables=" + (await tables(db)).join(",");
     },
     standIn: "count=1;tables=c",
-    workerd: "rejected",
+    workerd: "rejected;tables=",
   },
   {
     name: "PRAGMA foreign_keys=OFF",
@@ -309,14 +350,22 @@ export const d1Divergences: D1Divergence[] = [
       const pragma = await outcome(async () => {
         await db.prepare("PRAGMA foreign_keys=OFF").run();
         return "accepted";
-      });
-      const fk = await outcome(async () => {
+      }, /PRAGMA/i);
+      const orphan = await outcome(async () => {
         await db.prepare("INSERT INTO q (pid) VALUES (9)").run();
         return "not enforced";
-      });
-      return pragma + ";" + (fk === "rejected" ? "enforced" : fk);
+      }, /FOREIGN KEY/i);
+      // A valid child must still insert: enforcement did not break writes.
+      await db.prepare("INSERT INTO p (id) VALUES (1)").run();
+      await db.prepare("INSERT INTO q (pid) VALUES (1)").run();
+      return (
+        pragma +
+        ";" +
+        (orphan === "rejected" ? "enforced" : orphan) +
+        ";valid=ok"
+      );
     },
-    standIn: "rejected;enforced",
-    workerd: "accepted;enforced",
+    standIn: "rejected;enforced;valid=ok",
+    workerd: "accepted;enforced;valid=ok",
   },
 ];

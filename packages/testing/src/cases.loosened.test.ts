@@ -168,12 +168,26 @@ describe("a loosened stand-in is caught by the case's own message", () => {
     );
   });
 
+  // Passes the first batch call (the case's control) to the real stand-in and
+  // applies the loosened behaviour from the second call on.
+  const afterControl = (
+    real: TestD1,
+    second: (stmts: { run(): Promise<unknown> }[]) => Promise<unknown>,
+  ) => {
+    let calls = 0;
+    return loosen(real, {
+      batch: async (stmts) =>
+        ++calls === 1
+          ? real.batch(stmts as Parameters<TestD1["batch"]>[0])
+          : second(stmts),
+    });
+  };
+
   it("a failed batch that loses the row stored before it", async () => {
-    const db = loosen(createTestD1(), {
-      batch: async () => {
-        await db.exec("DELETE FROM t");
-        throw new Error("UNIQUE constraint failed: t.id");
-      },
+    const real = createTestD1();
+    const db = afterControl(real, async () => {
+      await real.exec("DELETE FROM t");
+      throw new Error("UNIQUE constraint failed: t.id");
     });
     await expect(byName("batch rolls back atomically").run(db)).rejects.toThrow(
       /original row must survive the failed batch/,
@@ -181,14 +195,8 @@ describe("a loosened stand-in is caught by the case's own message", () => {
   });
 
   it("a batch that fails for another reason than the duplicate key", async () => {
-    const real = createTestD1();
-    const db = loosen(real, {
-      batch: async (stmts) => {
-        if (stmts.length === 2 && (await real.batch(stmts.slice(0, 1)))) {
-          throw new Error("boom");
-        }
-        return [];
-      },
+    const db = afterControl(createTestD1(), async () => {
+      throw new Error("boom");
     });
     await expect(byName("batch rolls back atomically").run(db)).rejects.toThrow(
       /batch with a duplicate key: rejected with an unexpected message/,

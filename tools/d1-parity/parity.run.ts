@@ -13,11 +13,16 @@ import { Miniflare } from "miniflare";
 import {
   d1Cases,
   d1Divergences,
+  expectedD1CaseNames,
   runtimeCases,
 } from "../../packages/testing/src/cases/index.ts";
 import type { D1Like } from "../../packages/testing/src/cases/index.ts";
 
-assert.ok(d1Cases.length >= 7, "the shared case set lost cases");
+assert.deepEqual(
+  d1Cases.map((c) => c.name),
+  expectedD1CaseNames,
+  "the shared case set changed",
+);
 
 const root = await mkdtemp(join(tmpdir(), "d1-parity-"));
 after(async () => {
