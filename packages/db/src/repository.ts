@@ -114,7 +114,7 @@ export function forDestination(
   db: D1Like,
   destinationId: DestinationId,
 ): Repository {
-  const owner = unwrapDestinationId(destinationId);
+  const owner = unwrapDestinationId(destinationId, db);
   const o = orm(db);
   const first = async <R>(rows: Promise<R[]>) => (await rows)[0] ?? null;
 
@@ -263,20 +263,18 @@ export interface EditorRole {
   role: "editor" | "admin";
 }
 
-/**
- * The single audited exception to forDestination: the roles of one email
- * across destinations. Returns roles only (destination id and slug, role),
- * never content.
- */
-export async function resolveEditorRole(
-  db: D1Like,
-  email: string,
-): Promise<EditorRole[]> {
-  const normal = str(email, "email").trim().toLowerCase();
-  if (normal.length > 254 || !normal.includes("@")) {
-    throw new RangeError("invalid email");
-  }
-  const rows = await orm(db)
+const MAX_ROLES = 100;
+
+/** Trim, lowercase, then validate the trimmed value (254 is the SMTP path limit). */
+function emailOf(email: unknown): string {
+  if (typeof email !== "string") throw new RangeError("invalid email");
+  const normal = str(email.trim().toLowerCase(), "email", 254);
+  if (!normal.includes("@")) throw new RangeError("invalid email");
+  return normal;
+}
+
+const roleRows = (db: D1Like) =>
+  orm(db)
     .select({
       id: s.editorRoles.destinationId,
       slug: s.destinations.slug,
@@ -286,15 +284,39 @@ export async function resolveEditorRole(
     .innerJoin(
       s.destinations,
       eq(s.editorRoles.destinationId, s.destinations.id),
-    )
-    .where(eq(s.editorRoles.email, normal))
+    );
+
+const toRole = (
+  db: D1Like,
+  r: { id: string; slug: string; role: "editor" | "admin" },
+): EditorRole => ({
+  destinationId: mintDestinationId(db, r.id),
+  destinationSlug: r.slug,
+  role: r.role,
+});
+
+/**
+ * The single audited exception to forDestination: the roles of one email
+ * across destinations. Returns roles only (destination id and slug, role),
+ * never content. It throws past 100 roles rather than truncate; use
+ * resolveEditorRoleFor for one destination.
+ */
+export async function resolveEditorRole(
+  db: D1Like,
+  email: string,
+): Promise<EditorRole[]> {
+  const rows = await roleRows(db)
+    .where(eq(s.editorRoles.email, emailOf(email)))
     .orderBy(asc(s.destinations.slug))
-    .limit(100);
-  return rows.map((r) => ({
-    destinationId: mintDestinationId(r.id),
-    destinationSlug: r.slug,
-    role: r.role,
-  }));
+    .limit(MAX_ROLES + 1);
+  if (rows.length > MAX_ROLES) {
+    throw new Error(
+      "this email has more than " +
+        MAX_ROLES +
+        " roles: use resolveEditorRoleFor",
+    );
+  }
+  return rows.map((r) => toRole(db, r));
 }
 
 /** The role of one email in one destination (what the auth middleware uses), or null. */
@@ -303,8 +325,14 @@ export async function resolveEditorRoleFor(
   email: string,
   destinationSlug: string,
 ): Promise<EditorRole | null> {
-  void db;
-  void email;
-  void destinationSlug;
-  throw new Error("not implemented");
+  const slug = str(destinationSlug, "slug");
+  const [row] = await roleRows(db)
+    .where(
+      and(
+        eq(s.editorRoles.email, emailOf(email)),
+        eq(s.destinations.slug, slug),
+      ),
+    )
+    .limit(1);
+  return row ? toRole(db, row) : null;
 }

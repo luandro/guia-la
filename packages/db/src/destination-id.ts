@@ -16,21 +16,27 @@ export interface DestinationId {
   readonly [brand]: "DestinationId";
 }
 
-const minted = new WeakMap<object, string>();
+/** handle -> the database that issued it and the row id. */
+const minted = new WeakMap<object, { db: object; id: string }>();
 
-/** INTERNAL (not exported from index.ts): mint a handle for a row id that was just read or written. */
-export function mintDestinationId(id: string): DestinationId {
+/** INTERNAL (not exported from index.ts): mint a handle for a row id read from (or written to) this db. */
+export function mintDestinationId(db: D1Like, id: string): DestinationId {
   const handle = Object.freeze({}) as DestinationId;
-  minted.set(handle, id);
+  minted.set(handle, { db, id });
   return handle;
 }
 
-/** INTERNAL: the row id behind a handle; throws on anything resolveDestination did not mint. */
-export function unwrapDestinationId(handle: DestinationId): string {
-  const id =
+/**
+ * INTERNAL: the row id behind a handle. Throws on anything resolveDestination
+ * did not mint, and on a handle issued by a different database object.
+ */
+export function unwrapDestinationId(handle: DestinationId, db: D1Like): string {
+  const entry =
     typeof handle === "object" && handle ? minted.get(handle) : undefined;
-  if (id === undefined) throw new TypeError("not a DestinationId");
-  return id;
+  if (entry === undefined || entry.db !== db) {
+    throw new TypeError("not a DestinationId for this database");
+  }
+  return entry.id;
 }
 
 /** Null when no destination has this slug (same result as any other miss). */
@@ -43,5 +49,5 @@ export async function resolveDestination(
     .from(destinations)
     .where(eq(destinations.slug, str(slug, "slug")))
     .limit(1);
-  return row ? mintDestinationId(row.id) : null;
+  return row ? mintDestinationId(db, row.id) : null;
 }

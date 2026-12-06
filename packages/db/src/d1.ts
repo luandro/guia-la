@@ -16,8 +16,8 @@ export type Orm = ReturnType<typeof orm>;
 const bad = (what: string) => new RangeError("invalid " + what);
 
 /** A bounded non-empty string (ids, slugs, names): checked before any query. */
-export function str(value: unknown, what: string): string {
-  if (typeof value !== "string" || value.length < 1 || value.length > 200) {
+export function str(value: unknown, what: string, max = 200): string {
+  if (typeof value !== "string" || value.length < 1 || value.length > max) {
     throw bad(what);
   }
   return value;
