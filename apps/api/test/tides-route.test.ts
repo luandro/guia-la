@@ -347,12 +347,22 @@ describe("tides: request shape", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
-  it("reads the injected clock exactly once", async () => {
-    const now = vi.fn(() => FIXED_NOW);
-    const w = await world({ now });
-    now.mockClear();
-    await w.get(BASE);
-    expect(now).toHaveBeenCalledTimes(1);
+  it("the answer describes the moment of the response, not the request start", async () => {
+    // The clock reads 23:59:59.5 local on 6 Dec first, then 00:00:00.5 on 7 Dec
+    // (the reads took a second): the response is for 7 Dec.
+    const times = [
+      new Date("2026-12-07T02:59:59.500Z"),
+      new Date("2026-12-07T03:00:00.500Z"),
+    ];
+    let calls = 0;
+    const w = await world({
+      now: () => times[Math.min(calls++, times.length - 1)] as Date,
+    });
+    calls = 0;
+    const body = (await (await w.get(BASE)).json()) as Body;
+    expect(body.data.local_date).toBe("2026-12-07");
+    expect(body.data.points.map((p: Body) => p.local_time)).toEqual(["02:00"]);
+    expect(body.meta.generated_at).toBe("2026-12-07T03:00:00.500Z");
   });
 
   it("a credentialed request is never given a public cache header", async () => {

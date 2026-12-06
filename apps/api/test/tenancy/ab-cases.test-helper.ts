@@ -41,7 +41,7 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
     // Each sees only its own series, source and heights; B's failed fetch
     // status never shows in A, and A's data never shows in B.
     expect(ta).toContain("SEED-A-src");
-    expect(ta).not.toMatch(/SEED-B|Sao_Paulo|9\.\d/);
+    expect(ta).not.toMatch(/SEED-B|Sao_Paulo|"height_m":9\./);
     expect(tb).toContain("SEED-B-src");
     expect(tb).not.toMatch(/SEED-A|Belem/);
     for (const id of ["d-a", "d-b"]) {

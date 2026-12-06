@@ -51,3 +51,5 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [ ] 07-2: confirm `resolveDestination` returns `null` (not a thrown error) for an unknown slug, and that the Worker entry may not pass `env` to `app.fetch` (the rule forbids it; 07-3 must hand the context in another way).
 - [ ] 07-4a: decide whether a categories read route is wanted (the spec lists none; not built).
 - [ ] 07-4a: confirm the unsupported-locale error code `unsupported_locale` (status 400; the brief said bad_request, the contract list already had this code).
+- [ ] 07-4c: confirm the tide reading when the latest fetch failed but a series still covers the local day: today the series is served (real data, own window) and `provider_failed` only appears when nothing covers. The spec line "or the last fetch failed" could be read as always unavailable.
+- [ ] 07-4c: confirm the staleness threshold (7 days since `fetched_at`) and the extra reason code `series_invalid` (spec lists `no_series`, `stale`, `provider_failed`).

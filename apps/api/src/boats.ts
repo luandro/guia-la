@@ -224,6 +224,17 @@ export function endOfLocalDay(at: Date, zone: string): Date {
   );
 }
 
+/** The most recent local midnight at or before the instant (the local day's start). */
+export function startOfLocalDay(at: Date, zone: string): Date {
+  const today = localParts(at, zone).date;
+  return (
+    localInstant(today, "00:00", zone) ??
+    // A DST gap swallowed midnight: the day starts at the first real hour.
+    localInstant(today, "01:00", zone) ??
+    at
+  );
+}
+
 /** A schedule with its exceptions indexed by local date, built once. */
 interface Prepared {
   s: Schedule;

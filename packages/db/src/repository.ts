@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, lte, gte } from "drizzle-orm";
+import { and, asc, desc, eq, lt, lte, gte } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { int, orm, str } from "./d1";
@@ -250,12 +250,34 @@ export function forDestination(
             .limit(1),
         );
       },
-      // RED STUBS (07-4c): behaviour arrives in the green commit.
-      async window() {
-        return [];
+      async window(from, to, limit) {
+        const lo = int(from, "from", 1, 8.64e15);
+        const hi = int(to, "to", 1, 8.64e15);
+        if (hi < lo) throw new RangeError("to must not be before from");
+        const n = int(limit, "limit", 1, 100);
+        return o
+          .select()
+          .from(tide)
+          .where(
+            and(
+              mine(tide),
+              lte(tide.validFrom, new Date(hi)),
+              gte(tide.validUntil, new Date(lo)),
+            ),
+          )
+          .orderBy(desc(tide.fetchedAt), asc(tide.id))
+          .limit(n);
       },
-      async endedBefore() {
-        return null;
+      async endedBefore(at) {
+        const instant = new Date(int(at, "at", 1, 8.64e15));
+        return first(
+          o
+            .select()
+            .from(tide)
+            .where(and(mine(tide), lt(tide.validUntil, instant)))
+            .orderBy(desc(tide.validUntil), desc(tide.fetchedAt), asc(tide.id))
+            .limit(1),
+        );
       },
     },
     tideFetchStatus: {

@@ -269,3 +269,47 @@ logic in `apps/api/src/boats.ts`, local conversion through
 - Legacy #64: the trap pin moved from `packages/core/src/transport.ts`
   (`nextDeparture`) to `apps/api/src/boats.ts` (`nextDepartures`); the
   guard in `packages/testing/regressions` is active (traps.md).
+
+**07-4c as built (2026-12-06).**
+`GET /v1/destinations/:slug/tides` (the path the spec names; there is no
+`/today` suffix: the day is always the destination's local day from the
+injected clock). No query keys at all: `day`, `at`, `limit` are 400.
+Pure logic is `resolveTideDay` in `apps/api/src/tides.ts` (legacy #62 pin,
+retargeted from `packages/core`; guard active). Day bounds reuse the boats
+helpers (`startOfLocalDay`, `endOfLocalDay`, `localParts`); a day is
+[local midnight, next local midnight), so a 23-hour DST day is handled.
+Decisions:
+- Covering: the series window holds the whole local day (`valid_from <=`
+  day start, `valid_until >=` day end - 1 ms) and at least one point falls in
+  the day. A series that only touches the day is not coverage. The newest
+  `fetched_at` wins.
+- `stale`: a covering series whose fetch status (same source) is `stale`, or
+  fetched more than 7 days before the response (`MAX_SERIES_AGE_MS`); with
+  nothing covering, a series whose window ended before or inside the day, or
+  a `stale` status. `provider_failed`: nothing covers and any status is
+  `failed`. `no_series`: everything else. `series_invalid`: more than 50
+  series overlap the day (fail-closed, logged `truncated`). The spec lists
+  three reasons; `series_invalid` is the fourth, as `schedule_invalid` is for boats.
+- **A failed latest fetch with a covering series still serves the series**
+  (its points are real and its window is its own bound). The spec sentence
+  "or the last fetch failed" is read as "and nothing covers". Flagged in
+  human-todo for the owner.
+- `last_good_fetch_at` is `tide_fetch_status.last_success_at` (latest over
+  statuses when nothing covers); a stale series with no status row falls back
+  to its own `fetched_at`; otherwise null.
+- Malformed series (`tidePointsSchema`, more than 5000 points, bad window) are
+  dropped and logged `contract_violation` / `tide_series`, and count as no
+  coverage. The unavailable payload has no `points` key at all.
+- Reads: `tideObservations.window(from, to, limit)` (overlap, newest fetch
+  first) and `endedBefore(at)` (latest window end before the day), plus
+  `tideFetchStatus.list()`. The clock is read once to shape the reads and
+  again AFTER them; if local midnight passed in between, the reads are redone
+  (3 attempts, else 500). `tidePointsSchema` is copied into `apps/api` because
+  `@guia-la/db` exports no validators (its index and export map are pinned by
+  tests); a db test checks the two agree.
+- Cache: available answers cache until the earliest of local day end, series
+  `valid_until` and the staleness horizon; unavailable answers 15 s at most,
+  and never past the seconds left.
+- The world test helper resets the D1 invocation budget per request (each
+  request is its own Worker invocation).
+- No parity runtime case: the logic is pure and uses `Intl` like boats.
