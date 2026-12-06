@@ -35,7 +35,14 @@ export const IDS = {
   b: { place: "pb-praia", solo: "pb-solo", draft: "pb-draft" },
 };
 
-export async function world() {
+export interface WorldOptions {
+  /** The injected clock (default: FIXED_NOW). */
+  now?: () => Date;
+  /** Called after each boat-schedule page is read, to model slow reads. */
+  onBoatRead?: () => void;
+}
+
+export async function world(opts: WorldOptions = {}) {
   const { repo, stand } = await testBindings();
   const a = await seedDestination(stand, {
     id: "d-a",
@@ -209,7 +216,28 @@ export async function world() {
     locales: ["en"],
     timeZone: "America/Belem",
   });
-  const app = createApp({ repo, now: () => FIXED_NOW });
+  const hook = opts.onBoatRead;
+  const reading: typeof repo =
+    hook === undefined
+      ? repo
+      : {
+          ...repo,
+          forDestination: (id) => {
+            const r = repo.forDestination(id);
+            return {
+              ...r,
+              boatSchedules: {
+                ...r.boatSchedules,
+                list: async (o) => {
+                  const rows = await r.boatSchedules.list(o);
+                  hook();
+                  return rows;
+                },
+              },
+            };
+          },
+        };
+  const app = createApp({ repo: reading, now: opts.now ?? (() => FIXED_NOW) });
   return {
     app,
     stand,

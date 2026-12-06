@@ -1,17 +1,24 @@
 // GET /v1/destinations/:slug/boats/next (07-4b). The world seed (see
 // seed.test-helper.ts) has Cotijuba (Belem) with a Mon-Fri 07:30 and 21:30
 // schedule valid to 2026-12-31, a draft schedule, and Serra with its own.
-// FIXED_NOW is Sunday 2026-12-06 09:00 local.
+// FIXED_NOW is Sunday 2026-12-06 09:00 local. Time comes only from the
+// injected clock: the route has no way to be told another instant.
 import { boatResponseSchema } from "@guia-la/contracts";
-import { describe, expect, it } from "vitest";
+import { seedDestination, seedRows } from "@guia-la/db/test-support";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createApp } from "../src/app";
 import { FIXED_NOW, world } from "./seed.test-helper";
-import { testBindings } from "./helpers.test-helper";
 
 // JSON.parse is typed loosely on purpose: bodies are asserted field by field.
 type Body = ReturnType<typeof JSON.parse>;
 const BASE = "/v1/destinations/cotijuba/boats/next";
+
+/** A request answered while the injected clock reads `iso`. */
+const getAt = async (iso: string, path = BASE) => {
+  const w = await world({ now: () => new Date(iso) });
+  const res = await w.get(path);
+  return { res, body: (await res.json()) as Body };
+};
 const get = async (path: string) => {
   const w = await world();
   const res = await w.get(path);
@@ -29,9 +36,8 @@ describe("boats/next", () => {
     if (!parsed.data.data_available) throw new Error("unreachable");
     expect(parsed.data.timezone).toBe("America/Belem");
     expect(parsed.data.local_date).toBe("2026-12-06");
-    const first = parsed.data.departures[0]!;
     // Sunday: the boat does not run; Monday 07:30 local is 10:30Z.
-    expect(first).toMatchObject({
+    expect(parsed.data.departures[0]).toMatchObject({
       schedule_id: "ba-1",
       departs_at: "2026-12-07T10:30:00.000Z",
       local_date: "2026-12-07",
@@ -40,21 +46,19 @@ describe("boats/next", () => {
     });
     expect(parsed.meta.destination).toBe("cotijuba");
     expect(res.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(body.meta.generated_at).toBe(FIXED_NOW.toISOString());
   });
 
   it("another clock gives another local day", async () => {
-    const w = await world();
-    const app = createApp({
-      repo: (await testBindings()).repo,
-      now: () => new Date("2026-12-07T02:30:00Z"),
-    });
-    void w;
-    // Fresh empty repo: unknown slug, but the point is the app takes any clock.
-    expect((await app.request(BASE)).status).toBe(404);
+    const { body } = await getAt("2026-12-07T02:30:00Z", BASE + "?limit=1");
+    // 02:30Z on a UTC Monday is Sunday 23:30 in Belem.
+    expect(body.data.local_date).toBe("2026-12-06");
+    expect(body.data.departures[0].local_date).toBe("2026-12-07");
+    expect(body.data.departures[0].day).toBe("tomorrow");
   });
 
-  it("at=2027-01-01T00:30Z is 21:30 on 31 Dec local, not 1 Jan", async () => {
-    const { body } = await get(BASE + "?at=2026-12-31T21:30:00-03:00&limit=1");
+  it("21:30 local on 31 Dec is that local day, not 1 Jan", async () => {
+    const { body } = await getAt("2027-01-01T00:30:00Z", BASE + "?limit=1");
     expect(body.data.local_date).toBe("2026-12-31");
     expect(body.data.departures[0]).toMatchObject({
       departs_at: "2027-01-01T00:30:00.000Z",
@@ -64,41 +68,33 @@ describe("boats/next", () => {
     });
   });
 
-  it("at in UTC at 02:30Z is the previous local day (Sunday 23:30)", async () => {
-    const { body } = await get(BASE + "?at=2026-12-07T02:30:00Z&limit=1");
-    expect(body.data.local_date).toBe("2026-12-06");
-    expect(body.data.departures[0].local_date).toBe("2026-12-07");
-    expect(body.data.departures[0].day).toBe("tomorrow");
-  });
-
   it("limit caps the list", async () => {
     const { body } = await get(BASE + "?limit=3");
     expect(body.data.departures).toHaveLength(3);
   });
 
   it("valid_until is the end of the local day and max-age never passes it", async () => {
-    // 23:59:30 local: 30 s left.
-    const { res, body } = await get(BASE + "?at=2026-12-07T02:59:30Z");
-    expect(body.meta.valid_until).toBe("2026-12-07T03:00:00.000Z");
+    // Monday 23:59:30 local: 30 s left; the next boat is Tuesday.
+    const { res, body } = await getAt("2026-12-08T02:59:30Z");
+    expect(body.meta.valid_until).toBe("2026-12-08T03:00:00.000Z");
     expect(maxAge(res)).toBe(30);
     expect(body.meta.cache).toBe("public-short");
   });
 
   it("valid_until is the first departure when it comes sooner", async () => {
-    const { res, body } = await get(BASE + "?at=2026-12-08T00:29:40Z");
+    const { res, body } = await getAt("2026-12-08T00:29:40Z");
     expect(body.data.departures[0].departs_at).toBe("2026-12-08T00:30:00.000Z");
     expect(body.meta.valid_until).toBe("2026-12-08T00:30:00.000Z");
     expect(maxAge(res)).toBe(20);
   });
 
-  it("an instant at valid_until is never served from a cache entry", async () => {
-    const { res } = await get(BASE + "?at=2026-12-07T02:59:59.999Z");
-    expect(maxAge(res)).toBe(0 + maxAge(res)); // header present
-    expect(res.headers.get("cache-control")).toMatch(/max-age=0|no-store/);
+  it("with no time left the answer is no-store", async () => {
+    const { res } = await getAt("2026-12-08T02:59:59.999Z");
+    expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
   it("expired schedules: honest unavailable, short TTL, no departures", async () => {
-    const { res, body } = await get(BASE + "?at=2027-03-01T12:00:00Z");
+    const { res, body } = await getAt("2027-03-01T12:00:00Z");
     expect(res.status).toBe(200);
     const parsed = boatResponseSchema.parse(body);
     expect(parsed.data).toMatchObject({
@@ -109,6 +105,16 @@ describe("boats/next", () => {
     });
     expect(maxAge(res)).toBeLessThanOrEqual(15);
     expect(JSON.stringify(body)).not.toContain("07:30");
+  });
+
+  it("the last valid day after the last boat is expired, not an empty list", async () => {
+    // Thursday 31 Dec, 22:00 local (01:00Z on 1 Jan): the 21:30 boat has left.
+    const { body } = await getAt("2027-01-01T01:00:00Z");
+    expect(body.data).toMatchObject({
+      data_available: false,
+      reason: "schedule_expired",
+      valid_until: "2026-12-31",
+    });
   });
 
   it("a destination with no schedules is an empty list, available", async () => {
@@ -129,19 +135,19 @@ describe("boats/next", () => {
   });
 
   it("Serra reads its own zone and schedule", async () => {
-    const w = await world();
-    const body = (await (
-      await w.get("/v1/destinations/serra/boats/next?limit=1")
-    ).json()) as Body;
+    const { body } = await get("/v1/destinations/serra/boats/next?limit=1");
     expect(body.data.timezone).toBe("America/Sao_Paulo");
     expect(JSON.stringify(body)).toContain("SEED-B");
     expect(JSON.stringify(body)).not.toContain("SEED-A");
   });
 
   it.each([
+    // The instant is never a query parameter: at= is an unknown key.
+    "?at=2026-12-31T21:30:00-03:00",
+    "?at=2027-01-01T00:30:00Z",
+    "?at=275760-09-13T00:00:00Z",
+    "?at=",
     "?at=yesterday",
-    "?at=2026-12-06T12:00:00",
-    "?at=2026-12-06",
     "?limit=0",
     "?limit=21",
     "?limit=abc",
@@ -153,6 +159,13 @@ describe("boats/next", () => {
     expect(res.status).toBe(400);
     expect(body.error.code).toBe("bad_request");
     expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("limit is read strictly, so it is part of the cache key's meaning", async () => {
+    const one = (await get(BASE + "?limit=1")).body;
+    const two = (await get(BASE + "?limit=2")).body;
+    expect(one.data.departures).toHaveLength(1);
+    expect(two.data.departures).toHaveLength(2);
   });
 
   it("unknown destination and another destination's id are 404", async () => {
@@ -167,9 +180,111 @@ describe("boats/next", () => {
     const res = await w.get(BASE, { headers: { cookie: "a=b" } });
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
+});
 
-  it("the injected clock is what generated_at reports", async () => {
-    const { body } = await get(BASE);
-    expect(body.meta.generated_at).toBe(FIXED_NOW.toISOString());
+describe("freshness is measured at response time, after the reads", () => {
+  it("answers for the instant after a slow read, and caps max-age by it", async () => {
+    // Sunday 23:59:30 local; the read takes 40 s: it is 00:00:10 on Monday.
+    let t = Date.parse("2026-12-07T02:59:30Z");
+    const w = await world({
+      now: () => new Date(t),
+      onBoatRead: () => {
+        t += 40_000;
+      },
+    });
+    const res = await w.get(BASE + "?limit=1");
+    const body = (await res.json()) as Body;
+    expect(body.meta.generated_at).toBe("2026-12-07T03:00:10.000Z");
+    expect(body.data.local_date).toBe("2026-12-07");
+    const left =
+      (Date.parse(body.meta.valid_until) - Date.parse(body.meta.generated_at)) /
+      1000;
+    expect(left).toBeGreaterThan(0);
+    expect(maxAge(res)).toBeLessThanOrEqual(left);
   });
+
+  it("no-store when the reads used up the time left", async () => {
+    // 20 s before the 21:30 boat; the read takes 20 s, so it leaves now.
+    let t = Date.parse("2026-12-08T00:29:40Z");
+    const w = await world({
+      now: () => new Date(t),
+      onBoatRead: () => {
+        t += 20_000;
+      },
+    });
+    const res = await w.get(BASE + "?limit=1");
+    const body = (await res.json()) as Body;
+    expect(body.meta.generated_at).toBe("2026-12-08T00:30:00.000Z");
+    expect(body.meta.valid_until).toBe("2026-12-08T00:30:00.000Z");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+});
+
+describe("the schedule row cap fails closed", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const CAP = 1000;
+
+  async function crowded() {
+    const w = await world({ now: () => FIXED_NOW });
+    const dest = await seedDestination(w.stand, {
+      id: "d-c",
+      slug: "cheio",
+      name: "Cheio",
+      defaultLocale: "en",
+      locales: ["en"],
+      timeZone: "America/Belem",
+    });
+    const row = (id: string, i: number, over: Record<string, unknown>) => ({
+      id,
+      routeFrom: "from-" + i,
+      routeTo: "to",
+      operator: "op",
+      daysOfWeek: 127,
+      departures: ["10:00"],
+      exceptions: [],
+      validFrom: "2024-01-01",
+      validUntil: "2024-12-31",
+      source: "seed",
+      sourceUrl: "https://example.invalid/c",
+      checkedAt: new Date("2026-11-01T00:00:00.000Z"),
+      license: "CC-BY-4.0",
+      status: "published" as const,
+      ...over,
+    });
+    const expired = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_v, k) =>
+        row("x" + String(from + k).padStart(5, "0"), from + k, {}),
+      );
+    return { w, dest, row, expired };
+  }
+
+  it("exactly the cap is answered; one more is schedule_invalid", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { w, dest, row, expired } = await crowded();
+    // 999 expired rows then one live row sorted last: 1000 rows, all read.
+    await seedRows(w.stand, dest, "boatSchedules", [
+      ...expired(0, CAP - 1),
+      row("zlive", CAP, { validFrom: "2026-01-01", validUntil: "2026-12-31" }),
+    ]);
+    const ok = (await (
+      await w.get("/v1/destinations/cheio/boats/next")
+    ).json()) as Body;
+    expect(ok.data.data_available).toBe(true);
+    expect(ok.data.departures.length).toBeGreaterThan(0);
+
+    // One more row passes the cap: never answer from the first 1000.
+    await seedRows(w.stand, dest, "boatSchedules", [expired(CAP, CAP + 1)[0]!]);
+    const res = await w.get("/v1/destinations/cheio/boats/next");
+    const body = (await res.json()) as Body;
+    expect(body.data).toMatchObject({
+      data_available: false,
+      reason: "schedule_invalid",
+      departures: [],
+    });
+    expect(maxAge(res)).toBeLessThanOrEqual(15);
+    expect(spy).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ category: "truncated" }),
+    );
+  }, 60_000);
 });

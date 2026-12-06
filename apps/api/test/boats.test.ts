@@ -2,9 +2,10 @@
 // instant. Instants come from the America/Belem helper, never from the host
 // zone, so the suite means the same thing on a UTC CI runner.
 import { belemInstant } from "@guia-la/testing/belem";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  WORK_BUDGET,
   endOfLocalDay,
   localInstant,
   localParts,
@@ -98,7 +99,12 @@ describe("local day, not UTC day", () => {
       validUntil: "2026-12-31",
     });
     const r = run([s], belemInstant("2026-12-31T21:31"));
-    expect(list(r)).toEqual([]);
+    // Last valid day, last boat gone, nothing later: honest expired.
+    expect(r).toMatchObject({
+      available: false,
+      reason: "schedule_expired",
+      validUntil: "2026-12-31",
+    });
   });
 
   it("23:59 to 00:00 rolls to the next local day", () => {
@@ -201,8 +207,12 @@ describe("validity window and weekday mask", () => {
   });
 
   it("the last valid day is not expired; the day after is", () => {
-    const s = sched({ validFrom: "2026-01-01", validUntil: "2026-12-06" });
-    expect(run([s], belemInstant("2026-12-06T23:59")).available).toBe(true);
+    const s = sched({
+      departures: ["23:45"],
+      validFrom: "2026-01-01",
+      validUntil: "2026-12-06",
+    });
+    expect(run([s], belemInstant("2026-12-06T23:00")).available).toBe(true);
     expect(run([s], belemInstant("2026-12-07T00:00")).available).toBe(false);
     // 02:30Z on 7 Dec is still 6 Dec locally: not expired.
     expect(run([s], new Date("2026-12-07T02:30:00Z")).available).toBe(true);
@@ -390,5 +400,182 @@ describe("agreement with an independent reference over many instants", () => {
       checked++;
     }
     expect(checked).toBeGreaterThan(1400);
+  });
+});
+
+describe("last valid day, after the last boat (expired, not an empty all-clear)", () => {
+  const s = sched({
+    departures: ["08:00", "17:30"],
+    validFrom: "2026-01-01",
+    validUntil: "2026-12-06",
+  });
+  it("22:00 local on the validUntil date is schedule_expired", () => {
+    expect(run([s], belemInstant("2026-12-06T22:00"))).toMatchObject({
+      available: false,
+      reason: "schedule_expired",
+      validUntil: "2026-12-06",
+      localDate: "2026-12-06",
+    });
+  });
+  it("17:30 on that date still lists the last boat", () => {
+    const d = list(run([s], belemInstant("2026-12-06T17:30")));
+    expect(d.map((x) => x.localTime)).toEqual(["17:30"]);
+  });
+  it("a later window keeps it available with a next service date", () => {
+    const later = sched({
+      id: "next",
+      validFrom: "2026-12-20",
+      validUntil: "2027-03-01",
+    });
+    expect(run([s, later], belemInstant("2026-12-06T22:00"))).toMatchObject({
+      available: true,
+      nextServiceDate: "2026-12-20",
+    });
+  });
+});
+
+describe("DST overlap and gap (Europe/Berlin, table driven through Intl)", () => {
+  const BERLIN = "Europe/Berlin";
+  it.each([
+    // The wall time 02:30 happens twice on 25 Oct 2026: 00:30Z (CEST) and
+    // 01:30Z (CET). The earlier instant is chosen.
+    ["2026-10-25", "02:30", "2026-10-25T00:30:00.000Z"],
+    ["2026-10-25", "02:00", "2026-10-25T00:00:00.000Z"],
+    ["2026-10-25", "01:59", "2026-10-24T23:59:00.000Z"],
+    ["2026-10-25", "03:00", "2026-10-25T02:00:00.000Z"],
+    ["2026-03-29", "01:59", "2026-03-29T00:59:00.000Z"],
+    ["2026-03-29", "03:00", "2026-03-29T01:00:00.000Z"],
+    ["2026-07-01", "12:00", "2026-07-01T10:00:00.000Z"],
+  ])("%s %s is %s", (date, time, iso) => {
+    expect(localInstant(date, time, BERLIN)?.toISOString()).toBe(iso);
+  });
+  it("a wall time inside the spring gap does not exist", () => {
+    expect(localInstant("2026-03-29", "02:30", BERLIN)).toBeNull();
+    expect(localInstant("2026-03-29", "02:00", BERLIN)).toBeNull();
+  });
+  it("every resolved instant reads back as the wanted wall time", () => {
+    for (const date of ["2026-03-29", "2026-10-25", "2026-12-31"]) {
+      for (let m = 0; m < 24 * 60; m += 15) {
+        const time =
+          String(Math.floor(m / 60)).padStart(2, "0") +
+          ":" +
+          String(m % 60).padStart(2, "0");
+        const at = localInstant(date, time, BERLIN);
+        if (at !== null) {
+          expect(localParts(at, BERLIN), date + " " + time).toEqual({
+            date,
+            time,
+          });
+        }
+      }
+    }
+  });
+  it("a departure in the overlap is listed once, at the earlier instant", () => {
+    const s = sched({
+      departures: ["02:30"],
+      validFrom: "2026-10-25",
+      validUntil: "2026-10-25",
+    });
+    const r = nextDepartures([s], new Date("2026-10-24T22:00:00Z"), BERLIN, 5);
+    const d = r.available ? r.departures : [];
+    expect(d.map((x) => x.departsAt.toISOString())).toEqual([
+      "2026-10-25T00:30:00.000Z",
+    ]);
+  });
+  describe("a departure in the gap is skipped and logged with a fixed category", () => {
+    afterEach(() => vi.restoreAllMocks());
+    it("skips the departure and logs no values", () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const s = sched({
+        departures: ["02:30", "09:00"],
+        validFrom: "2026-03-29",
+        validUntil: "2026-03-29",
+      });
+      const r = nextDepartures(
+        [s],
+        new Date("2026-03-28T22:00:00Z"),
+        BERLIN,
+        5,
+      );
+      const d = r.available ? r.departures : [];
+      expect(d.map((x) => x.localTime)).toEqual(["09:00"]);
+      expect(spy).toHaveBeenCalledWith("departure skipped", {
+        category: "nonexistent_local_time",
+      });
+    });
+  });
+});
+
+describe("bounded work per request", () => {
+  const counted = <T extends object>(target: T, key: string | null) => {
+    const reads = { n: 0 };
+    const proxy = new Proxy(target, {
+      get(obj, prop, receiver) {
+        if (key === null || prop === key) reads.n++;
+        return Reflect.get(obj, prop, receiver);
+      },
+    });
+    return { proxy, reads };
+  };
+
+  it("rejects a row with more than 400 exceptions at decode", () => {
+    const exceptions = Array.from({ length: 401 }, (_v, i) => ({
+      date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
+      kind: "cancelled" as const,
+    }));
+    const row = { ...sched(), exceptions };
+    expect(parseSchedule(row)).toBeNull();
+    expect(
+      parseSchedule({ ...row, exceptions: exceptions.slice(0, 400) }),
+    ).not.toBeNull();
+  });
+
+  it("indexes exceptions once, not once per scanned day", () => {
+    const exceptions = Array.from({ length: 366 }, (_v, i) => ({
+      date: new Date(Date.UTC(2026, 11, 6 + i)).toISOString().slice(0, 10),
+      kind: "cancelled" as const,
+    }));
+    const { proxy, reads } = counted(exceptions, null);
+    const s = sched({
+      validFrom: "2026-01-01",
+      validUntil: "2027-12-31",
+      exceptions: proxy,
+    });
+    const r = run([s], belemInstant("2026-12-06T00:00"));
+    // Every day of the lookahead is cancelled: nothing listed, and the scan
+    // finishes (the first uncancelled day is 366 days out).
+    expect(r).toMatchObject({ available: true, departures: [] });
+    expect(reads.n).toBeLessThanOrEqual(5 * exceptions.length);
+  });
+
+  it("stops the date scan at the work budget", () => {
+    const schedules = Array.from({ length: 1000 }, (_v, i) => {
+      const { proxy, reads } = counted(
+        sched({
+          id: "far-" + i,
+          validFrom: "2099-01-01",
+          validUntil: "2099-12-31",
+        }),
+        "validFrom",
+      );
+      return { s: proxy, reads };
+    });
+    const r = run(
+      schedules.map((x) => x.s),
+      belemInstant("2026-12-06T08:00"),
+    );
+    expect(r).toMatchObject({ available: true, departures: [] });
+    const total = schedules.reduce((sum, x) => sum + x.reads.n, 0);
+    expect(WORK_BUDGET).toBeGreaterThan(0);
+    expect(total).toBeLessThanOrEqual(WORK_BUDGET);
+  });
+
+  it("the budget never hides a departure inside the listing horizon", () => {
+    const many = Array.from({ length: 1000 }, (_v, i) =>
+      sched({ id: "m" + String(i).padStart(4, "0"), departures: ["08:00"] }),
+    );
+    const d = list(run(many, belemInstant("2026-12-06T00:00"), 20));
+    expect(d).toHaveLength(20);
+    expect(d[0]?.localDate).toBe("2026-12-06");
   });
 });

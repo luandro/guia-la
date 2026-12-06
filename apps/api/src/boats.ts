@@ -47,6 +47,9 @@ export type BoatsResult =
       validUntil: string;
     };
 
+/** Upper bound on schedule-day evaluations in one request. */
+export const WORK_BUDGET = 100_000;
+
 /** Days listed after "today"; beyond this only next_service_date is given. */
 export const HORIZON_DAYS = 14;
 /** How far ahead a next service date is searched. */
