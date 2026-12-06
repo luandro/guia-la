@@ -104,6 +104,30 @@ export async function world() {
       ...prov("A", "draft"),
     },
     {
+      // Translated name only: summary must fall back on its own.
+      id: "pa-mista",
+      slug: "mista",
+      categoryId: "beach",
+      lat: 0,
+      lng: 0,
+      content: {
+        en: entry("SEED-A mista en"),
+        "pt-BR": { name: "SEED-A mista pt", machineTranslated: true },
+      },
+      ...prov("A"),
+    },
+    {
+      // Passes the database checks, fails the response contract (bad URL).
+      id: "pa-ruim",
+      slug: "ruim",
+      categoryId: "beach",
+      lat: 0,
+      lng: 0,
+      content: { en: entry("SEED-A ruim en") },
+      ...prov("A"),
+      sourceUrl: "http://%",
+    },
+    {
       // Published but without default-locale (en) text: never servable.
       id: IDS.a.orphan,
       slug: "orfa",
@@ -146,6 +170,15 @@ export async function world() {
       ...prov("B", "draft"),
     },
   ]);
+  // Name "" passes the database but fails the destination contract.
+  await seedDestination(stand, {
+    id: "d-v",
+    slug: "vazio",
+    name: "",
+    defaultLocale: "en",
+    locales: ["en"],
+    timeZone: "America/Belem",
+  });
   const app = createApp({ repo, now: () => FIXED_NOW });
   return {
     app,

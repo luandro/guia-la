@@ -25,13 +25,13 @@ const field = {
 const place = {
   id: "p1",
   slug: "praia",
-  categoryId: "beach",
+  category_id: "beach",
   location: { lat: 1, lng: 2 },
   name: field,
   summary: field,
   source: "synthetic",
-  sourceUrl: "https://example.org/x",
-  checkedAt: "2026-11-01T00:00:00.000Z",
+  source_url: "https://example.org/x",
+  checked_at: "2026-11-01T00:00:00.000Z",
   license: "CC-BY-4.0",
 };
 
@@ -67,16 +67,16 @@ describe("public read contracts", () => {
     const d = {
       slug: "cotijuba",
       name: "n",
-      defaultLocale: "en",
+      default_locale: "en",
       locales: ["en"],
-      timeZone: "America/Belem",
+      timezone: "America/Belem",
       flags: {},
     };
     expect(destinationResponseSchema.safeParse({ data: d, meta }).success).toBe(
       true,
     );
     const rest: Record<string, unknown> = { ...d };
-    delete rest.timeZone;
+    delete rest.timezone;
     expect(
       destinationResponseSchema.safeParse({ data: rest, meta }).success,
     ).toBe(false);
