@@ -1,17 +1,35 @@
-// RED stub
+import type { CacheClass } from "@guia-la/contracts";
+
 export interface RouteRow {
   method: string;
   path: string;
   auth: "public" | "editor" | "admin";
   tenancy: "scoped" | "none";
-  cacheClass: string;
+  cacheClass: CacheClass;
 }
-export const ROUTE_TABLE: RouteRow[] = [];
+
+/** Every mounted route, classified. Each route PR adds its rows here. */
+export const ROUTE_TABLE: RouteRow[] = [
+  {
+    method: "GET",
+    path: "/v1/meta/build",
+    auth: "public",
+    tenancy: "none",
+    cacheClass: "public-short",
+  },
+];
+
+const key = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
+
+/** missing: mounted without a row; extra: a row with no mounted route. */
 export function diffRouteTable(
   mounted: { method: string; path: string }[],
   table: RouteRow[],
 ) {
-  void mounted;
-  void table;
-  return { missing: [] as string[], extra: [] as string[] };
+  const m = new Set(mounted.map(key));
+  const t = new Set(table.map(key));
+  return {
+    missing: [...m].filter((k) => !t.has(k)).sort(),
+    extra: [...t].filter((k) => !m.has(k)).sort(),
+  };
 }

@@ -1,0 +1,12 @@
+{
+  "bad_request": "Die Anfrage ist ungültig.",
+  "unauthorized": "Bitte melde dich an, um fortzufahren.",
+  "forbidden": "Du hast keinen Zugriff darauf.",
+  "not_found": "Wir haben nicht gefunden, wonach du gesucht hast.",
+  "method_not_allowed": "Diese Aktion ist hier nicht verfügbar.",
+  "conflict": "Das kollidiert mit einer neueren Änderung. Bitte neu laden.",
+  "unprocessable": "Wir konnten diese Anfrage nicht verarbeiten.",
+  "unsupported_locale": "Diese Sprache wird nicht unterstützt.",
+  "rate_limited": "Zu viele Anfragen. Bitte versuche es gleich erneut.",
+  "internal_error": "Auf unserer Seite ist etwas schiefgelaufen. Bitte versuche es erneut."
+}

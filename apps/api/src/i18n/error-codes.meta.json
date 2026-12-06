@@ -1,1 +1,20 @@
-{}
+{
+  "en": {
+    "machineTranslated": false
+  },
+  "pt-BR": {
+    "machineTranslated": true
+  },
+  "es": {
+    "machineTranslated": true
+  },
+  "fr": {
+    "machineTranslated": true
+  },
+  "nl": {
+    "machineTranslated": true
+  },
+  "de": {
+    "machineTranslated": true
+  }
+}

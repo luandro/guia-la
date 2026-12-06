@@ -6,4 +6,9 @@ export {
   metaSchema,
   successEnvelopeSchema,
 } from "./envelope";
-export type { CacheClass, ErrorCode } from "./envelope";
+export type {
+  BuildInfo,
+  CacheClass,
+  ErrorCode,
+  ErrorEnvelope,
+} from "./envelope";

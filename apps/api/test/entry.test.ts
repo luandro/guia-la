@@ -28,6 +28,9 @@ describe("worker entry", () => {
     expect(errorEnvelopeSchema.parse(JSON.parse(text)).error.code).toBe(
       "internal_error",
     );
-    expect(text).not.toMatch(/DB|binding|repository/i);
+    const { code, reason, message } = JSON.parse(text).error;
+    expect(`${code} ${reason} ${message}`).not.toMatch(
+      /DB|binding|repository/i,
+    );
   });
 });

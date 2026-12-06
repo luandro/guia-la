@@ -152,6 +152,16 @@ non-literal key is rejected when the object is `c`, `ctx`, `context`,
 target of `Reflect.get/has/set/getOwnPropertyDescriptor`. Ordinary indexing such
 as `rows[i]` is not flagged.
 
+**07-3 as built (2026-12-06).** Hono 4.13.23 (exact, no exclusion edit). The
+db-boundary rule bans a Hono `Bindings` type in apps/**, so `ApiEnv` declares
+only `Variables`; the entry passes `{ repo }` as the untyped fetch env and
+07-4+ read it through one accessor. `@guia-la/contracts` holds the envelope
+schemas and the error-code list; the six-locale error catalogs live in
+`apps/api/src/i18n/error-codes.<locale>.json` (non-en flagged
+`machineTranslated` in `error-codes.meta.json`). Credentialed requests
+(Authorization, Cookie, Cf-Access-Jwt-Assertion) never get a public cache
+class; every non-2xx is `no-store`.
+
 **Binding handoff.** The Worker entry calls `createRepositoryContext(env)`
 exported from `packages/db`, the only module that reads `env.DB`. `apps/api`
 receives the repository context and never the binding, so the lint rule has
