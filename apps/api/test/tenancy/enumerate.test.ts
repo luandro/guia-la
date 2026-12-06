@@ -13,6 +13,8 @@ import {
   mountedRoutes as mounted,
 } from "../../src/route-table";
 import { testBindings } from "../helpers.test-helper";
+import { world } from "../seed.test-helper";
+import { AB_CASES } from "./ab-cases.test-helper";
 
 describe("route table", () => {
   it("matches the mounted routes exactly", () => {
@@ -88,6 +90,40 @@ describe("route table", () => {
     for (const row of ROUTE_TABLE) {
       if (row.auth !== "public")
         expect(row.cacheClass, row.path).toBe("private-no-store");
+    }
+  });
+});
+
+describe("tenant A/B rows", () => {
+  const key = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
+
+  it("every scoped route has an A/B case, and every case a route", () => {
+    const scoped = ROUTE_TABLE.filter((r) => r.tenancy === "scoped").map(key);
+    expect(scoped.filter((k) => !(k in AB_CASES)).sort()).toEqual([]);
+    expect(
+      Object.keys(AB_CASES)
+        .filter((k) => !scoped.includes(k))
+        .sort(),
+    ).toEqual([]);
+    expect(scoped.length).toBe(3);
+  });
+
+  it.each(Object.keys(AB_CASES))("A/B: %s", async (k) => {
+    await AB_CASES[k]!(await world());
+  });
+
+  it("every public data route sends the exact public-short header on 200", async () => {
+    const w = await world();
+    for (const path of [
+      "/v1/destinations/cotijuba",
+      "/v1/destinations/cotijuba/places",
+      "/v1/destinations/cotijuba/places/praia",
+    ]) {
+      const res = await w.get(path);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("cache-control"), path).toBe(
+        CACHE_CONTROL["public-short"],
+      );
     }
   });
 });
