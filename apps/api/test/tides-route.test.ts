@@ -17,6 +17,7 @@ const maxAge = (res: Response) =>
 interface Custom {
   series?: {
     id: string;
+    source?: string;
     fetchedAt?: string;
     validFrom?: string;
     validUntil?: string;
@@ -25,7 +26,10 @@ interface Custom {
   status?: {
     status: "ok" | "failed" | "stale";
     lastSuccessAt?: string | null;
+    source?: string;
   };
+  /** Extra "ok" status rows of other sources (names sort before "src"). */
+  otherSources?: number;
 }
 const SERIES_POINTS = [
   { at: Date.parse("2026-12-06T12:00:00Z"), height_m: 1.5 },
@@ -37,7 +41,7 @@ async function custom(c: Custom, now = FIXED_NOW.toISOString()) {
   const rows = (c.series ?? []).map((s, i) => ({
     id: s.id,
     stationId: "st-" + s.id,
-    source: "src",
+    source: s.source ?? "src",
     fetchedAt: new Date(s.fetchedAt ?? "2026-12-05T12:00:00Z"),
     validFrom: new Date(s.validFrom ?? "2026-12-01T03:00:00Z"),
     validUntil: new Date(s.validUntil ?? "2026-12-31T03:00:00Z"),
@@ -55,13 +59,26 @@ async function custom(c: Custom, now = FIXED_NOW.toISOString()) {
           : new Date(c.status.lastSuccessAt);
     await seedRows(w.stand, w.a, "tideFetchStatus", [
       {
-        source: "src",
+        source: c.status.source ?? "src",
         lastAttemptAt: at,
         lastSuccessAt: c.status.status === "ok" ? at : last,
         status: c.status.status,
         failureReason: c.status.status === "failed" ? "provider down" : null,
       },
     ]);
+  }
+  for (let i = 0; i < (c.otherSources ?? 0); i += 20) {
+    const batch = Array.from(
+      { length: Math.min(20, (c.otherSources ?? 0) - i) },
+      (_, k) => ({
+        source: "a-" + String(i + k).padStart(3, "0"),
+        lastAttemptAt: new Date("2026-12-05T12:00:00Z"),
+        lastSuccessAt: new Date("2026-12-05T12:00:00Z"),
+        status: "ok" as const,
+        failureReason: null,
+      }),
+    );
+    await seedRows(w.stand, w.a, "tideFetchStatus", batch);
   }
   const res = await w.get(BASE);
   return { res, body: (await res.json()) as Body, w };
@@ -161,12 +178,75 @@ describe("tides: available", () => {
     expect(day2.body.data.points.map((p: Body) => p.height_m)).toEqual([2]);
   });
 
-  it("a failed latest fetch does not hide a real covering series", async () => {
-    const { body } = await custom({
+  it("a failed latest fetch for the covering series' source is provider_failed, never served", async () => {
+    const { res, body } = await custom({
       series: [{ id: "x" }],
-      status: { status: "failed" },
+      status: { status: "failed", lastSuccessAt: "2026-12-04T00:00:00Z" },
     });
+    expect(body.data.reason).toBe("provider_failed");
+    expect(body.data.last_good_fetch_at).toBe("2026-12-04T00:00:00.000Z");
+    expect(JSON.stringify(body)).not.toMatch(/height_m|"points"/);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=15");
+  });
+
+  it("the series' final local day is still covered (valid_until is inclusive at the second)", async () => {
+    const { body } = await custom(
+      {
+        series: [
+          {
+            id: "last",
+            validUntil: "2026-12-31T02:59:59Z",
+            fetchedAt: "2026-12-29T12:00:00Z",
+            points: [{ at: Date.parse("2026-12-30T12:00:00Z"), height_m: 3 }],
+          },
+        ],
+      },
+      "2026-12-30T12:00:00Z",
+    );
     expect(body.data.data_available).toBe(true);
+    expect(body.data.local_date).toBe("2026-12-30");
+  });
+
+  it("51 covering series are no outage: the newest one answers", async () => {
+    const series = Array.from({ length: 51 }, (_, i) => ({
+      id: "s" + String(i).padStart(2, "0"),
+      validFrom: new Date(
+        Date.parse("2026-12-01T03:00:00Z") - i * 60_000,
+      ).toISOString(),
+      fetchedAt: new Date(
+        Date.parse("2026-12-05T12:00:00Z") - i * 60_000,
+      ).toISOString(),
+      points: [{ at: Date.parse("2026-12-06T12:00:00Z"), height_m: 10 + i }],
+    }));
+    const { body } = await custom({ series });
+    expect(body.data.data_available).toBe(true);
+    expect(body.data.points.map((p: Body) => p.height_m)).toEqual([10]);
+  });
+
+  it("rows fetched after the response instant never crowd out a valid covering row", async () => {
+    const future = Array.from({ length: 6 }, (_, i) => ({
+      id: "f" + i,
+      validFrom: new Date(
+        Date.parse("2026-12-01T03:00:00Z") + i * 60_000,
+      ).toISOString(),
+      fetchedAt: new Date(
+        Date.parse("2026-12-06T13:00:00Z") + i * 1000,
+      ).toISOString(),
+      points: [{ at: Date.parse("2026-12-06T12:00:00Z"), height_m: 99 }],
+    }));
+    const { body } = await custom({ series: [...future, { id: "ok" }] });
+    expect(body.data.data_available).toBe(true);
+    expect(body.data.points.map((p: Body) => p.height_m)).toEqual([1.5]);
+  });
+
+  it("more than 100 sources: the covering series' stale status (sorting 101st) is still seen", async () => {
+    const { body } = await custom({
+      series: [{ id: "x", source: "zzz" }],
+      status: { status: "stale", source: "zzz" },
+      otherSources: 101,
+    });
+    expect(body.data.data_available).toBe(false);
+    expect(body.data.reason).toBe("stale");
   });
 
   it("max-age never passes the staleness horizon of the series", async () => {
@@ -299,34 +379,19 @@ describe("tides: honest unavailable states", () => {
     noPoints(body);
   });
 
-  it("only malformed series and no status is no_series", async () => {
+  it("only malformed series: series_invalid, logged, last good fetch kept", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { body } = await custom({
       series: [{ id: "bad", points: [{ at: "x", height_m: 1 }] }],
+      status: { status: "ok" },
     });
-    expect(body.data.reason).toBe("no_series");
+    expect(body.data.reason).toBe("series_invalid");
+    expect(body.data.last_good_fetch_at).toBe("2026-12-05T12:00:00.000Z");
     expect(err).toHaveBeenCalledWith("response row dropped", {
       category: "contract_violation",
       kind: "tide_series",
     });
     noPoints(body);
-  });
-
-  it("more overlapping series than the cap fails closed", async () => {
-    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const series = Array.from({ length: 51 }, (_, i) => ({
-      id: "s" + i,
-      validFrom: new Date(
-        Date.parse("2026-12-01T03:00:00Z") + i * 60_000,
-      ).toISOString(),
-    }));
-    const { body } = await custom({ series });
-    expect(body.data.reason).toBe("series_invalid");
-    noPoints(body);
-    expect(err).toHaveBeenCalledWith("response truncated", {
-      category: "truncated",
-      kind: "tide_series",
-    });
   });
 });
 
@@ -345,6 +410,24 @@ describe("tides: request shape", () => {
     const res = await w.get("/v1/destinations/nowhere/tides");
     expect(res.status).toBe(404);
     expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("a midnight crossed while building the answer re-derives the day (checked at finalization)", async () => {
+    const times = [
+      new Date("2026-12-07T02:59:59.400Z"),
+      new Date("2026-12-07T02:59:59.500Z"),
+      new Date("2026-12-07T03:00:00.500Z"),
+    ];
+    let calls = 0;
+    const w = await world({
+      now: () => times[Math.min(calls++, times.length - 1)] as Date,
+    });
+    calls = 0;
+    const res = await w.get(BASE);
+    const body = (await res.json()) as Body;
+    expect(body.data.local_date).toBe("2026-12-07");
+    expect(body.data.points.map((p: Body) => p.local_time)).toEqual(["02:00"]);
+    expect(maxAge(res)).toBeGreaterThan(1);
   });
 
   it("the answer describes the moment of the response, not the request start", async () => {

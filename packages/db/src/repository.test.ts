@@ -57,6 +57,11 @@ const CASES: Record<
     (r) => r.tideObservations.window(AB_NOW, AB_NOW + 1000, 10),
     false,
   ],
+  "tideObservations.coveringDay": [
+    (r) =>
+      r.tideObservations.coveringDay(AB_NOW, AB_NOW + 1000, AB_NOW + 10_000, 5),
+    false,
+  ],
   "tideObservations.endedBefore": [
     (r) => r.tideObservations.endedBefore(AB_NOW + 3 * 86_400_000),
     false,
@@ -372,6 +377,17 @@ describe("input validation before any query", () => {
     ["window reversed", (r) => r.tideObservations.window(9, 1, 5)],
     ["window limit 0", (r) => r.tideObservations.window(1, 2, 0)],
     ["window limit 101", (r) => r.tideObservations.window(1, 2, 101)],
+    ["coveringDay NaN", (r) => r.tideObservations.coveringDay(NaN, 5, 5, 5)],
+    ["coveringDay reversed", (r) => r.tideObservations.coveringDay(9, 1, 9, 5)],
+    [
+      "coveringDay fetchedBy string",
+      (r) => r.tideObservations.coveringDay(1, 2, "3" as never, 5),
+    ],
+    ["coveringDay limit 0", (r) => r.tideObservations.coveringDay(1, 2, 3, 0)],
+    [
+      "coveringDay limit 101",
+      (r) => r.tideObservations.coveringDay(1, 2, 3, 101),
+    ],
     ["endedBefore NaN", (r) => r.tideObservations.endedBefore(NaN)],
     ["endedBefore negative", (r) => r.tideObservations.endedBefore(-1)],
     ["empty slug", (r) => r.places.bySlug("")],

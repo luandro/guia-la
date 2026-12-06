@@ -61,6 +61,18 @@ export interface Repository {
       to: number,
       limit: number,
     ): Promise<Row<typeof s.tideObservations>[]>;
+    /**
+     * Series whose window holds the whole day [dayStart, dayEnd) (epoch ms),
+     * fetched at or before fetchedBy, newest fetch first. valid_until is
+     * inclusive at second precision: it covers the day when
+     * valid_until >= dayEnd - 1000. limit 1..100.
+     */
+    coveringDay(
+      dayStart: number,
+      dayEnd: number,
+      fetchedBy: number,
+      limit: number,
+    ): Promise<Row<typeof s.tideObservations>[]>;
     /** The series with the latest window end strictly before the instant (epoch ms). */
     endedBefore(at: number): Promise<Row<typeof s.tideObservations> | null>;
   };
@@ -267,6 +279,10 @@ export function forDestination(
           )
           .orderBy(desc(tide.fetchedAt), asc(tide.id))
           .limit(n);
+      },
+      // RED STUB (07-4c review): behaviour arrives in the green commit.
+      async coveringDay() {
+        return [];
       },
       async endedBefore(at) {
         const instant = new Date(int(at, "at", 1, 8.64e15));

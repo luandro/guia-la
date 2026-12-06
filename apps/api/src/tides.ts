@@ -142,6 +142,8 @@ export function resolveTideDay(input: {
   zone: string;
   series: Series[];
   statuses: FetchStatus[];
+  /** Rows read but unusable (malformed); only matters when no series parsed. */
+  malformed?: number;
 }): TideDay {
   const { at, zone, series, statuses } = input;
   const localDate = localParts(at, zone).date;

@@ -42,7 +42,8 @@ const resolve = (
   s: Series[],
   st: FetchStatus[] = [status()],
   zone = BELEM,
-) => resolveTideDay({ at: iso(at), zone, series: s, statuses: st });
+  malformed = 0,
+) => resolveTideDay({ at: iso(at), zone, series: s, statuses: st, malformed });
 
 describe("resolveTideDay: the local day", () => {
   it("returns only the points inside the local day, half-open at both ends", () => {
@@ -97,6 +98,57 @@ describe("resolveTideDay: the local day", () => {
   });
 });
 
+describe("resolveTideDay: the local date key", () => {
+  // America/St_Johns on 2009-11-01: clocks went back at 00:01 NDT to 23:01 NST
+  // on 31 Oct, so 31 Oct 23:01-23:59 and 1 Nov 00:00 happen twice. The local
+  // day of 1 Nov is not one run of instants.
+  const SJ = "America/St_Johns";
+  const sj = series({
+    validFrom: iso("2009-10-25T00:00:00Z"),
+    validUntil: iso("2009-11-10T00:00:00Z"),
+    fetchedAt: iso("2009-10-30T00:00:00Z"),
+    points: [
+      { at: ms("2009-11-01T02:29:59Z"), heightM: 1 }, // 31 Oct 23:59:59 NDT
+      { at: ms("2009-11-01T02:30:30Z"), heightM: 2 }, // 1 Nov 00:00:30 NDT
+      { at: ms("2009-11-01T02:45:00Z"), heightM: 3 }, // 31 Oct 23:15 NST (again)
+      { at: ms("2009-11-01T12:00:00Z"), heightM: 4 }, // 1 Nov 08:30 NST
+      { at: ms("2009-11-02T03:29:59Z"), heightM: 5 }, // 1 Nov 23:59:59 NST
+      { at: ms("2009-11-02T03:30:00Z"), heightM: 6 }, // 2 Nov 00:00 NST
+    ],
+  });
+  const at = (instant: string) =>
+    resolveTideDay({
+      at: iso(instant),
+      zone: SJ,
+      series: [sj],
+      statuses: [status()],
+      malformed: 0,
+    });
+
+  it("1 Nov keeps only points whose local date is 1 Nov, skipping the repeated 31 Oct hour", () => {
+    const r = at("2009-11-01T05:00:00Z");
+    expect(r.available && r.localDate).toBe("2009-11-01");
+    expect(r.available && r.points.map((p) => p.heightM)).toEqual([2, 4, 5]);
+  });
+
+  it("31 Oct includes the repeated 23:15 NST point", () => {
+    const r = at("2009-10-31T12:00:00Z");
+    expect(r.available && r.localDate).toBe("2009-10-31");
+    expect(r.available && r.points.map((p) => p.heightM)).toEqual([1, 3]);
+  });
+
+  it("validity is capped at the next local date change, not a 24 h guess", () => {
+    const first = at("2009-10-31T12:00:00Z");
+    expect(first.available && first.validUntil).toEqual(
+      iso("2009-11-01T02:30:00Z"),
+    );
+    const second = at("2009-11-01T05:00:00Z");
+    expect(second.available && second.validUntil).toEqual(
+      iso("2009-11-02T03:30:00Z"),
+    );
+  });
+});
+
 describe("resolveTideDay: honest states", () => {
   it("no series is no_series with nothing else", () => {
     expect(resolve("2026-12-06T12:00:00Z", [], [])).toEqual({
@@ -113,12 +165,94 @@ describe("resolveTideDay: honest states", () => {
     expect(r).toMatchObject({ available: false, reason: "no_series" });
   });
 
-  it("a covering series with no point inside the day is no coverage", () => {
+  it("a covering series with no point inside the day is stale (never another day's points)", () => {
     const s = series({
       points: [{ at: ms("2026-12-08T10:00:00Z"), heightM: 1 }],
     });
     const r = resolve("2026-12-06T12:00:00Z", [s], []);
-    expect(r).toMatchObject({ available: false, reason: "no_series" });
+    expect(r).toMatchObject({ available: false, reason: "stale" });
+    expect("points" in r).toBe(false);
+  });
+
+  it("the newest covering series is the only candidate: no points today means stale, not an older fetch", () => {
+    const older = series({ id: "old", fetchedAt: iso("2026-12-01T00:00:00Z") });
+    const newest = series({
+      id: "new",
+      fetchedAt: iso("2026-12-05T00:00:00Z"),
+      points: [{ at: ms("2026-12-09T10:00:00Z"), heightM: 7 }],
+    });
+    const r = resolve("2026-12-06T12:00:00Z", [older, newest]);
+    expect(r).toMatchObject({ available: false, reason: "stale" });
+  });
+
+  it("valid_until is inclusive at second precision: ending 1 s before day end still covers", () => {
+    const edge = (end: string) =>
+      series({ validUntil: iso(end), fetchedAt: iso("2026-12-05T12:00:00Z") });
+    expect(
+      resolve("2026-12-06T12:00:00Z", [edge("2026-12-07T02:59:59Z")]).available,
+    ).toBe(true);
+    expect(
+      resolve("2026-12-06T12:00:00Z", [edge("2026-12-07T02:59:58.999Z")]),
+    ).toMatchObject({
+      available: false,
+      reason: "stale",
+    });
+  });
+
+  it("a series that starts inside the day (partial day) is stale", () => {
+    const s = series({ validFrom: iso("2026-12-06T15:00:00Z") });
+    const r = resolve("2026-12-06T12:00:00Z", [s], []);
+    expect(r).toMatchObject({ available: false, reason: "stale" });
+    expect("points" in r).toBe(false);
+  });
+
+  it("a series fetched after the response instant is excluded; a valid covering row still wins", () => {
+    const future = series({
+      id: "future",
+      fetchedAt: iso("2026-12-06T12:00:01Z"),
+      points: [{ at: ms("2026-12-06T12:00:00Z"), heightM: 99 }],
+    });
+    const r = resolve("2026-12-06T12:00:00Z", [future, series()]);
+    expect(r.available && r.series.id).toBe("s1");
+    expect(r.available && r.points.map((p) => p.heightM)).toEqual([2, 3, 4]);
+    const only = resolve("2026-12-06T12:00:00Z", [future], []);
+    expect(only).toMatchObject({ available: false });
+    expect(JSON.stringify(only)).not.toContain("99");
+  });
+
+  it("diagnostics are scoped to the sources of the series involved", () => {
+    const ended = series({ validUntil: iso("2026-12-04T03:00:00Z") });
+    const r = resolve(
+      "2026-12-06T12:00:00Z",
+      [ended],
+      [status({ source: "unrelated", status: "failed" }), status()],
+    );
+    expect(r).toMatchObject({ available: false, reason: "stale" });
+    // With no series at all, any failed fetch is still the honest answer.
+    const none = resolve(
+      "2026-12-06T12:00:00Z",
+      [],
+      [status({ source: "unrelated", status: "failed" })],
+    );
+    expect(none).toMatchObject({ reason: "provider_failed" });
+  });
+
+  it("only malformed series rows: series_invalid, last good fetch kept", () => {
+    const r = resolve("2026-12-06T12:00:00Z", [], [status()], BELEM, 2);
+    expect(r).toEqual({
+      available: false,
+      reason: "series_invalid",
+      localDate: "2026-12-06",
+      lastGoodFetchAt: iso("2026-12-05T12:00:00Z"),
+    });
+    const failed = resolve(
+      "2026-12-06T12:00:00Z",
+      [],
+      [status({ status: "failed" })],
+      BELEM,
+      2,
+    );
+    expect(failed).toMatchObject({ reason: "provider_failed" });
   });
 
   it("a window that ended before the day is stale, with the last good fetch", () => {
@@ -205,13 +339,23 @@ describe("resolveTideDay: honest states", () => {
     expect(r).toMatchObject({ available: false, reason: "provider_failed" });
   });
 
-  it("a covering series is served even if the latest fetch failed (real data, own window)", () => {
+  it("a failed latest fetch for the covering series' source is provider_failed, never served as fresh", () => {
     const r = resolve(
       "2026-12-06T12:00:00Z",
       [series()],
-      [status({ status: "failed" })],
+      [
+        status({
+          status: "failed",
+          lastSuccessAt: iso("2026-12-04T00:00:00Z"),
+        }),
+      ],
     );
-    expect(r.available).toBe(true);
+    expect(r).toEqual({
+      available: false,
+      reason: "provider_failed",
+      localDate: "2026-12-06",
+      lastGoodFetchAt: iso("2026-12-04T00:00:00Z"),
+    });
   });
 
   it("a status of another source does not make this series stale", () => {

@@ -42,8 +42,12 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
     // status never shows in A, and A's data never shows in B.
     expect(ta).toContain("SEED-A-src");
     expect(ta).not.toMatch(/SEED-B|Sao_Paulo|"height_m":9\./);
-    expect(tb).toContain("SEED-B-src");
-    expect(tb).not.toMatch(/SEED-A|Belem/);
+    // B's covering series has a failed fetch status: unavailable, nothing of
+    // A's data, and A's own answer is not touched by B's failure.
+    expect(tb).toContain('"reason":"provider_failed"');
+    expect(tb).toContain("2026-12-05T12:00:00.000Z");
+    expect(tb).not.toMatch(/SEED-A|Belem|height_m/);
+    expect(ta).not.toContain("provider_failed");
     for (const id of ["d-a", "d-b"]) {
       const res = await w.get("/v1/destinations/" + id + "/tides");
       expect(res.status, id).toBe(404);

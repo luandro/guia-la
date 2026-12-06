@@ -70,6 +70,69 @@ describe("tideObservations.window", () => {
   });
 });
 
+describe("tideObservations.coveringDay", () => {
+  it("returns series whose window holds the whole day, newest fetch first", async () => {
+    const rows = await repo.tideObservations.coveringDay(
+      T0 + 1 * H,
+      T0 + 24 * H,
+      T0 + 10 * H,
+      10,
+    );
+    expect(rows.map((r) => r.id)).toEqual(["new"]);
+    const early = await repo.tideObservations.coveringDay(
+      T0 - 24 * H,
+      T0 - 12 * H,
+      T0,
+      10,
+    );
+    expect(early.map((r) => r.id)).toEqual(["mid", "old"]);
+  });
+  it("valid_until is inclusive at second precision (covers when >= dayEnd - 1000)", async () => {
+    // "mid" ends at T0 + 12h exactly.
+    const exact = await repo.tideObservations.coveringDay(
+      T0 - 12 * H,
+      T0 + 12 * H + 1000,
+      T0,
+      10,
+    );
+    expect(exact.map((r) => r.id)).toContain("mid");
+    const past = await repo.tideObservations.coveringDay(
+      T0 - 12 * H,
+      T0 + 12 * H + 1001,
+      T0,
+      10,
+    );
+    expect(past.map((r) => r.id)).not.toContain("mid");
+  });
+  it("a series that starts after the day start is not covering", async () => {
+    const rows = await repo.tideObservations.coveringDay(
+      T0 - 1,
+      T0 + 12 * H,
+      T0,
+      10,
+    );
+    expect(rows.map((r) => r.id)).not.toContain("new");
+  });
+  it("rows fetched after fetchedBy are excluded before the limit applies", async () => {
+    const rows = await repo.tideObservations.coveringDay(
+      T0 + 1 * H,
+      T0 + 24 * H,
+      T0 - 2 * H,
+      1,
+    );
+    expect(rows).toEqual([]);
+  });
+  it("limit bounds the rows", async () => {
+    const rows = await repo.tideObservations.coveringDay(
+      T0 - 24 * H,
+      T0 - 12 * H,
+      T0,
+      1,
+    );
+    expect(rows.map((r) => r.id)).toEqual(["mid"]);
+  });
+});
+
 describe("tideObservations.endedBefore", () => {
   it("is the series whose window ended last, strictly before the instant", async () => {
     expect((await repo.tideObservations.endedBefore(T0 + 100 * H))?.id).toBe(
