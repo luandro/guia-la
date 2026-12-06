@@ -5,7 +5,16 @@ CREATE TABLE `content_audit` (
 	`source_url` text NOT NULL,
 	`checked_at` integer NOT NULL,
 	`editor` text NOT NULL,
-	FOREIGN KEY (`destination_id`) REFERENCES `destinations`(`id`) ON UPDATE no action ON DELETE no action
+	`entity_type` text NOT NULL,
+	`entity_id` text NOT NULL,
+	`action` text NOT NULL,
+	`occurred_at` integer NOT NULL,
+	FOREIGN KEY (`destination_id`) REFERENCES `destinations`(`id`) ON UPDATE no action ON DELETE no action,
+	CONSTRAINT "content_audit_checked_at" CHECK(typeof("content_audit"."checked_at") = 'integer' AND "content_audit"."checked_at" > 0),
+	CONSTRAINT "content_audit_occurred_at" CHECK(typeof("content_audit"."occurred_at") = 'integer' AND "content_audit"."occurred_at" > 0),
+	CONSTRAINT "content_audit_source_url" CHECK(("content_audit"."source_url" LIKE 'http://%' OR "content_audit"."source_url" LIKE 'https://%')),
+	CONSTRAINT "content_audit_action" CHECK("content_audit"."action" IN ('create', 'update', 'publish', 'unpublish', 'delete')),
+	CONSTRAINT "content_audit_entity" CHECK(length(trim("content_audit"."entity_type")) > 0 AND length(trim("content_audit"."entity_id")) > 0)
 );
 --> statement-breakpoint
 CREATE INDEX `content_audit_destination_checked_idx` ON `content_audit` (`destination_id`,`checked_at`);--> statement-breakpoint
@@ -16,7 +25,7 @@ CREATE TABLE `editor_roles` (
 	`role` text NOT NULL,
 	FOREIGN KEY (`destination_id`) REFERENCES `destinations`(`id`) ON UPDATE no action ON DELETE no action,
 	CONSTRAINT "editor_roles_role" CHECK("editor_roles"."role" IN ('editor', 'admin')),
-	CONSTRAINT "editor_roles_email_lower" CHECK("editor_roles"."email" = lower("editor_roles"."email") AND length("editor_roles"."email") > 0)
+	CONSTRAINT "editor_roles_email_lower" CHECK("editor_roles"."email" = lower("editor_roles"."email") AND "editor_roles"."email" = trim("editor_roles"."email") AND length("editor_roles"."email") > 0)
 );
 --> statement-breakpoint
 CREATE INDEX `editor_roles_email_idx` ON `editor_roles` (`email`);--> statement-breakpoint
@@ -39,7 +48,10 @@ CREATE TABLE `destinations` (
 	`flags` text DEFAULT '{}' NOT NULL,
 	`created_at` integer DEFAULT (unixepoch() * 1000) NOT NULL,
 	CONSTRAINT "destinations_time_zone_nonempty" CHECK(length(trim("destinations"."time_zone")) > 0),
-	CONSTRAINT "destinations_json" CHECK(json_valid("destinations"."locales") AND json_valid("destinations"."flags"))
+	CONSTRAINT "destinations_flags" CHECK(json_valid("destinations"."flags") AND json_type("destinations"."flags") = 'object'),
+	CONSTRAINT "destinations_locales" CHECK(json_valid("destinations"."locales") AND json_type("destinations"."locales") = 'array' AND json_array_length("destinations"."locales") > 0),
+	CONSTRAINT "destinations_default_locale" CHECK("destinations"."default_locale" IN ('en', 'pt-BR', 'es', 'fr', 'nl', 'de')),
+	CONSTRAINT "destinations_default_in_locales" CHECK(instr("destinations"."locales", '"' || "destinations"."default_locale" || '"') > 0)
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `destinations_slug_unique` ON `destinations` (`slug`);--> statement-breakpoint
@@ -58,11 +70,14 @@ CREATE TABLE `media` (
 	`status` text DEFAULT 'draft' NOT NULL,
 	FOREIGN KEY (`destination_id`) REFERENCES `destinations`(`id`) ON UPDATE no action ON DELETE no action,
 	FOREIGN KEY (`destination_id`,`place_id`) REFERENCES `places`(`destination_id`,`id`) ON UPDATE no action ON DELETE no action,
-	CONSTRAINT "media_alt_json" CHECK(json_valid("media"."alt")),
-	CONSTRAINT "media_provenance_nonempty" CHECK(length(trim("media"."source")) > 0 AND length(trim("media"."source_url")) > 0 AND length(trim("media"."license")) > 0),
+	CONSTRAINT "media_alt_json" CHECK(json_valid("media"."alt") AND json_type("media"."alt") = 'object'),
+	CONSTRAINT "media_provenance_nonempty" CHECK(length(trim("media"."source")) > 0 AND length(trim("media"."license")) > 0),
+	CONSTRAINT "media_source_url" CHECK(("media"."source_url" LIKE 'http://%' OR "media"."source_url" LIKE 'https://%')),
+	CONSTRAINT "media_checked_at" CHECK(typeof("media"."checked_at") = 'integer' AND "media"."checked_at" > 0),
 	CONSTRAINT "media_status" CHECK("media"."status" IN ('draft', 'published'))
 );
 --> statement-breakpoint
+CREATE INDEX `media_destination_place_idx` ON `media` (`destination_id`,`place_id`);--> statement-breakpoint
 CREATE UNIQUE INDEX `media_destination_id_id` ON `media` (`destination_id`,`id`);--> statement-breakpoint
 CREATE TABLE `categories` (
 	`id` text NOT NULL,
@@ -70,7 +85,7 @@ CREATE TABLE `categories` (
 	`label` text NOT NULL,
 	PRIMARY KEY(`destination_id`, `id`),
 	FOREIGN KEY (`destination_id`) REFERENCES `destinations`(`id`) ON UPDATE no action ON DELETE no action,
-	CONSTRAINT "categories_label_json" CHECK(json_valid("categories"."label"))
+	CONSTRAINT "categories_label_json" CHECK(json_valid("categories"."label") AND json_type("categories"."label") = 'object')
 );
 --> statement-breakpoint
 CREATE TABLE `places` (
@@ -88,11 +103,14 @@ CREATE TABLE `places` (
 	`status` text DEFAULT 'draft' NOT NULL,
 	FOREIGN KEY (`destination_id`) REFERENCES `destinations`(`id`) ON UPDATE no action ON DELETE no action,
 	FOREIGN KEY (`destination_id`,`category_id`) REFERENCES `categories`(`destination_id`,`id`) ON UPDATE no action ON DELETE no action,
-	CONSTRAINT "places_content_json" CHECK(json_valid("places"."content")),
-	CONSTRAINT "places_provenance_nonempty" CHECK(length(trim("places"."source")) > 0 AND length(trim("places"."source_url")) > 0 AND length(trim("places"."license")) > 0),
+	CONSTRAINT "places_content_json" CHECK(json_valid("places"."content") AND json_type("places"."content") = 'object'),
+	CONSTRAINT "places_provenance_nonempty" CHECK(length(trim("places"."source")) > 0 AND length(trim("places"."license")) > 0),
+	CONSTRAINT "places_source_url" CHECK(("places"."source_url" LIKE 'http://%' OR "places"."source_url" LIKE 'https://%')),
+	CONSTRAINT "places_checked_at" CHECK(typeof("places"."checked_at") = 'integer' AND "places"."checked_at" > 0),
 	CONSTRAINT "places_status" CHECK("places"."status" IN ('draft', 'published'))
 );
 --> statement-breakpoint
 CREATE INDEX `places_destination_status_idx` ON `places` (`destination_id`,`status`);--> statement-breakpoint
+CREATE INDEX `places_destination_category_idx` ON `places` (`destination_id`,`category_id`);--> statement-breakpoint
 CREATE UNIQUE INDEX `places_destination_id_id` ON `places` (`destination_id`,`id`);--> statement-breakpoint
 CREATE UNIQUE INDEX `places_destination_id_slug` ON `places` (`destination_id`,`slug`);
