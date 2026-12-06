@@ -1,10 +1,7 @@
-import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { createTestD1 } from "@guia-la/testing/d1";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { hashMigrationDir } from "./hash-dir.test-helper";
 import { applyMigrations, MIGRATIONS_DIR, splitStatements } from "./migrate";
 
 type D1 = ReturnType<typeof createTestD1>;
@@ -204,15 +201,8 @@ describe("migration application", () => {
     ).toEqual(["CREATE TABLE a (x);", "CREATE TABLE b (y);"]);
   });
 
-  it("snapshot: the generated SQL is the reviewed SQL", () => {
-    const sql = readdirSync(MIGRATIONS_DIR)
-      .filter((f) => f.endsWith(".sql"))
-      .sort()
-      .map((f) => readFileSync(join(MIGRATIONS_DIR, f), "utf8"))
-      .join("\n");
+  it("snapshot: the generated SQL, journal and snapshot are the reviewed ones", () => {
     // Intentional schema change: regenerate, review the SQL, update this hash.
-    expect(createHash("sha256").update(sql).digest("hex")).toBe(
-      "5b627edf1c347af4edbed8fbd3acc615aa639efd4c3c49dfbc9c7ebf5df521f2",
-    );
+    expect(hashMigrationDir(MIGRATIONS_DIR)).toBe("PENDING");
   });
 });

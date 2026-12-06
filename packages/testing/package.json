@@ -13,7 +13,8 @@
     "./clock": "./src/time.ts",
     "./render": "./src/render.tsx",
     "./d1": "./src/d1.ts",
-    "./cases": "./src/cases/index.ts"
+    "./cases": "./src/cases/index.ts",
+    "./sql-split": "./src/sql-split.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

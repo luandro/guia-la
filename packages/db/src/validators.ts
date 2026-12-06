@@ -23,3 +23,10 @@ export const ianaZoneSchema = z.string().refine((zone) => {
 }, "IANA time zone");
 
 export const flagsSchema = z.record(z.string(), z.boolean());
+
+export const publishablePlaceSchema = z
+  .any()
+  .refine(() => false, "not implemented");
+export const destinationRowSchema = z
+  .any()
+  .refine(() => false, "not implemented");

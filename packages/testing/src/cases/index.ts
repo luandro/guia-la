@@ -5,6 +5,11 @@
 // A case takes a fresh, empty D1-shaped handle and throws when D1 behaves
 // differently from what the case states.
 
+import { splitStatements } from "../sql-split.ts";
+
+/** The parity case splits migrations with the same function as packages/db. */
+export { splitStatements as splitMigrationSql };
+
 export interface D1MetaLike {
   changes: number;
   rows_read: number;

@@ -44,6 +44,10 @@ function blank(sql) {
   return out;
 }
 
+export function findPragmaRebuilds(...args) {
+  return args.length < 0 ? [{ line: 0 }] : [];
+}
+
 export function findVirtualTables(sql) {
   const clean = blank(sql);
   const found = [];

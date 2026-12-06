@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { findVirtualTables } from "./migration-guard.mjs";
+import { findPragmaRebuilds, findVirtualTables } from "./migration-guard.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const lines = (sql: string) => findVirtualTables(sql).map((f) => f.line);
@@ -63,6 +63,71 @@ describe("findVirtualTables", () => {
     ["a column named virtual", "CREATE TABLE a (virtual TEXT);"],
   ])("ignores it: %s", (_name, sql) => {
     expect(findVirtualTables(sql)).toEqual([]);
+  });
+});
+
+describe("identifier quoting", () => {
+  it.each([
+    [
+      "bracket identifier holding --",
+      "SELECT [a--b]; CREATE VIRTUAL TABLE t USING fts5(x);",
+    ],
+    [
+      "backtick identifier holding --",
+      "SELECT \`a--b\`; CREATE VIRTUAL TABLE t USING fts5(x);",
+    ],
+    [
+      "bracket identifier holding /*",
+      "SELECT [a/*b]; CREATE VIRTUAL TABLE t USING fts5(x);",
+    ],
+  ])("still finds it after: %s", (_n, sql) => {
+    expect(findVirtualTables(sql)).toHaveLength(1);
+  });
+  it("ignores the words inside a bracket identifier", () => {
+    expect(findVirtualTables("SELECT [CREATE VIRTUAL TABLE] FROM a;")).toEqual(
+      [],
+    );
+  });
+});
+
+describe("PRAGMA with a table rebuild", () => {
+  const rebuild =
+    "PRAGMA foreign_keys=OFF;\n--> statement-breakpoint\nCREATE TABLE \`__new_a\` (x);\n";
+  it("flags PRAGMA plus __new_, naming the PRAGMA line", () => {
+    expect(findPragmaRebuilds(rebuild).map((f) => f.line)).toEqual([1]);
+  });
+  it("allows PRAGMA alone, __new_ alone, and mentions in comments", () => {
+    expect(findPragmaRebuilds("PRAGMA foreign_keys=ON;")).toEqual([]);
+    expect(findPragmaRebuilds("CREATE TABLE \`__new_a\` (x);")).toEqual([]);
+    expect(
+      findPragmaRebuilds("-- PRAGMA x\nCREATE TABLE \`__new_a\` (x);"),
+    ).toEqual([]);
+  });
+});
+
+describe("committed migrations", () => {
+  it("pass the guard (so pnpm test holds the spec line)", () => {
+    const r = spawnSync(
+      "node",
+      [
+        join(here, "migration-guard.mjs"),
+        join(here, "../../packages/db/drizzle"),
+      ],
+      { encoding: "utf8" },
+    );
+    expect(r.status, r.stderr).toBe(0);
+  });
+  it("the CLI fails a PRAGMA plus rebuild migration naming file and line", () => {
+    const d = mkdtempSync(join(tmpdir(), "mig-guard-"));
+    writeFileSync(
+      join(d, "0002_x.sql"),
+      "PRAGMA foreign_keys=OFF;\nCREATE TABLE \`__new_a\` (x);",
+    );
+    const r = spawnSync("node", [join(here, "migration-guard.mjs"), d], {
+      encoding: "utf8",
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("0002_x.sql:1");
   });
 });
 
