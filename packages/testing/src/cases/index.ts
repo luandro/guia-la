@@ -68,6 +68,7 @@ async function count(db: D1Like, table: string): Promise<number> {
 
 /** Asserted by both runners, so a case cannot be dropped silently. */
 export const expectedD1CaseNames: string[] = [
+  "a failing DDL batch leaves no tables",
   "batch rolls back atomically",
   "foreign keys are enforced",
   "bound-parameter arity mismatch is an error",
@@ -77,10 +78,28 @@ export const expectedD1CaseNames: string[] = [
   "an empty batch is rejected",
   "exec creates every statement written on one line",
   "generated migrations enforce tenancy and provenance",
-  "a failing DDL batch leaves no tables",
 ];
 
 export const d1Cases: D1Case[] = [
+  {
+    name: "a failing DDL batch leaves no tables",
+    async run(db) {
+      await rejects(
+        () =>
+          db.batch([
+            db.prepare("CREATE TABLE a (x)"),
+            db.prepare("CREATE TABLE b (x)"),
+            db.prepare("CREATE TABLE a (y)"),
+          ]),
+        /already exists/i,
+        "batch with a duplicate CREATE TABLE",
+      );
+      check(
+        (await tables(db)).length === 0,
+        "tables left behind: " + (await tables(db)).join(","),
+      );
+    },
+  },
   {
     name: "batch rolls back atomically",
     async run(db) {

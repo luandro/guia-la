@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   check,
   foreignKey,
@@ -56,6 +57,10 @@ export const places = sqliteTable(
       foreignColumns: [categories.destinationId, categories.id],
     }),
     check("places_content_json", isJsonObject(t.content)),
+    check(
+      "places_lat_lng",
+      sql`typeof(${t.lat}) IN ('real', 'integer') AND ${t.lat} BETWEEN -90 AND 90 AND typeof(${t.lng}) IN ('real', 'integer') AND ${t.lng} BETWEEN -180 AND 180`,
+    ),
     index("places_destination_category_idx").on(t.destinationId, t.categoryId),
     ...provenanceChecks(t, "places"),
   ],

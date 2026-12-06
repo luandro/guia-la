@@ -47,11 +47,19 @@ export const contentAudit = sqliteTable(
     }).notNull(),
     /** When the change happened (UTC instant); checked_at is when the source was checked. */
     occurredAt: instant("occurred_at").notNull(),
+    /** Which route made the change, and short before/after summaries (nullable). */
+    route: text("route"),
+    beforeSummary: text("before_summary"),
+    afterSummary: text("after_summary"),
   },
   (t) => [
     index("content_audit_destination_checked_idx").on(
       t.destinationId,
       t.checkedAt,
+    ),
+    check(
+      "content_audit_actor",
+      sql`length(trim(${t.editor})) > 0 AND length(trim(${t.source})) > 0`,
     ),
     check("content_audit_checked_at", isInstant(t.checkedAt)),
     check("content_audit_occurred_at", isInstant(t.occurredAt)),

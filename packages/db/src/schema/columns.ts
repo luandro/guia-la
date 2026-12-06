@@ -23,8 +23,9 @@ export const isJsonObject = (c: SQLiteColumn): SQL =>
 export const isInstant = (c: SQLiteColumn): SQL =>
   sql`typeof(${c}) = 'integer' AND ${c} > 0`;
 
+/** http(s) scheme plus at least one character (a host) after it. */
 export const isHttpUrl = (c: SQLiteColumn): SQL =>
-  sql`(${c} LIKE 'http://%' OR ${c} LIKE 'https://%')`;
+  sql`(${c} GLOB 'http://?*' OR ${c} GLOB 'https://?*')`;
 
 /** Required provenance (spec requirement 1): the database rejects a row without it. */
 export const provenance = () => ({

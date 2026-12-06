@@ -41,7 +41,10 @@ export const destinations = sqliteTable(
       sql`${t.defaultLocale} IN (${sql.raw(UI_LOCALES.map((l) => "'" + l + "'").join(", "))})`,
     ),
     // No subquery is allowed in CHECK, so membership is a substring test on
-    // the quoted JSON string; destinationRowSchema checks the real array.
+    // the quoted JSON string. This does NOT validate the elements of locales
+    // (an element such as "xx" or a duplicate passes): element-level
+    // validation is zod-only (destinationRowSchema). No trigger, on purpose.
+    // The repository write path must call destinationRowSchema (plan.md, 07-2).
     check(
       "destinations_default_in_locales",
       sql`instr(${t.locales}, '"' || ${t.defaultLocale} || '"') > 0`,

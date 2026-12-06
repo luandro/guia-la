@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Dev-only: used by tests (and parity), never bundled into the Worker.
+// TEST-ONLY (exported as @guia-la/db/test-migrate): imports @guia-la/testing,
+// which must never reach production code. packages/db/src/round2.test.ts
+// fails if a non-test source imports it.
 import { splitStatements } from "@guia-la/testing/sql-split";
 
 export { splitStatements };
@@ -16,6 +18,7 @@ interface Statement {
 }
 interface Executor {
   prepare(sql: string): Statement;
+  batch(statements: Statement[]): Promise<unknown>;
 }
 
 /**
@@ -66,14 +69,16 @@ export async function applyMigrations(
         continue;
       }
     }
-    for (const statement of splitStatements(text)) {
-      await db.prepare(statement).run();
-    }
-    await db
-      .prepare(
-        "INSERT INTO migrations_log (name, hash, applied_at) VALUES (?, ?, ?)",
-      )
-      .bind(name, hash, Date.now())
-      .run();
+    // One batch per file: the file's statements and its log row commit
+    // together or not at all (batch is D1's only atomic path). The log table
+    // is created by 0000, so its insert comes last in the same batch.
+    await db.batch([
+      ...splitStatements(text).map((statement) => db.prepare(statement)),
+      db
+        .prepare(
+          "INSERT INTO migrations_log (name, hash, applied_at) VALUES (?, ?, ?)",
+        )
+        .bind(name, hash, Date.now()),
+    ]);
   }
 }
