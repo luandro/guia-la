@@ -112,7 +112,11 @@ export async function world() {
       lng: 0,
       content: {
         en: entry("SEED-A mista en"),
-        "pt-BR": { name: "SEED-A mista pt", machineTranslated: true },
+        // Partial on purpose (the column holds untyped JSON).
+        "pt-BR": {
+          name: "SEED-A mista pt",
+          machineTranslated: true,
+        } as unknown as ReturnType<typeof entry>,
       },
       ...prov("A"),
     },

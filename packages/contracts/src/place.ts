@@ -20,7 +20,7 @@ export type LocalizedValue = z.infer<typeof localizedValueSchema>;
 export const placeDataSchema = z.strictObject({
   id: z.string().min(1),
   slug: slugSchema,
-  categoryId: z.string().min(1),
+  category_id: z.string().min(1),
   location: z.strictObject({
     lat: z.number().min(-90).max(90),
     lng: z.number().min(-180).max(180),
@@ -28,8 +28,8 @@ export const placeDataSchema = z.strictObject({
   name: localizedValueSchema,
   summary: localizedValueSchema,
   source: z.string().min(1),
-  sourceUrl: z.url(),
-  checkedAt: z.iso.datetime(),
+  source_url: z.url(),
+  checked_at: z.iso.datetime(),
   license: z.string().min(1),
 });
 export type PlaceData = z.infer<typeof placeDataSchema>;
@@ -45,14 +45,22 @@ const limitSchema = z
   .transform(Number)
   .pipe(z.int().min(1).max(100));
 
-/** Query strings: ?locale= is a locale code, ?limit= an integer 1..100 (default 50). */
+/**
+ * A well-formed locale tag (BCP 47 shape). Whether the destination supports it
+ * is the route's call (unsupported_locale); a malformed value is bad_request.
+ */
+export const localeQuerySchema = z
+  .string()
+  .regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/);
+
+/** Query strings: ?locale= a locale tag, ?limit= an integer 1..100 (default 50). */
 export const placeListQuerySchema = z.strictObject({
-  locale: localeSchema.optional(),
+  locale: localeQuerySchema.optional(),
   category: slugSchema.optional(),
   limit: limitSchema.optional(),
 });
 export const placeQuerySchema = z.strictObject({
-  locale: localeSchema.optional(),
+  locale: localeQuerySchema.optional(),
 });
 
 export const placeResponseSchema = successEnvelopeSchema(placeDataSchema);

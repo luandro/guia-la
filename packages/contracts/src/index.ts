@@ -15,6 +15,7 @@ export {
 } from "./destination";
 export type { DestinationData } from "./destination";
 export {
+  localeQuerySchema,
   localizedValueSchema,
   placeDataSchema,
   placeListQuerySchema,

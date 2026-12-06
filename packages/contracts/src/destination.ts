@@ -17,9 +17,9 @@ export const destinationQuerySchema = z.strictObject({});
 export const destinationDataSchema = z.strictObject({
   slug: slugSchema,
   name: z.string().min(1),
-  defaultLocale: localeSchema,
+  default_locale: localeSchema,
   locales: z.array(localeSchema).min(1),
-  timeZone: z.string().min(1),
+  timezone: z.string().min(1),
   flags: z.record(z.string(), z.boolean()),
 });
 export type DestinationData = z.infer<typeof destinationDataSchema>;

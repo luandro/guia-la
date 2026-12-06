@@ -175,8 +175,16 @@ db-boundary rule bans any `.env` read in apps, so the entry now builds
 `createApp({ repo })` per request and a middleware sets the `repo` variable.
 Only `status='published'` rows with default-locale text are served; an
 unservable row is 404/omitted. Locale is `?locale=` only (must be one of the
-destination's locales, else 400 `unsupported_locale`); Accept-Language is not
-honored yet, so no `Vary: Accept-Language`. Unknown or repeated query
+destination's locales, else 400 `unsupported_locale`; a malformed or repeated value
+is 400 `bad_request`). **Accept-Language decision (senior review):** when
+`?locale=` is absent the header picks the first supported tag by q (exact tag or
+bare language, q=0 dropped), else the destination default, never an error;
+`?locale=` wins. `Vary: Accept-Language` is sent on the two place routes only,
+so the edge cache key varies by header there; the destination and meta routes
+do not depend on it. Wire keys follow the spec (snake_case, `machineTranslated`
+as spec req. 4 writes it). A row must have a valid default-locale entry before
+any translation is served; ineligible or contract-violating rows are omitted
+and never displace eligible ones (the list pages on, at most 10 pages). Unknown or repeated query
 parameters are 400 so a cache key cannot be varied for free. `places.list`
 gained a `categoryId` filter in `packages/db`. Deferred: a categories route
 (the spec lists none) and Accept-Language negotiation.

@@ -1,4 +1,5 @@
 import {
+  placeDataSchema,
   placeListQuerySchema,
   placeParamsSchema,
   placeQuerySchema,
@@ -7,77 +8,122 @@ import type { PlaceData } from "@guia-la/contracts";
 import type { Locale } from "@guia-la/core";
 import type { Context } from "hono";
 import { Hono } from "hono";
-import type { z } from "zod";
 
 import type { ApiEnv } from "../../app";
 import { scopeOf } from "../../context";
 import type { Scope } from "../../context";
 import { fail, ok } from "../../envelope";
-import { localize } from "../../locale";
+import { hasDefaultEntry, localize, negotiateLocale } from "../../locale";
 import { cache } from "../../middleware/cache";
-import { queryObject } from "../../query";
+import { parseQuery } from "../../query";
 
-type PlaceRow = Awaited<ReturnType<Scope["repo"]["places"]["bySlug"]>> & object;
+type PlaceRow = NonNullable<
+  Awaited<ReturnType<Scope["repo"]["places"]["bySlug"]>>
+>;
 
-/** A published place with default-locale text, or null (never served). */
+/**
+ * A row becomes a response item only if it is published, has a valid
+ * default-locale entry (before any translation is served) and the built item
+ * passes the response contract. Otherwise null; a contract failure is logged
+ * with a fixed category and no values.
+ */
 function present(
   row: PlaceRow,
   locale: Locale,
   defaultLocale: Locale,
 ): PlaceData | null {
   if (row.status !== "published") return null;
+  if (!hasDefaultEntry(row.content, defaultLocale)) return null;
   const name = localize(row.content, "name", locale, defaultLocale);
   const summary = localize(row.content, "summary", locale, defaultLocale);
   if (!name || !summary) return null;
-  return {
+  const item = {
     id: row.id,
     slug: row.slug,
-    categoryId: row.categoryId,
+    category_id: row.categoryId,
     location: { lat: row.lat, lng: row.lng },
     name,
     summary,
     source: row.source,
-    sourceUrl: row.sourceUrl,
-    checkedAt: row.checkedAt.toISOString(),
+    source_url: row.sourceUrl,
+    checked_at: row.checkedAt.toISOString(),
     license: row.license,
   };
+  const parsed = placeDataSchema.safeParse(item);
+  if (!parsed.success) {
+    console.error("response row dropped", {
+      category: "contract_violation",
+      kind: "place",
+    });
+    return null;
+  }
+  return parsed.data;
 }
 
-/** 400 unsupported_locale unless the destination supports the locale. */
-const unsupported = (scope: Scope, locale: Locale) =>
-  !scope.destination.locales.includes(locale);
+type Resolved = { locale: Locale } | { error: Response };
 
-/** The query failed its schema: a bad locale is its own code. */
-function queryError(c: Context<ApiEnv>, error: z.ZodError) {
-  const code = error.issues.some((i) => i.path[0] === "locale")
-    ? "unsupported_locale"
-    : "bad_request";
-  return fail(c, 400, code);
+/**
+ * ?locale= wins and must be one of the destination's locales (else 400
+ * unsupported_locale); without it, Accept-Language picks the first supported
+ * tag, else the destination default. A bad header is never an error.
+ */
+function resolveLocale(
+  c: Context<ApiEnv>,
+  scope: Scope,
+  requested: string | undefined,
+): Resolved {
+  const supported = scope.destination.locales;
+  if (requested !== undefined) {
+    const locale = supported.find((l) => l === requested);
+    return locale ? { locale } : { error: fail(c, 400, "unsupported_locale") };
+  }
+  return {
+    locale:
+      negotiateLocale(c.req.header("accept-language"), supported) ??
+      scope.destination.defaultLocale,
+  };
 }
 
 const anyFallback = (p: PlaceData) => p.name.fallback || p.summary.fallback;
 
+/** Eligibility is applied before the limit: at most this many pages are read to fill it. */
+const MAX_PAGES = 10;
+
 export function placeRoutes() {
   const r = new Hono<ApiEnv>();
+  const route = cache("public-short", { varyAcceptLanguage: true });
 
-  r.get("/", cache("public-short"), async (c) => {
+  r.get("/", route, async (c) => {
     const params = placeParamsSchema
       .pick({ slug: true })
       .safeParse(c.req.param());
     if (!params.success) return fail(c, 400, "bad_request");
-    const query = placeListQuerySchema.safeParse(queryObject(c));
-    if (!query.success) return queryError(c, query.error);
+    const query = parseQuery(c, placeListQuerySchema);
+    if (query === null || !query.ok) return fail(c, 400, "bad_request");
     const scope = await scopeOf(c, params.data.slug);
     if (scope === null) return fail(c, 404, "not_found");
+    const resolved = resolveLocale(c, scope, query.data.locale);
+    if ("error" in resolved) return resolved.error;
+    const { locale } = resolved;
     const def = scope.destination.defaultLocale;
-    const locale = query.data.locale ?? def;
-    if (unsupported(scope, locale)) return fail(c, 400, "unsupported_locale");
-    const rows = await scope.repo.places.list({
-      status: "published",
-      limit: query.data.limit ?? 50,
-      categoryId: query.data.category,
-    });
-    const places = rows.flatMap((row) => present(row, locale, def) ?? []);
+    const limit = query.data.limit ?? 50;
+    // Rows that cannot be served (no default-locale text, contract failure)
+    // must not displace servable ones, so page on until the limit is filled
+    // or the rows run out; bounded by MAX_PAGES.
+    const places: PlaceData[] = [];
+    for (let page = 0; page < MAX_PAGES && places.length < limit; page++) {
+      const rows = await scope.repo.places.list({
+        status: "published",
+        limit,
+        offset: page * limit,
+        categoryId: query.data.category,
+      });
+      for (const row of rows) {
+        const item = present(row, locale, def);
+        if (item !== null && places.length < limit) places.push(item);
+      }
+      if (rows.length < limit) break;
+    }
     return ok(c, places, {
       destination: scope.destination.slug,
       locale,
@@ -86,18 +132,21 @@ export function placeRoutes() {
     });
   });
 
-  r.get("/:placeSlug", cache("public-short"), async (c) => {
+  r.get("/:placeSlug", route, async (c) => {
     const params = placeParamsSchema.safeParse(c.req.param());
     if (!params.success) return fail(c, 400, "bad_request");
-    const query = placeQuerySchema.safeParse(queryObject(c));
-    if (!query.success) return queryError(c, query.error);
+    const query = parseQuery(c, placeQuerySchema);
+    if (query === null || !query.ok) return fail(c, 400, "bad_request");
     const scope = await scopeOf(c, params.data.slug);
     if (scope === null) return fail(c, 404, "not_found");
-    const def = scope.destination.defaultLocale;
-    const locale = query.data.locale ?? def;
-    if (unsupported(scope, locale)) return fail(c, 400, "unsupported_locale");
+    const resolved = resolveLocale(c, scope, query.data.locale);
+    if ("error" in resolved) return resolved.error;
+    const { locale } = resolved;
     const row = await scope.repo.places.bySlug(params.data.placeSlug);
-    const place = row === null ? null : present(row, locale, def);
+    const place =
+      row === null
+        ? null
+        : present(row, locale, scope.destination.defaultLocale);
     if (place === null) return fail(c, 404, "not_found");
     return ok(c, place, {
       destination: scope.destination.slug,

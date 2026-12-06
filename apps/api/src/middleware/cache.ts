@@ -16,7 +16,10 @@ const CREDENTIALS = ["authorization", "cookie", "cf-access-jwt-assertion"];
  * served a public class, and any non-2xx response is no-store. No cookies.
  */
 export const cache =
-  (cls: CacheClass): MiddlewareHandler<ApiEnv> =>
+  (
+    cls: CacheClass,
+    opts: { varyAcceptLanguage?: boolean } = {},
+  ): MiddlewareHandler<ApiEnv> =>
   async (c, next) => {
     const authed = CREDENTIALS.some((h) => c.req.header(h) !== undefined);
     const effective: CacheClass =
@@ -33,7 +36,12 @@ export const cache =
     // already part of the URL cache key; a route that picks locale from
     // Accept-Language must add that header to Vary itself.
     if (ok && effective.startsWith("public")) {
-      c.res.headers.set("Vary", CREDENTIALS_VARY);
+      c.res.headers.set(
+        "Vary",
+        opts.varyAcceptLanguage
+          ? CREDENTIALS_VARY + ", Accept-Language"
+          : CREDENTIALS_VARY,
+      );
     }
     c.res.headers.delete("Set-Cookie");
   };

@@ -101,7 +101,7 @@ describe("GET /v1/destinations/:slug/places", () => {
       "mista",
       "praia",
     ]);
-    const praia = body.data[2]!;
+    const praia = body.data[3]!;
     expect(praia).toMatchObject({
       id: IDS.a.place,
       category_id: "beach",
