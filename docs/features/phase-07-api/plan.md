@@ -1,0 +1,172 @@
+# Plan: Phase 07 API slice, tenant-scoped Worker, D1 and honest data
+
+Spec: [spec.md](spec.md). PR units follow the phase task table, with added
+units (07-0a/b), splits (07-1, 07-4, 07-6) and guardrails moved earlier (migration guard to 07-1a, A/B suite skeleton to 07-3); proposed paths may change with the
+implementation ([phase-07.md:73-84](../../../planning/src/phases/phase-07.md#L73)). Every unit is a **HARD PR**
+(production code, tenancy, auth): the full cycle of codex review, a lite
+OhMyBug hunt when the triggers hold, and RevEngine `/review`, with no
+`SKIP_BUGHUNT` ([CLAUDE.md](../../../CLAUDE.md)). Each PR targets about 400
+changed lines; generated SQL, OpenAPI JSON and client output go in a separate
+commit and are counted apart. Each unit commits its failing test first and
+quotes the red and green runs.
+
+## Senior decision 1: the local D1 stand-in (recommend, then challenge)
+
+Tests must run with no Cloudflare account, and a missing tenant filter is the
+failure this phase fears most, so the stand-in has to run the same SQL the
+Worker will send. Three options were checked on 2026-12-06 with `npm view`.
+
+| Option | For | Against |
+| --- | --- | --- |
+| **A. workerd via `@cloudflare/vitest-pool-workers`** (what [phase-07.md:160](../../../planning/src/phases/phase-07.md#L160) names, "Miniflare") | Real workerd and Miniflare's D1; closest to production | 0.23.0 peers `vitest ^4.1.0`, and the repo runs `vitest ^5.1.1` ([package.json](../../../package.json)); it depends on `miniflare 5.20260815.0-alpha` and `wrangler 4.124.0`. An alpha engine in the gating path, a second Vitest major, and a heavy install |
+| **B. `better-sqlite3` 13.x** | Mature, synchronous, fast | Native addon: needs an `allowBuilds` entry and a compile or prebuilt download per CI image ([pnpm-workspace.yaml:7-9](../../../pnpm-workspace.yaml#L7)); one more lifecycle script to trust |
+| **C. `node:sqlite`** (built in; repo requires Node 24.3 to 25, [package.json](../../../package.json)) | No dependency, no release-age question, no native build; same SQLite family D1 uses | Experimental status and a possible warning on Node 24 (inferred; confirm on the pinned Node); its SQLite version and compile options differ from D1's |
+
+**Recommendation: C as the gating stand-in, plus A as a non-gating parity
+job in its own workspace package.** The stand-in is a small
+`packages/testing/src/d1.ts` class implementing the `D1Database` surface
+that `drizzle-orm/d1` calls (`prepare`, `bind`, `first`, `all`, `raw`, `run`,
+`batch`, `exec`), so the production Drizzle driver and the exact SQL text
+run unchanged. Fidelity is checked three ways, none needing an account:
+
+1. **Stand-in rules, tested.** It rejects what D1 rejects: more than the
+   documented bound parameters per statement, more than the documented
+   queries per invocation, and statements over the documented size
+   (values taken from the [D1 limits page](https://developers.cloudflare.com/d1/platform/limits/)
+   when 07-0a is written; inferred until then). D1 has no interactive
+   transactions, so the stand-in also rejects `BEGIN`, `COMMIT`,
+   `ROLLBACK` and `SAVEPOINT` text, and the Drizzle `transaction()` method
+   fails with a clear error; `batch` is the only atomic path, and it is
+   atomic (one failed statement rolls the whole batch back). `meta.changes`
+   and `meta.last_row_id` are populated, and so are `meta.rows_read` and
+   `meta.rows_written`, because 07-12 reads them. Foreign keys are enforced.
+   A test per rule, red first.
+2. **Parity run, required evidence.** `tools/d1-parity` is its own
+   workspace package (own `package.json`, own Vitest 4 pin, or a standalone
+   workerd harness if the pool still conflicts), outside the root
+   `vitest.config.ts` projects. Scheduling it would need a workflow, which is
+   deferred, so it is not scheduled. Instead the manual command
+   `pnpm test:parity`, run offline, is **required PR evidence**: its passing
+   output is quoted in 07-0b, 07-1a, 07-1b, 07-2, 07-4b and 07-4c, and in any
+   later PR that changes migrations, isolation or write paths. It runs the
+   generated migrations, real Worker routes through workerd, the rollback and
+   zero-row cases, and the timezone tests, then compares result sets with the
+   stand-in. One case set serves both Vitest majors: the cases live in
+   `packages/testing/src/cases/` as plain async functions that take a
+   D1-shaped handle and a fixture set and return values or throw, with no
+   `vitest` import. The root Vitest 5 project wraps each in `it()`, and the
+   parity package (Vitest 4 or the standalone harness) wraps the same
+   functions, so the two runs cannot drift. This deviates from the phase page,
+   which wants a Miniflare-backed D1 on every API PR
+   ([phase-07.md:160](../../../planning/src/phases/phase-07.md#L160)); the
+   deviation is recorded here and needs the owner's confirmation.
+3. **Remote smoke, human-gated.** One run against a staging D1 after the owner
+   creates it (human-todo). Until then no claim of D1 fidelity beyond 1 and 2
+   is made.
+
+Why not A as the gate: a peer conflict with the repo's Vitest, and an alpha
+Miniflare dependency, make the main gate flaky for a reason unrelated to the
+API. Why not B: a native build for a test double buys nothing over C. The
+cost of C is that SQLite version drift between Node and D1 can hide a
+syntax difference, which check 2 exists to catch. **If the parity job finds a
+divergence the stand-in cannot model, escalate: promote A to gating.** This
+decision is flagged for senior review before 07-0a merges, because every later
+unit stands on it.
+
+## Dependency pins and the release-age policy
+
+No `minimumReleaseAgeExclude` entry is allowed. Pick the newest version that
+installs without one, and pin it exactly. Candidates recorded 2026-12-06
+(recheck with `npm view <pkg> time` and a clean `pnpm install`, because the
+policy value is not stored in the repo):
+
+| Package | Candidate | Note |
+| --- | --- | --- |
+| `hono` | 4.13.23 (published 2026-11-26) | stable line, `>=4.10.0` satisfies zod-openapi |
+| `drizzle-orm` | 0.45.4 (2026-10-08) | stable, not the 1.0.0-rc line ([phase-07.md:65](../../../planning/src/phases/phase-07.md#L65)); exact pin |
+| `drizzle-kit` | 0.31.x (age not checked) | pin the newest that passes the policy |
+| `@hono/zod-openapi` | 1.6.x (age not checked) | peers `zod ^4`, matching [core](../../../packages/core/package.json) |
+| `jose` | pick a release older than the window | latest tag changed on 2026-12-05, likely too new; use the previous minor if needed |
+| `openapi-typescript`, `openapi-fetch` | 7.13.0, 0.17.0 (age not checked) | client generation |
+
+If a candidate is too new, step down one release; never add an exclusion.
+Dependency changes are their own commit with the lockfile diff.
+
+## PR units
+
+| PR | Depends on | Files | Tests that prove it | Risk | Review tier |
+| --- | --- | --- | --- | --- | --- |
+| 07-0a | Phase 05 (testing package, Vitest) | `packages/testing/src/d1.ts` and tests (about 300 lines); `drizzle-orm` and `drizzle-kit` exact pins | Stand-in unit tests, red first: bound-parameter, query-count and size limits reject; `BEGIN`/`COMMIT`/`SAVEPOINT` and `transaction()` rejected; batch rollback atomic; `meta.changes`, `rows_read`, `rows_written` filled; foreign keys on | A stand-in looser than D1 gives false green | HARD (decides what "tested" means); senior decision 1 reviewed first |
+| 07-0b | 07-0a | `packages/testing/src/cases/` (plain-function case set), `tools/d1-parity/`, root script `test:parity` (about 300 lines) | The same cases run under Vitest 5 on the stand-in and under the parity package; red: a deliberately loosened stand-in rule is caught by a case; passing `pnpm test:parity` output recorded | Peer conflict or alpha miniflare in the parity package; the two runners drifting | HARD |
+| 07-1a | 07-0b | `packages/db/package.json`, `src/schema/` for `destinations`, `places`, categories, `media`, `editor_roles`, `content_audit`, `migrations_log`; `drizzle.config.ts`; `tools/migration-guard/` and `pnpm check:migrations`; fixture destination `timeZone`; `drizzle/*.sql` generated in a separate commit | Red: insert a place without `source`, `checked_at` or `license` is rejected; destination without timezone rejected; `UNIQUE(destination_id, slug)`; media referencing a place of another destination fails the composite FK; the guard fails on `CREATE VIRTUAL TABLE` in varied case, whitespace and after a comment, naming file and line; SQL snapshot hash; parity output | Provenance nullable; composite keys forgotten; a guard that arrives after the first migration | HARD |
+| 07-1b | 07-1a | `src/schema/` for `boat_schedules`, `tide_observations`, `tide_fetch_status`, `local_services`, `guides`, `trails` (about 300 lines); generated SQL separate | Red: each table has `destination_id` and the composite keys; `local_services` rejects a published contact without both consent flags; validity window rejects `validUntil` before `validFrom`; parity output | Schema growth toward the legacy 23 tables | HARD |
+| 07-2 | 07-1b | `packages/db/src/{repository,destination-id,context}.ts`; `tools/eslint-rules/db-boundary.mjs` and tests; `eslint.config.js`; `lint:db-boundary`; rename the fixture-key type to `FixtureDestinationKey` | Red: A/B seed and zero cross rows from every method; get-by-id across destinations is not found; same slug in both destinations resolves per destination; `resolveEditorRole(db, email)` is the single audited exception to `forDestination`, with its own test that it returns roles only and no content; rule tests for a planted `drizzle-orm/d1` import, `env.DB`, `env["DB"]`, `const { DB } = env`, passing `env` to a helper, a re-export, a dynamic import, a package subpath import and a `D1Database` type, all outside `packages/db` (fail) and inside (pass); a type test that `DestinationId` cannot be built from a string; parity output | A method that forgets a filter; the rule evaded by an indirect path; the binding handoff (below) | HARD |
+| 07-3 | 07-2 | `apps/api/package.json`, `src/{app,envelope}.ts`, `src/middleware/{request-id,cache,error}.ts`, `src/routes/v1/meta.ts`; **route table and A/B suite skeleton** (`apps/api/src/route-table.ts`, `test/tenancy/enumerate.test.ts`) | Red: `/v1/meta/build` shape and `unknown` when bindings absent; unhandled throw gives a 500 envelope with no stack or SQL; request id echoed and bounded; cache header per route class; the enumerator fails when a mounted route has no tenancy row; error-code list present | Envelope drift; leaking an error message | HARD |
+| 07-4a | 07-3 | `packages/contracts/src/{envelope,destination,place}.ts`; `routes/v1/{destinations,places}.ts`; locale resolver reusing `resolveContent`; A/B rows for these routes | Red: contract parse of each response; draft is 404 on public list and detail; field-level fallback and `machineTranslated`; unsupported locale 400; Serra place absent from Cotijuba list; same slug in both destinations returns the right one; cache key varies by locale | Fallback applied silently; draft leakage by slug | HARD |
+| 07-4b | 07-4a | `apps/api/src/{clock,boats}.ts`, `routes/v1/boats.ts`, `packages/contracts/src/boats.ts`; A/B rows | Red property tests with an injected clock: 21:30 local on 31 Dec, 21:00 crossings, inclusive validity edges, weekday mask in the local day, midnight rollover; Serra returns an empty list with `data_available: true`; parity output with workerd `Intl` | Timezone off by one (legacy #64) | HARD |
+| 07-4c | 07-4b, 07-1b | `apps/api/src/tides.ts`, `routes/v1/tides.ts`, `packages/contracts/src/tides.ts`; reads `tide_fetch_status` from 07-1b; A/B rows | Red: no covering series gives `data_available: false` and `no_series`; stale gives `stale` and `last_good_fetch_at`; `provider_failed` from a status row; no points from another day; short max-age on unavailable responses; parity output | Honest-state regressions (legacy #62) | HARD |
+| 07-4d | 07-4c | generated `packages/contracts/openapi.json`, `packages/api-client/`, generator scripts (generated output in its own commit) | Regenerated OpenAPI equals committed; client type test fails when a route or response type drifts; neither package imports `packages/db` or Cloudflare types | Hand edits to generated files | HARD |
+| 07-5 | 07-3 (D-09 approved) | `apps/api/src/auth/access-jwt.ts`, `middleware/auth.ts`; role lookup uses 07-2's `resolveEditorRole`; no schema change (`editor_roles` is owned by 07-1a) | Red with a local key pair and in-memory keyset: valid token passes; missing, tampered, wrong audience, wrong issuer, expired and not-yet-valid all 401 with identical bodies; **alg confusion**: a token with `alg: none`, an HS256 token signed with the public key text, and an RS256 token with an unknown `kid` or a `kid` that does not match the key are all 401; clock tolerance is 60 seconds and a token 61 seconds expired is 401; unknown email 403; role A on destination B 403 with a logged denial holding no token; missing config fails closed; the principal is set only by middleware and is read-only for handlers; parity output | Forged or skipped verification; trusting a destination header; skew handling; the real audience and team are unknown until the owner acts | HARD (auth); owner approves auth changes ([APPROVAL-LIST.md:11](../../security/APPROVAL-LIST.md#L11)) |
+| 07-6a | 07-5, 07-4a | `routes/v1/admin/places.ts` (create, update, protected draft list and detail); repository write methods; audit-in-batch helper; A/B rows | Red: create gives draft plus audit row in one batch; a failing audit insert rolls the place back; stale `version` gives 409 and no audit row; a zero-row update gives 404 and no audit row; a body carrying `destination_id` is rejected; Serra editor 403 on Cotijuba by id and slug; a denied write leaves rows and audit table unchanged; drafts visible only to roles of that destination; parity output | Audit row on a no-op; partial write; owner field mutated | HARD |
+| 07-6b | 07-6a, 07-4a | `routes/v1/admin/{publish,media}.ts`; contact-consent guard; A/B rows | Red: publish without provenance 422; unpublish hides the place on the public route; media without license 422; **media registered in A against a B place id is refused** (composite FK and route check); contact hidden unless both flags; translation edit semantics for `machineTranslated`; parity output | Contact data published without consent; cross-tenant foreign id | HARD |
+| 07-9 | 07-4c | `apps/api/src/ingest/{provider,fixture-provider,job}.ts`, `src/scheduled.ts`, cron-offset helper | Red: labeled fixture rows; a throwing provider writes failure status and leaves the prior series; invalid data rejected; no copy or interpolation on failure; an older late result never overwrites a newer series; bounded retries with an injected clock; rerunning the same window is idempotent; cron maps to the intended local time | Fabricated fallback; real provider keys in config | HARD |
+| 07-10 | 07-1b | `scripts/export-d1.mjs`, `scripts/restore-drill.mjs`, `docs/runbooks/backup-restore.md` (local drill section) | Red: a drill with an altered row exits non-zero naming the table; a clean dump matches counts and checksums; the drill reopens the scratch database, runs `PRAGMA foreign_key_check` and `integrity_check`, and reads restored A and B data through the repository with zero cross rows | A drill that compares counts but not content or constraints | HARD |
+| 07-12 | 07-6b, 07-9 | rows completing the route table; `routes/v1/admin/cost.ts`; repository cost counters | Red: deliberate-failure demo 1 (drop the destination filter from one query, expect a failure naming the route, then revert); counts per route per day from `meta.rows_read`/`rows_written`; an admin of A cannot read B's cost; anonymous 401 | Counters become a second data path outside the repository | HARD |
+
+Order: 07-0a, 07-0b, 07-1a, 07-1b, 07-2, 07-3, then 07-4a, then 07-4b, 07-4c,
+07-4d and 07-5 (07-5 needs only 07-3), then 07-6a, 07-6b, 07-9 and 07-10
+(07-10 can start after 07-1b), and 07-12 last. Schema ownership is assigned
+once: 07-1a and 07-1b own every table, including `editor_roles` and
+`tide_fetch_status`; later units add no tables. The migration guard lands in
+07-1a before the first migration, and the route enumerator lands in 07-3
+before the first data route; each route PR adds its own rows, so no route
+exists without tenancy coverage. Line budgets: each unit about 400 changed
+lines, generated files counted apart.
+
+**Binding handoff.** The Worker entry calls `createRepositoryContext(env)`
+exported from `packages/db`, the only module that reads `env.DB`. `apps/api`
+receives the repository context and never the binding, so the lint rule has
+nothing to allow in app code. Tests build the context from the stand-in
+through the same function.
+
+## Workflow and governance
+
+The phase page names `.github/workflows/api-tests.yml`
+([phase-07.md:160](../../../planning/src/phases/phase-07.md#L160)). Any new or edited workflow needs a recorded
+owner approval. The plan avoids a new workflow: the units run under the existing
+`pnpm test` and `pnpm lint` in the Fast gate, and the parity run is manual
+required evidence, never scheduled. Merging migrations, isolation or write-path
+changes needs a recorded passing `pnpm test:parity`; reviewers check the
+quoted output. A scheduled parity or restore-drill workflow is deferred for
+owner approval.
+
+## Human items
+
+Recorded in [docs/human-todo.md](../../human-todo.md), section Phase 07.
+
+## Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| A stand-in looser than D1 gives false green | The three fidelity checks above; parity job; no D1 fidelity claim until the remote smoke runs |
+| A version too new for the release-age policy | Step down a release; never exclude; recheck at install |
+| One missed filter leaks a tenant | Repository-only access, the lint rule, the enumerating A/B suite and the deliberate-failure demo |
+| PRs overrun 400 lines | Pre-split 07-4 and 07-6; generated output in its own commit |
+| Access audience and team unknown | Verifier takes them from bindings, tests use a local key pair; the real values are an owner step |
+| Role design inside D-09 is contested | Flagged in intent.md for the owner; the verifier and role lookup are separate modules so the choice can change |
+| Ingestion "helpfully" backfills data | Explicit no-fabrication tests in 07-9 and 07-4c |
+| Public reads are not abuse-bounded at $0 | Edge cache (Cache API keyed on the normalized URL, locale included, no cookies), freshness-bound max-age, short TTL for unavailable responses; the Free-plan daily limit is an open measurement |
+| Parity run skipped because it is manual | Required evidence in the PR body for the listed units; reviewers reject a PR without it |
+| A forged JWT through algorithm confusion | Pinned RS256, `kid` match, red tests for `none`, HS256 and unknown `kid` |
+
+## Verification
+
+Before reporting any unit done, run `./scripts/check.sh` and `pnpm check`
+and paste the output ([AGENTS.md](../../../AGENTS.md)). Never write "passed"
+without a run. Each PR body quotes: the commit SHA of the red test commit, the
+expected assertion failure from the red run (not a compile error), the green
+output, the `pnpm test:parity` output where required, and for 07-2, 07-3 and
+07-12 the deliberate-failure evidence. Evidence for the gate: the tenant A/B
+report, the restore drill output with matching counts, and the unavailability
+tests. Staging screenshots and the R2 backup object stay unchecked until the
+owner completes the human steps.
