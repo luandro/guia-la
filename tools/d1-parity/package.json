@@ -1,0 +1,14 @@
+{
+  "name": "@guia-la/d1-parity",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Runs the shared D1 case set against real workerd D1 (miniflare), offline.",
+  "scripts": {
+    "test:parity": "node --test run.test.ts"
+  },
+  "devDependencies": {
+    "miniflare": "4.20260730.0",
+    "@types/node": "^26.6.6"
+  }
+}

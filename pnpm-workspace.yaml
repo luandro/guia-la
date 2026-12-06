@@ -9,3 +9,6 @@ packages:
 # already ran on it before this allowlist existed, spike S9).
 allowBuilds:
   esbuild: true
+  # workerd (via miniflare, tools/d1-parity only): its postinstall only
+  # validates the prebuilt @cloudflare/workerd-<platform> binary.
+  workerd: true
