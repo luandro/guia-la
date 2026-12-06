@@ -5,10 +5,12 @@
   "type": "module",
   "description": "Runs the shared D1 case set against real workerd D1 (miniflare), offline.",
   "scripts": {
-    "test:parity": "node --test run.test.ts"
+    "test:parity": "node --test --test-reporter=spec parity.run.ts",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "miniflare": "4.20260730.0",
-    "@types/node": "^26.6.6"
+    "@types/node": "^26.6.6",
+    "typescript": "~6.0.3"
   }
 }

@@ -40,17 +40,22 @@ function nonAtomicBatch(db: TestD1): TestD1 {
   });
 }
 
+// Pads or truncates the values to the placeholder count, as a stand-in that
+// never checks arity would effectively behave.
 function lenientBinds(db: TestD1): TestD1 {
   return new Proxy(db, {
     get(target, prop) {
       if (prop === "prepare")
         return (sql: string) => {
           const stmt = target.prepare(sql);
+          const slots = (sql.match(/\?/g) ?? []).length;
           return new Proxy(stmt, {
             get(s, p) {
               if (p === "bind")
                 return (...v: unknown[]) =>
-                  s.bind(...[...v, null, null, null, null]);
+                  s.bind(
+                    ...Array.from({ length: slots }, (_, i) => v[i] ?? null),
+                  );
               const x = Reflect.get(s, p, s);
               return typeof x === "function" ? x.bind(s) : x;
             },
