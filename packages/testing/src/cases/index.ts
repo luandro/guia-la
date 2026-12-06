@@ -272,7 +272,7 @@ export const d1Cases: D1Case[] = [
   {
     name: "generated migrations enforce tenancy and provenance",
     // Reads drizzle/*.sql and splits it with the shared splitter (the same
-    // function packages/db uses); one prepare().run() per statement, because
+    // function packages/db uses); one prepared statement each in a batch, because
     // workerd exec() rejects multi-line statements.
     async run(db) {
       const fs = await import("node:fs/promises");
@@ -281,9 +281,8 @@ export const d1Cases: D1Case[] = [
       files.sort();
       for (const f of files) {
         const text = await fs.readFile(new URL(f, dir), "utf8");
-        for (const statement of splitStatements(text)) {
-          await db.prepare(statement).run();
-        }
+        // One batch per file, like applyMigrations: a single D1 query.
+        await db.batch(splitStatements(text).map((s) => db.prepare(s)));
       }
       const ins = (sql: string) => db.prepare(sql).run();
       await ins(
