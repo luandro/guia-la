@@ -27,7 +27,7 @@ Run them with `pnpm vitest run packages/testing/regressions`.
 | `legacy-64-boat-validity` | next-boat logic ignores weekday mask and validity window (#64) | `packages/testing/regressions/legacy-64-boat-validity.test.ts` | `packages/fixtures/cotijuba/boats.json` (weekday masks, one expired window) | pending |
 | `legacy-66-offline-nav` | `navigator.onLine` gates navigation (#66) | `packages/testing/regressions/legacy-66-offline-nav.test.ts` | happy-dom renders the real Places list route with `navigator.onLine = false`; only the data seam, router and safe-area provider are mocked | active |
 | `d14-missing-translation-key` | a locale catalog lacks a key the UI renders (D-14) | `packages/testing/regressions/d14-missing-translation-key.test.ts` | real `apps/app/src/i18n/locales/*.json`, one key removed in memory | active |
-| `d14-hardcoded-string` | a user-facing literal lives outside the i18n layer (D-14) | `packages/testing/regressions/d14-hardcoded-string.test.ts` + `fixtures/d14-hardcoded-string/` | `violating.tsx` / `clean.tsx` parsed by the TypeScript compiler API (comments are not AST nodes) + `expected.json` | active (fixture) |
+| `d14-hardcoded-string` | a user-facing literal lives outside the i18n layer (D-14) | `packages/testing/regressions/d14-hardcoded-string.test.ts` + `tools/eslint-rules/no-user-facing-literal.test.ts` + `fixtures/d14-hardcoded-string/` | `violating.tsx` / `clean.tsx` parsed by the TypeScript compiler API (fixture guard), then linted by the real `i18n/no-user-facing-literal` rule and compared with `expected.json`; the rule runs in `pnpm lint` over `apps/app/src` and `packages/ui/src` | active |
 
 Each active trap asserts honest behaviour, never a mocked success. The
 backend-down and hanging-load cases run through the production attempt driver
@@ -107,12 +107,25 @@ would render as "nothing today".
 `packages/testing/regressions/fixtures/d14-hardcoded-string/expected.json`
 pins the contract for the PR 05-7 ESLint rule:
 
-- rule id `i18n/no-user-facing-literal` (proposed; 05-7 updates this manifest
-  and this table if it picks another id);
+- rule id `i18n/no-user-facing-literal` (implemented in
+  `tools/eslint-rules/`, PR 05-7a; the id is unchanged);
 - `violating.tsx` — **2 errors**: the JSX text `Entrar` and the
   `aria-label="Entrar"` accessible name;
 - `clean.tsx` — **0 errors**: both strings come from `t("common.signIn")`.
 
-The trap test guards that the fixture still represents the violation and the
+The rule test (`tools/eslint-rules/no-user-facing-literal.test.ts`) lints both
+files with the real rule and compares kind, attribute and literal with
+`expected.json`. Scope: JSX text, braced string, template, ternary, logical and
+concatenated literals, the `text` of `accessibilityValue`, navigator option
+keys, and the user-facing attributes `accessibilityLabel`, `accessibilityHint`,
+`aria-label`, `aria-description`, `aria-roledescription`, `aria-valuetext`,
+`aria-placeholder`, `title`, `placeholder`, `alt`, `label`, `description`,
+`actionLabel`, `retryLabel`, `message`, `hint`, `error`,
+`trailingAccessibilityLabel` (the exported `USER_FACING_ATTRIBUTES`). Out of
+scope: spread props and copy outside JSX
+(see [security-gates.md](security-gates.md)). Test files and `*.stories.tsx` are excluded in
+`eslint.config.js` (they assert on or demo literal copy); a deliberate literal
+(brand name) needs `// eslint-disable-next-line i18n/no-user-facing-literal -- <reason>`.
+The fixture trap test guards that the fixture still represents the violation and the
 clean case still does not. It does not assert that today's ESLint run is
 green, which would be a mocked success.
