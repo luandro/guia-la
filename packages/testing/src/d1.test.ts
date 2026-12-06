@@ -3,22 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vitest";
 
-// node:sqlite prints an ExperimentalWarning when first loaded. Drop only that
-// one warning (matched by type and message) while d1.ts is imported; every
-// other warning and every error still reaches the output.
-const emit = process.emitWarning.bind(process);
-process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
-  const message = typeof warning === "string" ? warning : warning.message;
-  const type = typeof warning === "string" ? rest[0] : (warning as Error).name;
-  const hit =
-    (type === "ExperimentalWarning" ||
-      (type as { type?: string } | undefined)?.type ===
-        "ExperimentalWarning") &&
-    /sqlite/i.test(message);
-  if (!hit) (emit as (...a: unknown[]) => void)(warning, ...rest);
-}) as typeof process.emitWarning;
-const { createTestD1 } = await import("./d1");
-process.emitWarning = emit;
+import { createTestD1 } from "./d1";
 
 const marks = (n: number) => Array.from({ length: n }, () => "?").join(",");
 

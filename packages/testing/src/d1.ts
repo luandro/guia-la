@@ -56,12 +56,38 @@ const TX_WORDS = new Set([
   "savepoint",
   "release",
 ]);
+const NO_TX =
+  "interactive transactions are not supported by D1 (BEGIN, COMMIT, ROLLBACK, SAVEPOINT, RELEASE); use batch() for atomic writes";
+const FK_PRAGMA = /^pragma\s+(?:\w+\s*\.\s*)?foreign_keys\s*[=(]/i;
 
-// Walks the SQL text, skipping comments and quoted text, and rejects any
-// statement that starts with a transaction keyword. Returns the statement count.
-function scan(sql: string): number {
-  let count = 0;
-  let atStart = true;
+interface Scanned {
+  /** Trimmed text of each statement. */
+  statements: string[];
+  /** Highest parameter index, as sqlite3_bind_parameter_count reports it. */
+  slots: number;
+}
+
+// Walks the SQL text, skipping comments and quoted text. It rejects a
+// statement that starts with a transaction keyword, or that writes PRAGMA
+// foreign_keys (D1 keeps enforcement on). It splits statements on ";" except
+// inside a CREATE TRIGGER body (BEGIN ... END, with CASE ... END nested), and
+// counts parameter slots (?, ?N, :x, @x, $x).
+function scan(sql: string): Scanned {
+  const statements: string[] = [];
+  const names = new Map<string, number>();
+  let slots = 0;
+  let start = -1;
+  let first = "";
+  let isTrigger = false;
+  let inBody = false;
+  let caseDepth = 0;
+  const endStatement = (at: number) => {
+    if (start >= 0) statements.push(sql.slice(start, at).trim());
+    start = -1;
+    first = "";
+    isTrigger = false;
+    inBody = false;
+  };
   let i = 0;
   while (i < sql.length) {
     const c = sql[i] as string;
@@ -69,10 +95,34 @@ function scan(sql: string): number {
     if (c === "-" && d === "-") {
       const e = sql.indexOf("\n", i);
       i = e < 0 ? sql.length : e + 1;
-    } else if (c === "/" && d === "*") {
+      continue;
+    }
+    if (c === "/" && d === "*") {
       const e = sql.indexOf("*/", i + 2);
       i = e < 0 ? sql.length : e + 2;
-    } else if (c === "'" || c === '"' || c === "`" || c === "[") {
+      continue;
+    }
+    if (/\s/.test(c)) {
+      i++;
+      continue;
+    }
+    if (c === ";" && !inBody) {
+      endStatement(i);
+      i++;
+      continue;
+    }
+    if (start < 0 && c !== ";") {
+      start = i;
+      const word = /^[A-Za-z]+/.exec(sql.slice(i))?.[0]?.toLowerCase() ?? "";
+      if (TX_WORDS.has(word)) throw fail(NO_TX);
+      if (word === "pragma" && FK_PRAGMA.test(sql.slice(i))) {
+        throw fail(
+          "PRAGMA foreign_keys cannot be changed: D1 always enforces foreign keys",
+        );
+      }
+      first = word;
+    }
+    if (c === "'" || c === '"' || c === "`" || c === "[") {
       const close = c === "[" ? "]" : c;
       i++;
       while (i < sql.length) {
@@ -81,27 +131,33 @@ function scan(sql: string): number {
         else break;
       }
       i++;
-      atStart = false;
-    } else if (c === ";") {
-      atStart = true;
-      i++;
-    } else if (/\s/.test(c)) {
-      i++;
-    } else {
-      if (atStart) {
-        count++;
-        atStart = false;
-        const word = /^[A-Za-z]+/.exec(sql.slice(i))?.[0]?.toLowerCase();
-        if (word && TX_WORDS.has(word)) {
-          throw fail(
-            "interactive transactions are not supported by D1 (BEGIN, COMMIT, ROLLBACK, SAVEPOINT, RELEASE); use batch() for atomic writes",
-          );
-        }
+    } else if (/[A-Za-z_]/.test(c)) {
+      const word = /^[A-Za-z_][A-Za-z0-9_$]*/.exec(sql.slice(i))?.[0] as string;
+      i += word.length;
+      const w = word.toLowerCase();
+      if (first === "create" && w === "trigger") isTrigger = true;
+      else if (isTrigger && !inBody && w === "begin") inBody = true;
+      else if (inBody && w === "case") caseDepth++;
+      else if (inBody && w === "end") {
+        if (caseDepth > 0) caseDepth--;
+        else inBody = false;
       }
-      i++;
-    }
+    } else if (/[0-9]/.test(c)) {
+      i += /^[0-9][\w.]*/.exec(sql.slice(i))?.[0].length ?? 1;
+    } else if (c === "?") {
+      const digits = /^[0-9]+/.exec(sql.slice(i + 1))?.[0] ?? "";
+      slots = digits ? Math.max(slots, Number(digits)) : slots + 1;
+      i += 1 + digits.length;
+    } else if (c === ":" || c === "@" || c === "$") {
+      const name = /^[A-Za-z_][A-Za-z0-9_$]*/.exec(sql.slice(i + 1))?.[0];
+      if (name) {
+        if (!names.has(c + name)) names.set(c + name, ++slots);
+        i += 1 + name.length;
+      } else i++;
+    } else i++;
   }
-  return count;
+  endStatement(sql.length);
+  return { statements, slots };
 }
 
 function toSql(value: unknown): SqlValue {
@@ -131,9 +187,8 @@ const toRow = (cols: string[], row: unknown[]): Row =>
 interface Engine {
   charge(): void;
   reset(): void;
-  check(sql: string, values: readonly unknown[]): SqlValue[];
-  execute(sql: string, params: SqlValue[]): Executed;
-  atomic<T>(work: () => T): T;
+  query(sql: string, values: readonly unknown[]): Executed;
+  batch(items: { sql: string; values: readonly unknown[] }[]): Executed[];
   exec(sql: string): { count: number; duration: number };
 }
 
@@ -149,6 +204,54 @@ function createEngine(o: Required<D1Options>): Engine {
   const tooLong = () =>
     fail(`SQL statement too long: over ${o.maxStatementBytes} bytes`);
   let queries = 0;
+
+  // Validates one prepared statement and returns its sqlite bind values.
+  const check = (sql: string, values: readonly unknown[]): SqlValue[] => {
+    if (Buffer.byteLength(sql) > o.maxStatementBytes) throw tooLong();
+    const { statements, slots } = scan(sql);
+    if (statements.length > 1) {
+      throw fail(
+        "prepare() accepts one statement; use exec() or batch() for several",
+      );
+    }
+    if (slots > o.maxBoundParameters || values.length > o.maxBoundParameters) {
+      throw fail(
+        `too many bound parameters: ${Math.max(slots, values.length)} (max ${o.maxBoundParameters} bound parameters per query)`,
+      );
+    }
+    if (values.length !== slots) {
+      throw fail(
+        `Wrong number of parameter bindings for SQL query: expected ${slots}, got ${values.length}`,
+      );
+    }
+    return values.map(toSql);
+  };
+
+  // Integers above 2^53 make node:sqlite throw on read ("Value is too large");
+  // D1 returns a lossy JS number. Tests needing 64-bit ids should use TEXT.
+  const execute = (sql: string, params: SqlValue[]): Executed => {
+    const start = performance.now();
+    const before = snapshot();
+    const stmt = db.prepare(sql);
+    const cols = stmt.columns().map((c) => c.name);
+    stmt.setReturnArrays(true);
+    let rows: unknown[][] = [];
+    if (cols.length > 0) rows = stmt.all(...params) as unknown as unknown[][];
+    else stmt.run(...params);
+    const after = snapshot();
+    const changes = after.c - before.c;
+    const meta: D1Meta = {
+      served_by: "guia-la-testing-d1",
+      duration: performance.now() - start,
+      changes,
+      last_row_id: after.r,
+      changed_db: changes > 0,
+      rows_read: rows.length,
+      rows_written: changes,
+    };
+    return { rows, cols, meta };
+  };
+
   return {
     reset() {
       queries = 0;
@@ -160,44 +263,17 @@ function createEngine(o: Required<D1Options>): Engine {
         );
       }
     },
-    check(sql, values) {
-      if (Buffer.byteLength(sql) > o.maxStatementBytes) throw tooLong();
-      scan(sql);
-      if (values.length > o.maxBoundParameters) {
-        throw fail(
-          `too many bound parameters: ${values.length} (max ${o.maxBoundParameters} bound parameters per query)`,
-        );
-      }
-      return values.map(toSql);
-    },
-    execute(sql, params) {
-      const start = performance.now();
-      const before = snapshot();
-      const stmt = db.prepare(sql);
-      const cols = stmt.columns().map((c) => c.name);
-      stmt.setReturnArrays(true);
-      let rows: unknown[][] = [];
-      if (cols.length > 0) rows = stmt.all(...params) as unknown as unknown[][];
-      else stmt.run(...params);
-      const after = snapshot();
-      const changes = after.c - before.c;
-      const meta: D1Meta = {
-        served_by: "guia-la-testing-d1",
-        duration: performance.now() - start,
-        changes,
-        last_row_id: after.r,
-        changed_db: changes > 0,
-        rows_read: rows.length,
-        rows_written: changes,
-      };
-      return { rows, cols, meta };
-    },
+    query: (sql, values) => execute(sql, check(sql, values)),
     // The only place a transaction opens. It stays in this closure: exec()
     // and prepare() reject transaction text, so callers cannot reach it.
-    atomic(work) {
+    batch(items) {
+      const prepared = items.map((i) => ({
+        sql: i.sql,
+        params: check(i.sql, i.values),
+      }));
       db.exec("BEGIN");
       try {
-        const out = work();
+        const out = prepared.map((p) => execute(p.sql, p.params));
         db.exec("COMMIT");
         return out;
       } catch (error) {
@@ -206,45 +282,51 @@ function createEngine(o: Required<D1Options>): Engine {
       }
     },
     exec(sql) {
-      if (Buffer.byteLength(sql) > o.maxStatementBytes) throw tooLong();
       const start = performance.now();
-      const count = scan(sql);
+      const { statements } = scan(sql);
+      if (statements.some((s) => Buffer.byteLength(s) > o.maxStatementBytes))
+        throw tooLong();
       db.exec(sql);
-      return { count, duration: performance.now() - start };
+      return { count: statements.length, duration: performance.now() - start };
     },
   };
 }
 
-export class D1PreparedStatement {
-  readonly #engine: Engine;
-  readonly sql: string;
-  readonly values: readonly unknown[];
+// Statement state lives outside the class so tests cannot reach the engine or
+// run a statement without charging it.
+const internals = new WeakMap<
+  D1PreparedStatement,
+  { engine: Engine; sql: string; values: readonly unknown[] }
+>();
 
+function runCharged(stmt: D1PreparedStatement): Executed {
+  const { engine, sql, values } = internals.get(stmt) as NonNullable<
+    ReturnType<typeof internals.get>
+  >;
+  engine.charge();
+  return engine.query(sql, values);
+}
+
+const toResult = <T>({ rows, cols, meta }: Executed): D1Result<T> => ({
+  success: true,
+  results: rows.map((r) => toRow(cols, r) as T),
+  meta,
+});
+
+export class D1PreparedStatement {
   constructor(engine: Engine, sql: string, values: readonly unknown[]) {
-    this.#engine = engine;
-    this.sql = sql;
-    this.values = values;
+    internals.set(this, { engine, sql, values });
   }
 
   bind(...values: unknown[]): D1PreparedStatement {
-    return new D1PreparedStatement(this.#engine, this.sql, values);
-  }
-
-  /** Validate and run without charging; batch() charges once for all. */
-  execute(): Executed {
-    return this.#engine.execute(
-      this.sql,
-      this.#engine.check(this.sql, this.values),
-    );
-  }
-
-  #single(): Executed {
-    this.#engine.charge();
-    return this.execute();
+    const { engine, sql } = internals.get(this) as NonNullable<
+      ReturnType<typeof internals.get>
+    >;
+    return new D1PreparedStatement(engine, sql, values);
   }
 
   async first<T = Row>(column?: string): Promise<T | null> {
-    const { rows, cols } = this.#single();
+    const { rows, cols } = runCharged(this);
     const row = rows[0];
     if (!row) return null;
     if (column === undefined) return toRow(cols, row) as T;
@@ -253,22 +335,18 @@ export class D1PreparedStatement {
   }
 
   async all<T = Row>(): Promise<D1Result<T>> {
-    const { rows, cols, meta } = this.#single();
-    return {
-      success: true,
-      results: rows.map((r) => toRow(cols, r) as T),
-      meta,
-    };
+    return toResult<T>(runCharged(this));
   }
 
   async raw<T = unknown[]>(options?: { columnNames?: boolean }): Promise<T[]> {
-    const { rows, cols } = this.#single();
+    const { rows, cols } = runCharged(this);
     const body = rows.map((r) => r.map(plainValue));
     return (options?.columnNames ? [cols, ...body] : body) as T[];
   }
 
+  /** D1 documents run() as equivalent to all(). */
   async run<T = Row>(): Promise<D1Result<T>> {
-    return { success: true, results: [] as T[], meta: this.#single().meta };
+    return this.all<T>();
   }
 }
 
@@ -293,18 +371,20 @@ export class TestD1 {
   async batch<T = Row>(
     statements: D1PreparedStatement[],
   ): Promise<D1Result<T>[]> {
+    // Inferred D1 behaviour: an empty batch is an error.
+    if (statements.length === 0)
+      throw fail("batch() needs at least one statement");
+    const items = statements.map((s) => {
+      const own = internals.get(s);
+      if (own?.engine !== this.#engine) {
+        throw fail(
+          "batch() statement was prepared on a different database handle",
+        );
+      }
+      return own;
+    });
     this.#engine.charge();
-    for (const s of statements) this.#engine.check(s.sql, s.values); // validate all first
-    return this.#engine.atomic(() =>
-      statements.map((s) => {
-        const { rows, cols, meta } = s.execute();
-        return {
-          success: true as const,
-          results: rows.map((r) => toRow(cols, r) as T),
-          meta,
-        };
-      }),
-    );
+    return this.#engine.batch(items).map((r) => toResult<T>(r));
   }
 
   async exec(sql: string): Promise<{ count: number; duration: number }> {
