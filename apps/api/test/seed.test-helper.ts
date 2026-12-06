@@ -174,6 +174,32 @@ export async function world() {
       ...prov("B", "draft"),
     },
   ]);
+  const boat = (
+    id: string,
+    t: "A" | "B",
+    over: Record<string, unknown> = {},
+  ) => ({
+    id,
+    routeFrom: "SEED-" + t + " pier",
+    routeTo: "SEED-" + t + " island",
+    operator: "SEED-" + t + " op",
+    daysOfWeek: 31, // Monday to Friday, read in the destination's local day
+    departures: ["07:30", "21:30"],
+    exceptions: [],
+    validFrom: "2026-01-05",
+    validUntil: "2026-12-31",
+    ...prov(t),
+    ...over,
+  });
+  await seedRows(stand, a, "boatSchedules", [
+    boat("ba-1", "A"),
+    boat("ba-draft", "A", {
+      operator: "SEED-A DRAFT",
+      routeFrom: "SEED-A DRAFT pier",
+      status: "draft",
+    }),
+  ]);
+  await seedRows(stand, b, "boatSchedules", [boat("bb-1", "B")]);
   // Name "" passes the database but fails the destination contract.
   await seedDestination(stand, {
     id: "d-v",

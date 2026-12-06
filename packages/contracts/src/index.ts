@@ -15,6 +15,14 @@ export {
 } from "./destination";
 export type { DestinationData } from "./destination";
 export {
+  boatDataSchema,
+  boatParamsSchema,
+  boatQuerySchema,
+  boatResponseSchema,
+  departureSchema,
+} from "./boats";
+export type { BoatData, DeparturePayload } from "./boats";
+export {
   localeQuerySchema,
   localizedValueSchema,
   placeDataSchema,

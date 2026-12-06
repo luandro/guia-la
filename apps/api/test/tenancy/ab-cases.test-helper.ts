@@ -18,6 +18,21 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
     expect(tb).toContain("SEED-B");
     expect(tb).not.toMatch(/SEED-A|Belem/);
   },
+  "GET /v1/destinations/:slug/boats/next": async (w) => {
+    const [ta, tb] = [
+      await text(await w.get("/v1/destinations/cotijuba/boats/next?limit=20")),
+      await text(await w.get("/v1/destinations/serra/boats/next?limit=20")),
+    ];
+    expect(ta).toContain("SEED-A");
+    expect(ta).not.toMatch(/SEED-B|DRAFT|Sao_Paulo/);
+    expect(tb).toContain("SEED-B");
+    expect(tb).not.toMatch(/SEED-A|DRAFT|Belem/);
+    // A foreign destination id under the other's path is not found.
+    for (const id of ["d-a", "d-b"]) {
+      const res = await w.get("/v1/destinations/" + id + "/boats/next");
+      expect(res.status, id).toBe(404);
+    }
+  },
   "GET /v1/destinations/:slug/places": async (w) => {
     const [ta, tb] = [
       await text(await w.get("/v1/destinations/cotijuba/places?limit=100")),
