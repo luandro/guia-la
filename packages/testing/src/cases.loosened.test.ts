@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { d1Cases } from "./cases";
+import { d1Cases, d1Divergences } from "./cases";
 import { createTestD1, type TestD1 } from "./d1";
 
 const byName = (n: string) => {
@@ -22,6 +22,7 @@ function loosen(
   db: TestD1,
   hooks: {
     sql?: (sql: string) => string;
+    execSql?: (sql: string) => string;
     statement?: (sql: string, stmt: unknown) => unknown;
     batch?: (stmts: { run(): Promise<unknown> }[]) => Promise<unknown>;
   },
@@ -34,7 +35,14 @@ function loosen(
           return hooks.statement ? hooks.statement(sql, stmt) : stmt;
         };
       if (prop === "exec")
-        return (sql: string) => target.exec(hooks.sql ? hooks.sql(sql) : sql);
+        return (sql: string) =>
+          target.exec(
+            hooks.execSql
+              ? hooks.execSql(sql)
+              : hooks.sql
+                ? hooks.sql(sql)
+                : sql,
+          );
       if (prop === "batch" && hooks.batch) return hooks.batch;
       return bound(target, prop);
     },
@@ -158,5 +166,90 @@ describe("a loosened stand-in is caught by the case's own message", () => {
     await expect(byName("run() equals all()").run(db)).rejects.toThrow(
       /run\(\) and all\(\) results differ/,
     );
+  });
+
+  it("a failed batch that loses the row stored before it", async () => {
+    const db = loosen(createTestD1(), {
+      batch: async () => {
+        await db.exec("DELETE FROM t");
+        throw new Error("UNIQUE constraint failed: t.id");
+      },
+    });
+    await expect(byName("batch rolls back atomically").run(db)).rejects.toThrow(
+      /original row must survive the failed batch/,
+    );
+  });
+
+  it("a batch that fails for another reason than the duplicate key", async () => {
+    const real = createTestD1();
+    const db = loosen(real, {
+      batch: async (stmts) => {
+        if (stmts.length === 2 && (await real.batch(stmts.slice(0, 1)))) {
+          throw new Error("boom");
+        }
+        return [];
+      },
+    });
+    await expect(byName("batch rolls back atomically").run(db)).rejects.toThrow(
+      /batch with a duplicate key: rejected with an unexpected message/,
+    );
+  });
+
+  it("a batch that never succeeds", async () => {
+    const db = loosen(createTestD1(), {
+      batch: async () => {
+        throw new Error("UNIQUE constraint failed: t.id");
+      },
+    });
+    await expect(byName("batch rolls back atomically").run(db)).rejects.toThrow(
+      /control batch/,
+    );
+  });
+
+  it("exec that runs only the first statement", async () => {
+    const db = loosen(createTestD1(), {
+      execSql: (sql) => sql.split(";")[0] ?? sql,
+    });
+    await expect(
+      byName("exec creates every statement written on one line").run(db),
+    ).rejects.toThrow(/tables after exec/);
+  });
+
+  it("exec that accepts transaction text", async () => {
+    const db = loosen(createTestD1(), {
+      execSql: (sql) => (TXN.test(sql) ? "SELECT 1" : sql),
+    });
+    await expect(
+      byName("transaction text is rejected").run(db),
+    ).rejects.toThrow(/exec\(BEGIN; COMMIT\): expected a rejection/);
+  });
+});
+
+describe("divergence probes do not hide unrelated errors", () => {
+  const probe = (name: string) => {
+    const d = d1Divergences.find((x) => x.name === name);
+    if (!d) throw new Error("missing divergence: " + name);
+    return d;
+  };
+
+  it("a multi-line exec that fails for another reason is not 'rejected'", async () => {
+    const db = loosen(createTestD1(), {
+      execSql: () => {
+        throw new Error("boom");
+      },
+    });
+    await expect(
+      probe("exec of one statement spanning lines").observe(db),
+    ).rejects.toThrow(/boom/);
+  });
+
+  it("a PRAGMA probe checks that a valid child insert still works", async () => {
+    const db = loosen(createTestD1(), {
+      sql: (sql) =>
+        /INSERT INTO q \(pid\) VALUES \(1\)/.test(sql) ? "SELECT bad" : sql,
+    });
+    await expect(
+      probe("PRAGMA foreign_keys=OFF").observe(db),
+    ).rejects.toThrow();
   });
 });

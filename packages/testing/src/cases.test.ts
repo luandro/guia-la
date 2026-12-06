@@ -1,23 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { d1Cases, d1Divergences, runtimeCases } from "./cases";
+import {
+  d1Cases,
+  d1Divergences,
+  expectedD1CaseNames,
+  runtimeCases,
+} from "./cases";
 import { createTestD1 } from "./d1";
 
 // The shared case set (packages/testing/src/cases) wrapped in it(). The
 // parity package runs the same functions against real workerd D1.
 describe("shared D1 cases on the stand-in", () => {
   it("lists the agreed cases, and none can be dropped silently", () => {
-    expect(d1Cases.length).toBeGreaterThanOrEqual(7);
-    expect(d1Cases.map((c) => c.name)).toEqual([
-      "batch rolls back atomically",
-      "foreign keys are enforced",
-      "bound-parameter arity mismatch is an error",
-      "transaction text is rejected",
-      "meta.changes is 0 for an update matching no rows",
-      "run() equals all()",
-      "an empty batch is rejected",
-      "exec creates every statement written on one line",
-    ]);
+    expect(d1Cases.map((c) => c.name)).toEqual(expectedD1CaseNames);
   });
 
   for (const c of d1Cases) {
