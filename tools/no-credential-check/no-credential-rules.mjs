@@ -376,7 +376,12 @@ function blankHidden(src) {
           : BREAKOUT.has(name);
       if (hidden) {
         if (isEnd && name === hidden.name) reveal(end);
-        else if (breaksOut || (isEnd && FOREIGN_ROOTS.has(name))) {
+        else if (
+          breaksOut ||
+          // Only the end tag of the svg or math that holds it; a nested one
+          // closes itself.
+          (isEnd && FOREIGN_ROOTS.has(name) && open.length <= hidden.depth)
+        ) {
           reveal(lt);
         }
       }
@@ -400,7 +405,7 @@ function blankHidden(src) {
         if (!selfClosing) open.push(name);
       } else if (foreign) {
         if (!hidden && !selfClosing && FOREIGN_HIDDEN.has(name)) {
-          hidden = { name, start: lt };
+          hidden = { name, start: lt, depth: open.length };
         }
       } else if (BLANKED_ELEMENTS.has(name)) {
         // HTML ignores "/>" here: a self-closed <style/> still opens raw text.
