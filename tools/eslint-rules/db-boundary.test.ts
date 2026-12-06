@@ -58,7 +58,7 @@ const VIOLATIONS: Record<string, string> = {
   "package drizzle dir import":
     'import x from "@guia-la/db/drizzle/0000_init.sql";',
   "relative path into db src":
-    'import x from "../../packages/db/src/repository";',
+    'import x from "../../../packages/db/src/repository";',
   "dynamic import of a db subpath":
     'const m = await import("@guia-la/db/src/x");',
   "as DestinationId": 'const id = "x" as DestinationId;',
@@ -73,12 +73,8 @@ const VIOLATIONS: Record<string, string> = {
 };
 
 const CLEAN: Record<string, string> = {
-  "the context entry point":
-    'import { createRepositoryContext } from "@guia-la/db";\nconst ctx = createRepositoryContext(env);',
-  "context from c.env": "const ctx = createRepositoryContext(c.env);",
   "repository entry points":
     'import { forDestination, resolveDestination } from "@guia-la/db";',
-  "other bindings": "const k = env.KV; const { KV } = env;",
   "similar names": "const DBX = 1; const o = { DB_NAME: 1 }; type D1Like = {};",
   "unrelated import": 'import { z } from "zod";',
   "type annotation of another name": "const id: DestinationIdLike = x;",

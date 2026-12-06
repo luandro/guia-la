@@ -296,3 +296,15 @@ export async function resolveEditorRole(
     role: r.role,
   }));
 }
+
+/** The role of one email in one destination (what the auth middleware uses), or null. */
+export async function resolveEditorRoleFor(
+  db: D1Like,
+  email: string,
+  destinationSlug: string,
+): Promise<EditorRole | null> {
+  void db;
+  void email;
+  void destinationSlug;
+  throw new Error("not implemented");
+}

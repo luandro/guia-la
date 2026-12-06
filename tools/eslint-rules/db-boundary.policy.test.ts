@@ -1,0 +1,231 @@
+import { Linter } from "eslint";
+import tseslint from "typescript-eslint";
+import { describe, expect, it } from "vitest";
+
+import plugin from "./db-boundary.mjs";
+
+/**
+ * Structural policy of `db-boundary/no-raw-db` (07-2 review): resolved
+ * paths anchored at packages/db, a strict env policy for apps/**, dynamic
+ * specifiers, cast forms and test-only code. The rule is deliberately
+ * over-strict: it prefers a false positive to a missed route to the binding.
+ */
+
+const ENTRY = "apps/api/src/index.ts";
+const APP = "apps/api/src/app.ts";
+
+function lint(source: string, filename: string, options: object[] = []) {
+  return new Linter().verify(
+    source,
+    [
+      {
+        files: ["**/*.ts"],
+        languageOptions: { parser: tseslint.parser },
+        plugins: { "db-boundary": plugin },
+        rules: { "db-boundary/no-raw-db": ["error", ...options] },
+      },
+    ],
+    { filename },
+  );
+}
+const flagged = (src: string, file: string) =>
+  expect(lint(src, file).length).toBeGreaterThan(0);
+
+describe("anchored path logic", () => {
+  it("a nested packages/db directory is not inside packages/db", () => {
+    flagged(
+      'import { eq } from "drizzle-orm";',
+      "apps/api/src/packages/db/evil.ts",
+    );
+    flagged("const d = env.DB;", "apps/api/src/packages/db/evil.ts");
+  });
+  it("the real packages/db is inside", () => {
+    expect(
+      lint('import { eq } from "drizzle-orm";', "packages/db/src/x.ts"),
+    ).toEqual([]);
+  });
+  it("resolves relative specifiers against the importing file", () => {
+    flagged(
+      'import x from "../../db/src/repository";',
+      "packages/foo/src/a.ts",
+    );
+    flagged(
+      'import x from "../../../packages/db/src/repository";',
+      "apps/api/src/a.ts",
+    );
+    flagged(
+      'export * from "../../../packages/db/src/schema";',
+      "apps/api/src/a.ts",
+    );
+    expect(lint('import x from "./db/src/y";', "apps/api/src/a.ts")).toEqual(
+      [],
+    );
+    expect(
+      lint('import x from "../packages/db/src/y";', "apps/api/src/a.ts"),
+    ).toEqual([]);
+  });
+  it("rejects a db subpath that package.json does not export", () => {
+    flagged('import x from "@guia-la/db/src/repository";', "apps/api/src/a.ts");
+    flagged('import x from "@guia-la/db/anything";', "apps/api/src/a.ts");
+    flagged('import x from "@guia-la/db/test-support";', "apps/api/src/a.ts");
+    expect(
+      lint(
+        'import x from "@guia-la/db/test-support";',
+        "apps/api/src/a.test.ts",
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("env policy in apps/**", () => {
+  const entry = [
+    'import { createRepositoryContext } from "@guia-la/db";',
+    "export default {",
+    "  async fetch(request, env) {",
+    "    const repo = createRepositoryContext(env);",
+    "    return app.fetch(request, { repo });",
+    "  },",
+    "};",
+  ].join("\n");
+  it("passes the Worker entry that hands env only to createRepositoryContext", () => {
+    expect(lint(entry, ENTRY)).toEqual([]);
+  });
+  it("flags the same code in any other file", () => {
+    flagged(entry, APP);
+  });
+  const evasions: Record<string, string> = {
+    "alias through c.env": "const e = c.env; helper(e);",
+    "Reflect.get on an alias": "Reflect.get(e, 'DB');",
+    "concatenated key": "const d = env['D' + 'B'];",
+    "variable key": "const d = env[k];",
+    "returning c.env": "function f(c) { return c.env; }",
+    "globalThis stash": "globalThis.e = c.env;",
+    "Object.assign copy": "const copy = Object.assign({}, env);",
+    "env alias": "const e = env;",
+    "destructured env": "const { env } = c;",
+    "Bindings type": "type B = Bindings;",
+    "Env type": "let e: Env;",
+    "Hono Bindings generic": "const app = new Hono<{ Bindings: Foo }>();",
+    "handler outside the entry":
+      "export default { async fetch(req, bindings) { return bindings; } };",
+  };
+  for (const [name, code] of Object.entries(evasions)) {
+    it("flags " + name, () => flagged(code, APP));
+  }
+  const entryEvasions: Record<string, string> = {
+    "shadowed local createRepositoryContext":
+      "function createRepositoryContext(x) { return x; }\nexport default { fetch(r, env) { return createRepositoryContext(env); } };",
+    "createRepositoryContext imported from elsewhere":
+      'import { createRepositoryContext } from "./fake";\nexport default { fetch(r, env) { return createRepositoryContext(env); } };',
+    "env passed to another function":
+      'import { createRepositoryContext } from "@guia-la/db";\nexport default { fetch(r, env) { helper(env); return createRepositoryContext(env); } };',
+    "env aliased in the entry":
+      'import { createRepositoryContext } from "@guia-la/db";\nexport default { fetch(r, env) { const e = env; return createRepositoryContext(e); } };',
+    "c.env in the entry":
+      'import { createRepositoryContext } from "@guia-la/db";\nexport default { fetch(r, c) { return createRepositoryContext(c.env); } };',
+    "env param under another name":
+      'import { createRepositoryContext } from "@guia-la/db";\nexport default { fetch(r, bindings) { helper(bindings); return createRepositoryContext(bindings); } };',
+    "env.DB in the entry":
+      'import { createRepositoryContext } from "@guia-la/db";\nexport default { fetch(r, env) { return env.DB; } };',
+  };
+  for (const [name, code] of Object.entries(entryEvasions)) {
+    it("flags in the entry: " + name, () => flagged(code, ENTRY));
+  }
+  it("accepts an aliased import of the real createRepositoryContext", () => {
+    const code =
+      'import { createRepositoryContext as make } from "@guia-la/db";\nexport default { fetch(r, env) { return make(env); } };';
+    expect(lint(code, ENTRY)).toEqual([]);
+  });
+  it("apps/app (checkEnv: false) keeps only the non-env checks", () => {
+    expect(
+      lint("helper(process.env); const x = c.env;", "apps/app/app.config.ts", [
+        { checkEnv: false },
+      ]),
+    ).toEqual([]);
+  });
+  it("outside apps, other bindings on env are fine", () => {
+    expect(
+      lint("const k = env.KV; const { KV } = env;", "packages/foo/src/x.ts"),
+    ).toEqual([]);
+  });
+  it("outside apps, a shadowed createRepositoryContext does not excuse env", () => {
+    flagged(
+      "function createRepositoryContext(x) {}\ncreateRepositoryContext(env);",
+      "packages/foo/src/x.ts",
+    );
+  });
+});
+
+describe("dynamic specifiers", () => {
+  it("flags non-literal import() and require() in non-test source", () => {
+    flagged("const m = await import(name);", APP);
+    flagged("const m = require(name);", APP);
+    flagged("const m = await import(`./x/${n}`);", APP);
+  });
+  it("allows them in a test file, but never for drizzle", () => {
+    expect(
+      lint("const m = await import(name);", "apps/api/src/a.test.ts"),
+    ).toEqual([]);
+    flagged(
+      "const m = await import(`drizzle-orm/${n}`);",
+      "apps/api/src/a.test.ts",
+    );
+    flagged(
+      'const m = await import("drizzle-orm" + x);',
+      "apps/api/src/a.test.ts",
+    );
+    flagged("const m = require(`drizzle-orm${x}`);", "apps/api/src/a.test.ts");
+  });
+});
+
+describe("DestinationId forgery forms", () => {
+  const forms: Record<string, string> = {
+    "generic cast function": "const id = cast<DestinationId>(y);",
+    "new with type argument": "const id = new Box<DestinationId>(y);",
+    "import-type qualifier":
+      "const id = y as import('@guia-la/db').DestinationId;",
+    "array cast": "const ids = y as DestinationId[];",
+    "nested generic cast": "const ids = y as Map<string, DestinationId>;",
+  };
+  for (const [name, code] of Object.entries(forms)) {
+    it("flags " + name, () => flagged(code, APP));
+  }
+  it("allows DestinationId as an annotation", () => {
+    expect(
+      lint(
+        "function f(id: DestinationId): Promise<DestinationId[]> { return g(id); }",
+        APP,
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("test-only code stays out of production", () => {
+  it("flags a production file importing a test helper or test file", () => {
+    flagged('import { seedAB } from "./ab-fixture.test-helper";', APP);
+    flagged('import { x } from "./helpers.test";', APP);
+    flagged('import { x } from "../test/shared.spec";', APP);
+  });
+  it("a test file may import test helpers", () => {
+    expect(
+      lint(
+        'import { seedAB } from "./ab-fixture.test-helper";',
+        "apps/api/src/a.test.ts",
+      ),
+    ).toEqual([]);
+  });
+  it("flags export-from of test-support in any file, test files included", () => {
+    flagged(
+      'export { seedRows } from "@guia-la/db/test-support";',
+      "apps/api/src/a.test.ts",
+    );
+    flagged(
+      'export * from "@guia-la/db/test-support";',
+      "apps/api/src/seed.test-helper.ts",
+    );
+    flagged(
+      'export * from "@guia-la/db/test-migrate";',
+      "apps/api/test/helpers.test.ts",
+    );
+  });
+});

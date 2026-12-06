@@ -11,9 +11,13 @@ import {
   parityCaseNames,
   repositoryParityCases,
 } from "./parity-cases.test-helper";
-import { forDestination, resolveEditorRole } from "./repository";
+import {
+  forDestination,
+  resolveEditorRole,
+  resolveEditorRoleFor,
+} from "./repository";
 import type { Repository } from "./repository";
-import { seedDestination } from "./test-support";
+import { seedDestination, seedEditorRole, seedRows } from "./test-support";
 
 let d1: ReturnType<typeof createTestD1>;
 let ab: Record<"a" | "b", DestinationId>;
@@ -147,7 +151,150 @@ describe("DestinationId cannot be forged", () => {
       "forDestination",
       "resolveDestination",
       "resolveEditorRole",
+      "resolveEditorRoleFor",
     ]);
+  });
+});
+
+describe("a handle is bound to the database that issued it", () => {
+  let other: ReturnType<typeof createTestD1>;
+  beforeEach(async () => {
+    other = createTestD1();
+    await applyMigrations(other);
+    await seedAB(other);
+  });
+  it("a handle minted on db1 throws on db2 even with the same id", () => {
+    expect(() => forDestination(other, ab.a)).toThrow(TypeError);
+    expect(() =>
+      createRepositoryContext({ DB: other }).forDestination(ab.a),
+    ).toThrow(TypeError);
+  });
+  it("role-issued handles are bound too", async () => {
+    const [role] = await resolveEditorRole(d1, "ed@example.org");
+    expect(() => forDestination(other, role!.destinationId)).toThrow(TypeError);
+  });
+  it("seeding with a foreign handle is rejected before any write", async () => {
+    const row = {
+      id: "g-x",
+      slug: "x",
+      content: { en: { name: "n", summary: "s", machineTranslated: false } },
+      source: "s",
+      sourceUrl: "https://example.invalid/s",
+      checkedAt: new Date(AB_NOW),
+      license: "l",
+    };
+    await expect(seedRows(other, ab.a, "guides", [row])).rejects.toThrow(
+      TypeError,
+    );
+    await expect(
+      seedEditorRole(other, ab.a, {
+        id: "r9",
+        email: "z@example.org",
+        role: "editor",
+      }),
+    ).rejects.toThrow(TypeError);
+  });
+});
+
+describe("resolveEditorRoleFor, the lookup 07-5 uses", () => {
+  it("returns the one role for that destination", async () => {
+    const role = await resolveEditorRoleFor(d1, " ED@Example.org ", "serra");
+    expect(role).toMatchObject({ destinationSlug: "serra", role: "admin" });
+    expect(Object.keys(role!).sort()).toEqual([
+      "destinationId",
+      "destinationSlug",
+      "role",
+    ]);
+    const row = await forDestination(d1, role!.destinationId).destination.get();
+    expect(row?.slug).toBe("serra");
+  });
+  it("is null without a role there, or for an unknown destination", async () => {
+    expect(
+      await resolveEditorRoleFor(d1, "other@example.org", "serra"),
+    ).toBeNull();
+    expect(
+      await resolveEditorRoleFor(d1, "ed@example.org", "nowhere"),
+    ).toBeNull();
+  });
+  it("rejects a malformed email or slug", async () => {
+    await expect(resolveEditorRoleFor(d1, "no-at", "serra")).rejects.toThrow(
+      RangeError,
+    );
+    await expect(
+      resolveEditorRoleFor(d1, "ed@example.org", ""),
+    ).rejects.toThrow(RangeError);
+  });
+});
+
+describe("resolveEditorRole never truncates silently", () => {
+  it("lists 100 roles, and throws for 101 instead of capping", async () => {
+    const email = "many@example.org";
+    for (let n = 0; n < 101; n++) {
+      d1.resetInvocation();
+      const h = await seedDestination(d1, {
+        id: "x" + n,
+        slug: "x" + n,
+        name: "x",
+        defaultLocale: "en",
+        locales: ["en"],
+        timeZone: "America/Belem",
+      });
+      await seedEditorRole(d1, h, { id: "xr" + n, email, role: "editor" });
+      d1.resetInvocation();
+      if (n === 99)
+        expect(await resolveEditorRole(d1, email)).toHaveLength(100);
+    }
+    await expect(resolveEditorRole(d1, email)).rejects.toThrow(/more than 100/);
+    expect((await resolveEditorRoleFor(d1, email, "x100"))?.role).toBe(
+      "editor",
+    );
+  });
+});
+
+describe("email and slug validation is shared by reads and writes", () => {
+  const base = {
+    id: "dz",
+    name: "Z",
+    defaultLocale: "en" as const,
+    locales: ["en" as const],
+    timeZone: "America/Belem",
+  };
+  it("validates the trimmed email against a 254 cap", async () => {
+    const ok = "a".repeat(240) + "@x.org";
+    expect(await resolveEditorRole(d1, "  " + ok + "  ")).toEqual([]);
+    await expect(
+      resolveEditorRole(d1, "a".repeat(250) + "@x.org"),
+    ).rejects.toThrow(RangeError);
+  });
+  it("seedDestination applies the read-side slug rule", async () => {
+    await expect(seedDestination(d1, { ...base, slug: "" })).rejects.toThrow(
+      RangeError,
+    );
+    await expect(
+      seedDestination(d1, { ...base, slug: "s".repeat(201) }),
+    ).rejects.toThrow(RangeError);
+  });
+  it("seedRows applies the read-side slug and id rules before inserting", async () => {
+    const row = (over: object) => ({
+      id: "g-y",
+      slug: "y",
+      content: { en: { name: "n", summary: "s", machineTranslated: false } },
+      source: "s",
+      sourceUrl: "https://example.invalid/s",
+      checkedAt: new Date(AB_NOW),
+      license: "l",
+      ...over,
+    });
+    await expect(
+      seedRows(d1, ab.a, "guides", [row({ slug: "" })]),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      seedRows(d1, ab.a, "guides", [row({ slug: "s".repeat(201) })]),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      seedRows(d1, ab.a, "guides", [row({ id: "" })]),
+    ).rejects.toThrow(RangeError);
+    expect(await repoA.guides.byId("g-y")).toBeNull();
   });
 });
 
@@ -185,15 +332,18 @@ describe("resolveEditorRole, the single audited exception", () => {
 
 describe("input validation before any query", () => {
   let prepared = 0;
-  const spy = (): typeof d1 =>
-    ({
+  let spyDb: typeof d1;
+  let handle: DestinationId;
+  // Handles are bound to the issuing db, so the handle is issued through the spy.
+  beforeEach(async () => {
+    spyDb = {
       prepare: (sql: string) => {
         prepared += 1;
         return d1.prepare(sql);
       },
       batch: (s: never[]) => d1.batch(s),
-    }) as never;
-  beforeEach(() => {
+    } as never;
+    handle = (await resolveDestination(spyDb, "cotijuba"))!;
     prepared = 0;
   });
   const bad: [string, (r: Repository) => Promise<unknown>][] = [
@@ -216,13 +366,13 @@ describe("input validation before any query", () => {
   ];
   for (const [name, call] of bad) {
     it(name + " is rejected and no statement is prepared", async () => {
-      const r = forDestination(spy(), ab.a);
+      const r = forDestination(spyDb, handle);
       await expect(call(r)).rejects.toThrow(RangeError);
       expect(prepared).toBe(0);
     });
   }
   it("valid paging reaches the database", async () => {
-    const r = forDestination(spy(), ab.a);
+    const r = forDestination(spyDb, handle);
     expect(
       await r.places.list({ limit: 1, offset: 0, status: "published" }),
     ).toHaveLength(1);
@@ -264,6 +414,7 @@ describe("createRepositoryContext", () => {
       "forDestination",
       "resolveDestination",
       "resolveEditorRole",
+      "resolveEditorRoleFor",
     ]);
     const h = await ctx.resolveDestination("cotijuba");
     expect((await ctx.forDestination(h!).destination.get())?.id).toBe("d-a");
