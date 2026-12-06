@@ -11,6 +11,8 @@ export interface MetaOptions {
   fallback?: boolean;
   source?: string;
   validUntil?: string | null;
+  /** The instant the answer was computed at; defaults to the clock now. */
+  generatedAt?: Date;
 }
 
 /** Success envelope: { data, meta }. meta.cache is the class the route really sends. */
@@ -21,7 +23,7 @@ export function ok<T>(c: Context<ApiEnv>, data: T, opts: MetaOptions = {}) {
       destination: opts.destination ?? null,
       locale: opts.locale ?? "en",
       fallback: opts.fallback ?? false,
-      generated_at: c.get("now")().toISOString(),
+      generated_at: (opts.generatedAt ?? c.get("now")()).toISOString(),
       source: opts.source ?? "api",
       valid_until: opts.validUntil ?? null,
       cache: c.get("cacheClass") ?? "no-store",

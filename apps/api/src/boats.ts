@@ -50,6 +50,9 @@ export type BoatsResult =
 /** Upper bound on schedule-day evaluations in one request. */
 export const WORK_BUDGET = 100_000;
 
+/** Most exceptions one schedule row may carry; more is a malformed row. */
+export const MAX_EXCEPTIONS = 400;
+
 /** Days listed after "today"; beyond this only next_service_date is given. */
 export const HORIZON_DAYS = 14;
 /** How far ahead a next service date is searched. */
@@ -89,7 +92,7 @@ const scheduleSchema = z
     operator: z.string().min(1),
     daysOfWeek: z.int().min(1).max(127),
     departures: z.array(timeSchema).min(1),
-    exceptions: z.array(exceptionSchema),
+    exceptions: z.array(exceptionSchema).max(MAX_EXCEPTIONS),
     validFrom: dateSchema,
     validUntil: dateSchema,
   })
@@ -168,10 +171,16 @@ function wallAsUtc(date: string, time: string): number {
   return Date.UTC(y, m - 1, d, hh, mm);
 }
 
+const DAY_MS = 86_400_000;
+
 /**
  * The UTC instant at which the zone's wall clock reads date + time, or null
- * when that wall time does not exist (a DST gap). In an overlap the first
- * match is used. Converges in at most three steps for any real zone.
+ * when that wall time does not exist (a DST gap). When the wall time happens
+ * twice (a DST overlap) the EARLIER instant is returned.
+ *
+ * The candidate offsets are the zone's offsets a day before, at, and a day
+ * after the wall time; each candidate instant is kept only if it reads back as
+ * the wanted wall time, and the earliest survivor wins.
  */
 export function localInstant(
   date: string,
@@ -179,14 +188,19 @@ export function localInstant(
   zone: string,
 ): Date | null {
   const wanted = wallAsUtc(date, time);
-  let guess = wanted;
-  for (let i = 0; i < 4; i++) {
-    const p = localParts(new Date(guess), zone);
-    const diff = wanted - wallAsUtc(p.date, p.time);
-    if (diff === 0) return new Date(guess);
-    guess += diff;
+  const offsets = new Set<number>();
+  for (const probe of [wanted - DAY_MS, wanted, wanted + DAY_MS]) {
+    const p = localParts(new Date(probe), zone);
+    offsets.add(wallAsUtc(p.date, p.time) - probe);
   }
-  return null;
+  let best: number | null = null;
+  for (const offset of offsets) {
+    const instant = wanted - offset;
+    const p = localParts(new Date(instant), zone);
+    if (wallAsUtc(p.date, p.time) !== wanted) continue;
+    if (best === null || instant < best) best = instant;
+  }
+  return best === null ? null : new Date(best);
 }
 
 export function addDays(date: string, days: number): string {
@@ -210,12 +224,28 @@ export function endOfLocalDay(at: Date, zone: string): Date {
   );
 }
 
+/** A schedule with its exceptions indexed by local date, built once. */
+interface Prepared {
+  s: Schedule;
+  byDate: Map<string, ScheduleException[]>;
+}
+
+function prepare(s: Schedule): Prepared {
+  const byDate = new Map<string, ScheduleException[]>();
+  for (const e of s.exceptions) {
+    const list = byDate.get(e.date);
+    if (list === undefined) byDate.set(e.date, [e]);
+    else list.push(e);
+  }
+  return { s, byDate };
+}
+
 /** The local departure times of one schedule on one local date. */
-function timesOn(s: Schedule, date: string): string[] {
+function timesOn({ s, byDate }: Prepared, date: string): string[] {
   if (date < s.validFrom || date > s.validUntil) return [];
   let times =
     ((s.daysOfWeek >> weekdayBit(date)) & 1) === 1 ? s.departures : [];
-  const todays = s.exceptions.filter((e) => e.date === date);
+  const todays = byDate.get(date) ?? [];
   for (const e of todays) {
     if (e.kind !== "cancelled") continue;
     const gone = e.departures;
@@ -238,31 +268,41 @@ export function nextDepartures(
   limit: number,
 ): BoatsResult {
   const today = localParts(at, zone).date;
-  if (schedules.length > 0 && schedules.every((s) => s.validUntil < today)) {
+  const latestEnd = () =>
+    schedules.map((x) => x.validUntil).sort()[schedules.length - 1] as string;
+  if (schedules.length > 0 && schedules.every((x) => x.validUntil < today)) {
     return {
       available: false,
       reason: "schedule_expired",
       localDate: today,
-      validUntil: schedules.map((s) => s.validUntil).sort()[
-        schedules.length - 1
-      ] as string,
+      validUntil: latestEnd(),
     };
   }
   const tomorrow = addDays(today, 1);
+  const prepared = schedules.map(prepare);
   const out: Departure[] = [];
   let nextServiceDate: string | null = null;
-  for (let i = 0; i <= LOOKAHEAD_DAYS && schedules.length > 0; i++) {
+  let work = 0;
+  scan: for (let i = 0; i <= LOOKAHEAD_DAYS && prepared.length > 0; i++) {
     const date = addDays(today, i);
     const day: Departure[] = [];
-    for (const s of schedules) {
-      for (const time of timesOn(s, date)) {
+    for (const p of prepared) {
+      // One unit per schedule-day: a hard bound on the work of one request.
+      if (work++ >= WORK_BUDGET) break scan;
+      for (const time of timesOn(p, date)) {
         const departsAt = localInstant(date, time, zone);
-        if (departsAt === null || departsAt < at) continue;
+        if (departsAt === null) {
+          console.error("departure skipped", {
+            category: "nonexistent_local_time",
+          });
+          continue;
+        }
+        if (departsAt < at) continue;
         day.push({
-          scheduleId: s.id,
-          routeFrom: s.routeFrom,
-          routeTo: s.routeTo,
-          operator: s.operator,
+          scheduleId: p.s.id,
+          routeFrom: p.s.routeFrom,
+          routeTo: p.s.routeTo,
+          operator: p.s.operator,
           departsAt,
           localDate: date,
           localTime: time,
@@ -287,6 +327,20 @@ export function nextDepartures(
     );
     for (const d of day) if (out.length < limit) out.push(d);
     if (out.length >= limit) break;
+  }
+  if (
+    out.length === 0 &&
+    nextServiceDate === null &&
+    schedules.length > 0 &&
+    schedules.every((x) => x.validUntil <= today)
+  ) {
+    // The last valid day and the last boat has gone: nothing is coming.
+    return {
+      available: false,
+      reason: "schedule_expired",
+      localDate: today,
+      validUntil: latestEnd(),
+    };
   }
   return {
     available: true,

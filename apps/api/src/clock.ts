@@ -8,10 +8,9 @@ export type Clock = () => Date;
 export const systemClock: Clock = () => new Date();
 
 /**
- * The instant a request is answered at: the optional ?at= (already validated
- * as an ISO instant with an offset) or else the injected clock. Never the
- * device clock and never a UTC date key.
+ * The instant a request is answered at: the injected clock, read when called.
+ * A route that reads rows calls this AFTER the reads, so its answer and its
+ * freshness describe the moment of the response. Never the device clock and
+ * never a UTC date key; the request cannot choose the instant.
  */
-export function requestInstant(c: Context<ApiEnv>, at?: string): Date {
-  return at === undefined ? c.get("now")() : new Date(at);
-}
+export const instantOf = (c: Context<ApiEnv>): Date => c.get("now")();

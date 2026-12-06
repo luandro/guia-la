@@ -96,12 +96,13 @@ describe("legacy-64-boat-validity (#64: next boat ignores weekday and validity w
 
   it("the day an old window ended lists nothing from it as tomorrow", () => {
     // 22:00 on 2025-12-31: the daily boat is done; the next window starts on
-    // 2026-01-05, so the list is empty and says when service resumes.
-    const r = at("2025-12-31T22:00");
-    expect(r).toMatchObject({
-      available: true,
-      departures: [],
-      nextServiceDate: "2026-01-05",
+    // 2026-01-05, so that is the first boat, labelled "later", not "tomorrow".
+    const d = departures(at("2025-12-31T22:00", 1));
+    expect(d).toHaveLength(1);
+    expect(d[0]).toMatchObject({
+      scheduleId: "fx-boat-001",
+      localDate: "2026-01-05",
+      day: "later",
     });
   });
 

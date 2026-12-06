@@ -12,11 +12,10 @@ const limitSchema = z
   .pipe(z.int().min(1).max(20));
 
 /**
- * ?at= is an absolute instant and must carry an offset: a bare local time is
- * ambiguous, so it is a 400, never a guess. ?limit= is 1..20 (default 5).
+ * ?limit= is 1..20 (default 5). There is no way to ask for another instant:
+ * time comes only from the server clock, so `at` is an unknown key and a 400.
  */
 export const boatQuerySchema = z.strictObject({
-  at: z.iso.datetime({ offset: true }).optional(),
   limit: limitSchema.optional(),
 });
 

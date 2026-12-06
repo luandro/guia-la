@@ -24,7 +24,7 @@ Run them with `pnpm vitest run packages/testing/regressions`.
 | --- | --- | --- | --- | --- |
 | `legacy-60-spinner` | async view with no deadline, empty, error or retry state (#60) | `packages/testing/regressions/legacy-60-spinner.test.ts` | `networkFail("down"/"hang")` driven through `startJourneyAttempt` into the journey reducer under fake timers; related coverage: `apps/app/src/hooks/use-destination.test.ts` | active |
 | `legacy-62-tide-rollover` | UTC date key shows the wrong tide day after 21:00 local (UTC-3) (#62) | `packages/testing/regressions/legacy-62-tide-rollover.test.ts` | `packages/fixtures/cotijuba/tides.json` (year boundary, 21:30 local point) | pending |
-| `legacy-64-boat-validity` | next-boat logic ignores weekday mask and validity window (#64) | `packages/testing/regressions/legacy-64-boat-validity.test.ts` | `packages/fixtures/cotijuba/boats.json` (weekday masks, one expired window) | pending |
+| `legacy-64-boat-validity` | next-boat logic ignores weekday mask and validity window (#64) | `packages/testing/regressions/legacy-64-boat-validity.test.ts` | `packages/fixtures/cotijuba/boats.json` (weekday masks, one expired window) driven through `nextDepartures` in `apps/api/src/boats.ts` with explicit instants; related coverage: `apps/api/test/boats*.test.ts` | active (07-4b, 2026-12-06) |
 | `legacy-66-offline-nav` | `navigator.onLine` gates navigation (#66) | `packages/testing/regressions/legacy-66-offline-nav.test.ts` | happy-dom renders the real Places list route with `navigator.onLine = false`; only the data seam, router and safe-area provider are mocked | active |
 | `d14-missing-translation-key` | a locale catalog lacks a key the UI renders (D-14) | `packages/testing/regressions/d14-missing-translation-key.test.ts` | real `apps/app/src/i18n/locales/*.json`, one key removed in memory | active |
 | `d14-hardcoded-string` | a user-facing literal lives outside the i18n layer (D-14) | `packages/testing/regressions/d14-hardcoded-string.test.ts` + `tools/eslint-rules/no-user-facing-literal.test.ts` + `fixtures/d14-hardcoded-string/` | `violating.tsx` / `clean.tsx` parsed by the TypeScript compiler API (fixture guard), then linted by the real `i18n/no-user-facing-literal` rule and compared with `expected.json`; the rule runs in `pnpm lint` over `apps/app/src` and `packages/ui/src` | active |
@@ -54,11 +54,12 @@ A different location would leave the absence guard green forever.
 | Trap | Module (source of truth) | Export | Package re-export | Where it runs |
 | --- | --- | --- | --- | --- |
 | `legacy-62-tide-rollover` | `packages/core/src/tides.ts` | `resolveTideDay` | `@guia-la/core` (`packages/core/src/index.ts`) | server-side; the widget consumes the API response |
-| `legacy-64-boat-validity` | `packages/core/src/transport.ts` | `nextDeparture` | `@guia-la/core` (`packages/core/src/index.ts`) | server-side; the widget consumes the API response |
+| `legacy-64-boat-validity` | `apps/api/src/boats.ts` | `nextDepartures` | none: implemented and consumed server-side (07-4b retargeted this pin from `packages/core/src/transport.ts`) | server-side; the widget consumes the API response |
 
 `packages/core/src/schedule.ts` holds the zod schemas for the synthetic boat
-and tide fixtures. It deliberately does **not** hold `nextDeparture` or
-`resolveTideDay`: those are Phase 08 behaviour, not fixture shapes.
+and tide fixtures. It deliberately does **not** hold `resolveTideDay`: that is
+Phase 08 behaviour, not a fixture shape. The boat logic is `nextDepartures` in
+`apps/api/src/boats.ts`, and its trap is active.
 
 ### How the guard works
 

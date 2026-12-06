@@ -14,13 +14,18 @@ import {
   parseSchedule,
 } from "../../boats";
 import type { Schedule } from "../../boats";
-import { requestInstant } from "../../clock";
+import { instantOf } from "../../clock";
 import { scopeOf } from "../../context";
 import type { Scope } from "../../context";
 import { fail, ok } from "../../envelope";
 import { cache } from "../../middleware/cache";
 import { parseQuery } from "../../query";
 
+/**
+ * Hard cap: MAX_PAGES pages of PAGE rows (1000 schedules) per destination.
+ * Past the cap the answer is data_available: false (schedule_invalid), never
+ * a list built from the first 1000 rows.
+ */
 const MAX_PAGES = 10;
 const PAGE = 100;
 /** A data_available: false answer is cached briefly so recovery shows fast. */
@@ -28,15 +33,24 @@ const UNAVAILABLE_MAX_AGE = 15;
 
 async function publishedSchedules(
   scope: Scope,
-): Promise<{ rows: number; schedules: Schedule[] }> {
+): Promise<{ rows: number; schedules: Schedule[]; truncated: boolean }> {
   const schedules: Schedule[] = [];
   let rows = 0;
-  for (let page = 0; page < MAX_PAGES; page++) {
+  // One page past the cap is read only to learn whether rows remain.
+  for (let page = 0; page <= MAX_PAGES; page++) {
     const batch = await scope.repo.boatSchedules.list({
       status: "published",
       limit: PAGE,
       offset: page * PAGE,
     });
+    if (page === MAX_PAGES) {
+      if (batch.length === 0) break;
+      console.error("response truncated", {
+        category: "truncated",
+        kind: "boat_schedule",
+      });
+      return { rows, schedules, truncated: true };
+    }
     rows += batch.length;
     for (const row of batch) {
       const s = parseSchedule(row);
@@ -49,7 +63,7 @@ async function publishedSchedules(
     }
     if (batch.length < PAGE) break;
   }
-  return { rows, schedules };
+  return { rows, schedules, truncated: false };
 }
 
 export function boatRoutes() {
@@ -62,15 +76,18 @@ export function boatRoutes() {
     const scope = await scopeOf(c, params.data.slug);
     if (scope === null) return fail(c, 404, "not_found");
     const zone = scope.destination.timeZone;
-    const now = requestInstant(c, query.data.at);
-    const { rows, schedules } = await publishedSchedules(scope);
+    const { rows, schedules, truncated } = await publishedSchedules(scope);
+    // The clock is read after the reads: the answer and its freshness both
+    // describe the moment of the response, not the start of the request.
+    const now = instantOf(c);
     const result = nextDepartures(schedules, now, zone, query.data.limit ?? 5);
 
     let data: BoatData;
     let validUntil = endOfLocalDay(now, zone);
     let unavailable = false;
-    if (rows > 0 && schedules.length === 0) {
-      // Every stored schedule is malformed: say so, never an empty "all clear".
+    if (truncated || (rows > 0 && schedules.length === 0)) {
+      // Too many rows to read, or every stored schedule malformed: say so,
+      // never an empty "all clear" or a list from part of the rows.
       unavailable = true;
       data = {
         data_available: false,
@@ -130,6 +147,7 @@ export function boatRoutes() {
       locale: scope.destination.defaultLocale,
       source: "d1",
       validUntil: validUntil.toISOString(),
+      generatedAt: now,
     });
   });
   return r;

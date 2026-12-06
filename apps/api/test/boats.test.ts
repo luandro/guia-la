@@ -424,12 +424,13 @@ describe("last valid day, after the last boat (expired, not an empty all-clear)"
   it("a later window keeps it available with a next service date", () => {
     const later = sched({
       id: "next",
-      validFrom: "2026-12-20",
+      validFrom: "2027-01-10", // beyond the 14-day listing horizon
       validUntil: "2027-03-01",
     });
     expect(run([s, later], belemInstant("2026-12-06T22:00"))).toMatchObject({
       available: true,
-      nextServiceDate: "2026-12-20",
+      departures: [],
+      nextServiceDate: "2027-01-10",
     });
   });
 });
