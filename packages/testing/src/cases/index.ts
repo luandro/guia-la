@@ -323,6 +323,27 @@ export const d1Cases: D1Case[] = [
         "media pointing at another destination's place",
       );
       check((await count(db, "places")) === 2, "only the two valid places");
+      const prov = "'s', 'https://u.invalid', 1, 'CC0'";
+      await rejects(
+        () =>
+          ins(
+            "INSERT INTO boat_schedules (id, destination_id, route_from, route_to, operator, days_of_week, departures, valid_from, valid_until, source, source_url, checked_at, license) VALUES ('bs', 'a', 'A', 'B', 'O', 31, '[\"07:30\"]', '2026-12-20', '2026-01-05', " +
+              prov +
+              ")",
+          ),
+        /CHECK/i,
+        "boat schedule ending before it starts",
+      );
+      await rejects(
+        () =>
+          ins(
+            "INSERT INTO local_services (id, destination_id, slug, place_id, content, contact_consent, publish_contact, status, source, source_url, checked_at, license) VALUES ('ls', 'a', 's', 'p1', '{}', 1, 0, 'published', " +
+              prov +
+              ")",
+          ),
+        /CHECK/i,
+        "published local service without publish_contact",
+      );
     },
   },
 ];
