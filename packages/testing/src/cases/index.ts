@@ -77,6 +77,7 @@ export const expectedD1CaseNames: string[] = [
   "an empty batch is rejected",
   "exec creates every statement written on one line",
   "generated migrations enforce tenancy and provenance",
+  "a failing DDL batch leaves no tables",
 ];
 
 export const d1Cases: D1Case[] = [
