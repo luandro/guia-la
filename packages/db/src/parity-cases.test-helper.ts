@@ -1,7 +1,7 @@
 // Plain async cases (no test-runner import) that run the repository against a
 // D1-shaped handle: on the node:sqlite stand-in under Vitest and on workerd
 // through tools/d1-parity. Each takes a fresh, empty database.
-import { abIds, seedAB } from "./ab-fixture.test-helper";
+import { abIds, AB_NOW, seedAB } from "./ab-fixture.test-helper";
 import { applyMigrations } from "./migrate";
 import { forDestination } from "./repository";
 import type { D1Like } from "./repository";
@@ -13,13 +13,69 @@ function check(condition: unknown, message: string): asserts condition {
 async function setup(db: D1Like) {
   await applyMigrations(db as never);
   const ab = await seedAB(db);
-  return { a: forDestination(db, ab.a), ids: abIds("b") };
+  return {
+    ab,
+    a: forDestination(db, ab.a),
+    b: forDestination(db, ab.b),
+    ids: abIds("b"),
+  };
 }
+
+/** The 07-6a write calls' actor: a role, a route pattern and an instant. */
+const ACTOR = {
+  role: "editor" as const,
+  route: "PATCH /v1/admin/destinations/:slug/places/:placeId",
+  at: new Date(AB_NOW),
+};
+const INPUT = {
+  slug: "novo",
+  categoryId: abIds("a").category,
+  lat: 0,
+  lng: 0,
+  content: { en: { name: "n", summary: "s", machineTranslated: false } },
+  source: "s",
+  sourceUrl: "https://example.invalid/s",
+  checkedAt: new Date(AB_NOW),
+  license: "l",
+};
+/** Test-only: makes every audit insert fail, as a broken audit path would. */
+const REFUSE =
+  "CREATE TRIGGER refuse_audit BEFORE INSERT ON content_audit BEGIN SELECT RAISE(ABORT, 'audit refused'); END";
+
+/** Raw reads for the assertions; the writes themselves go through the repository. */
+interface Reads {
+  prepare(sql: string): {
+    bind(...values: unknown[]): {
+      run(): Promise<unknown>;
+      first<T>(): Promise<T | null>;
+    };
+  };
+}
+const reads = (db: D1Like) => db as unknown as Reads;
+async function count(db: D1Like, from: string, ...values: unknown[]) {
+  const row = await reads(db)
+    .prepare("SELECT COUNT(*) AS n FROM " + from)
+    .bind(...values)
+    .first<{ n: number }>();
+  return row?.n;
+}
+/** The message of an error or of what it wraps (a driver wraps the database's). */
+const textOf = (error: unknown) => {
+  const cause = (error as { cause?: unknown } | null)?.cause;
+  return String(error) + " " + (cause === undefined ? "" : String(cause));
+};
+/** A returned row's version, read loosely so the case reads what was stored. */
+const versionOf = (row: unknown) =>
+  (row as { version?: unknown } | null)?.version;
 
 /** Asserted by both runners, so a case cannot be dropped silently. */
 export const parityCaseNames: string[] = [
   "repository: a list under destination A returns only A rows",
   "repository: another destination's id is not found, like a missing id",
+  "repository: create writes a draft at version 1 and exactly one audit row",
+  "repository: a failing audit insert rolls back the create and the update",
+  "repository: a stale, missing or identical update writes nothing",
+  "repository: of two updates with the same version exactly one wins",
 ];
 
 export const repositoryParityCases: {
@@ -49,6 +105,182 @@ export const repositoryParityCases: {
       check(
         (await a.media.forPlace(ids.place)).length === 0,
         "B media listed under A",
+      );
+    },
+  },
+  {
+    name: "repository: create writes a draft at version 1 and exactly one audit row",
+    async run(db) {
+      const { a, b } = await setup(db);
+      const created = await a.places.create(INPUT, ACTOR);
+      check(created.ok, "create was refused: " + JSON.stringify(created));
+      check(
+        created.row.status === "draft" && versionOf(created.row) === 1,
+        "a new place is not a draft at version 1",
+      );
+      check(
+        created.row.destinationId === abIds("a").destination,
+        "the place was filed under another destination",
+      );
+      check(
+        (await count(
+          db,
+          "places WHERE slug = 'novo' AND destination_id = ?",
+          abIds("a").destination,
+        )) === 1,
+        "the place row was not written",
+      );
+      check(
+        (await count(
+          db,
+          "content_audit WHERE entity_id = ? AND action = 'create'",
+          created.row.id,
+        )) === 1,
+        "expected exactly one audit row for the create",
+      );
+      const again = await a.places.create(INPUT, ACTOR);
+      check(
+        again.ok === false && again.reason === "slug_taken",
+        "a duplicate slug in the destination was not slug_taken",
+      );
+      const elsewhere = await b.places.create(INPUT, ACTOR);
+      check(elsewhere.ok, "the slug was not free in the other destination");
+      const foreign = await a.places.create(
+        { ...INPUT, slug: "outsider", categoryId: abIds("b").category },
+        ACTOR,
+      );
+      check(
+        foreign.ok === false && foreign.reason === "unknown_category",
+        "a category of another destination was not unknown_category",
+      );
+      check(
+        (await count(db, "places WHERE slug = 'outsider'")) === 0,
+        "a refused place row was written",
+      );
+    },
+  },
+  {
+    name: "repository: a failing audit insert rolls back the create and the update",
+    async run(db) {
+      const { a } = await setup(db);
+      await reads(db).prepare(REFUSE).bind().run();
+      let refused = 0;
+      const writes = [
+        () => a.places.create(INPUT, ACTOR),
+        () => a.places.update(abIds("a").place, 1, { lat: 5 }, ACTOR),
+      ];
+      for (const write of writes) {
+        try {
+          await write();
+        } catch (error) {
+          check(
+            /audit refused/i.test(textOf(error)),
+            "the write failed for another reason: " + textOf(error),
+          );
+          refused++;
+        }
+      }
+      check(
+        refused === 2,
+        "the audit trigger refused " + refused + " of 2 writes",
+      );
+      check(
+        (await count(db, "places WHERE slug = 'novo'")) === 0,
+        "the place outlived its failed audit",
+      );
+      check(
+        (await count(
+          db,
+          "places WHERE id = ? AND version = 1 AND lat = 0",
+          abIds("a").place,
+        )) === 1,
+        "the update outlived its failed audit",
+      );
+      check(
+        (await count(db, "content_audit")) === 0,
+        "an audit row outlived its failed batch",
+      );
+      // Control: without the trigger the same writes commit, audit rows included.
+      await reads(db).prepare("DROP TRIGGER refuse_audit").bind().run();
+      check((await writes[0]!()).ok, "control create failed");
+      check((await writes[1]!()).ok, "control update failed");
+      check(
+        (await count(db, "content_audit")) === 2,
+        "control: expected two audit rows",
+      );
+    },
+  },
+  {
+    name: "repository: a stale, missing or identical update writes nothing",
+    async run(db) {
+      const { a } = await setup(db);
+      const id = abIds("a").place;
+      const results = [
+        await a.places.update(id, 2, { lat: 5 }, ACTOR),
+        await a.places.update("no-such-place", 1, { lat: 5 }, ACTOR),
+        await a.places.update(abIds("b").place, 1, { lat: 5 }, ACTOR),
+        await a.places.update(id, 1, { source: "seed-a", lat: 0 }, ACTOR),
+      ];
+      const why = JSON.stringify(results);
+      check(
+        results[0]?.ok === false && results[0].reason === "stale",
+        "a stale version was not stale: " + why,
+      );
+      check(
+        results[1]?.ok === false && results[1].reason === "not_found",
+        "a missing id was not not_found: " + why,
+      );
+      check(
+        results[2]?.ok === false && results[2].reason === "not_found",
+        "another destination's id resolved: " + why,
+      );
+      const identical = results[3];
+      check(
+        identical?.ok === true &&
+          identical.changed.length === 0 &&
+          versionOf(identical.row) === 1,
+        "an identical patch changed something: " + why,
+      );
+      check(
+        (await count(db, "content_audit")) === 0,
+        "an audit row was written for an update that changed nothing",
+      );
+      check(
+        (await count(
+          db,
+          "places WHERE id = ? AND version = 1 AND lat = 0",
+          id,
+        )) === 1,
+        "a refused or identical update changed the row",
+      );
+    },
+  },
+  {
+    name: "repository: of two updates with the same version exactly one wins",
+    async run(db) {
+      const { a } = await setup(db);
+      const id = abIds("a").place;
+      const both = await Promise.all([
+        a.places.update(id, 1, { lat: 5 }, ACTOR),
+        a.places.update(id, 1, { lat: 6 }, ACTOR),
+      ]);
+      const won = both.filter((r) => r.ok === true);
+      const lost = both.filter((r) => r.ok === false && r.reason === "stale");
+      check(
+        won.length === 1 && lost.length === 1,
+        "expected one winner and one stale loser: " + JSON.stringify(both),
+      );
+      check(
+        versionOf(won[0]?.row) === 2,
+        "the winner did not bump the version",
+      );
+      check(
+        (await count(
+          db,
+          "content_audit WHERE entity_id = ? AND action = 'update'",
+          id,
+        )) === 1,
+        "expected exactly one audit row for the race",
       );
     },
   },

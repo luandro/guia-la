@@ -1,0 +1,439 @@
+// 07-6a: editor place writes. Every write is one D1 batch that carries its
+// audit row; a write that changes nothing writes no audit row; and a place
+// never leaves its destination.
+import { createTestD1 } from "@guia-la/testing/d1";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { abIds, AB_NOW, seedAB } from "./ab-fixture.test-helper";
+import { resolveDestination } from "./destination-id";
+import type { DestinationId } from "./destination-id";
+import { applyMigrations } from "./migrate";
+import { forDestination } from "./repository";
+import type { PlaceCreateInput, Repository, WriteActor } from "./repository";
+
+const AT = new Date(AB_NOW);
+const ACTOR: WriteActor = {
+  role: "editor",
+  route: "POST /v1/admin/destinations/:slug/places",
+  at: AT,
+};
+/** Test-only: makes every audit insert fail, as a broken audit path would. */
+const REFUSE =
+  "CREATE TRIGGER refuse_audit BEFORE INSERT ON content_audit BEGIN SELECT RAISE(ABORT, 'audit refused'); END";
+
+let d1: ReturnType<typeof createTestD1>;
+let repoA: Repository;
+let repoB: Repository;
+
+const run = (sql: string, ...values: unknown[]) =>
+  d1
+    .prepare(sql)
+    .bind(...values)
+    .run();
+type Loose = Record<string, unknown>;
+const rows = async (sql: string, ...values: unknown[]) =>
+  (
+    await d1
+      .prepare(sql)
+      .bind(...values)
+      .all()
+  ).results as Loose[];
+const stored = (id: string) => rows("SELECT * FROM places WHERE id = ?", id);
+/** Every audit row, or the ones of one entity when an id is given. */
+const audit = (id?: string) =>
+  rows(
+    "SELECT * FROM content_audit WHERE entity_id LIKE ? ORDER BY id",
+    id ?? "%",
+  );
+
+const entry = (name: string) => ({
+  name,
+  summary: name + " summary",
+  machineTranslated: false,
+});
+const INPUT: PlaceCreateInput = {
+  slug: "novo",
+  categoryId: abIds("a").category,
+  lat: -1.5,
+  lng: -48.5,
+  content: { en: entry("NEW-PLACE-NAME") },
+  source: "synthetic",
+  sourceUrl: "https://example.invalid/novo",
+  checkedAt: AT,
+  license: "CC-BY-4.0",
+};
+const input = (over: Partial<PlaceCreateInput> = {}): PlaceCreateInput => ({
+  ...INPUT,
+  ...over,
+});
+const PLACE = abIds("a").place;
+
+beforeEach(async () => {
+  d1 = createTestD1();
+  await applyMigrations(d1);
+  const ab = await seedAB(d1);
+  repoA = forDestination(d1, ab.a);
+  repoB = forDestination(d1, ab.b);
+});
+
+describe("places.create", () => {
+  it("creates a draft at version 1 with a server-generated id, and exactly one audit row", async () => {
+    const result = await repoA.places.create(input(), ACTOR);
+    expect(result).toMatchObject({
+      ok: true,
+      row: {
+        slug: "novo",
+        destinationId: abIds("a").destination,
+        categoryId: abIds("a").category,
+        status: "draft",
+        version: 1,
+        createdBy: null,
+      },
+    });
+    const id = result.ok ? result.row.id : "";
+    expect(id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    expect(await stored(id)).toHaveLength(1);
+    expect(await audit()).toHaveLength(1);
+    expect((await audit(id))[0]).toMatchObject({
+      destination_id: abIds("a").destination,
+      // No editor identity: the fixed marker, and the role beside it.
+      editor: "redacted",
+      actor_role: "editor",
+      entity_type: "place",
+      entity_id: id,
+      action: "create",
+      route: ACTOR.route,
+      occurred_at: AB_NOW,
+      before_summary: null,
+      after_summary: '{"version":1}',
+      // The place's own provenance, never the request's.
+      source: "synthetic",
+      source_url: "https://example.invalid/novo",
+      checked_at: AB_NOW,
+    });
+  });
+
+  it("the audit row keeps the role and no content, no email and no request text", async () => {
+    await repoA.places.create(input(), { ...ACTOR, role: "admin" });
+    const [row] = await audit();
+    expect(row).toMatchObject({ actor_role: "admin" });
+    const text = JSON.stringify(row);
+    for (const part of ["NEW-PLACE-NAME", "summary", "@", "novo"]) {
+      expect(text, part).not.toContain(part);
+    }
+  });
+
+  it("a category of another destination is unknown_category, and nothing is written", async () => {
+    await expect(
+      repoA.places.create(input({ categoryId: abIds("b").category }), ACTOR),
+    ).resolves.toEqual({ ok: false, reason: "unknown_category" });
+    expect(
+      await rows("SELECT id FROM places WHERE slug = 'novo'"),
+    ).toHaveLength(0);
+    expect(await audit()).toHaveLength(0);
+  });
+
+  it("a slug already used in the destination is slug_taken; the same slug is free elsewhere", async () => {
+    await expect(
+      repoA.places.create(input({ slug: "praia" }), ACTOR),
+    ).resolves.toEqual({ ok: false, reason: "slug_taken" });
+    expect(await audit()).toHaveLength(0);
+    expect(
+      await repoB.places.create(
+        input({ categoryId: abIds("b").category }),
+        ACTOR,
+      ),
+    ).toMatchObject({
+      ok: true,
+      row: { destinationId: abIds("b").destination },
+    });
+  });
+
+  it("a failing audit insert rolls the place back", async () => {
+    await run(REFUSE);
+    await expect(repoA.places.create(input(), ACTOR)).rejects.toThrow(
+      /audit refused/,
+    );
+    expect(
+      await rows("SELECT id FROM places WHERE slug = 'novo'"),
+    ).toHaveLength(0);
+    expect(await audit()).toHaveLength(0);
+  });
+
+  it("gives two creations different ids", async () => {
+    const one = await repoA.places.create(input({ slug: "um" }), ACTOR);
+    const two = await repoA.places.create(input({ slug: "dois" }), ACTOR);
+    expect(one.ok && two.ok && one.row.id !== two.row.id).toBe(true);
+  });
+});
+
+describe("places.update", () => {
+  it("bumps the version, returns the row and names the changed columns only", async () => {
+    const result = await repoA.places.update(
+      PLACE,
+      1,
+      // `source` is sent unchanged: it is not among the changed names.
+      { lat: 10.5, source: "seed-a", content: { "pt-BR": entry("PT-NAME") } },
+      ACTOR,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      changed: ["lat", "content"],
+      row: {
+        version: 2,
+        lat: 10.5,
+        // The merge is per locale: the English entry stays.
+        content: { en: { name: "seed-a" }, "pt-BR": { name: "PT-NAME" } },
+      },
+    });
+    expect(await stored(PLACE)).toMatchObject([
+      { version: 2, lat: 10.5, destination_id: abIds("a").destination },
+    ]);
+    expect(await audit(PLACE)).toHaveLength(1);
+    const [row] = await audit(PLACE);
+    expect(row).toMatchObject({
+      destination_id: abIds("a").destination,
+      editor: "redacted",
+      actor_role: "editor",
+      entity_type: "place",
+      entity_id: PLACE,
+      action: "update",
+      route: ACTOR.route,
+      occurred_at: AB_NOW,
+      before_summary: '{"version":1}',
+      after_summary: '{"version":2,"changed":["lat","content"]}',
+    });
+    // Names and versions only: no value before or after, no identity.
+    const text = JSON.stringify(row);
+    for (const part of ["PT-NAME", "10.5", "@", "summary"]) {
+      expect(text, part).not.toContain(part);
+    }
+  });
+
+  it("a stale version is stale: nothing changes and no audit row is written", async () => {
+    await expect(
+      repoA.places.update(PLACE, 2, { lat: 1 }, ACTOR),
+    ).resolves.toEqual({ ok: false, reason: "stale" });
+    expect(await stored(PLACE)).toMatchObject([{ version: 1, lat: 0 }]);
+    expect(await audit()).toHaveLength(0);
+  });
+
+  it("a missing id, and another destination's id, are not_found with nothing written", async () => {
+    for (const id of ["no-such-place", abIds("b").place, "p-a' OR '1'='1"]) {
+      await expect(
+        repoA.places.update(id, 1, { lat: 1 }, ACTOR),
+      ).resolves.toEqual({ ok: false, reason: "not_found" });
+    }
+    expect(await stored(abIds("b").place)).toMatchObject([
+      { version: 1, lat: 0 },
+    ]);
+    expect(await audit()).toHaveLength(0);
+  });
+
+  it("an identical patch is a no-op: the row, its version and the audit table are unchanged", async () => {
+    const before = (await stored(PLACE))[0];
+    const result = await repoA.places.update(
+      PLACE,
+      1,
+      {
+        slug: "praia",
+        lat: 0,
+        lng: 0,
+        source: "seed-a",
+        content: {
+          en: { name: "seed-a", summary: "s", machineTranslated: false },
+        },
+      },
+      ACTOR,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      changed: [],
+      row: { version: 1 },
+    });
+    expect((await stored(PLACE))[0]).toEqual(before);
+    expect(await audit()).toHaveLength(0);
+  });
+
+  it("destination_id, created_by, id, status and version can never change", async () => {
+    const smuggled = {
+      lat: 1,
+      destination_id: abIds("b").destination,
+      created_by: "someone@example.org",
+      id: "other",
+      status: "published",
+      version: 7,
+    } as never;
+    await expect(
+      repoA.places.update(PLACE, 1, smuggled, ACTOR),
+    ).rejects.toThrow(RangeError);
+    expect((await stored(PLACE))[0]).toMatchObject({
+      id: PLACE,
+      destination_id: abIds("a").destination,
+      created_by: null,
+      status: "published",
+      version: 1,
+      lat: 0,
+    });
+    expect(await audit()).toHaveLength(0);
+  });
+
+  it("a failing audit insert rolls the update back", async () => {
+    await run(REFUSE);
+    await expect(
+      repoA.places.update(PLACE, 1, { lat: 42 }, ACTOR),
+    ).rejects.toThrow(/audit refused/);
+    expect((await stored(PLACE))[0]).toMatchObject({ version: 1, lat: 0 });
+    expect(await audit()).toHaveLength(0);
+  });
+
+  it("a slug taken in the destination, or a category of another destination, is refused and nothing changes", async () => {
+    const taken = await repoA.places.create(input(), ACTOR);
+    expect(taken.ok).toBe(true);
+    const before = (await stored(PLACE))[0];
+    await expect(
+      repoA.places.update(PLACE, 1, { slug: "novo" }, ACTOR),
+    ).resolves.toEqual({ ok: false, reason: "slug_taken" });
+    await expect(
+      repoA.places.update(PLACE, 1, { categoryId: abIds("b").category }, ACTOR),
+    ).resolves.toEqual({ ok: false, reason: "unknown_category" });
+    expect((await stored(PLACE))[0]).toEqual(before);
+    // Only the create above is audited.
+    expect(await audit()).toHaveLength(1);
+  });
+
+  it("of two updates with the same version exactly one wins and the other is stale", async () => {
+    const results = await Promise.all([
+      repoA.places.update(PLACE, 1, { lat: 1 }, ACTOR),
+      repoA.places.update(PLACE, 1, { lat: 2 }, ACTOR),
+    ]);
+    expect(results.map((r) => (r.ok ? "ok" : r.reason)).sort()).toEqual([
+      "ok",
+      "stale",
+    ]);
+    expect((await stored(PLACE))[0]).toMatchObject([{ version: 2 }]);
+    expect(await audit(PLACE)).toHaveLength(1);
+  });
+});
+
+describe("a malformed write is refused before any query", () => {
+  let prepared = 0;
+  let spy: typeof d1;
+  let handle: DestinationId;
+  // Handles are bound to the issuing db, so the handle is issued through the spy.
+  beforeEach(async () => {
+    spy = {
+      prepare: (sql: string) => {
+        prepared += 1;
+        return d1.prepare(sql);
+      },
+      batch: (s: never[]) => d1.batch(s),
+    } as never;
+    handle = (await resolveDestination(spy, "cotijuba"))!;
+    prepared = 0;
+  });
+
+  type Call = (r: Repository) => Promise<unknown>;
+  const bad: [string, Call][] = [
+    ["create: empty slug", (r) => r.places.create(input({ slug: "" }), ACTOR)],
+    [
+      "create: too long a slug",
+      (r) => r.places.create(input({ slug: "a".repeat(201) }), ACTOR),
+    ],
+    ["create: lat 91", (r) => r.places.create(input({ lat: 91 }), ACTOR)],
+    ["create: lng -181", (r) => r.places.create(input({ lng: -181 }), ACTOR)],
+    ["create: NaN lat", (r) => r.places.create(input({ lat: NaN }), ACTOR)],
+    [
+      "create: lat as text",
+      (r) => r.places.create(input({ lat: "1" as never }), ACTOR),
+    ],
+    [
+      "create: blank source",
+      (r) => r.places.create(input({ source: "   " }), ACTOR),
+    ],
+    [
+      "create: blank license",
+      (r) => r.places.create(input({ license: "" }), ACTOR),
+    ],
+    [
+      "create: empty content",
+      (r) => r.places.create(input({ content: {} }), ACTOR),
+    ],
+    [
+      "create: unknown locale",
+      (r) =>
+        r.places.create(input({ content: { xx: entry("x") } as never }), ACTOR),
+    ],
+    [
+      "create: partial entry",
+      (r) =>
+        r.places.create(
+          input({ content: { en: { name: "x" } as never } }),
+          ACTOR,
+        ),
+    ],
+    [
+      "create: empty category",
+      (r) => r.places.create(input({ categoryId: "" }), ACTOR),
+    ],
+    [
+      "create: checked_at before the epoch",
+      (r) => r.places.create(input({ checkedAt: new Date(-1) }), ACTOR),
+    ],
+    [
+      "create: checked_at as text",
+      (r) =>
+        r.places.create(input({ checkedAt: "2026-12-06" as never }), ACTOR),
+    ],
+    [
+      "create: destination_id in the input",
+      (r) =>
+        r.places.create({ ...input(), destination_id: "d-b" } as never, ACTOR),
+    ],
+    ["update: version 0", (r) => r.places.update(PLACE, 0, { lat: 1 }, ACTOR)],
+    [
+      "update: version 1.5",
+      (r) => r.places.update(PLACE, 1.5, { lat: 1 }, ACTOR),
+    ],
+    [
+      "update: version NaN",
+      (r) => r.places.update(PLACE, NaN, { lat: 1 }, ACTOR),
+    ],
+    ["update: an empty patch", (r) => r.places.update(PLACE, 1, {}, ACTOR)],
+    ["update: empty id", (r) => r.places.update("", 1, { lat: 1 }, ACTOR)],
+    [
+      "update: version in the patch",
+      (r) => r.places.update(PLACE, 1, { version: 2 } as never, ACTOR),
+    ],
+    [
+      "actor: a role that does not exist",
+      (r) => r.places.create(input(), { ...ACTOR, role: "owner" as never }),
+    ],
+    [
+      "actor: empty route",
+      (r) => r.places.create(input(), { ...ACTOR, route: "" }),
+    ],
+    [
+      "actor: no instant",
+      (r) => r.places.create(input(), { ...ACTOR, at: new Date(NaN) }),
+    ],
+  ];
+  for (const [name, call] of bad) {
+    it(name + " is refused and no statement is prepared", async () => {
+      await expect(call(forDestination(spy, handle))).rejects.toThrow(
+        RangeError,
+      );
+      expect(prepared).toBe(0);
+      expect(await audit()).toHaveLength(0);
+    });
+  }
+  it("the spy handle is real: a valid write reaches the database", async () => {
+    const r = forDestination(spy, handle);
+    expect(
+      await r.places.create(input({ slug: "valido" }), ACTOR),
+    ).toMatchObject({ ok: true });
+    expect(prepared).toBeGreaterThan(0);
+  });
+});

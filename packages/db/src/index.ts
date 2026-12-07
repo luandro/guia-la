@@ -12,7 +12,12 @@ export type {
   EditorRole,
   ListOptions,
   Page,
+  PlaceCreateInput,
   PlaceListOptions,
+  PlacePatch,
+  PlaceWriteFailure,
+  PlaceWriteResult,
   Repository,
   Status,
+  WriteActor,
 } from "./repository";

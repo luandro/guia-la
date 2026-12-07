@@ -25,6 +25,46 @@ export interface PlaceListOptions extends ListOptions {
   categoryId?: string;
 }
 
+type PlaceRow = Row<typeof s.places>;
+
+/** What an editor may set on a place. The id, destination_id, status and version are never input. */
+export interface PlaceCreateInput {
+  slug: string;
+  categoryId: string;
+  lat: number;
+  lng: number;
+  /** Per-locale { name, summary, machineTranslated } (D-14). */
+  content: PlaceRow["content"];
+  source: string;
+  sourceUrl: string;
+  checkedAt: Date;
+  license: string;
+}
+
+/** A partial update: at least one of the fields above, and nothing else. */
+export type PlacePatch = Partial<PlaceCreateInput>;
+
+/**
+ * Who wrote, where and when. The audit row keeps the role, the route pattern
+ * and the instant, never the editor's identity: the owner has not approved
+ * storing it (approval-list item 13), so the editor column is a fixed marker.
+ */
+export interface WriteActor {
+  role: "editor" | "admin";
+  /** The route pattern, never the requested path. */
+  route: string;
+  /** When the write happened: from the injected clock. */
+  at: Date;
+}
+
+export type PlaceWriteFailure =
+  "not_found" | "stale" | "slug_taken" | "unknown_category";
+
+/** `changed` names the stored columns that differ after the write, by column name. */
+export type PlaceWriteResult =
+  | { ok: true; row: PlaceRow; changed: readonly string[] }
+  | { ok: false; reason: PlaceWriteFailure };
+
 interface ById<R> {
   byId(id: string): Promise<R | null>;
 }
@@ -39,8 +79,30 @@ export interface Repository {
   categories: ById<Row<typeof s.categories>> & {
     list(page?: Page): Promise<Row<typeof s.categories>[]>;
   };
-  places: Omit<Slugged<Row<typeof s.places>>, "list"> & {
-    list(options?: PlaceListOptions): Promise<Row<typeof s.places>[]>;
+  places: Omit<Slugged<PlaceRow>, "list"> & {
+    list(options?: PlaceListOptions): Promise<PlaceRow[]>;
+    /**
+     * A new draft at version 1 with a server-generated id, written with its
+     * audit row in one batch. A category of another destination is
+     * unknown_category; a slug already used in this one is slug_taken.
+     */
+    create(
+      input: PlaceCreateInput,
+      actor: WriteActor,
+    ): Promise<PlaceWriteResult>;
+    /**
+     * Sets the patch's fields on the row only while it is at expectedVersion,
+     * and writes the audit row in the same batch. A row at another version is
+     * stale, a missing row (or another destination's) is not_found, and a
+     * patch that changes nothing is a no-op: the row, its version and the
+     * audit table stay as they are.
+     */
+    update(
+      id: string,
+      expectedVersion: number,
+      patch: PlacePatch,
+      actor: WriteActor,
+    ): Promise<PlaceWriteResult>;
   };
   media: ById<Row<typeof s.media>> & {
     forPlace(placeId: string): Promise<Row<typeof s.media>[]>;
@@ -213,7 +275,13 @@ export function forDestination(
         );
       },
     },
-    places: slugged(o, s.places, owner),
+    places: {
+      ...slugged(o, s.places, owner),
+      // RED (07-6a): fail-closed stubs. Nothing is written until the place
+      // write path is built; place-writes.test.ts is its specification.
+      create: async () => ({ ok: false, reason: "not_found" }),
+      update: async () => ({ ok: false, reason: "not_found" }),
+    },
     media: {
       async byId(id) {
         return first(
