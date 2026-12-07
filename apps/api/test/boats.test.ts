@@ -132,6 +132,19 @@ describe("local day bounds from the date key (DST gaps and repeats)", () => {
       "1985-12-31T18:30:00.000Z",
     );
   });
+
+  it("Monrovia's 1972 half-minute offset change is found to the second", () => {
+    // Africa/Monrovia was UTC-00:44:30 until 1972-01-07T00:44:30Z, when 6 Jan
+    // 23:59:59 local became 7 Jan 00:44:30 local: the date changes that second.
+    const now = new Date("1972-01-06T23:00:00Z"); // 22:15:30 local on 6 Jan
+    expect(localParts(now, "Africa/Monrovia").date).toBe("1972-01-06");
+    expect(nextLocalDateChange(now, "Africa/Monrovia").toISOString()).toBe(
+      "1972-01-07T00:44:30.000Z",
+    );
+    expect(endOfLocalDay(now, "Africa/Monrovia").toISOString()).toBe(
+      "1972-01-07T00:44:30.000Z",
+    );
+  });
 });
 
 describe("local day, not UTC day", () => {

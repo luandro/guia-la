@@ -7,6 +7,7 @@ import { boatResponseSchema } from "@guia-la/contracts";
 import { seedDestination, seedRows } from "@guia-la/db/test-support";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { nextLocalDateChange } from "../src/boats";
 import { FIXED_NOW, world } from "./seed.test-helper";
 
 // JSON.parse is typed loosely on purpose: bodies are asserted field by field.
@@ -79,6 +80,50 @@ describe("boats/next", () => {
     expect(body.meta.valid_until).toBe("2026-12-08T03:00:00.000Z");
     expect(maxAge(res)).toBe(30);
     expect(body.meta.cache).toBe("public-short");
+  });
+
+  it("a Santiago fall-back at local midnight never caches past the first date change", async () => {
+    // Chile, 2025: at 6 Apr 00:00 (-03) the clock goes back to 5 Apr 23:00
+    // (-04), so the local day ends at 04:00Z while the date may first differ
+    // at the offset change, 03:00Z. The cache deadline must not pass that.
+    const now = new Date("2025-04-06T02:00:00Z"); // 5 Apr 23:00 local
+    const w = await world({ now: () => now });
+    const santiago = await seedDestination(w.stand, {
+      id: "d-cl",
+      slug: "santiago",
+      name: "SEED-CL destination",
+      defaultLocale: "en",
+      locales: ["en"],
+      timeZone: "America/Santiago",
+    });
+    await seedRows(w.stand, santiago, "boatSchedules", [
+      {
+        id: "scl-1",
+        routeFrom: "SEED-CL pier",
+        routeTo: "SEED-CL island",
+        operator: "SEED-CL op",
+        daysOfWeek: 127,
+        departures: ["07:30"],
+        exceptions: [],
+        validFrom: "2025-01-01",
+        validUntil: "2025-12-31",
+        source: "seed-CL",
+        sourceUrl: "https://example.invalid/CL",
+        checkedAt: new Date("2025-01-01T00:00:00Z"),
+        license: "CC-BY-4.0",
+        status: "published",
+      },
+    ]);
+    const res = await w.get("/v1/destinations/santiago/boats/next");
+    const body = (await res.json()) as Body;
+    expect(body.data.data_available).toBe(true);
+    expect(body.data.departures[0].departs_at).toBe("2025-04-06T11:30:00.000Z");
+    const firstChange = nextLocalDateChange(now, "America/Santiago");
+    expect(firstChange.toISOString()).toBe("2025-04-06T03:00:00.000Z");
+    expect(Date.parse(body.meta.valid_until)).toBeLessThanOrEqual(
+      firstChange.getTime(),
+    );
+    expect(body.meta.valid_until).toBe("2025-04-06T03:00:00.000Z");
   });
 
   it("valid_until is the first departure when it comes sooner", async () => {

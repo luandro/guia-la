@@ -28,6 +28,12 @@ interface Custom {
     lastSuccessAt?: string | null;
     source?: string;
   };
+  /** More status rows, one per source (the newest covering row has its own). */
+  statuses?: {
+    source: string;
+    status: "ok" | "failed" | "stale";
+    lastSuccessAt?: string | null;
+  }[];
   /** Extra "ok" status rows of other sources (names sort before "src"). */
   otherSources?: number;
 }
@@ -55,23 +61,32 @@ async function custom(
     ...(i < 0 ? {} : {}),
   }));
   if (rows.length > 0) await seedRows(w.stand, w.a, "tideObservations", rows);
-  if (c.status !== undefined) {
+  const declared = [
+    ...(c.status === undefined ? [] : [c.status]),
+    ...(c.statuses ?? []),
+  ];
+  if (declared.length > 0) {
     const at = new Date("2026-12-05T12:00:00Z");
-    const last =
-      c.status.lastSuccessAt === undefined
-        ? at
-        : c.status.lastSuccessAt === null
-          ? null
-          : new Date(c.status.lastSuccessAt);
-    await seedRows(w.stand, w.a, "tideFetchStatus", [
-      {
-        source: c.status.source ?? "src",
-        lastAttemptAt: at,
-        lastSuccessAt: c.status.status === "ok" ? at : last,
-        status: c.status.status,
-        failureReason: c.status.status === "failed" ? "provider down" : null,
-      },
-    ]);
+    await seedRows(
+      w.stand,
+      w.a,
+      "tideFetchStatus",
+      declared.map((s) => {
+        const last =
+          s.lastSuccessAt === undefined
+            ? at
+            : s.lastSuccessAt === null
+              ? null
+              : new Date(s.lastSuccessAt);
+        return {
+          source: s.source ?? "src",
+          lastAttemptAt: at,
+          lastSuccessAt: s.status === "ok" ? at : last,
+          status: s.status,
+          failureReason: s.status === "failed" ? "provider down" : null,
+        };
+      }),
+    );
   }
   for (let i = 0; i < (c.otherSources ?? 0); i += 20) {
     const batch = Array.from(
@@ -302,6 +317,86 @@ describe("tides: available", () => {
     expect(res.status).toBe(200);
     expect(body.data.data_available).toBe(true);
     expect(body.data.source).toBe(source);
+  });
+
+  it("a stored source key of a single tab is served, not a 500", async () => {
+    // The schema CHECK trims spaces only, so a tab-only key is valid there.
+    const { res, body } = await custom({
+      series: [{ id: "tab", source: "\t" }],
+      status: { status: "ok", source: "\t" },
+    });
+    expect(res.status).toBe(200);
+    expect(body.data.data_available).toBe(true);
+    expect(body.data.source).toBe("\t");
+  });
+
+  it("a malformed newest covering row is series_invalid even when an older row's source failed", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { res, body } = await custom({
+      series: [
+        {
+          id: "bad",
+          source: "new",
+          fetchedAt: "2026-12-05T13:00:00Z",
+          points: [
+            { at: Date.parse("2026-12-06T13:00:00Z"), height_m: 9 },
+            { at: Date.parse("2026-12-06T12:00:00Z"), height_m: 8 },
+          ],
+        },
+        { id: "old", source: "old", fetchedAt: "2026-12-05T00:00:00Z" },
+      ],
+      statuses: [
+        { source: "new", status: "ok" },
+        {
+          source: "old",
+          status: "failed",
+          lastSuccessAt: "2026-12-04T00:00:00Z",
+        },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(body.data.data_available).toBe(false);
+    expect(body.data.reason).toBe("series_invalid");
+    // From the newest row's own source only, not the failed older source.
+    expect(body.data.last_good_fetch_at).toBe("2026-12-05T12:00:00.000Z");
+    expect(body.data).not.toHaveProperty("points");
+    expect(JSON.stringify(body)).not.toMatch(/height_m|"points"/);
+    expect(err).toHaveBeenCalledWith("response row dropped", {
+      category: "contract_violation",
+      kind: "tide_series",
+    });
+  });
+
+  it("a malformed newest covering row whose own source failed is still series_invalid", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { body } = await custom({
+      series: [
+        {
+          id: "bad",
+          source: "new",
+          fetchedAt: "2026-12-05T13:00:00Z",
+          points: [{ at: "garbage" }],
+        },
+        { id: "old", source: "old", fetchedAt: "2026-12-05T00:00:00Z" },
+      ],
+      statuses: [
+        {
+          source: "new",
+          status: "failed",
+          lastSuccessAt: "2026-12-03T00:00:00Z",
+        },
+        {
+          source: "old",
+          status: "failed",
+          lastSuccessAt: "2026-12-05T12:00:00Z",
+        },
+      ],
+    });
+    expect(body.data.data_available).toBe(false);
+    expect(body.data.reason).toBe("series_invalid");
+    // Only the newest row's source is consulted: 3 Dec, not the older 5 Dec.
+    expect(body.data.last_good_fetch_at).toBe("2026-12-03T00:00:00.000Z");
+    expect(JSON.stringify(body)).not.toMatch(/height_m|"points"/);
   });
 });
 
