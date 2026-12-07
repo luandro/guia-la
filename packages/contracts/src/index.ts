@@ -28,7 +28,11 @@ export {
   longitudeSchema,
   placeSlugSchema,
 } from "./admin-place";
-export type { AdminPlaceData } from "./admin-place";
+export type {
+  AdminPlaceCreateInput,
+  AdminPlaceData,
+  AdminPlaceUpdateInput,
+} from "./admin-place";
 export {
   whoamiDataSchema,
   whoamiParamsSchema,

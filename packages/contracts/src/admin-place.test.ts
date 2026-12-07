@@ -282,10 +282,16 @@ describe("the default locale is reviewed content, never machine translated", () 
         }),
       ),
     ).toBe(true);
+    // And for that destination it is pt-BR whose entry may not be machine translated.
     expect(
       accepts(
         createBodyFor("pt-BR"),
-        over(CREATE, { content: translated("en") }),
+        over(CREATE, {
+          content: {
+            en: ENTRY,
+            "pt-BR": { ...ENTRY, machineTranslated: true },
+          },
+        }),
       ),
     ).toBe(false);
     // A draft with translations only is allowed: publishing is another gate.

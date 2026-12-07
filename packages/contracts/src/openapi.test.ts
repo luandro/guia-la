@@ -395,13 +395,15 @@ describe("OpenAPI document", () => {
 
   it("documents the place write bodies as closed objects", () => {
     const schemas = parse().components.schemas;
+    type Field = {
+      additionalProperties?: boolean;
+      propertyNames?: { enum?: string[] };
+    };
     type Body = {
       required?: string[];
       additionalProperties?: boolean;
-      properties?: Record<
-        string,
-        { additionalProperties?: boolean; propertyNames?: { enum?: string[] } }
-      >;
+      propertyNames?: { enum?: string[] };
+      properties?: Record<string, Field>;
     };
     const create = schemas.AdminPlaceCreateBody as Body | undefined;
     expect(create?.required?.sort()).toEqual([
@@ -416,11 +418,19 @@ describe("OpenAPI document", () => {
       "source_url",
     ]);
     expect(create?.additionalProperties).toBe(false);
-    // The locale map is closed too, and names only the six locales.
-    expect(create?.properties?.content?.additionalProperties).toBe(false);
-    expect(create?.properties?.content?.propertyNames?.enum).toEqual([
-      ...UI_LOCALES,
-    ]);
+    // The locale map is its own component, closed and naming only the six locales.
+    expect(create?.properties?.content).toEqual({
+      $ref: "#/components/schemas/AdminPlaceContent",
+    });
+    const content = schemas.AdminPlaceContent as Body | undefined;
+    // Only the six locales may be keys (propertyNames), and an entry is closed.
+    expect(content?.propertyNames?.enum).toEqual([...UI_LOCALES]);
+    expect(
+      (
+        content?.additionalProperties as
+          { additionalProperties?: boolean } | undefined
+      )?.additionalProperties,
+    ).toBe(false);
     const update = schemas.AdminPlaceUpdateBody as Body | undefined;
     expect(update?.required).toEqual(["version"]);
     expect(update?.additionalProperties).toBe(false);

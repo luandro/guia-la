@@ -5,6 +5,14 @@
 import { z } from "zod";
 
 import packageJson from "../package.json";
+import {
+  adminPlaceContentSchema,
+  adminPlaceCreateBodySchema,
+  adminPlaceDataSchema,
+  adminPlaceListResponseSchema,
+  adminPlaceResponseSchema,
+  adminPlaceUpdateBodySchema,
+} from "./admin-place";
 import { boatDataSchema, boatResponseSchema, departureSchema } from "./boats";
 import {
   destinationDataSchema,
@@ -57,6 +65,14 @@ const COMPONENTS: { id: string; schema: z.ZodType }[] = [
   { id: "TideResponse", schema: tideResponseSchema },
   { id: "WhoamiData", schema: whoamiDataSchema },
   { id: "WhoamiResponse", schema: whoamiResponseSchema },
+  // 07-6a. The locale map is shared by both write bodies and the response,
+  // so it is a component of its own.
+  { id: "AdminPlaceContent", schema: adminPlaceContentSchema },
+  { id: "AdminPlaceData", schema: adminPlaceDataSchema },
+  { id: "AdminPlaceResponse", schema: adminPlaceResponseSchema },
+  { id: "AdminPlaceListResponse", schema: adminPlaceListResponseSchema },
+  { id: "AdminPlaceCreateBody", schema: adminPlaceCreateBodySchema },
+  { id: "AdminPlaceUpdateBody", schema: adminPlaceUpdateBodySchema },
 ];
 
 /**
@@ -184,13 +200,21 @@ export function buildOpenApi(): OpenApiDocument {
         `response schema for ${operationId} is not a registered component`,
       );
     }
+    // A write's body is a component too, so the document shows its schema once.
+    const bodyId = operation.body && idBySchema.get(operation.body);
+    if (operation.body !== undefined && bodyId === undefined) {
+      throw new Error(
+        `body schema for ${operationId} is not a registered component`,
+      );
+    }
     const parameters = [
       ...parametersOf(operation.params, "path"),
       ...parametersOf(operation.query, "query"),
     ];
+    const successStatus = operation.successStatus ?? 200;
     const responses: Record<string, unknown> = {
-      "200": {
-        description: "Success",
+      [successStatus]: {
+        description: successStatus === 201 ? "Created" : "Success",
         content: {
           "application/json": {
             schema: { $ref: `#/components/schemas/${responseId}` },
@@ -212,6 +236,18 @@ export function buildOpenApi(): OpenApiDocument {
     item[operation.method.toLowerCase()] = {
       operationId,
       ...(parameters.length > 0 ? { parameters } : {}),
+      ...(bodyId === undefined
+        ? {}
+        : {
+            requestBody: {
+              required: true,
+              content: {
+                "application/json": {
+                  schema: { $ref: `#/components/schemas/${bodyId}` },
+                },
+              },
+            },
+          }),
       ...(operation.security === undefined
         ? {}
         : { security: [{ [operation.security]: [] }] }),
