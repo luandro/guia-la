@@ -24,6 +24,9 @@ import {
   type tideParamsSchema,
   type tideQuerySchema,
   type tideResponseSchema,
+  type whoamiParamsSchema,
+  type whoamiQuerySchema,
+  type whoamiResponseSchema,
 } from "@guia-la/contracts";
 
 import { operations } from "./operations.gen";
@@ -49,12 +52,14 @@ export type ListPlacesData = z.infer<typeof placeListResponseSchema>["data"];
 export type GetPlaceData = z.infer<typeof placeResponseSchema>["data"];
 export type GetNextBoatsData = z.infer<typeof boatResponseSchema>["data"];
 export type GetTidesData = z.infer<typeof tideResponseSchema>["data"];
+export type GetAdminWhoamiData = z.infer<typeof whoamiResponseSchema>["data"];
 
 export type GetDestinationParams = z.input<typeof destinationParamsSchema>;
 export type ListPlacesParams = z.input<typeof listPlacesParamsSchema>;
 export type GetPlaceParams = z.input<typeof placeParamsSchema>;
 export type GetNextBoatsParams = z.input<typeof boatParamsSchema>;
 export type GetTidesParams = z.input<typeof tideParamsSchema>;
+export type GetAdminWhoamiParams = z.input<typeof whoamiParamsSchema>;
 
 /**
  * A method takes a query argument exactly when the operation's registry entry
@@ -67,6 +72,7 @@ export type ListPlacesQuery = z.input<typeof placeListQuerySchema>;
 export type GetPlaceQuery = z.input<typeof placeQuerySchema>;
 export type GetNextBoatsQuery = z.input<typeof boatQuerySchema>;
 export type GetTidesQuery = z.input<typeof tideQuerySchema>;
+export type GetAdminWhoamiQuery = z.input<typeof whoamiQuerySchema>;
 
 export type FetchLike = (
   input: string,
@@ -76,7 +82,11 @@ export type FetchLike = (
 export interface ClientOptions {
   /** Origin and optional prefix, e.g. https://api.guia.la. */
   baseUrl: string;
-  /** Test/Worker transport; defaults to the global fetch. */
+  /**
+   * Test/Worker transport; defaults to the global fetch. The client sends no
+   * credential itself: a caller of the admin operation wraps this to add the
+   * `Cf-Access-Jwt-Assertion` header.
+   */
   fetch?: FetchLike;
 }
 
@@ -102,6 +112,11 @@ export interface ApiClient {
     params: GetTidesParams,
     query?: GetTidesQuery,
   ): Promise<ApiResult<GetTidesData>>;
+  /** GET /v1/admin/destinations/:slug/whoami (07-5): 401 without a token, 403 without a role. */
+  getAdminWhoami(
+    params: GetAdminWhoamiParams,
+    query?: GetAdminWhoamiQuery,
+  ): Promise<ApiResult<GetAdminWhoamiData>>;
 }
 
 const INVALID_BODY = "invalid response body";
@@ -212,5 +227,7 @@ export function createClient(options: ClientOptions): ApiClient {
       call<GetNextBoatsData>("getNextBoats", params, query),
     getTides: (params, query = {}) =>
       call<GetTidesData>("getTides", params, query),
+    getAdminWhoami: (params, query = {}) =>
+      call<GetAdminWhoamiData>("getAdminWhoami", params, query),
   };
 }

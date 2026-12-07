@@ -2,6 +2,12 @@
 
 /** Runtime operation metadata: HTTP method, OpenAPI path template, parameter names. */
 export const operations = {
+  getAdminWhoami: {
+    method: "GET",
+    path: "/v1/admin/destinations/{slug}/whoami",
+    params: ["slug"],
+    query: [],
+  },
   getDestination: {
     method: "GET",
     path: "/v1/destinations/{slug}",
