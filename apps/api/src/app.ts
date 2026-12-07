@@ -6,11 +6,13 @@ import { injectedBuildInfo, parseBuildInfo } from "./build-info";
 import { defaultNoStore } from "./middleware/cache";
 import { installErrorHandlers, normalizeThrown } from "./middleware/error";
 import { requestId } from "./middleware/request-id";
+import { adminRoutes } from "./routes/v1/admin/whoami";
 import { destinationRoutes } from "./routes/v1/destinations";
 import { metaRoutes } from "./routes/v1/meta";
 import { boatRoutes } from "./routes/v1/boats";
 import { placeRoutes } from "./routes/v1/places";
 import { tideRoutes } from "./routes/v1/tides";
+import type { AuthOptions } from "./middleware/auth";
 
 /** Hono env: per-request variables only. Bindings stay in the Worker entry. */
 export interface ApiEnv {
@@ -34,6 +36,11 @@ export interface AppOptions {
   now?: () => Date;
   /** Built by the Worker entry from the binding; the app never sees env. */
   repo?: RepositoryContext;
+  /**
+   * Cloudflare Access configuration and key source (07-5). Absent means every
+   * /v1/admin route answers 401: public routes are not affected.
+   */
+  auth?: AuthOptions;
 }
 
 export function createApp(opts: AppOptions = {}) {
@@ -55,6 +62,7 @@ export function createApp(opts: AppOptions = {}) {
   app.route("/v1/destinations/:slug/places", placeRoutes());
   app.route("/v1/destinations/:slug/boats", boatRoutes());
   app.route("/v1/destinations/:slug/tides", tideRoutes());
+  app.route("/v1/admin", adminRoutes(opts.auth));
   installErrorHandlers(app);
   return app;
 }

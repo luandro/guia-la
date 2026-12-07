@@ -170,4 +170,32 @@ describe("client result handling", () => {
     await api.getDestination({ slug: "a/b c" });
     expect(url).toBe("https://api.example.invalid/v1/destinations/a%2Fb%20c");
   });
+
+  it("sends the admin whoami request with the encoded slug and returns the principal", async () => {
+    const principal = {
+      email: "editor@example.org",
+      role: "editor",
+      destination_slug: "cotijuba",
+    } as const;
+    const meta = {
+      ...META,
+      destination: "cotijuba",
+      cache: "private-no-store",
+    } as const;
+    let url = "";
+    const api = client(async (input) => {
+      url = input;
+      return json({ data: principal, meta });
+    });
+    // Looked up by name: until the method exists this fails an assertion.
+    const method = (api as unknown as Record<string, unknown>).getAdminWhoami;
+    expect(method, "client.getAdminWhoami").toBeTypeOf("function");
+    const result = await (
+      method as (params: { slug: string }) => Promise<ApiResult<unknown>>
+    )({ slug: "a/b" });
+    expect(url).toBe(
+      "https://api.example.invalid/v1/admin/destinations/a%2Fb/whoami",
+    );
+    expect(result).toEqual({ ok: true, data: principal, meta });
+  });
 });

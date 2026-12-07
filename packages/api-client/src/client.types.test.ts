@@ -151,6 +151,10 @@ describe("client type drift", () => {
     }
   });
 
+  it("lists the admin operation beside the public ones", () => {
+    expect(Object.keys(operations)).toContain("getAdminWhoami");
+  });
+
   it("types every method's data with its response schema", () => {
     expectTypeOf<DataOf<"getMetaBuild">>().toEqualTypeOf<
       z.infer<typeof buildResponseSchema>["data"]

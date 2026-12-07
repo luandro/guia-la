@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { Linter } from "eslint";
 import tseslint from "typescript-eslint";
 import { describe, expect, it } from "vitest";
@@ -153,6 +155,90 @@ describe("env policy in apps/**", () => {
       "function createRepositoryContext(x) {}\ncreateRepositoryContext(env);",
       "packages/foo/src/x.ts",
     );
+  });
+});
+
+describe("readAccessConfig, the second allowed factory (07-5)", () => {
+  const READER = 'import { readAccessConfig } from "./auth/access-config";\n';
+  const entry =
+    READER +
+    "export default { async fetch(request, env) { const auth = readAccessConfig(env); return app.fetch(request, { auth }); } };";
+  it("passes the allowed form in the entry", () => {
+    expect(lint(entry, ENTRY)).toEqual([]);
+  });
+  it("accepts an aliased import of the real reader", () => {
+    expect(
+      lint(
+        'import { readAccessConfig as access } from "./auth/access-config";\nexport default { async fetch(request, env) { return access(env); } };',
+        ENTRY,
+      ),
+    ).toEqual([]);
+  });
+  it("flags the allowed form in any other file", () => {
+    flagged(entry, APP);
+    flagged(entry, "apps/api/src/auth/access-config.ts");
+    flagged(entry, "packages/foo/src/x.ts");
+  });
+  const bad: Record<string, string> = {
+    "the same name imported from another module":
+      'import { readAccessConfig } from "./auth/other";\nexport default { async fetch(request, env) { return readAccessConfig(env); } };',
+    "the same name imported from a package":
+      'import { readAccessConfig } from "@guia-la/auth";\nexport default { async fetch(request, env) { return readAccessConfig(env); } };',
+    "a shadowed local readAccessConfig":
+      "function readAccessConfig(x) { return x; }\nexport default { async fetch(request, env) { return readAccessConfig(env); } };",
+    "a default import under that name":
+      'import readAccessConfig from "./auth/access-config";\nexport default { async fetch(request, env) { return readAccessConfig(env); } };',
+    "another export of the same module":
+      READER +
+      'import { anythingElse } from "./auth/access-config";\nexport default { async fetch(request, env) { return anythingElse(env); } };',
+    "createRepositoryContext imported from the access module":
+      'import { createRepositoryContext } from "./auth/access-config";\nexport default { async fetch(request, env) { return createRepositoryContext(env); } };',
+    "env.ACCESS_AUD":
+      READER +
+      "export default { async fetch(request, env) { return env.ACCESS_AUD; } };",
+    "env.ACCESS_TEAM_DOMAIN":
+      READER +
+      "export default { async fetch(request, env) { return env.ACCESS_TEAM_DOMAIN; } };",
+    "env.DB":
+      READER +
+      "export default { async fetch(request, env) { return env.DB; } };",
+    "env passed on with the result":
+      READER +
+      "export default { async fetch(request, env) { const auth = readAccessConfig(env); helper(env); return auth; } };",
+    "a second argument":
+      READER +
+      "export default { async fetch(request, env) { return readAccessConfig(env, 1); } };",
+    "env wrapped in an object":
+      READER +
+      "export default { async fetch(request, env) { return readAccessConfig({ env }); } };",
+    "env aliased first":
+      READER +
+      "export default { async fetch(request, env) { const e = env; return readAccessConfig(e); } };",
+    "env through a conditional":
+      READER +
+      "export default { async fetch(request, env) { return readAccessConfig(flag ? env : {}); } };",
+    "c.env":
+      READER +
+      "export default { async fetch(request, c) { return readAccessConfig(c.env); } };",
+    "an env parameter under another name":
+      READER +
+      "export default { async fetch(request, bindings) { return readAccessConfig(bindings); } };",
+  };
+  for (const [name, code] of Object.entries(bad)) {
+    it("flags in the entry: " + name, () => flagged(code, ENTRY));
+  }
+  it("the committed entry hands env to the two factories and to nothing else", () => {
+    const source = readFileSync(
+      new URL("../../apps/api/src/index.ts", import.meta.url),
+      "utf8",
+    );
+    expect(source).toContain('from "@guia-la/db"');
+    expect(source).toContain(
+      'import { readAccessConfig } from "./auth/access-config";',
+    );
+    expect(source).toContain("createRepositoryContext(env)");
+    expect(source).toContain("readAccessConfig(env)");
+    expect(lint(source, ENTRY)).toEqual([]);
   });
 });
 

@@ -30,6 +30,13 @@ export const ROUTE_TABLE: RouteRow[] = [
     tenancy: "scoped" as const,
     cacheClass: "public-short" as const,
   })),
+  {
+    method: "GET",
+    path: "/v1/admin/destinations/:slug/whoami",
+    auth: "editor",
+    tenancy: "scoped",
+    cacheClass: "private-no-store",
+  },
 ];
 
 /**
@@ -37,7 +44,11 @@ export const ROUTE_TABLE: RouteRow[] = [
  * endpoint. Anything else, including app.all(), must have a row. A sub-app
  * with its own wildcard middleware must add its path here on purpose.
  */
-export const MIDDLEWARE_PATHS: ReadonlySet<string> = new Set(["/*"]);
+export const MIDDLEWARE_PATHS: ReadonlySet<string> = new Set([
+  "/*",
+  // The Access token check (07-5): every /v1/admin path, known or not.
+  "/v1/admin/*",
+]);
 
 /** The real endpoints of an app, method ALL included. */
 export function mountedRoutes(app: {
