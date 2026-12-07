@@ -45,6 +45,12 @@ export type BoatsResult =
       reason: "schedule_expired";
       localDate: string;
       validUntil: string;
+    }
+  | {
+      available: false;
+      reason: "schedule_invalid";
+      localDate: string;
+      validUntil: null;
     };
 
 /** Upper bound on schedule-day evaluations in one request. */
@@ -436,13 +442,26 @@ export function nextDepartures(
   const out: Departure[] = [];
   let nextServiceDate: string | null = null;
   let work = 0;
-  scan: for (let i = 0; i <= LOOKAHEAD_DAYS && prepared.length > 0; i++) {
+  // No schedule can run before the earliest validFrom: jump straight there.
+  const first = prepared.reduce(
+    (m, p) => (p.s.validFrom < m ? p.s.validFrom : m),
+    "9999-12-31",
+  );
+  let start = 0;
+  while (start <= LOOKAHEAD_DAYS && addDays(today, start) < first) start++;
+  let exhausted = false;
+  scan: for (let i = start; i <= LOOKAHEAD_DAYS && prepared.length > 0; i++) {
     const date = addDays(today, i);
+    // Past the horizon a listing is already settled; only a date is sought.
+    if (i > HORIZON_DAYS && out.length > 0) break;
     const day: Departure[] = [];
     const candidates: { p: Prepared; time: string }[] = [];
     for (const p of prepared) {
       // One unit per schedule-day: a hard bound on the work of one request.
-      if (work++ >= WORK_BUDGET) break scan;
+      if (work++ >= WORK_BUDGET) {
+        exhausted = true;
+        break scan;
+      }
       for (const time of timesOn(p, date)) {
         // Times before the local clock on today are already gone.
         if (date === today && time < nowTime) continue;
@@ -458,9 +477,15 @@ export function nextDepartures(
         (a.p.s.id < b.p.s.id ? -1 : a.p.s.id > b.p.s.id ? 1 : 0),
     );
     {
+      // One conversion per distinct wall time, however many schedules share it.
+      const converted = new Map<string, Date | null>();
       for (const { p, time } of candidates) {
         if (day.length >= limit - out.length) break;
-        const departsAt = localInstant(date, time, zone);
+        let departsAt = converted.get(time);
+        if (departsAt === undefined) {
+          departsAt = localInstant(date, time, zone);
+          converted.set(time, departsAt);
+        }
         if (departsAt === null) {
           console.error("departure skipped", {
             category: "nonexistent_local_time",
@@ -497,6 +522,15 @@ export function nextDepartures(
     );
     for (const d of day) if (out.length < limit) out.push(d);
     if (out.length >= limit) break;
+  }
+  if (exhausted && nextServiceDate === null) {
+    // The budget cut the search short: never an empty "all clear".
+    return {
+      available: false,
+      reason: "schedule_invalid",
+      localDate: today,
+      validUntil: null,
+    };
   }
   if (
     out.length === 0 &&

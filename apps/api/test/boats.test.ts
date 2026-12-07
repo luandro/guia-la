@@ -514,6 +514,93 @@ describe("last valid day, after the last boat (expired, not an empty all-clear)"
   });
 });
 
+describe("a later window inside the 14-day listing horizon (07-4b senior review)", () => {
+  // The original fixture of the "later window" case: the next window starts on
+  // 2026-12-20, 14 days after the local day, which is inside the horizon. The
+  // boat is listed as a later departure, not reported as a next service date.
+  it("is listed with the 'later' label and gives no next service date", () => {
+    const s = sched({
+      departures: ["08:00", "17:30"],
+      validFrom: "2026-01-01",
+      validUntil: "2026-12-06",
+    });
+    const later = sched({
+      id: "next",
+      validFrom: "2026-12-20",
+      validUntil: "2027-03-01",
+    });
+    const r = run([s, later], belemInstant("2026-12-06T22:00"));
+    expect(r).toMatchObject({ available: true, nextServiceDate: null });
+    expect(list(r)[0]).toMatchObject({
+      scheduleId: "next",
+      localDate: "2026-12-20",
+      day: "later",
+    });
+  });
+});
+
+describe("work budget never reports a completed search it did not finish (07-4b senior)", () => {
+  it("1000 schedules starting on day 120 still give the next service date", () => {
+    const many = Array.from({ length: 1000 }, (_v, i) =>
+      sched({
+        id: "late" + String(i).padStart(4, "0"),
+        validFrom: "2027-04-05", // 120 days after 2026-12-06
+        validUntil: "2027-12-31",
+      }),
+    );
+    const r = run(many, belemInstant("2026-12-06T00:00"), 1);
+    expect(r).toMatchObject({
+      available: true,
+      departures: [],
+      nextServiceDate: "2027-04-05",
+    });
+  });
+
+  it("a search the budget cuts short is unavailable, not an empty all-clear", () => {
+    const never = Array.from({ length: 1000 }, (_v, i) =>
+      sched({
+        id: "never" + String(i).padStart(4, "0"),
+        daysOfWeek: 0,
+        validFrom: "2026-01-01",
+        validUntil: "2027-12-31",
+      }),
+    );
+    const r = run(never, belemInstant("2026-12-06T00:00"), 1);
+    expect(r).toMatchObject({ available: false, reason: "schedule_invalid" });
+  });
+});
+
+describe("rejected candidates cost no extra conversions (07-4b senior)", () => {
+  it("100 dense schedules inside Berlin's repeated hour stay cheap at limit 1", () => {
+    const minutes = Array.from(
+      { length: 1440 },
+      (_v, i) =>
+        String(Math.floor(i / 60)).padStart(2, "0") +
+        ":" +
+        String(i % 60).padStart(2, "0"),
+    );
+    const dense = Array.from({ length: 100 }, (_v, i) =>
+      sched({
+        id: "d" + String(i).padStart(3, "0"),
+        departures: minutes,
+        validFrom: "2026-01-01",
+        validUntil: "2026-12-31",
+      }),
+    );
+    // 01:30Z is 02:30 CET, the second pass through the repeated hour.
+    const at = new Date("2026-10-25T01:30:00Z");
+    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    const r = nextDepartures(dense, at, "Europe/Berlin", 1);
+    const calls = spy.mock.calls.length;
+    spy.mockRestore();
+    expect(list(r)[0]).toMatchObject({
+      scheduleId: "d000",
+      localTime: "03:00",
+    });
+    expect(calls).toBeLessThan(2000);
+  });
+});
+
 describe("DST overlap and gap (Europe/Berlin, table driven through Intl)", () => {
   const BERLIN = "Europe/Berlin";
   it.each([

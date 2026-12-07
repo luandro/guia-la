@@ -33,6 +33,7 @@ const REFLECT_READS = new Set([
   "getOwnPropertyDescriptor",
   "set",
 ]);
+const BINDING_KEYS = new Set(["env", "var", "DB"]);
 const ENV_TYPES = new Set(["Env", "Bindings"]);
 const D1_TYPES = new Set([
   "D1Database",
@@ -260,6 +261,51 @@ const rule = {
       "MemberExpression",
       "CallExpression",
     ]);
+    const leaves = (n) => {
+      switch (n.type) {
+        case "TSAsExpression":
+        case "TSNonNullExpression":
+        case "TSSatisfiesExpression":
+        case "TSTypeAssertion":
+        case "ChainExpression":
+          return leaves(n.expression);
+        case "SequenceExpression":
+          return leaves(n.expressions[n.expressions.length - 1]);
+        case "ConditionalExpression":
+          return [...leaves(n.consequent), ...leaves(n.alternate)];
+        case "LogicalExpression":
+          return [...leaves(n.left), ...leaves(n.right)];
+        default:
+          return [n];
+      }
+    };
+    const peel = (n) =>
+      n.type === "TSAsExpression" ||
+      n.type === "TSNonNullExpression" ||
+      n.type === "TSSatisfiesExpression" ||
+      n.type === "TSTypeAssertion"
+        ? peel(n.expression)
+        : n;
+    /** The entry's default export: an object of fixed handler keys, nothing else. */
+    const checkDefaultExport = (n) => {
+      if (!strictEnv || !isEntry) return;
+      const obj = peel(n.declaration);
+      if (obj.type !== "ObjectExpression") {
+        return report(n, "a default export that is not an object of handlers");
+      }
+      for (const q of obj.properties) {
+        if (q.type !== "Property" || q.computed || !HANDLERS.has(keyOf(q))) {
+          report(q, "a default export member that is not a fixed handler key");
+        }
+      }
+    };
+    const checkNamedDefault = (n) => {
+      if (!strictEnv || !isEntry) return;
+      const sp = n.specifiers.find(
+        (s) => (s.exported.name ?? s.exported.value) === "default",
+      );
+      if (sp) report(sp, "a default export that is not an object of handlers");
+    };
     /** Handlers must be inline: the entry's are checked, any other is rejected. */
     const checkHandler = (holder) => {
       if (!strictEnv) return;
@@ -271,13 +317,18 @@ const rule = {
       }
       const key = keyOf(holder);
       if (!HANDLERS.has(key)) return;
-      const fn = fnNode(holder.value);
+      // A conditional, sequence or type assertion wraps a handler without
+      // changing it: judge every value it can yield.
+      for (const leaf of leaves(holder.value)) checkLeaf(holder, key, leaf);
+    };
+    const checkLeaf = (holder, key, leaf) => {
+      const fn = fnNode(leaf);
       if (!fn) {
         // A handler referenced by name hides its parameters from this rule.
         if (
           holder.type === "Property" &&
           !isTest &&
-          REFERENCE.has(holder.value.type) &&
+          (isEntry ? true : REFERENCE.has(leaf.type)) &&
           (isEntry || key !== "email")
         ) {
           report(holder, "a Worker handler referenced by name");
@@ -356,8 +407,11 @@ const rule = {
     return {
       ImportDeclaration: (n) => source(n, n.source.value, false),
       ExportAllDeclaration: (n) => source(n, n.source.value, true),
-      ExportNamedDeclaration: (n) =>
-        n.source && source(n, n.source.value, true),
+      ExportNamedDeclaration(n) {
+        checkNamedDefault(n);
+        if (n.source) source(n, n.source.value, true);
+      },
+      ExportDefaultDeclaration: checkDefaultExport,
       ImportExpression: (n) => dynamic(n, n.source),
       TSImportType(n) {
         const arg = n.argument?.literal ?? n.argument;
@@ -387,10 +441,16 @@ const rule = {
           c.type === "MemberExpression" &&
           c.object.type === "Identifier" &&
           c.object.name === "Reflect" &&
-          REFLECT_READS.has(c.property.name) &&
+          (c.computed && !fixedKey(c.property)
+            ? true
+            : REFLECT_READS.has(memberKey(c))) &&
           n.arguments[0] &&
           sensitive(n.arguments[0]) &&
-          !(n.arguments[1] && fixedKey(n.arguments[1]))
+          !(
+            n.arguments[1] &&
+            fixedKey(n.arguments[1]) &&
+            !BINDING_KEYS.has(staticText(n.arguments[1]))
+          )
         ) {
           report(
             n,
