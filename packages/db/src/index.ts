@@ -8,6 +8,8 @@ export {
   resolveEditorRoleFor,
 } from "./repository";
 export type {
+  CursorPage,
+  CursorRows,
   D1Like,
   EditorRole,
   ListOptions,

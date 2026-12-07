@@ -445,15 +445,16 @@ describe("the row an update is merged from", () => {
     await expect(
       writes.update(PLACE, 2, { content: { es: entry("LATER-PATCH") } }, ACTOR),
     ).resolves.toEqual({ ok: false, reason: "stale" });
-    // Nothing of the stale merge was written over the other writer.
-    expect((await stored(PLACE))[0]).toMatchObject({
-      version: 2,
-      lat: 7,
-      content: {
-        en: { name: "seed-a" },
-        "pt-BR": { name: "OTHER-WRITER" },
-      },
+    // Nothing of the stale merge was written over the other writer. (A raw
+    // read: the column holds the content as JSON text.)
+    const row = (await stored(PLACE))[0];
+    expect(row).toMatchObject({ version: 2, lat: 7 });
+    const content = JSON.parse(String(row?.content)) as object;
+    expect(content).toMatchObject({
+      en: { name: "seed-a" },
+      "pt-BR": { name: "OTHER-WRITER" },
     });
+    expect(content).not.toHaveProperty("es");
     // Only the other writer is audited.
     expect(await audit(PLACE)).toHaveLength(1);
     expect((await audit(PLACE))[0]).toMatchObject({

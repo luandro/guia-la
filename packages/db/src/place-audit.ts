@@ -3,14 +3,25 @@
 // place at its NEW version and only when the statement before it changed one
 // row. The row holds no editor identity until the owner approves storing one
 // (approval-list item 13): a fixed marker, the principal's role, the route
-// pattern, the instant, and versions and column names, never content text.
-import { sql } from "drizzle-orm";
+// pattern, the instant, and versions and column names, never content text and
+// never a value of the place (07-6a round 2). The third statement of the
+// batch fails when the first changed a row and the second wrote none.
+import { and, eq, sql } from "drizzle-orm";
 
 import type { Orm } from "./d1";
 import * as s from "./schema";
 
 /** What the `editor` column keeps of the editor for now. */
 const EDITOR = "redacted";
+/**
+ * The provenance columns cannot be NULL, and the audit row copies nothing of
+ * the place (round 2): `source` holds the marker as well, and `source_url`,
+ * which must look like a URL (0000's CHECK), holds it under a reserved top
+ * level domain that can never resolve (RFC 2606). `checked_at` takes the
+ * write's own instant, never the place's.
+ */
+const SOURCE = "redacted";
+const SOURCE_URL = "https://redacted.invalid";
 /** What a place write audits. */
 const ENTITY = "place";
 
@@ -29,11 +40,11 @@ export interface StatementReport {
 }
 
 /**
- * The audit insert that follows a place mutation in the same batch. Its
- * provenance is the place's own, as the mutation left it. `changes() = 1` is
- * what the mutation before it reports; the version is the defense that holds
- * even where `changes()` could be stale: a row the mutation did not touch is
- * not at its new version.
+ * The audit insert that follows a place mutation in the same batch. It copies
+ * no value of the place (round 2): the provenance columns hold the marker and
+ * the write's instant. `changes() = 1` is what the mutation before it reports;
+ * the version is the defense that holds even where `changes()` could be
+ * stale: a row the mutation did not touch is not at its new version.
  *
  * The builder writes the insert with every column of content_audit named, in
  * the schema's order; the select below yields its values in that same order,
@@ -51,11 +62,11 @@ export function placeAudit(
   after: string,
 ) {
   return o.insert(s.contentAudit).select(sql`
-    SELECT ${sql`null`}, ${s.places.destinationId}, ${
-      s.places.source
-    }, ${s.places.sourceUrl}, ${s.places.checkedAt}, ${EDITOR}, ${who.role}, ${
-      ENTITY
-    }, ${s.places.id}, ${action}, ${who.at}, ${who.route}, ${before}, ${after}
+    SELECT ${sql`null`}, ${s.places.destinationId}, ${SOURCE}, ${SOURCE_URL}, ${
+      who.at
+    }, ${EDITOR}, ${who.role}, ${ENTITY}, ${s.places.id}, ${action}, ${
+      who.at
+    }, ${who.route}, ${before}, ${after}
       FROM ${s.places}
      WHERE ${s.places.destinationId} = ${owner}
        AND ${s.places.id} = ${id}
@@ -65,9 +76,54 @@ export function placeAudit(
 }
 
 /**
- * A committed write must carry its audit row. The batch is atomic, so this
- * can only fail when the engine misreports the mutation; it is thrown on (a
- * clean 500), never answered as a success.
+ * The last statement of a write's batch (07-6a round 2). The audit insert can
+ * succeed as SQL and write no row, and the check after the batch could then
+ * only report a write that has already committed. So the batch itself refuses
+ * to end there: where the place is at its new version and no audit row names
+ * that version, this statement reads JSON out of text that is not JSON and
+ * fails, and D1 rolls the whole batch back. It is a SELECT on purpose: an
+ * INSERT that writes nothing is swallowed by the same BEFORE INSERT trigger
+ * that can swallow the audit row, and nothing swallows this.
+ *
+ * A write that changed nothing (a stale version, an identical patch) leaves
+ * the place at its old version and never reaches the error. A row written
+ * outside the API can have audit rows whose summaries are plain text:
+ * json_valid comes first, so those are read past, not failed on.
+ */
+export function placeAuditGuard(
+  o: Orm,
+  owner: string,
+  id: string,
+  version: number,
+) {
+  const audit = s.contentAudit;
+  return o
+    .select({
+      refused: sql`json_extract('a place write carried no audit row', '$')`,
+    })
+    .from(s.places)
+    .where(
+      and(
+        eq(s.places.destinationId, owner),
+        eq(s.places.id, id),
+        eq(s.places.version, version),
+        sql`NOT EXISTS (
+              SELECT 1 FROM ${audit}
+               WHERE ${audit.destinationId} = ${owner}
+                 AND ${audit.entityType} = ${ENTITY}
+                 AND ${audit.entityId} = ${id}
+                 AND json_valid(${audit.afterSummary})
+                 AND json_extract(${audit.afterSummary}, '$.version') = ${version}
+            )`,
+      ),
+    );
+}
+
+/**
+ * A committed write must carry its audit row. The batch is atomic and its
+ * last statement fails when a changed place has none, so this can only fail
+ * when the engine misreports the mutation; it is thrown on (a clean 500),
+ * never answered as a success. It is the second line of defence.
  */
 export function assertAudited(audit: StatementReport): void {
   if (audit?.meta?.changes !== 1) {

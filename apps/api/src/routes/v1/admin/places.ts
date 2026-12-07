@@ -25,6 +25,7 @@ import { Hono } from "hono";
 import { routePath } from "hono/route";
 
 import type { ApiEnv } from "../../../app";
+import { decodeBase64Url, encodeBase64Url } from "../../../auth/base64url";
 import { isJsonContentType, readJsonBody } from "../../../body";
 import { principalOf, scopeOf } from "../../../context";
 import type { Scope } from "../../../context";
@@ -38,10 +39,30 @@ type PlaceRow = NonNullable<
   Awaited<ReturnType<Scope["repo"]["places"]["byId"]>>
 >;
 
-/** The drafts are read in pages of this many rows. */
-const PAGE = 100;
-/** At most this many pages per list: the work of one request stays bounded. */
-const MAX_PAGES = 10;
+/**
+ * The cursor of the draft list (07-6a round 2): opaque to the client. It is
+ * the base64url of the id of the last row a page read, so a client neither
+ * builds one nor reads an id out of it, and the server stays free to change
+ * what it holds. It is no credential: it only positions a read the caller's
+ * role already permits, and the text it names is checked before a query.
+ */
+const cursorOf = (id: string) => encodeBase64Url(new TextEncoder().encode(id));
+
+/** The id a cursor names, or null when the text is none this route wrote. */
+function idOfCursor(cursor: string): string | null {
+  const bytes = decodeBase64Url(cursor);
+  // An id is at most 200 characters, 600 bytes in UTF-8. The wire bound keeps
+  // a cursor inside that already; it is judged here again so this route never
+  // depends on the contract's number.
+  if (bytes === null || bytes.length === 0 || bytes.length > 600) return null;
+  try {
+    const id = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return id.length >= 1 && id.length <= 200 ? id : null;
+  } catch {
+    // Not UTF-8 text.
+    return null;
+  }
+}
 
 /**
  * A write is refused when the browser says the request is cross-site, and
@@ -100,7 +121,8 @@ const metaOf = (scope: Scope) => ({
  * A stored row as the wire contract has it: null, and logged without values,
  * when the row cannot be served. Only a row written outside the API can be
  * one (the writes validate everything the contract asks). Such a row is left
- * out of a list and is a 404 on its own route.
+ * out of a list and is a 404 on its own route, and a PATCH of it is the same
+ * 404, answered before anything is written (round 2).
  */
 function present(row: PlaceRow): AdminPlaceData | null {
   try {
@@ -145,8 +167,8 @@ function refused(c: Context<ApiEnv>, reason: PlaceWriteFailure): Response {
 /**
  * What the repository's answer becomes: the refusal with its status, or the
  * row it wrote. A committed write whose row cannot be presented is a fault
- * (500): the API's own writes always present, so this is a stored row that
- * was already unservable and stays so after the patch.
+ * (500): the API's own writes always present, and a row that was unservable
+ * before the patch is already a 404, so this cannot honestly happen.
  */
 function answer(
   c: Context<ApiEnv>,
@@ -207,35 +229,33 @@ export function adminPlaceRoutes() {
       const query = parseQuery(c, OPERATIONS.listAdminPlaces.query);
       if (query === null || !query.ok) return fail(c, 400, "bad_request");
       const scope = await scopeFor(c, params.data.slug);
-      // Every draft of the destination, read in bounded pages. A last page
-      // that is still full says nothing on its own: one more read decides
-      // whether the list is complete or too long to answer, and a list too
-      // long is refused, never cut short without a word.
-      const drafts: AdminPlaceData[] = [];
-      for (let page = 0; ; page++) {
-        const rows = await scope.repo.places.list({
-          status: "draft",
-          limit: PAGE,
-          offset: page * PAGE,
-        });
-        for (const row of rows) {
-          const place = present(row);
-          if (place !== null) drafts.push(place);
-        }
-        if (rows.length < PAGE) return ok(c, drafts, metaOf(scope));
-        if (page + 1 === MAX_PAGES) break;
+      const limit = query.data.limit ?? 50;
+      // The cursor is opaque text; the id it names is read here and nowhere else.
+      let after: string | undefined;
+      if (query.data.cursor === undefined) {
+        after = undefined;
+      } else {
+        const id = idOfCursor(query.data.cursor);
+        // Well-formed on the wire, but not text this route would have written.
+        if (id === null) return fail(c, 400, "bad_request");
+        after = id;
       }
-      const [beyond] = await scope.repo.places.list({
-        status: "draft",
-        limit: 1,
-        offset: MAX_PAGES * PAGE,
+      // One keyset page of the destination's drafts, in id order. A draft
+      // created between two pages is read once where its id sorts, or is not
+      // part of this walk at all; none is repeated and none is skipped.
+      const page = await scope.repo.places.drafts({ limit, after });
+      const drafts: AdminPlaceData[] = [];
+      for (const row of page.rows) {
+        const place = present(row);
+        if (place !== null) drafts.push(place);
+      }
+      // The cursor is the last row read, served or not: a row the contract
+      // refused must neither stall the page after it nor bring these rows back.
+      const last = page.rows.at(-1);
+      return ok(c, drafts, {
+        ...metaOf(scope),
+        nextCursor: page.more && last !== undefined ? cursorOf(last.id) : null,
       });
-      if (beyond === undefined) return ok(c, drafts, metaOf(scope));
-      console.error("response truncated", {
-        category: "truncated",
-        kind: "admin_places",
-      });
-      return fail(c, 500, "internal_error");
     },
   );
 
@@ -307,8 +327,16 @@ export function adminPlaceRoutes() {
         scope.destination.defaultLocale,
       ).safeParse(body.value);
       if (!parsed.success) return fail(c, 400, "bad_request");
+      // A stored row the response cannot present is the same 404 as on GET,
+      // and before anything is written (round 2): the patch would commit and
+      // its answer could not be served.
+      const placeId = params.data.placeId.toLowerCase();
+      const stored = await scope.repo.places.byId(placeId);
+      if (stored === null || present(stored) === null) {
+        return fail(c, 404, "not_found");
+      }
       const result = await scope.repo.places.update(
-        params.data.placeId.toLowerCase(),
+        placeId,
         parsed.data.version,
         toPatch(parsed.data),
         actorOf(c),

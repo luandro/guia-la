@@ -483,7 +483,8 @@ describe("GET /v1/admin/destinations/:slug/places", () => {
         cursor: cursorOf("zzzzzzzz-zzzz-4zzz-8zzz-zzzzzzzzzzzz"),
       }),
     );
-    expect(beyond).toEqual({ data: [], next_cursor: null });
+    expect(beyond.data).toEqual([]);
+    expect(beyond.next_cursor).toBeNull();
   });
 
   it("a malformed cursor, a limit out of range or a repeated key is 400, like any unknown key", async () => {

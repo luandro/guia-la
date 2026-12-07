@@ -10,6 +10,7 @@ import {
   errorEnvelopeSchema,
   type adminPlaceCreateBodySchema,
   type adminPlaceListParamsSchema,
+  type adminPlaceListQuerySchema,
   type adminPlaceListResponseSchema,
   type adminPlaceParamsSchema,
   type adminPlaceQuerySchema,
@@ -47,10 +48,17 @@ export type ErrorEnvelope = z.infer<typeof errorEnvelopeSchema>;
 /** The inner error object; the wire envelope wraps it as { error }. */
 type ApiError = ErrorEnvelope["error"];
 
-/** Success keeps the envelope's data and meta; failure keeps the inner error. */
-export type ApiResult<T> =
-  | { ok: true; data: T; meta: Meta }
+/**
+ * Success keeps the envelope's data and meta, and whatever else the envelope
+ * of that operation carries (`Extra`, none for most); failure keeps the inner
+ * error.
+ */
+export type ApiResult<T, Extra extends object = object> =
+  | ({ ok: true; data: T; meta: Meta } & Extra)
   | { ok: false; status: number; error: ApiError };
+
+/** A paged answer: `next_cursor` names the page that follows, or is null on the last one. */
+export type ApiPageResult<T> = ApiResult<T, { next_cursor: string | null }>;
 
 export type GetMetaBuildData = z.infer<typeof buildResponseSchema>["data"];
 export type GetDestinationData = z.infer<
@@ -104,7 +112,7 @@ export type GetPlaceQuery = z.input<typeof placeQuerySchema>;
 export type GetNextBoatsQuery = z.input<typeof boatQuerySchema>;
 export type GetTidesQuery = z.input<typeof tideQuerySchema>;
 export type GetAdminWhoamiQuery = z.input<typeof whoamiQuerySchema>;
-export type ListAdminPlacesQuery = z.input<typeof adminPlaceQuerySchema>;
+export type ListAdminPlacesQuery = z.input<typeof adminPlaceListQuerySchema>;
 export type CreateAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
 export type GetAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
 export type UpdateAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
@@ -152,11 +160,15 @@ export interface ApiClient {
     params: GetAdminWhoamiParams,
     query?: GetAdminWhoamiQuery,
   ): Promise<ApiResult<GetAdminWhoamiData>>;
-  /** GET /v1/admin/destinations/:slug/places (07-6a): the drafts of the destination in the path. */
+  /**
+   * GET /v1/admin/destinations/:slug/places (07-6a): one page of the drafts of
+   * the destination in the path. Follow `next_cursor` with `query.cursor` until
+   * it is null; a page can be shorter than its limit, or empty, and not be the last.
+   */
   listAdminPlaces(
     params: ListAdminPlacesParams,
     query?: ListAdminPlacesQuery,
-  ): Promise<ApiResult<ListAdminPlacesData>>;
+  ): Promise<ApiPageResult<ListAdminPlacesData>>;
   /** POST /v1/admin/destinations/:slug/places: the new draft. A slug taken is 409, an unknown category 422. */
   createAdminPlace(
     params: CreateAdminPlaceParams,
@@ -226,12 +238,12 @@ export function createClient(options: ClientOptions): ApiClient {
   const fetchImpl: FetchLike = options.fetch ?? fetch;
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
 
-  async function call<Data>(
+  async function call<Data, Extra extends object = object>(
     id: OperationId,
     params: Record<string, string>,
     query: Record<string, string | undefined>,
     payload?: unknown,
-  ): Promise<ApiResult<Data>> {
+  ): Promise<ApiResult<Data, Extra>> {
     const operation = operations[id];
     const path = operation.path.replace(
       /\{([^}]+)\}/g,
@@ -279,8 +291,13 @@ export function createClient(options: ClientOptions): ApiClient {
 
     const result = (OPERATIONS[id].response as z.ZodType).safeParse(body);
     if (!result.success) return failure(response.status, INVALID_BODY);
-    const envelope = result.data as { data: Data; meta: Meta };
-    return { ok: true, data: envelope.data, meta: envelope.meta };
+    // What the envelope carries beside data and meta (a page's next_cursor)
+    // is kept under its own wire name.
+    const { data, meta, ...rest } = result.data as {
+      data: Data;
+      meta: Meta;
+    } & Extra;
+    return { ok: true, data, meta, ...rest };
   }
 
   return {
@@ -298,7 +315,11 @@ export function createClient(options: ClientOptions): ApiClient {
     getAdminWhoami: (params, query = {}) =>
       call<GetAdminWhoamiData>("getAdminWhoami", params, query),
     listAdminPlaces: (params, query = {}) =>
-      call<ListAdminPlacesData>("listAdminPlaces", params, query),
+      call<ListAdminPlacesData, { next_cursor: string | null }>(
+        "listAdminPlaces",
+        params,
+        query,
+      ),
     createAdminPlace: (params, body, query = {}) =>
       call<CreateAdminPlaceData>("createAdminPlace", params, query, body),
     getAdminPlace: (params, query = {}) =>

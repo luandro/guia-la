@@ -8,6 +8,7 @@ import type { Operation } from "@guia-la/contracts";
 import type {
   adminPlaceCreateBodySchema,
   adminPlaceListParamsSchema,
+  adminPlaceListQuerySchema,
   adminPlaceListResponseSchema,
   adminPlaceParamsSchema,
   adminPlaceQuerySchema,
@@ -58,6 +59,7 @@ import type {
   ListPlacesData,
   ListPlacesParams,
   ListPlacesQuery,
+  Meta,
   UpdateAdminPlaceData,
   UpdateAdminPlaceParams,
   UpdateAdminPlaceQuery,
@@ -281,6 +283,23 @@ describe("client type drift", () => {
     expectTypeOf<ListAdminPlacesData>().toEqualTypeOf<
       z.infer<typeof adminPlaceListResponseSchema>["data"]
     >();
+    // Round 2: the draft list is a page, and its cursor reaches the caller
+    // under the response schema's own name and type.
+    type Listed = Success<Awaited<ReturnType<ApiClient["listAdminPlaces"]>>>;
+    expectTypeOf<Listed["next_cursor"]>().toEqualTypeOf<
+      z.infer<typeof adminPlaceListResponseSchema>["next_cursor"]
+    >();
+    // The whole page answer, key by key.
+    expectTypeOf<Listed["ok"]>().toEqualTypeOf<true>();
+    expectTypeOf<Listed["data"]>().toEqualTypeOf<ListAdminPlacesData>();
+    expectTypeOf<Listed["meta"]>().toEqualTypeOf<Meta>();
+    expectTypeOf<Listed["next_cursor"]>().toEqualTypeOf<string | null>();
+    expectTypeOf<keyof Listed>().toEqualTypeOf<
+      "ok" | "data" | "meta" | "next_cursor"
+    >();
+    // No other answer grew a cursor.
+    type Read = Success<Awaited<ReturnType<ApiClient["getAdminPlace"]>>>;
+    expectTypeOf<keyof Read>().toEqualTypeOf<"ok" | "data" | "meta">();
     // The three single-place answers share one schema.
     expectTypeOf<CreateAdminPlaceData>().toEqualTypeOf<
       z.infer<typeof adminPlaceResponseSchema>["data"]
@@ -387,7 +406,7 @@ describe("client type drift", () => {
       z.input<typeof adminPlaceParamsSchema>
     >();
     expectTypeOf<QueryOf<"listAdminPlaces">>().toEqualTypeOf<
-      z.input<typeof adminPlaceQuerySchema> | undefined
+      z.input<typeof adminPlaceListQuerySchema> | undefined
     >();
     expectTypeOf<QueryOf<"getAdminPlace">>().toEqualTypeOf<
       z.input<typeof adminPlaceQuerySchema> | undefined
@@ -403,7 +422,7 @@ describe("client type drift", () => {
       z.input<typeof adminPlaceQuerySchema> | undefined
     >();
     expectTypeOf<ListAdminPlacesQuery>().toEqualTypeOf<
-      z.input<typeof adminPlaceQuerySchema>
+      z.input<typeof adminPlaceListQuerySchema>
     >();
     expectTypeOf<CreateAdminPlaceQuery>().toEqualTypeOf<
       z.input<typeof adminPlaceQuerySchema>

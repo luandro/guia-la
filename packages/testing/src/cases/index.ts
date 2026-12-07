@@ -110,17 +110,22 @@ async function seedOnePlace(db: D1Like): Promise<void> {
 }
 
 /**
- * The two statements of a place write (07-6a), as the repository sends them.
+ * The three statements of a place write (07-6a), as the repository sends them.
  * The mutation is guarded by destination, id and version, and matches nothing
  * when the row already holds the value; the audit row is selected from the row
- * at its new version and only when the statement before it changed one row.
+ * at its new version and only when the statement before it changed one row,
+ * and copies no value of the place (round 2: the marker and the write's
+ * instant); the guard then fails where the place is at its new version and no
+ * audit row names that version.
  */
 const PLACE_UPDATE =
   "UPDATE places SET source = ?, version = version + 1 WHERE destination_id = ? AND id = ? AND version = ? AND source IS NOT ? RETURNING id";
 const PLACE_AUDIT =
-  "INSERT INTO content_audit (destination_id, source, source_url, checked_at, editor, actor_role, entity_type, entity_id, action, occurred_at, route, before_summary, after_summary) SELECT p.destination_id, p.source, p.source_url, p.checked_at, 'redacted', ?, 'place', p.id, 'update', ?, ?, ?, ? FROM places p WHERE p.destination_id = ? AND p.id = ? AND p.version = ? AND changes() = 1";
+  "INSERT INTO content_audit (id, destination_id, source, source_url, checked_at, editor, actor_role, entity_type, entity_id, action, occurred_at, route, before_summary, after_summary) SELECT null, p.destination_id, 'redacted', 'https://redacted.invalid', 1, 'redacted', ?, 'place', p.id, 'update', 1, ?, ?, ? FROM places p WHERE p.destination_id = ? AND p.id = ? AND p.version = ? AND changes() = 1";
+const PLACE_GUARD =
+  "SELECT json_extract('a place write carried no audit row', '$') FROM places WHERE (places.destination_id = ? AND places.id = ? AND places.version = ? AND NOT EXISTS (SELECT 1 FROM content_audit WHERE content_audit.destination_id = ? AND content_audit.entity_type = ? AND content_audit.entity_id = ? AND json_valid(content_audit.after_summary) AND json_extract(content_audit.after_summary, '$.version') = ?))";
 
-/** [mutation ... RETURNING, audit insert]: `source` is set while the row is at `from`. */
+/** [mutation ... RETURNING, audit insert, guard]: `source` is set while the row is at `from`. */
 function placeWrite(db: D1Like, source: string, from: number, to: number) {
   return [
     db.prepare(PLACE_UPDATE).bind(source, "a", "p", from, source),
@@ -128,7 +133,6 @@ function placeWrite(db: D1Like, source: string, from: number, to: number) {
       .prepare(PLACE_AUDIT)
       .bind(
         "editor",
-        1,
         "PATCH /v1/admin/places",
         '{"version":' + from + "}",
         '{"version":' + to + "}",
@@ -136,6 +140,7 @@ function placeWrite(db: D1Like, source: string, from: number, to: number) {
         "p",
         to,
       ),
+    db.prepare(PLACE_GUARD).bind("a", "p", to, "a", "place", "p", to),
   ];
 }
 

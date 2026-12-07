@@ -1,14 +1,15 @@
 // Editor place writes (07-6a). Each write is ONE batch: the mutation with
-// RETURNING, then its audit row. Nothing is written in two steps, so a place
-// cannot commit without its audit row and an audit row cannot exist without
-// its write. destination_id, id, status and version are never input: the
-// destination is the repository's own, the id and the first version are made
-// here, and every later version comes from the row.
+// RETURNING, then its audit row, then the statement that fails when the first
+// changed a row and the second wrote none (round 2). Nothing is written in two
+// steps, so a place cannot commit without its audit row and an audit row
+// cannot exist without its write. destination_id, id, status and version are
+// never input: the destination is the repository's own, the id and the first
+// version are made here, and every later version comes from the row.
 import { and, eq, or, sql } from "drizzle-orm";
 
 import { int, str } from "./d1";
 import type { Orm } from "./d1";
-import { assertAudited, placeAudit } from "./place-audit";
+import { assertAudited, placeAudit, placeAuditGuard } from "./place-audit";
 import type { StatementReport, WriteAudit } from "./place-audit";
 import type {
   PlaceCreateInput,
@@ -241,16 +242,20 @@ function refused(error: unknown): { ok: false; reason: PlaceWriteFailure } {
   throw error;
 }
 
-/** What the write's batch reports: the RETURNING rows, then the audit statement. */
-type Written = [PlaceRow[], StatementReport];
+/**
+ * What the write's batch reports: the RETURNING rows, the audit statement and
+ * the guard, which reports nothing that is read.
+ */
+type Written = [PlaceRow[], StatementReport, unknown];
 async function runBatch(o: Orm, statements: unknown[]): Promise<Written> {
   return (await o.batch(statements as never)) as never;
 }
 
 /**
  * The place writes of one destination. `find` is the destination-scoped read
- * the merge and the changed names are built from; the version inside the
- * UPDATE, not that read, decides whether a write may land.
+ * the merge and the changed names are built from, so it must answer the very
+ * version the request expects; the version inside the UPDATE, not that read,
+ * decides whether a write may land.
  */
 export function placeWrites(
   o: Orm,
@@ -289,6 +294,7 @@ export function placeWrites(
             null,
             JSON.stringify({ version: 1 }),
           ),
+          placeAuditGuard(o, owner, id, 1),
         ]);
       } catch (error) {
         return refused(error);
@@ -316,9 +322,13 @@ export function placeWrites(
       const fields = patchOf(patch);
       const who = actorOf(actor);
       // The row as it is: the patch is merged onto it and the changed names
-      // are read off it. If it moved since, the UPDATE below matches nothing.
+      // are read off it. The merge must be built from the very version the
+      // request expects (round 2): a row that already moved on would carry a
+      // stale merge, so it is stale here, before anything is written. If it
+      // moves after this read, the UPDATE below matches nothing.
       const before = await find(placeId);
       if (before === null) return { ok: false, reason: "not_found" };
+      if (before.version !== version) return { ok: false, reason: "stale" };
       const next: Values = {
         ...valuesOf(before),
         ...fields,
@@ -358,6 +368,7 @@ export function placeWrites(
             JSON.stringify({ version }),
             summary,
           ),
+          placeAuditGuard(o, owner, placeId, version + 1),
         ]);
       } catch (error) {
         return refused(error);

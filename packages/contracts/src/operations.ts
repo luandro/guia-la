@@ -7,6 +7,7 @@ import type { z } from "zod";
 import {
   adminPlaceCreateBodySchema,
   adminPlaceListParamsSchema,
+  adminPlaceListQuerySchema,
   adminPlaceListResponseSchema,
   adminPlaceParamsSchema,
   adminPlaceQuerySchema,
@@ -118,7 +119,8 @@ export const OPERATIONS = {
     method: "GET",
     path: "/v1/admin/destinations/:slug/places",
     params: adminPlaceListParamsSchema,
-    query: adminPlaceQuerySchema,
+    // One page of the drafts: ?limit= sizes it and ?cursor= names the page.
+    query: adminPlaceListQuerySchema,
     response: adminPlaceListResponseSchema,
     // The drafts of the path's destination; one without a role is 403, never a 404.
     errors: [400, 401, 403, 500],

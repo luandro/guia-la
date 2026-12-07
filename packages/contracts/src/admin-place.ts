@@ -2,18 +2,20 @@
 // a destination, and the writes on a place. A write never names the
 // destination, the id, the status or the version it creates at: those belong
 // to the path and to the server, so the bodies are strict and refuse them.
-import { contentEntrySchema, localeSchema, SLUG_PATTERN } from "@guia-la/core";
+import { contentEntrySchema, localeSchema } from "@guia-la/core";
 import type { Locale } from "@guia-la/core";
 import { z } from "zod";
 
 import { destinationParamsSchema, slugSchema } from "./destination";
 import { successEnvelopeSchema } from "./envelope";
+import { placeListQuerySchema } from "./place";
 
-/** A place slug in a body: core's pattern, at most 200 characters (the database's own limit). */
-export const placeSlugSchema = z
-  .string()
-  .max(200)
-  .regex(SLUG_PATTERN, "kebab-case ascii slug");
+/**
+ * A place slug in a body: the one slug validator every path and query uses
+ * (core's pattern, at most 100 characters; 07-6a round 2), so a slug a write
+ * stores is one a path can look up.
+ */
+export const placeSlugSchema = slugSchema;
 
 export const latitudeSchema = z.number().min(-90).max(90);
 export const longitudeSchema = z.number().min(-180).max(180);
@@ -144,12 +146,40 @@ export const adminPlaceParamsSchema = z.strictObject({
   placeId: z.uuid(),
 });
 
-/** No query key on any admin place route: the destination is the path's, never a query's. */
+/**
+ * The cursor of the draft list on the wire: opaque text the client passes
+ * back unchanged. It is base64url, at most 800 characters (an id of 200
+ * characters is at most 600 bytes in UTF-8) and safe in a URL; what it holds
+ * is the server's, not the client's to read.
+ */
+export const adminPlaceCursorSchema = z
+  .string()
+  .min(1)
+  .max(800)
+  .regex(/^[A-Za-z0-9_-]+$/);
+
+/**
+ * GET /v1/admin/destinations/:slug/places: ?limit= an integer 1..100 (50 by
+ * default, the public list's own limit) and ?cursor= the next_cursor of the
+ * page before. No other key: the destination is the path's, never a query's.
+ */
+export const adminPlaceListQuerySchema = z.strictObject({
+  limit: placeListQuerySchema.shape.limit,
+  cursor: adminPlaceCursorSchema.optional(),
+});
+
+/** No query key on POST .../places or on a place's own routes. */
 export const adminPlaceQuerySchema = z.strictObject({});
 
 /** GET, POST and PATCH on a place: the place in the success envelope. */
 export const adminPlaceResponseSchema =
   successEnvelopeSchema(adminPlaceDataSchema);
+/**
+ * GET .../places: one page of drafts. `next_cursor` names the page that
+ * follows and is null on the last one. A page is shorter than its limit, or
+ * empty, when it read rows the contract cannot serve; it is still not the
+ * last one while `next_cursor` is set.
+ */
 export const adminPlaceListResponseSchema = successEnvelopeSchema(
   z.array(adminPlaceDataSchema),
-);
+).extend({ next_cursor: adminPlaceCursorSchema.nullable() });

@@ -284,21 +284,21 @@ describe("the draft list query", () => {
     }
   });
 
-  it("takes an opaque cursor: base64url text, never empty, at most 268 characters", () => {
+  it("takes an opaque cursor: base64url text, never empty, at most 800 characters", () => {
     expect(accepts(query(), { cursor: cursorOf("the last id read") })).toBe(
       true,
     );
     expect(accepts(query(), { limit: "5", cursor: cursorOf("x") })).toBe(true);
-    // 268 characters is 200 bytes of id, the longest an id may be.
-    expect(accepts(query(), { cursor: "A".repeat(268) })).toBe(true);
-    for (const cursor of [
-      "",
-      "not a cursor",
-      "a+b",
-      "abc=",
-      cursorOf("x").repeat(268),
-      "A".repeat(269),
-    ]) {
+    // 800 characters is 600 bytes: an id of 200 characters of three bytes
+    // each (U+20AC), the longest an id can be.
+    expect(accepts(query(), { cursor: cursorOf("x".repeat(200)) })).toBe(true);
+    expect(
+      accepts(query(), {
+        cursor: cursorOf(String.fromCodePoint(0x20ac).repeat(200)),
+      }),
+    ).toBe(true);
+    expect(accepts(query(), { cursor: "A".repeat(800) })).toBe(true);
+    for (const cursor of ["", "not a cursor", "a+b", "abc=", "A".repeat(801)]) {
       expect(accepts(query(), { cursor }), JSON.stringify(cursor)).toBe(false);
     }
   });

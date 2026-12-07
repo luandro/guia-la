@@ -83,6 +83,7 @@ export const parityCaseNames: string[] = [
   "repository: a write whose audit row is not written is rolled back",
   "repository: a stale, missing or identical update writes nothing",
   "repository: of two updates with the same version exactly one wins",
+  "repository: drafts page in id order and never skip or repeat a row",
 ];
 
 export const repositoryParityCases: {
@@ -346,6 +347,73 @@ export const repositoryParityCases: {
           id,
         )) === 1,
         "expected exactly one audit row for the race",
+      );
+    },
+  },
+  {
+    // 07-6a round 2. The admin draft list pages in id order, by cursor.
+    name: "repository: drafts page in id order and never skip or repeat a row",
+    async run(db) {
+      const { a } = await setup(db);
+      const draft = (n: number) =>
+        a.places.create(
+          {
+            ...INPUT,
+            slug: "r" + n,
+            content: {
+              en: {
+                name: "seed-a " + n,
+                summary: "s",
+                machineTranslated: false,
+              },
+            },
+          },
+          ACTOR,
+        );
+      // Written out of id order (ids are random): read in id order regardless.
+      const made: string[] = [];
+      for (const n of [3, 1, 2]) {
+        const created = await draft(n);
+        check(created.ok, "draft " + n + " was refused");
+        made.push(created.ok ? created.row.id : "");
+      }
+      const first = await a.places.drafts({ limit: 2 });
+      check(
+        first.rows.length === 2 && first.more === true,
+        "the first page is not two rows with more to follow",
+      );
+      const before = first.rows.map((row) => row.id);
+      check(before[0]! < before[1]!, "the page is not in id order");
+      // Written between the two pages: read once where its id sorts.
+      const between = await draft(4);
+      check(between.ok, "draft 4 was refused");
+      const second = await a.places.drafts({ limit: 2, after: before[1] });
+      check(second.more === false, "a third page is claimed");
+      const after = second.rows.map((row) => row.id);
+      check(
+        after.every((id) => id > before[1]!),
+        "a row at or before the cursor was read again",
+      );
+      check(new Set(after).size === after.length, "a row was repeated");
+      // Every draft written before the walk is on exactly one of the two pages.
+      for (const id of made) {
+        check(
+          before.includes(id) !== after.includes(id),
+          "a draft is not on exactly one page: " + id,
+        );
+      }
+      // The one written in between is on the second page exactly when its id
+      // sorts after the cursor; before it, it is no part of this walk.
+      if (between.ok) {
+        check(
+          after.includes(between.row.id) === between.row.id > before[1]!,
+          "the draft written between the pages is misplaced",
+        );
+      }
+      // The fixture's own place is published, and so on no draft page.
+      check(
+        !before.includes(abIds("a").place) && !after.includes(abIds("a").place),
+        "a published place is on a draft page",
       );
     },
   },

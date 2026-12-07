@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, lt, lte, gte } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt, lte, gte } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { int, orm, str } from "./d1";
@@ -18,6 +18,22 @@ export interface Page {
   limit?: number;
   /** Integer 0..100000, default 0. */
   offset?: number;
+}
+/**
+ * One page of a keyset listing (07-6a round 2): rows in id order. `after` is
+ * the id of the last row of the page before, so a page never skips or repeats
+ * a row when rows are inserted, whatever their slugs or when they were written.
+ */
+export interface CursorPage {
+  /** Integer 1..100, default 50. */
+  limit?: number;
+  /** Only rows whose id sorts after this one (text, 1..200 characters). */
+  after?: string;
+}
+/** What a keyset page answers: at most `limit` rows, and whether a row follows the page. */
+export interface CursorRows<R> {
+  rows: R[];
+  more: boolean;
 }
 export interface ListOptions extends Page {
   status?: Status;
@@ -83,6 +99,12 @@ export interface Repository {
   };
   places: Omit<Slugged<PlaceRow>, "list"> & {
     list(options?: PlaceListOptions): Promise<PlaceRow[]>;
+    /**
+     * The destination's drafts in id order, one keyset page of at most
+     * `limit` rows (default 50) after the row `after` names. A page never
+     * skips or repeats a row when rows are inserted between two pages.
+     */
+    drafts(page?: CursorPage): Promise<CursorRows<PlaceRow>>;
     /**
      * A new draft at version 1 with a server-generated id, written with its
      * audit row in one batch. A category of another destination is
@@ -284,6 +306,22 @@ export function forDestination(
       ...places,
       create: writes.create,
       update: writes.update,
+      async drafts(page: CursorPage = {}) {
+        const limit =
+          page.limit === undefined ? 50 : int(page.limit, "limit", 1, 100);
+        const after =
+          page.after === undefined
+            ? undefined
+            : gt(s.places.id, str(page.after, "id"));
+        // One row past the limit says whether a page follows; it is not answered.
+        const rows = await o
+          .select()
+          .from(s.places)
+          .where(and(mine(s.places), eq(s.places.status, "draft"), after))
+          .orderBy(asc(s.places.id))
+          .limit(limit + 1);
+        return { rows: rows.slice(0, limit), more: rows.length > limit };
+      },
     },
     media: {
       async byId(id) {

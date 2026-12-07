@@ -79,6 +79,33 @@ const CASES: Record<
     (r, i) => r.places.update(i.place, 1, { lat: 7 }, ACTOR),
     true,
   ],
+  "places.drafts": [
+    // The keyset draft page, with one draft of the destination to show.
+    async (r, i) => {
+      await r.places.create(
+        {
+          slug: "rascunho",
+          categoryId: i.category,
+          lat: 0,
+          lng: 0,
+          content: {
+            en: {
+              name: "seed-" + i.category.slice(-1),
+              summary: "s",
+              machineTranslated: false,
+            },
+          },
+          source: "s",
+          sourceUrl: "https://example.invalid/s",
+          checkedAt: new Date(AB_NOW),
+          license: "l",
+        },
+        ACTOR,
+      );
+      return r.places.drafts();
+    },
+    false,
+  ],
   "media.byId": [(r, i) => r.media.byId(i.media), true],
   "media.forPlace": [(r, i) => r.media.forPlace(i.place), true],
   "boatSchedules.list": [(r) => r.boatSchedules.list(), false],
