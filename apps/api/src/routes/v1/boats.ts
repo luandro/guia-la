@@ -8,9 +8,9 @@ import { Hono } from "hono";
 
 import type { ApiEnv } from "../../app";
 import {
-  endOfLocalDay,
   localParts,
   nextDepartures,
+  nextLocalDateChange,
   parseSchedule,
 } from "../../boats";
 import type { Schedule } from "../../boats";
@@ -83,7 +83,10 @@ export function boatRoutes() {
     const result = nextDepartures(schedules, now, zone, query.data.limit ?? 5);
 
     let data: BoatData;
-    let validUntil = endOfLocalDay(now, zone);
+    // The answer must not outlive the first instant the local date can differ:
+    // a DST fall-back at local midnight repeats an hour of the same date while
+    // endOfLocalDay is the next midnight, which can be much later.
+    let validUntil = nextLocalDateChange(now, zone);
     let unavailable = false;
     if (truncated || (rows > 0 && schedules.length === 0)) {
       // Too many rows to read, or every stored schedule malformed: say so,

@@ -148,6 +148,9 @@ const latest = (dates: (Date | null | undefined)[]): Date | null => {
  *   inside, or starts inside the day: a partial day) or a 'stale' status is
  *   stale; else no_series. Diagnostics use only the statuses of the sources
  *   of the series involved (all statuses when there are none).
+ * - A malformed newest covering row (the route passes `newestMalformed`) is
+ *   series_invalid whatever any fetch status says, including its own: a row
+ *   that was read but is unusable is a data fault, not a provider one.
  * Points are chosen by their local DATE KEY in the zone, not by an instant
  * range: a day around a repeated hour is not one run of instants.
  */
@@ -158,6 +161,8 @@ export function resolveTideDay(input: {
   statuses: FetchStatus[];
   /** Rows read but unusable (malformed); only matters when no series parsed. */
   malformed?: number;
+  /** The newest covering row was read and is malformed: series_invalid. */
+  newestMalformed?: boolean;
 }): TideDay {
   const { at, zone, statuses } = input;
   const localDate = localParts(at, zone).date;
@@ -176,6 +181,12 @@ export function resolveTideDay(input: {
     reason: UnavailableReason,
     lastGoodFetchAt: Date | null,
   ): TideDay => ({ available: false, reason, localDate, lastGoodFetchAt });
+
+  // A malformed newest covering row is a data fault, not a provider one: it
+  // answers series_invalid whatever the fetch status of any source says.
+  if (input.newestMalformed === true) {
+    return unavailable("series_invalid", statusLastGood);
+  }
 
   const newest = eligible
     .filter(

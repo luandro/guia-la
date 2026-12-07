@@ -145,6 +145,7 @@ function formatter(zone: string): Intl.DateTimeFormat {
       day: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
+      second: "2-digit",
     });
     formatters.set(zone, f);
   }
@@ -218,12 +219,32 @@ function weekdayBit(date: string): number {
 const DAY_SEARCH_MS = 27 * 3_600_000;
 /** Offset-change probes: closer than any real pair of transitions. */
 const OFFSET_PROBE_MS = 30 * 60_000;
-const MINUTE_MS = 60_000;
+/**
+ * Offset changes are found to the second: historical offsets carry seconds
+ * (Africa/Monrovia was UTC-00:44:30 until 1972-01-07T00:44:30Z, when its date
+ * changed), and a minute-rounded answer would be a cache deadline past it.
+ */
+const SECOND_MS = 1000;
 
-/** The zone's UTC offset at an instant (ms), at minute precision. */
+/** The instant's wall clock read back as a UTC epoch (ms), to the second. */
+function wallMs(at: Date, zone: string): number {
+  const get: Record<string, string> = {};
+  for (const p of formatter(zone).formatToParts(at)) get[p.type] = p.value;
+  const hour = get.hour === "24" ? "00" : get.hour;
+  return Date.UTC(
+    Number(get.year),
+    Number(get.month) - 1,
+    Number(get.day),
+    Number(hour),
+    Number(get.minute),
+    Number(get.second),
+  );
+}
+
+/** The zone's UTC offset at an instant (ms), at second precision. */
 function offsetAt(t: number, zone: string): number {
-  const p = localParts(new Date(t), zone);
-  return wallAsUtc(p.date, p.time) - Math.floor(t / MINUTE_MS) * MINUTE_MS;
+  const s = Math.floor(t / SECOND_MS) * SECOND_MS;
+  return wallMs(new Date(s), zone) - s;
 }
 
 interface LocalSegment {
@@ -238,8 +259,8 @@ interface LocalSegment {
  * and last instants exact even where midnight is skipped or repeated.
  */
 function localSegments(lo: number, hi: number, zone: string): LocalSegment[] {
-  const from = Math.floor(lo / MINUTE_MS) * MINUTE_MS;
-  const to = Math.ceil(hi / MINUTE_MS) * MINUTE_MS;
+  const from = Math.floor(lo / SECOND_MS) * SECOND_MS;
+  const to = Math.ceil(hi / SECOND_MS) * SECOND_MS;
   const bounds = [from];
   let p = from;
   let off = offsetAt(p, zone);
@@ -248,8 +269,8 @@ function localSegments(lo: number, hi: number, zone: string): LocalSegment[] {
     if (offsetAt(next, zone) !== off) {
       let l = p;
       let h = next;
-      while (h - l > MINUTE_MS) {
-        const m = l + Math.floor((h - l) / 2 / MINUTE_MS) * MINUTE_MS;
+      while (h - l > SECOND_MS) {
+        const m = l + Math.floor((h - l) / 2 / SECOND_MS) * SECOND_MS;
         if (m <= l) break;
         if (offsetAt(m, zone) === off) l = m;
         else h = m;

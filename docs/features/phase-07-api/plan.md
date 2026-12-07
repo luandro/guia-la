@@ -348,3 +348,27 @@ retargeted from `packages/core`; guard active). Decisions:
 - `tideFetchStatus.bySource` accepts any non-empty source key the schema can
   store (the CHECK only trims for emptiness), so a stored key over 200
   characters is served instead of throwing into a 500.
+
+**07-4c round 4 as built (2026-12-07).** Round-3 review follow-up:
+- A malformed newest covering row is `series_invalid` in every case, even
+  when its own fetch status is `failed`: a row that is malformed is a data
+  fault, not a provider one. The route loads the fetch status of `rows[0]`'s
+  own source only when something covers, so older covering rows cannot
+  colour the reason or `last_good_fetch_at`. `resolveTideDay` takes
+  `newestMalformed` to keep the precedence in the pure function. This
+  supersedes the earlier test that expected `provider_failed` for a single
+  malformed covering row with a failed status; it now expects
+  `series_invalid` (still no points, still no fabricated data).
+- Boats `meta.valid_until` starts from `nextLocalDateChange(now, zone)`, not
+  `endOfLocalDay`: a DST fall-back at local midnight (America/Santiago,
+  6 Apr 2025, 00:00 -03 becomes 5 Apr 23:00 -04) repeats an hour of the day,
+  so the day end is later than the first instant the date can differ. A cache
+  deadline past that instant could serve the prior day's list after the date
+  changed.
+- Offset changes in `boats.ts` are located to the second, not the minute:
+  Africa/Monrovia's offset was UTC-00:44:30 until 1972-01-07T00:44:30Z, when
+  the local date changed; the minute-rounded answer was 00:45:00Z.
+- `tideFetchStatus.bySource` now validates like the schema CHECK: only
+  leading/trailing SPACES (U+0020, SQLite's `trim()`) are ignored, and the
+  key is looked up unchanged. A tab-only key is stored and servable; JS
+  `trim()` rejected it and the route answered 500.

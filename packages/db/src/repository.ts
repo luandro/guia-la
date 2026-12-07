@@ -113,11 +113,12 @@ function statusOf(status: unknown): Status | undefined {
 
 /**
  * A source key exactly as the schema can store it: the CHECK only requires a
- * non-empty trimmed string, and SQLite text has no smaller limit. A lookup
- * with a tighter arbitrary bound would turn a valid stored row into a 500.
+ * non-empty string after SQLite's trim(), which strips leading and trailing
+ * SPACES (U+0020) and nothing else — a tab-only key is stored and valid. The
+ * key is returned unchanged: the lookup must match the exact stored value.
  */
 function sourceOf(source: unknown): string {
-  if (typeof source !== "string" || source.trim().length === 0) {
+  if (typeof source !== "string" || source.replace(/^ +| +$/g, "") === "") {
     throw new RangeError("invalid source");
   }
   return source;

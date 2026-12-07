@@ -535,12 +535,14 @@ describe("tides: honest unavailable states", () => {
 
   it("everything failing or malformed gives no fabricated data", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // The only row covers the day and is malformed: series_invalid wins over
+    // the failed status of its own source (07-4c round 4). No data either way.
     const { res, body } = await custom({
       series: [{ id: "bad", points: [{ at: "garbage" }] }],
       status: { status: "failed", lastSuccessAt: null },
     });
     expect(res.status).toBe(200);
-    expect(body.data.reason).toBe("provider_failed");
+    expect(body.data.reason).toBe("series_invalid");
     expect(body.data.last_good_fetch_at).toBeNull();
     noPoints(body);
   });

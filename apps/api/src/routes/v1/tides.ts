@@ -65,6 +65,7 @@ export function tideRoutes() {
       // Only the newest covering row is ever a candidate: an older fetch must
       // not answer when the newest one is malformed.
       const covering = rows.length > 0;
+      const newest = covering ? rows[0] : undefined;
       if (!covering) {
         // Nothing covers: look at what is near the day, to say why. The
         // fetched-at cutoff is part of the query, so the limit bounds the
@@ -80,7 +81,13 @@ export function tideRoutes() {
         const ended = await tides.endedBefore(dayStart, t.getTime());
         if (ended !== null) rows.push(ended);
       }
-      const sources = [...new Set(rows.map((x) => x.source))];
+      // With a covering row only that row's own source status is loaded: the
+      // older covering rows are never consulted, so a failed status of theirs
+      // must not colour the answer (nor its last_good_fetch_at).
+      const sources =
+        newest === undefined
+          ? [...new Set(rows.map((x) => x.source))]
+          : [newest.source];
       const statuses: FetchStatus[] = [];
       for (const source of sources) {
         const s = await scope.repo.tideFetchStatus.bySource(source);
@@ -133,6 +140,7 @@ export function tideRoutes() {
         series,
         statuses,
         malformed,
+        newestMalformed: newest !== undefined && malformed > 0,
       });
       let data: TideData;
       let validUntil = nextLocalDateChange(now, zone);
