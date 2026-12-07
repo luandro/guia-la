@@ -293,3 +293,56 @@ describe("drift", () => {
     expect(hashMigrationDir(out)).toBe(hashMigrationDir(MIGRATIONS_DIR));
   }, 60_000);
 });
+
+describe("source_url authority must contain a host", () => {
+  const insertPlace = (url: string) =>
+    run(
+      "INSERT INTO places (id, destination_id, slug, category_id, lat, lng, content, source, source_url, checked_at, license) VALUES ('u', 'd', 'u', 'beach', 0, 0, '{}', 's', ?, ?, 'CC0')",
+      url,
+      NOW,
+    );
+  const invalid = [
+    "https://:443",
+    "https://:443/x",
+    "https://@?x",
+    "https://@",
+    "https://user@",
+    "https://user:pw@:80/x",
+    "https://a@b@c",
+    "https://",
+    "https:///x",
+    "https://?",
+    "https://#f",
+    "https://-x.invalid",
+    "http://.invalid",
+    "http://:",
+    "https://[",
+    "",
+  ];
+  const valid = [
+    "https://example.org",
+    "HTTPS://example.org",
+    "Http://Example.org/path",
+    "https://example.org:8443/x",
+    "https://user@example.org",
+    "https://@host.invalid",
+    "https://user:pw@example.org:81/x",
+    "https://[::1]",
+    "https://[::1]:8080/x",
+    "https://example.org?x=1",
+    "https://example.org#frag",
+    "https://127.0.0.1:80",
+    "https://1.invalid",
+  ];
+  it("rejects hostless authorities", async () => {
+    for (const url of invalid) {
+      await expect(insertPlace(url), url).rejects.toThrow(/CHECK/);
+    }
+  });
+  it("accepts real hosts", async () => {
+    for (const url of valid) {
+      await run("DELETE FROM places WHERE id = 'u'");
+      await insertPlace(url);
+    }
+  });
+});
