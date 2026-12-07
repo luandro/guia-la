@@ -67,7 +67,7 @@
             "type": "number"
           },
           "slug": {
-            "maxLength": 200,
+            "maxLength": 100,
             "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
             "type": "string"
           },
@@ -127,7 +127,7 @@
             "type": "number"
           },
           "slug": {
-            "maxLength": 200,
+            "maxLength": 100,
             "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
             "type": "string"
           },
@@ -179,11 +179,25 @@
           },
           "meta": {
             "$ref": "#/components/schemas/Meta"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "maxLength": 800,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "data",
-          "meta"
+          "meta",
+          "next_cursor"
         ],
         "type": "object"
       },
@@ -233,7 +247,7 @@
             "type": "number"
           },
           "slug": {
-            "maxLength": 200,
+            "maxLength": 100,
             "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
             "type": "string"
           },
@@ -1027,6 +1041,27 @@
             "schema": {
               "maxLength": 100,
               "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "description": "Integer 1 to 100.",
+              "pattern": "^(?:0{0,2}[1-9]|0?[1-9][0-9]|100)$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "maxLength": 800,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
               "type": "string"
             }
           }

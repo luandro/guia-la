@@ -62,7 +62,7 @@ export const operations = {
     method: "GET",
     path: "/v1/admin/destinations/{slug}/places",
     params: ["slug"],
-    query: [],
+    query: ["limit", "cursor"],
     body: false,
   },
   listPlaces: {
