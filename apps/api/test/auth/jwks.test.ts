@@ -543,7 +543,7 @@ describe("a refresh that does not settle", () => {
     expect(f.calls).toHaveLength(2);
   }, 1000);
 
-  it("hands the refresh to the waitUntil it is given: the fetch itself, once per caller", async () => {
+  it("hands the refresh to the waitUntil of the caller that started it: the fetch itself, once", async () => {
     let release = () => {};
     const f = fixture(
       () =>
@@ -557,10 +557,10 @@ describe("a refresh that does not settle", () => {
       kept.push(promise);
     };
     const owner = lookup(source, "key-1", waitUntil);
-    // A lookup for an unknown kid joins the same refresh.
+    // A lookup for an unknown kid joins the same refresh and hands over
+    // nothing: it keeps no invocation alive.
     const joiner = lookup(source, "key-3", waitUntil);
-    expect(kept).toHaveLength(2);
-    expect(kept[1], "one refresh, shared").toBe(kept[0]);
+    expect(kept).toHaveLength(1);
     // What was handed over is the refresh: it settles when the fetch does.
     let settled = false;
     void kept[0]!.then(() => {
@@ -574,8 +574,51 @@ describe("a refresh that does not settle", () => {
     expect(settled).toBe(true);
     // A fresh cache hit starts no refresh, so there is nothing to hand over.
     await lookup(source, "key-1", waitUntil);
-    expect(kept).toHaveLength(2);
+    expect(kept).toHaveLength(1);
   });
+
+  it("a burst on a hung refresh: only its starter hands the refresh to waitUntil, and only until the deadline", async () => {
+    const burst = 6;
+    const d = deadlines();
+    const f = fixture(() => json(ring.jwks()), d);
+    const source = f.make(TTL, COOLDOWN);
+    await source.getKey("key-1");
+    f.advance(COOLDOWN);
+    f.reply(hangs);
+    // Every request brings its own waitUntil, as every invocation has its own.
+    const handovers: Promise<void>[][] = Array.from(
+      { length: burst },
+      () => [],
+    );
+    const lookups = handovers.map((kept, index) =>
+      lookup(source, `key-${index + 3}`, (promise) => {
+        kept.push(promise);
+      }),
+    );
+    // One refresh for the whole burst. Every deadline, the handed-over one
+    // included, asks for the whole budget: nothing is held past it.
+    expect(f.calls).toHaveLength(2);
+    expect(d.asked.every((ms) => ms === WAIT)).toBe(true);
+    const held = handovers[0]?.[0];
+    expect(held).toBeInstanceOf(Promise);
+    // The fetch never answers. Until the deadline what was handed over is
+    // pending: the starter's invocation is held...
+    let released = false;
+    void held!.then(() => {
+      released = true;
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(released, "the deadline is not reached").toBe(false);
+    // ...and at the deadline it settles by itself: that invocation is let go
+    // while the fetch hangs on.
+    d.fire();
+    expect(await Promise.all(lookups)).toEqual(
+      Array.from({ length: burst }, () => null),
+    );
+    expect(released, "let go at the deadline").toBe(true);
+    // The requests that joined the refresh handed over nothing, ever.
+    expect(handovers.map((kept) => kept.length)).toEqual([1, 0, 0, 0, 0, 0]);
+  }, 1000);
 });
 
 describe("staticKeySource", () => {
