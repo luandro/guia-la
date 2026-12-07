@@ -420,7 +420,7 @@ export function nextDepartures(
   zone: string,
   limit: number,
 ): BoatsResult {
-  const today = localParts(at, zone).date;
+  const { date: today, time: nowTime } = localParts(at, zone);
   const latestEnd = () =>
     schedules.map((x) => x.validUntil).sort()[schedules.length - 1] as string;
   if (schedules.length > 0 && schedules.every((x) => x.validUntil < today)) {
@@ -439,10 +439,27 @@ export function nextDepartures(
   scan: for (let i = 0; i <= LOOKAHEAD_DAYS && prepared.length > 0; i++) {
     const date = addDays(today, i);
     const day: Departure[] = [];
+    const candidates: { p: Prepared; time: string }[] = [];
     for (const p of prepared) {
       // One unit per schedule-day: a hard bound on the work of one request.
       if (work++ >= WORK_BUDGET) break scan;
       for (const time of timesOn(p, date)) {
+        // Times before the local clock on today are already gone.
+        if (date === today && time < nowTime) continue;
+        candidates.push({ p, time });
+      }
+    }
+    // Local wall-time order is instant order within one zone and day, so
+    // convert in that order and stop once the listing is full: a dense
+    // timetable costs at most limit conversions, not one per departure.
+    candidates.sort(
+      (a, b) =>
+        (a.time < b.time ? -1 : a.time > b.time ? 1 : 0) ||
+        (a.p.s.id < b.p.s.id ? -1 : a.p.s.id > b.p.s.id ? 1 : 0),
+    );
+    {
+      for (const { p, time } of candidates) {
+        if (day.length >= limit - out.length) break;
         const departsAt = localInstant(date, time, zone);
         if (departsAt === null) {
           console.error("departure skipped", {

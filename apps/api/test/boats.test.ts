@@ -650,6 +650,27 @@ describe("bounded work per request", () => {
     expect(total).toBeLessThanOrEqual(WORK_BUDGET);
   });
 
+  it("converts only the departures it can list, not a whole dense timetable", () => {
+    const minutes = Array.from(
+      { length: 1440 },
+      (_v, i) =>
+        String(Math.floor(i / 60)).padStart(2, "0") +
+        ":" +
+        String(i % 60).padStart(2, "0"),
+    );
+    const dense = Array.from({ length: 100 }, (_v, i) =>
+      sched({ id: "d" + String(i).padStart(3, "0"), departures: minutes }),
+    );
+    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    const d = list(run(dense, belemInstant("2026-12-06T00:00"), 1));
+    const calls = spy.mock.calls.length;
+    spy.mockRestore();
+    expect(d).toHaveLength(1);
+    expect(d[0]?.scheduleId).toBe("d000");
+    expect(d[0]?.localTime).toBe("00:00");
+    expect(calls).toBeLessThan(2000);
+  });
+
   it("the budget never hides a departure inside the listing horizon", () => {
     const many = Array.from({ length: 1000 }, (_v, i) =>
       sched({ id: "m" + String(i).padStart(4, "0"), departures: ["08:00"] }),
