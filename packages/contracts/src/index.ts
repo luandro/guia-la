@@ -2,10 +2,14 @@ export {
   CACHE_CLASSES,
   ERROR_CODES,
   buildInfoSchema,
+  buildResponseSchema,
   errorEnvelopeSchema,
   metaSchema,
   successEnvelopeSchema,
 } from "./envelope";
+export { OPERATIONS, listPlacesParamsSchema } from "./operations";
+export type { Operation } from "./operations";
+export { buildOpenApi, stableJson } from "./openapi";
 export {
   destinationDataSchema,
   destinationParamsSchema,

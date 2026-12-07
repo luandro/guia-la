@@ -53,3 +53,6 @@ export const buildInfoSchema = z.strictObject({
   migrationHash: z.string().min(1),
 });
 export type BuildInfo = z.infer<typeof buildInfoSchema>;
+
+/** GET /v1/meta/build: the build info in the success envelope. */
+export const buildResponseSchema = successEnvelopeSchema(buildInfoSchema);
