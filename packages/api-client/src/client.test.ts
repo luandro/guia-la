@@ -61,6 +61,25 @@ function errorOf(result: { error: unknown }) {
 }
 
 describe("client result handling", () => {
+  it("normalizes a base URL with a long slash run mid-string in linear time", async () => {
+    // A slash run NOT at the end defeats /\/+$/: it rescans from every slash
+    // (quadratic), so 100k slashes take seconds. Linear code takes ~ms.
+    const base = "https://api.example.invalid/" + "/".repeat(100_000) + "x";
+    let seen = "";
+    const started = performance.now();
+    const client = createClient({
+      baseUrl: base,
+      fetch: async (url) => {
+        seen = String(url);
+        return json({ data: BUILD, meta: META });
+      },
+    });
+    const elapsed = performance.now() - started;
+    await client.getMetaBuild();
+    expect(seen.startsWith(base)).toBe(true);
+    expect(elapsed).toBeLessThan(1000);
+  });
+
   it("strips every trailing slash from the base URL, however many", async () => {
     let seen = "";
     const result = await createClient({
