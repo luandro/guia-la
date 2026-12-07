@@ -273,6 +273,16 @@ describe("resolveTideDay: honest states", () => {
     expect("points" in r).toBe(false);
   });
 
+  it("a covering series whose valid_until is already before the instant is stale", () => {
+    // 23:59:59 local on 6 Dec: the series still covers the day by the
+    // second-precision rule (valid_until >= dayEnd - 1000) but has expired at
+    // the instant 500 ms later. It must not answer.
+    const s = series({ validUntil: iso("2026-12-07T02:59:59Z") });
+    const r = resolve("2026-12-07T02:59:59.500Z", [s]);
+    expect(r).toMatchObject({ available: false, reason: "stale" });
+    expect("points" in r).toBe(false);
+  });
+
   it("a covering series older than the threshold is stale; exactly at it is fresh", () => {
     const now = "2026-12-06T12:00:00Z";
     const at = (age: number) => series({ fetchedAt: new Date(ms(now) - age) });

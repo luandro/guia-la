@@ -36,8 +36,14 @@ const SERIES_POINTS = [
 ];
 
 /** A world with no default tide rows, plus the rows of one test, in Cotijuba. */
-async function custom(c: Custom, now = FIXED_NOW.toISOString()) {
-  const w = await world({ now: () => new Date(now), tides: false });
+async function custom(
+  c: Custom,
+  now: string | (() => Date) = FIXED_NOW.toISOString(),
+) {
+  const w = await world({
+    now: typeof now === "string" ? () => new Date(now) : now,
+    tides: false,
+  });
   const rows = (c.series ?? []).map((s, i) => ({
     id: s.id,
     stationId: "st-" + s.id,
@@ -259,9 +265,9 @@ describe("tides: available", () => {
     expect(maxAge(res)).toBe(30);
   });
 
-  it("the newest covering series wins and a malformed one is skipped and logged", async () => {
+  it("a malformed newest covering series is series_invalid, never an older fetch", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const { body } = await custom({
+    const { res, body } = await custom({
       series: [
         { id: "good", fetchedAt: "2026-12-01T00:00:00Z" },
         {
@@ -273,13 +279,29 @@ describe("tides: available", () => {
           ],
         },
       ],
+      status: { status: "ok" },
     });
-    expect(body.data.data_available).toBe(true);
-    expect(body.data.points.map((p: Body) => p.height_m)).toEqual([1.5]);
+    expect(res.status).toBe(200);
+    expect(body.data.data_available).toBe(false);
+    expect(body.data.reason).toBe("series_invalid");
+    expect(body.data.last_good_fetch_at).toBe("2026-12-05T12:00:00.000Z");
+    expect(body.data).not.toHaveProperty("points");
+    expect(JSON.stringify(body)).not.toMatch(/height_m|"points"/);
     expect(err).toHaveBeenCalledWith("response row dropped", {
       category: "contract_violation",
       kind: "tide_series",
     });
+  });
+
+  it("a stored source key over 200 characters is served, not a 500", async () => {
+    const source = "s".repeat(300);
+    const { res, body } = await custom({
+      series: [{ id: "long", source }],
+      status: { status: "ok", source },
+    });
+    expect(res.status).toBe(200);
+    expect(body.data.data_available).toBe(true);
+    expect(body.data.source).toBe(source);
   });
 });
 
@@ -342,6 +364,55 @@ describe("tides: honest unavailable states", () => {
       status: { status: "stale" },
     });
     expect(body.data.reason).toBe("stale");
+  });
+
+  it("a series that expires while the answer is built is never served fresh", async () => {
+    // Fetched 7 days minus 30 s ago at 12:00:00: the answer is fresh until
+    // 12:00:30. The clock reads 12:00:31 at finalization (past the horizon).
+    const times = [
+      new Date("2026-12-06T12:00:00Z"),
+      new Date("2026-12-06T12:00:00Z"),
+      new Date("2026-12-06T12:00:31Z"),
+    ];
+    let calls = 0;
+    const { res, body } = await custom(
+      { series: [{ id: "x", fetchedAt: "2026-11-29T12:00:30Z" }] },
+      () => times[Math.min(calls++, times.length - 1)] as Date,
+    );
+    expect(body.data.data_available).toBe(false);
+    expect(body.data.reason).toBe("stale");
+    expect(body.data.last_good_fetch_at).toBe("2026-11-29T12:00:30.000Z");
+    expect(JSON.stringify(body)).not.toMatch(/height_m|"points"/);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=15");
+  });
+
+  it("future-fetched rows never hide an eligible partial series or its last good fetch", async () => {
+    const future = Array.from({ length: 6 }, (_, i) => ({
+      id: "f" + i,
+      source: "future",
+      fetchedAt: new Date(
+        Date.parse("2026-12-06T13:00:00Z") + i * 1000,
+      ).toISOString(),
+      validFrom: "2026-12-06T00:00:00Z",
+      validUntil: "2026-12-06T06:00:00Z",
+      points: [{ at: Date.parse("2026-12-06T04:00:00Z"), height_m: 90 + i }],
+    }));
+    const { body } = await custom({
+      series: [
+        ...future,
+        {
+          id: "partial",
+          validFrom: "2026-12-01T03:00:00Z",
+          validUntil: "2026-12-06T06:00:00Z",
+          points: [{ at: Date.parse("2026-12-06T04:00:00Z"), height_m: 1 }],
+        },
+      ],
+      status: { status: "ok" },
+    });
+    expect(body.data.data_available).toBe(false);
+    expect(body.data.reason).toBe("stale");
+    expect(body.data.last_good_fetch_at).toBe("2026-12-05T12:00:00.000Z");
+    expect(JSON.stringify(body)).not.toMatch(/height_m|"points"/);
   });
 
   it("a failed fetch and no covering series is provider_failed", async () => {

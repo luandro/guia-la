@@ -10,7 +10,9 @@ import {
   localInstant,
   localParts,
   nextDepartures,
+  nextLocalDateChange,
   parseSchedule,
+  startOfLocalDay,
 } from "../src/boats";
 import type { Schedule } from "../src/boats";
 
@@ -65,6 +67,70 @@ describe("local conversion", () => {
     expect(
       endOfLocalDay(new Date("2026-12-07T02:30:00Z"), ZONE).toISOString(),
     ).toBe("2026-12-07T03:00:00.000Z");
+  });
+});
+
+describe("local day bounds from the date key (DST gaps and repeats)", () => {
+  const SJ = "America/St_Johns";
+
+  it("31 Oct 2009's last instant follows the repeated hour, never before now", () => {
+    // 23:15 NST on 31 Oct: the date is 31 Oct again after the repeated hour.
+    const now = new Date("2009-11-01T02:45:00Z");
+    expect(localParts(now, SJ).date).toBe("2009-10-31");
+    expect(startOfLocalDay(now, SJ).toISOString()).toBe(
+      "2009-10-31T02:30:00.000Z",
+    );
+    expect(endOfLocalDay(now, SJ).toISOString()).toBe(
+      "2009-11-01T03:30:00.000Z",
+    );
+    const next = nextLocalDateChange(now, SJ);
+    expect(next.getTime()).toBeGreaterThan(now.getTime());
+    expect(next.toISOString()).toBe("2009-11-01T03:30:00.000Z");
+  });
+
+  it("1 Nov 2009 starts at its first instant, before the repeated 31 Oct hour", () => {
+    const now = new Date("2009-11-01T05:00:00Z");
+    expect(startOfLocalDay(now, SJ).toISOString()).toBe(
+      "2009-11-01T02:30:00.000Z",
+    );
+    expect(endOfLocalDay(now, SJ).toISOString()).toBe(
+      "2009-11-02T03:30:00.000Z",
+    );
+    expect(nextLocalDateChange(now, SJ).toISOString()).toBe(
+      "2009-11-02T03:30:00.000Z",
+    );
+  });
+
+  it("31 Oct 2009's next date change is still the first midnight", () => {
+    const now = new Date("2009-10-31T12:00:00Z");
+    expect(nextLocalDateChange(now, SJ).toISOString()).toBe(
+      "2009-11-01T02:30:00.000Z",
+    );
+    expect(endOfLocalDay(now, SJ).toISOString()).toBe(
+      "2009-11-01T03:30:00.000Z",
+    );
+  });
+
+  it("Kathmandu 1 Jan 1986 starts at 00:15, not 01:00", () => {
+    const now = new Date("1986-01-01T12:00:00Z"); // 17:45 local
+    expect(localParts(now, "Asia/Kathmandu").date).toBe("1986-01-01");
+    expect(startOfLocalDay(now, "Asia/Kathmandu").toISOString()).toBe(
+      "1985-12-31T18:30:00.000Z",
+    );
+    expect(endOfLocalDay(now, "Asia/Kathmandu").toISOString()).toBe(
+      "1986-01-01T18:15:00.000Z",
+    );
+    expect(nextLocalDateChange(now, "Asia/Kathmandu").toISOString()).toBe(
+      "1986-01-01T18:15:00.000Z",
+    );
+  });
+
+  it("Kathmandu 31 Dec 1985 ends when 1 Jan 1986 starts at 00:15", () => {
+    const now = new Date("1985-12-31T12:00:00Z");
+    expect(localParts(now, "Asia/Kathmandu").date).toBe("1985-12-31");
+    expect(endOfLocalDay(now, "Asia/Kathmandu").toISOString()).toBe(
+      "1985-12-31T18:30:00.000Z",
+    );
   });
 });
 
