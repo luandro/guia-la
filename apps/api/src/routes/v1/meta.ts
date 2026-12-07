@@ -1,12 +1,11 @@
-import { Hono } from "hono";
 import type { BuildInfo } from "@guia-la/contracts";
 
-import type { ApiEnv } from "../../app";
+import { ApiHono } from "../../hono";
 import { ok } from "../../envelope";
 import { cache } from "../../middleware/cache";
 
 export function metaRoutes(info: BuildInfo) {
-  const r = new Hono<ApiEnv>();
+  const r = new ApiHono();
   r.get("/build", cache("public-short"), (c) =>
     ok(c, info, { source: "build" }),
   );

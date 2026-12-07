@@ -29,7 +29,8 @@ export interface Scanned {
   slots: number;
 }
 
-const WORD = /^[A-Za-z_][A-Za-z0-9_$]*/;
+// SQLite treats every non-ASCII character as an identifier character.
+const WORD = /^[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_$\u0080-\uFFFF]*/;
 
 export function scan(sql: string): Scanned {
   const statements: string[] = [];
@@ -101,7 +102,7 @@ export function scan(sql: string): Scanned {
         }
         i++;
         token("");
-      } else if (/[A-Za-z_]/.test(c)) {
+      } else if (/[A-Za-z_\u0080-\uFFFF]/.test(c)) {
         const word = WORD.exec(sql.slice(i))?.[0] as string;
         i += word.length;
         const w = word.toLowerCase();

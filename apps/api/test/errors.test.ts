@@ -78,6 +78,25 @@ describe("error envelope", () => {
   });
 });
 
+describe("405 with middleware registered on an exact path", () => {
+  it("app.use on a mounted path stays 405 with Allow for an unsupported method", async () => {
+    const app = createApp();
+    app.use("/v1/meta/build", async (_c, next) => {
+      await next();
+    });
+    const { res } = await call(app, "/v1/meta/build", { method: "POST" });
+    expect(res.status).toBe(405);
+    expect(res.headers.get("allow")).toBe("GET, HEAD");
+  });
+
+  it("a catch-all app.all endpoint answers every method, so no 405", async () => {
+    const app = createApp();
+    app.all("/*", (c) => c.notFound());
+    const { res } = await call(app, "/v1/meta/build", { method: "POST" });
+    expect(res.status).toBe(404);
+  });
+});
+
 describe("error handling hardening", () => {
   it("logs a fixed category, never the error name or message", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});

@@ -3,6 +3,7 @@ import type { Hono, MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 
 import type { ApiEnv } from "../app";
+import { isMiddlewareRoute } from "../hono";
 
 const BY_STATUS: Record<number, ErrorCode> = {
   400: "bad_request",
@@ -64,10 +65,6 @@ const pathPattern = (p: string) =>
       "$",
   );
 
-// Wildcard method ALL entries are middleware, not endpoints (see route-table).
-const isMiddleware = (r: { method: string; path: string }) =>
-  r.method === "ALL" && r.path.endsWith("/*");
-
 function logUnhandled(requestId: string, err: unknown) {
   // A fixed category and a type tag only: the error's name and message are
   // attacker- or library-controlled and may hold SQL or secrets.
@@ -113,7 +110,7 @@ export function installErrorHandlers(app: Hono<ApiEnv>) {
     const path = c.req.path;
     const method = c.req.method;
     const matching = app.routes.filter(
-      (r) => !isMiddleware(r) && pathPattern(r.path).test(path),
+      (r) => !isMiddlewareRoute(r) && pathPattern(r.path).test(path),
     );
     const methods = new Set(matching.map((r) => r.method));
     // 404 unless the path exists and this method (HEAD counts as GET) is not
