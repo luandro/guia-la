@@ -43,8 +43,8 @@ Delegation ladder (cheapest that fits the job):
 2. **Hard junior** — glm-5.4, for multi-file src logic, races, transactions
    and migrations, or after a free junior failed twice on the same brief:
    `~/.software-factory/bin/sf-junior --tier hard <worktree> <brief>`.
-   Its tool list allows npm/npx only; when the brief needs pnpm, run
-   `glm -p "<brief>"` with `Bash(pnpm:*)` added to its allowed tools.
+   It adds `Bash(pnpm:*)` to glm's tools in a pnpm worktree;
+   `SF_GLM_EXTRA_TOOLS` adds more.
 3. **A model fails** (quota, "Model unavailable", bad output twice): record
    the date and reason in `roster.json` (`status`, or move it to `dead`)
    and go on with the next one in the chain.
