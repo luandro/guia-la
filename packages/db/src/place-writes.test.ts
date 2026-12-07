@@ -484,6 +484,36 @@ describe("the row an update is merged from", () => {
   });
 });
 
+describe("a concurrent writer that writes no audit row", () => {
+  it("advancing the version between the read and the batch is stale, never a 500", async () => {
+    const owner = unwrapDestinationId(
+      (await resolveDestination(d1, "cotijuba"))!,
+      d1,
+    );
+    const read = repoA.places.byId;
+    let raced = false;
+    const writes = placeWrites(orm(d1), owner, async (id) => {
+      const row = await read(id);
+      if (!raced) {
+        raced = true;
+        // A future importer: it advances the place and writes no audit row.
+        await run(
+          "UPDATE places SET version = version + 1 WHERE id = ?",
+          PLACE,
+        );
+      }
+      return row;
+    });
+    await expect(writes.update(PLACE, 1, { lat: 5 }, ACTOR)).resolves.toEqual({
+      ok: false,
+      reason: "stale",
+    });
+    // The importer's row stands, untouched by the lost write.
+    expect(await stored(PLACE)).toMatchObject([{ version: 2, lat: 0 }]);
+    expect(await audit(PLACE)).toHaveLength(0);
+  });
+});
+
 describe("a write whose audit row is not written", () => {
   /**
    * An older audit row of the same place with plain-text summaries, as a row
@@ -544,6 +574,26 @@ describe("a write whose audit row is not written", () => {
       expect(await audit(PLACE)).toHaveLength(2);
     });
   }
+
+  it("a historical audit row naming the new version does not stand in for this batch's own", async () => {
+    // A row written outside the API (or by a batch that rolled back) already
+    // names version 2: only this batch's own audit row may satisfy the guard.
+    await run(
+      "INSERT INTO content_audit (destination_id, source, source_url, checked_at, editor, entity_type, entity_id, action, occurred_at, route, before_summary, after_summary) VALUES (?, 'seed-a', 'https://example.invalid/legacy', ?, 'redacted', 'place', ?, 'update', ?, 'PATCH /v1/legacy', 'old', '{\"version\":2}')",
+      abIds("a").destination,
+      AB_NOW,
+      PLACE,
+      AB_NOW,
+    );
+    await run(SILENCE);
+    await expect(
+      repoA.places.update(PLACE, 1, { lat: 42 }, ACTOR),
+    ).rejects.toThrow(/malformed JSON/i);
+    // The whole batch rolled back: the place and the historical row stand.
+    expect((await stored(PLACE))[0]).toMatchObject({ version: 1, lat: 0 });
+    expect(await audit(PLACE)).toHaveLength(1);
+    await run("DROP TRIGGER silence_audit");
+  });
 });
 
 describe("a malformed write is refused before any query", () => {

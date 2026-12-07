@@ -2,7 +2,10 @@
 // D1-shaped handle: on the node:sqlite stand-in under Vitest and on workerd
 // through tools/d1-parity. Each takes a fresh, empty database.
 import { abIds, AB_NOW, seedAB } from "./ab-fixture.test-helper";
+import { orm } from "./d1";
+import { resolveDestination, unwrapDestinationId } from "./destination-id";
 import { applyMigrations } from "./migrate";
+import { placeWrites } from "./place-writes";
 import { forDestination } from "./repository";
 import type { D1Like } from "./repository";
 
@@ -84,6 +87,8 @@ export const parityCaseNames: string[] = [
   "repository: a stale, missing or identical update writes nothing",
   "repository: of two updates with the same version exactly one wins",
   "repository: drafts page in id order and never skip or repeat a row",
+  "repository: a non-audited writer's advance is stale, never a fault",
+  "repository: a historical audit row naming the new version does not stand in",
 ];
 
 export const repositoryParityCases: {
@@ -414,6 +419,101 @@ export const repositoryParityCases: {
       check(
         !before.includes(abIds("a").place) && !after.includes(abIds("a").place),
         "a published place is on a draft page",
+      );
+    },
+  },
+  {
+    // 07-6a round 3. A writer that advances the place without auditing it
+    // (a future importer) must leave the lost PATCH stale, not fault it: the
+    // guard belongs to THIS batch's write token, not to the version alone.
+    name: "repository: a non-audited writer's advance is stale, never a fault",
+    async run(db) {
+      const { a } = await setup(db);
+      const id = abIds("a").place;
+      const owner = unwrapDestinationId(
+        (await resolveDestination(db, "cotijuba"))!,
+        db,
+      );
+      const read = a.places.byId;
+      let raced = false;
+      const writes = placeWrites(orm(db), owner, async (placeId) => {
+        const row = await read(placeId);
+        if (!raced) {
+          raced = true;
+          await reads(db)
+            .prepare("UPDATE places SET version = version + 1 WHERE id = ?")
+            .bind(id)
+            .run();
+        }
+        return row;
+      });
+      let result;
+      try {
+        result = await writes.update(id, 1, { lat: 5 }, ACTOR);
+      } catch (error) {
+        throw new Error(
+          "the lost race was a fault, not stale: " + textOf(error),
+        );
+      }
+      check(
+        result.ok === false && result.reason === "stale",
+        "a version advanced under the write was not stale: " +
+          JSON.stringify(result),
+      );
+      check(
+        (await count(
+          db,
+          "places WHERE id = ? AND version = 2 AND lat = 0",
+          id,
+        )) === 1,
+        "the lost write touched the importer's row",
+      );
+      check(
+        (await count(db, "content_audit WHERE entity_id = ?", id)) === 0,
+        "the lost write left an audit row",
+      );
+    },
+  },
+  {
+    // 07-6a round 3. A historical audit row already naming the new version
+    // must not satisfy the guard when this batch's own audit insert is
+    // suppressed: the batch has to roll back.
+    name: "repository: a historical audit row naming the new version does not stand in",
+    async run(db) {
+      const { a } = await setup(db);
+      const id = abIds("a").place;
+      await reads(db)
+        .prepare(
+          "INSERT INTO content_audit (destination_id, source, source_url, checked_at, editor, entity_type, entity_id, action, occurred_at, route, before_summary, after_summary) VALUES (?, 'seed-a', 'https://example.invalid/legacy', ?, 'redacted', 'place', ?, 'update', ?, 'PATCH /v1/legacy', 'old', '{\"version\":2}')",
+        )
+        .bind(abIds("a").destination, AB_NOW, id, AB_NOW)
+        .run();
+      await reads(db).prepare(SILENCE).bind().run();
+      let refused = 0;
+      try {
+        await a.places.update(id, 1, { lat: 5 }, ACTOR);
+      } catch (error) {
+        check(
+          /malformed JSON/i.test(textOf(error)),
+          "the write failed for another reason: " + textOf(error),
+        );
+        refused++;
+      }
+      check(
+        refused === 1,
+        "the suppressed audit insert was accepted because a historical row named the version",
+      );
+      check(
+        (await count(
+          db,
+          "places WHERE id = ? AND version = 1 AND lat = 0",
+          id,
+        )) === 1,
+        "the update outlived its suppressed audit row",
+      );
+      check(
+        (await count(db, "content_audit WHERE entity_id = ?", id)) === 1,
+        "the historical audit row did not survive",
       );
     },
   },

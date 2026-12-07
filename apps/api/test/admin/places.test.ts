@@ -32,6 +32,21 @@ import {
 } from "./places.test-helper";
 import type { Page } from "./places.test-helper";
 
+/** A draft of destination A with the given id and slug. */
+const draftRow = (id: string, slug: string) => ({
+  id,
+  slug,
+  categoryId: "beach",
+  lat: 0,
+  lng: 0,
+  content: { en: entry("SEED-A EXTRA DRAFT") },
+  source: "seed-A",
+  sourceUrl: "https://example.invalid/a",
+  checkedAt: FIXED_NOW,
+  license: "CC-BY-4.0",
+  status: "draft" as const,
+});
+
 describe("POST /v1/admin/destinations/:slug/places", () => {
   it("creates a draft at version 1 and answers 201 with the admin place, private and never cached", async () => {
     const w = await world();
@@ -478,13 +493,111 @@ describe("GET /v1/admin/destinations/:slug/places", () => {
   it("a cursor that names no row answers an empty last page", async () => {
     const w = await world();
     await seedAdminPlaces(w);
-    const beyond = await pageOf(
-      await adminPage(w, "cotijuba", EDITORS.a, {
-        cursor: cursorOf("zzzzzzzz-zzzz-4zzz-8zzz-zzzzzzzzzzzz"),
-      }),
-    );
+    const res = await adminPage(w, "cotijuba", EDITORS.a, {
+      cursor: cursorOf("zzzzzzzz-zzzz-4zzz-8zzz-zzzzzzzzzzzz"),
+    });
+    const text = await res.text();
+    // The empty page is still the strict list response: data [], next_cursor null.
+    expect(
+      OPERATIONS.listAdminPlaces.response.safeParse(JSON.parse(text)).success,
+      text,
+    ).toBe(true);
+    const beyond = JSON.parse(text) as Page;
     expect(beyond.data).toEqual([]);
     expect(beyond.next_cursor).toBeNull();
+  });
+
+  it("replays a cursor at an id of exactly the maximum length", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const w = await world();
+      // 200 characters: the longest id a cursor carries, sorting before the
+      // UUID that follows. The response contract cannot serve it (not a UUID).
+      const longest =
+        "00000000-0000-4000-8000-" + "0".repeat(12) + "a".repeat(164);
+      expect(longest).toHaveLength(200);
+      await seedRows(w.stand, w.a, "places", [
+        draftRow(longest, "longest-id"),
+        draftRow(sortedUuid(1), "after-longest-1"),
+        draftRow(sortedUuid(2), "after-longest-2"),
+      ]);
+      const first = await pageOf(
+        await adminPage(w, "cotijuba", EDITORS.a, { limit: "1" }),
+      );
+      expect(first.data).toEqual([]);
+      expect(first.next_cursor).toBe(cursorOf(longest));
+      const second = await pageOf(
+        await adminPage(w, "cotijuba", EDITORS.a, {
+          limit: "2",
+          cursor: first.next_cursor!,
+        }),
+      );
+      // No repeat of the boundary row, no skip of the rows after it.
+      expect(second.data.map((place) => place.id)).toEqual([
+        sortedUuid(1),
+        sortedUuid(2),
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("replays a cursor at an id that starts with U+FEFF", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const w = await world();
+      // String.fromCodePoint, not a \u escape: the character is the point.
+      // A decoder that strips a leading BOM would name "a" instead and the
+      // walk would read the same row again forever.
+      const bom = String.fromCodePoint(0xfeff) + "a";
+      const afterBom = String.fromCodePoint(0xfeff) + "b";
+      await seedRows(w.stand, w.a, "places", [
+        draftRow("z", "anchor"),
+        draftRow(bom, "bom"),
+        draftRow(afterBom, "after-bom"),
+      ]);
+      const first = await pageOf(
+        await adminPage(w, "cotijuba", EDITORS.a, {
+          limit: "1",
+          cursor: cursorOf("z"),
+        }),
+      );
+      expect(first.data).toEqual([]);
+      expect(first.next_cursor).toBe(cursorOf(bom));
+      const second = await pageOf(
+        await adminPage(w, "cotijuba", EDITORS.a, {
+          limit: "1",
+          cursor: first.next_cursor!,
+        }),
+      );
+      // The next page moves past the U+FEFF row: no repeat, and the last page.
+      expect(second.next_cursor).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("a stored id no cursor can carry fails closed with a logged 500, never an unreplayable cursor", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const w = await world();
+      // 201 characters sorts first, and a row follows it, so a cursor would be
+      // emitted: the route must refuse the page instead of writing one no
+      // later request can replay (the read bound would answer 400).
+      await w.stand
+        .prepare(
+          "INSERT INTO places (id, destination_id, slug, category_id, lat, lng, content, source, source_url, checked_at, license, status) VALUES (?, 'd-a', 'too-long', 'beach', 0, 0, '{}', 'seed-A', 'https://example.invalid/a', ?, 'CC-BY-4.0', 'draft')",
+        )
+        .bind("a".repeat(201), FIXED_NOW.getTime())
+        .run();
+      const res = await adminPage(w, "cotijuba", EDITORS.a, { limit: "1" });
+      const text = await res.text();
+      expect(res.status, text).toBe(500);
+      expect(JSON.parse(text).error.code).toBe("internal_error");
+      expect(spy).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("a malformed cursor, a limit out of range or a repeated key is 400, like any unknown key", async () => {
