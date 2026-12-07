@@ -1,6 +1,7 @@
 // Deterministic renderer for operations.gen.ts (07-4d). The input is the
-// committed OpenAPI document; the output depends only on operation ids,
-// methods, path templates and parameter names. No filesystem or clock here.
+// OpenAPI document as buildOpenApi() returns it in memory; the output depends
+// only on operation ids, methods, path templates and parameter names. No
+// filesystem or clock here, and the committed openapi.json is never read.
 
 interface OpenApiParameter {
   name: string;
@@ -21,7 +22,7 @@ interface RenderedOperation {
 }
 
 const HEADER =
-  "// GENERATED from packages/contracts/openapi.json by pnpm api:generate. Do not edit.";
+  "// GENERATED from the OpenAPI document of @guia-la/contracts (packages/contracts/openapi.json) by pnpm api:generate. Do not edit.";
 
 export function renderOperations(openapiJson: unknown): string {
   const document = openapiJson as {

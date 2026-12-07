@@ -5,11 +5,17 @@ import { successEnvelopeSchema } from "./envelope";
 
 export const boatParamsSchema = z.strictObject({ slug: slugSchema });
 
+/** The range `?limit=` accepts; OpenAPI shows it as minimum and maximum. */
+const LIMIT = { minimum: 1, maximum: 20 } as const;
+
+// Wire metadata: the transform keeps the query value a string, so OpenAPI
+// documents the input shape and needs the range spelled out.
 const limitSchema = z
   .string()
   .regex(/^[0-9]{1,2}$/)
   .transform(Number)
-  .pipe(z.int().min(1).max(20));
+  .pipe(z.int().min(LIMIT.minimum).max(LIMIT.maximum))
+  .meta(LIMIT);
 
 /**
  * ?limit= is 1..20 (default 5). There is no way to ask for another instant:

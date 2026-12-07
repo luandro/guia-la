@@ -1,8 +1,4 @@
-import {
-  destinationDataSchema,
-  destinationParamsSchema,
-  destinationQuerySchema,
-} from "@guia-la/contracts";
+import { OPERATIONS, destinationDataSchema } from "@guia-la/contracts";
 import { Hono } from "hono";
 
 import type { ApiEnv } from "../../app";
@@ -14,9 +10,9 @@ import { parseQuery } from "../../query";
 export function destinationRoutes() {
   const r = new Hono<ApiEnv>();
   r.get("/:slug", cache("public-short"), async (c) => {
-    const params = destinationParamsSchema.safeParse(c.req.param());
+    const params = OPERATIONS.getDestination.params.safeParse(c.req.param());
     if (!params.success) return fail(c, 400, "bad_request");
-    const query = parseQuery(c, destinationQuerySchema);
+    const query = parseQuery(c, OPERATIONS.getDestination.query);
     if (query === null || !query.ok) return fail(c, 400, "bad_request");
     const scope = await scopeOf(c, params.data.slug);
     if (scope === null) return fail(c, 404, "not_found");

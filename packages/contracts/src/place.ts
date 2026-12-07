@@ -39,11 +39,17 @@ export const placeParamsSchema = z.strictObject({
   placeSlug: slugSchema,
 });
 
+/** The range `?limit=` accepts; OpenAPI shows it as minimum and maximum. */
+const LIMIT = { minimum: 1, maximum: 100 } as const;
+
+// Wire metadata: the transform keeps the query value a string, so OpenAPI
+// documents the input shape and needs the range spelled out.
 const limitSchema = z
   .string()
   .regex(/^[0-9]{1,3}$/)
   .transform(Number)
-  .pipe(z.int().min(1).max(100));
+  .pipe(z.int().min(LIMIT.minimum).max(LIMIT.maximum))
+  .meta(LIMIT);
 
 /**
  * A well-formed locale tag (BCP 47 shape). Whether the destination supports it

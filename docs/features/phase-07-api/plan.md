@@ -401,3 +401,26 @@ retargeted from `packages/core`; guard active). Decisions:
   value/type-only/dynamic specifiers and triple-slash references) keep both
   packages out of `packages/db`, `apps/`, `drizzle-orm`, `@cloudflare/*`,
   `hono` and `wrangler`. Both generated files are in `.prettierignore`.
+
+**07-4d round 2 as built (2026-12-07).** Senior review follow-up:
+- The client reads the body once as text, then `JSON.parse`. A failure is
+  `{ ok: false, status, error }` with the envelope's inner error, validated by
+  `errorEnvelopeSchema`. A non-JSON or empty body (204 included), a body
+  outside the envelope and a fetch rejection (status 0) give a synthesized
+  `internal_error`; the HTTP status is always kept. A 2xx body must pass
+  `OPERATIONS[id].response` before it becomes `data`. A path parameter that is
+  "", "." or ".." throws a `TypeError`; any other value is percent-encoded.
+- `codegen.test.ts` renders `operations.gen.ts` from `buildOpenApi()` in
+  memory; only `openapi.test.ts` checks the committed JSON. `pnpm
+  api:generate` no longer passes `--no-file-parallelism` (this supersedes the
+  note above) and sets `API_GENERATE=1`, which skips the two `existsSync`
+  assertions.
+- Wire constraints: `slugSchema` is a `.regex` of core's exported
+  `SLUG_PATTERN` (a slug starts and ends alphanumeric, so "." and ".." are not
+  slugs), and both `limit` schemas carry `.meta({ minimum, maximum })` for the
+  range the pipe enforces.
+- The routes parse with `OPERATIONS[id].params` and `.query`. The boundary
+  scanner uses the TypeScript compiler API and excludes only its own file by
+  exact path. ESLint adds `no-restricted-syntax` for `require()` and
+  `import()` of the forbidden packages, which `no-restricted-imports` does not
+  read (`tools/eslint-rules/package-boundary.test.ts`).

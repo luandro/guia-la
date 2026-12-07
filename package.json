@@ -15,7 +15,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "test:parity": "pnpm --filter @guia-la/d1-parity test:parity",
-    "api:generate": "vitest run -u --no-file-parallelism packages/contracts/src/openapi.test.ts packages/api-client/src/codegen.test.ts",
+    "api:generate": "API_GENERATE=1 vitest run -u packages/contracts/src/openapi.test.ts packages/api-client/src/codegen.test.ts",
     "doctor": "cd apps/app && APP_ENV=development APP_VARIANT=flagship pnpm dlx expo-doctor",
     "deps:check": "APP_ENV=development APP_VARIANT=flagship pnpm --dir apps/app exec expo install --check",
     "i18n:check": "node tools/i18n-check/i18n-check.mjs",

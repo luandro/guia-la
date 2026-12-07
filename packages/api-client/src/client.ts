@@ -1,25 +1,27 @@
 // Typed client for the public guia.la API (07-4d). Types come from the zod
 // contracts; runtime paths/methods come from operations.gen.ts, which is
-// generated from packages/contracts/openapi.json. No HTTP library: the
-// injected fetch (global by default) is the only transport.
+// generated from the OpenAPI document. No HTTP library: the injected fetch
+// (global by default) is the only transport. Every body is validated against
+// a contract schema before it becomes a result.
 import type { z } from "zod";
-import type {
-  boatParamsSchema,
-  boatQuerySchema,
-  boatResponseSchema,
-  buildResponseSchema,
-  destinationParamsSchema,
-  destinationResponseSchema,
+import {
+  OPERATIONS,
   errorEnvelopeSchema,
-  listPlacesParamsSchema,
-  metaSchema,
-  placeListQuerySchema,
-  placeListResponseSchema,
-  placeParamsSchema,
-  placeQuerySchema,
-  placeResponseSchema,
-  tideParamsSchema,
-  tideResponseSchema,
+  type boatParamsSchema,
+  type boatQuerySchema,
+  type boatResponseSchema,
+  type buildResponseSchema,
+  type destinationParamsSchema,
+  type destinationResponseSchema,
+  type listPlacesParamsSchema,
+  type metaSchema,
+  type placeListQuerySchema,
+  type placeListResponseSchema,
+  type placeParamsSchema,
+  type placeQuerySchema,
+  type placeResponseSchema,
+  type tideParamsSchema,
+  type tideResponseSchema,
 } from "@guia-la/contracts";
 
 import { operations } from "./operations.gen";
@@ -29,11 +31,13 @@ export type { OperationId } from "./operations.gen";
 
 export type Meta = z.infer<typeof metaSchema>;
 export type ErrorEnvelope = z.infer<typeof errorEnvelopeSchema>;
+/** The inner error object; the wire envelope wraps it as { error }. */
+type ApiError = ErrorEnvelope["error"];
 
-/** Success keeps the envelope's data and meta; failure keeps the error body. */
+/** Success keeps the envelope's data and meta; failure keeps the inner error. */
 export type ApiResult<T> =
   | { ok: true; data: T; meta: Meta }
-  | { ok: false; status: number; error: ErrorEnvelope };
+  | { ok: false; status: number; error: ApiError };
 
 export type GetMetaBuildData = z.infer<typeof buildResponseSchema>["data"];
 export type GetDestinationData = z.infer<
@@ -86,6 +90,52 @@ export interface ApiClient {
   getTides(params: GetTidesParams): Promise<ApiResult<GetTidesData>>;
 }
 
+const INVALID_BODY = "invalid response body";
+const NETWORK_ERROR = "network error";
+
+/**
+ * A failure the wire could not describe: the catalog's `internal_error`, a
+ * developer-English message, and no request id ("unknown").
+ */
+function failure(status: number, message: string): ApiResult<never> {
+  return {
+    ok: false,
+    status,
+    error: errorEnvelopeSchema.shape.error.parse({
+      code: "internal_error",
+      reason: "internal_error",
+      message,
+      requestId: "unknown",
+    }),
+  };
+}
+
+/** The parsed JSON body; undefined when there is none or it is not JSON. */
+async function readBody(response: Response): Promise<unknown> {
+  const text = await response.text();
+  if (text === "") return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The encoded path parameter; "", "." and ".." would change the route. */
+function pathValue(
+  id: OperationId,
+  name: string,
+  value: string | undefined,
+): string {
+  if (value === undefined) {
+    throw new TypeError(`missing path parameter ${name} for ${id}`);
+  }
+  if (value === "" || value === "." || value === "..") {
+    throw new TypeError(`unsafe path parameter ${name} for ${id}`);
+  }
+  return encodeURIComponent(value);
+}
+
 export function createClient(options: ClientOptions): ApiClient {
   const fetchImpl: FetchLike = options.fetch ?? fetch;
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
@@ -98,32 +148,41 @@ export function createClient(options: ClientOptions): ApiClient {
     const operation = operations[id];
     const path = operation.path.replace(
       /\{([^}]+)\}/g,
-      (_match, name: string) => {
-        const value = params[name];
-        if (value === undefined) {
-          throw new Error(`missing path parameter ${name} for ${id}`);
-        }
-        return encodeURIComponent(value);
-      },
+      (_match, name: string) => pathValue(id, name, params[name]),
     );
     const search = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined) search.set(key, value);
     }
     const queryString = search.toString();
-    const response = await fetchImpl(
-      baseUrl + path + (queryString === "" ? "" : "?" + queryString),
-      { method: operation.method, headers: { accept: "application/json" } },
-    );
-    const body: unknown = await response.json();
-    if (!response.ok) {
-      return {
-        ok: false,
-        status: response.status,
-        error: body as ErrorEnvelope,
-      };
+
+    let response: Response;
+    try {
+      response = await fetchImpl(
+        baseUrl + path + (queryString === "" ? "" : "?" + queryString),
+        { method: operation.method, headers: { accept: "application/json" } },
+      );
+    } catch {
+      return failure(0, NETWORK_ERROR);
     }
-    const envelope = body as { data: Data; meta: Meta };
+
+    let body: unknown;
+    try {
+      body = await readBody(response);
+    } catch {
+      return failure(response.status, INVALID_BODY);
+    }
+
+    if (!response.ok) {
+      const error = errorEnvelopeSchema.safeParse(body);
+      return error.success
+        ? { ok: false, status: response.status, error: error.data.error }
+        : failure(response.status, INVALID_BODY);
+    }
+
+    const result = (OPERATIONS[id].response as z.ZodType).safeParse(body);
+    if (!result.success) return failure(response.status, INVALID_BODY);
+    const envelope = result.data as { data: Data; meta: Meta };
     return { ok: true, data: envelope.data, meta: envelope.meta };
   }
 

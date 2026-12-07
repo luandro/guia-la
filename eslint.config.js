@@ -7,6 +7,12 @@ import tseslint from "typescript-eslint";
 import dbBoundary from "./tools/eslint-rules/db-boundary.config.mjs";
 import i18n from "./tools/eslint-rules/index.mjs";
 
+// An esquery regex: the packages neither @guia-la/contracts nor
+// @guia-la/api-client may reach. The no-restricted-imports block at the end of
+// this file lists the same ones for import and export declarations.
+const FORBIDDEN_SOURCE =
+  "/^(?:@guia-la\\/db(?:\\/|$)|@cloudflare\\/|drizzle-orm(?:\\/|$)|hono(?:\\/|$)|wrangler(?:\\/|$))/";
+
 export default defineConfig(
   globalIgnores([
     "**/node_modules/",
@@ -58,7 +64,10 @@ export default defineConfig(
   // 07-4d: the shared contract/client packages are what every consumer may
   // import. They must stay free of the data layer, the Worker runtime and the
   // HTTP framework; packages/api-client/src/boundary.test.ts proves the same
-  // over package.json, tsconfig and source specifiers.
+  // over package.json, tsconfig and every module specifier the TypeScript
+  // parser finds. no-restricted-imports reads import and export declarations
+  // and `import x = require()` only, so require() and import() get their own
+  // selectors (tools/eslint-rules/package-boundary.test.ts).
   {
     files: [
       "packages/contracts/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
@@ -101,6 +110,19 @@ export default defineConfig(
                 "relative imports into packages/db or apps/ are forbidden",
             },
           ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: `CallExpression[callee.name='require'][arguments.0.type='Literal'][arguments.0.value=${FORBIDDEN_SOURCE}]`,
+          message:
+            "contracts and api-client may not require() packages/db, drizzle-orm, @cloudflare/*, hono or wrangler",
+        },
+        {
+          selector: `ImportExpression[source.type='Literal'][source.value=${FORBIDDEN_SOURCE}]`,
+          message:
+            "contracts and api-client may not import() packages/db, drizzle-orm, @cloudflare/*, hono or wrangler",
         },
       ],
     },

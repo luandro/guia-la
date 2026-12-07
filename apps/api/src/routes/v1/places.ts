@@ -1,9 +1,4 @@
-import {
-  placeDataSchema,
-  placeListQuerySchema,
-  placeParamsSchema,
-  placeQuerySchema,
-} from "@guia-la/contracts";
+import { OPERATIONS, placeDataSchema } from "@guia-la/contracts";
 import type { PlaceData } from "@guia-la/contracts";
 import type { Locale } from "@guia-la/core";
 import type { Context } from "hono";
@@ -94,11 +89,9 @@ export function placeRoutes() {
   const route = cache("public-short", { varyAcceptLanguage: true });
 
   r.get("/", route, async (c) => {
-    const params = placeParamsSchema
-      .pick({ slug: true })
-      .safeParse(c.req.param());
+    const params = OPERATIONS.listPlaces.params.safeParse(c.req.param());
     if (!params.success) return fail(c, 400, "bad_request");
-    const query = parseQuery(c, placeListQuerySchema);
+    const query = parseQuery(c, OPERATIONS.listPlaces.query);
     if (query === null || !query.ok) return fail(c, 400, "bad_request");
     const scope = await scopeOf(c, params.data.slug);
     if (scope === null) return fail(c, 404, "not_found");
@@ -133,9 +126,9 @@ export function placeRoutes() {
   });
 
   r.get("/:placeSlug", route, async (c) => {
-    const params = placeParamsSchema.safeParse(c.req.param());
+    const params = OPERATIONS.getPlace.params.safeParse(c.req.param());
     if (!params.success) return fail(c, 400, "bad_request");
-    const query = parseQuery(c, placeQuerySchema);
+    const query = parseQuery(c, OPERATIONS.getPlace.query);
     if (query === null || !query.ok) return fail(c, 400, "bad_request");
     const scope = await scopeOf(c, params.data.slug);
     if (scope === null) return fail(c, 404, "not_found");

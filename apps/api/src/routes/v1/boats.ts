@@ -1,8 +1,4 @@
-import {
-  boatDataSchema,
-  boatParamsSchema,
-  boatQuerySchema,
-} from "@guia-la/contracts";
+import { OPERATIONS, boatDataSchema } from "@guia-la/contracts";
 import type { BoatData } from "@guia-la/contracts";
 import { Hono } from "hono";
 
@@ -69,9 +65,9 @@ async function publishedSchedules(
 export function boatRoutes() {
   const r = new Hono<ApiEnv>();
   r.get("/next", cache("public-short"), async (c) => {
-    const params = boatParamsSchema.safeParse(c.req.param());
+    const params = OPERATIONS.getNextBoats.params.safeParse(c.req.param());
     if (!params.success) return fail(c, 400, "bad_request");
-    const query = parseQuery(c, boatQuerySchema);
+    const query = parseQuery(c, OPERATIONS.getNextBoats.query);
     if (query === null || !query.ok) return fail(c, 400, "bad_request");
     const scope = await scopeOf(c, params.data.slug);
     if (scope === null) return fail(c, 404, "not_found");
