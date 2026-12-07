@@ -64,6 +64,14 @@ describe("route table", () => {
     ]);
   });
 
+  it("a catch-all app.all endpoint needs a row, unlike middleware", () => {
+    const app = createApp();
+    app.all("/*", (c) => c.text("x"));
+    expect(diffRouteTable(mounted(app), ROUTE_TABLE).missing).toEqual([
+      "ALL /*",
+    ]);
+  });
+
   it("a handler in a mounted sub-app needs a row", () => {
     const app = createApp();
     const sub = new Hono();
