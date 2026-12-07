@@ -1,4 +1,4 @@
-// GENERATED from packages/contracts/openapi.json by pnpm api:generate. Do not edit.
+// GENERATED from the OpenAPI document of @guia-la/contracts (packages/contracts/openapi.json) by pnpm api:generate. Do not edit.
 
 /** Runtime operation metadata: HTTP method, OpenAPI path template, parameter names. */
 export const operations = {
