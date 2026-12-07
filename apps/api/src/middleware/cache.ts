@@ -29,16 +29,24 @@ export const cache =
       ok ? CACHE_CONTROL[effective] : "no-store",
     );
     // Credentialed requests are served no-store, so a shared cache must never
-    // answer them from a public entry. Locale is a ?locale= query parameter,
-    // already part of the URL cache key; a route that picks locale from
-    // Accept-Language must add that header to Vary itself.
+    // answer them from a public entry. Vary values the route set (for example
+    // Accept-Language) are kept; ours are appended. Locale is a ?locale= query
+    // parameter, already part of the URL cache key.
     if (ok && effective.startsWith("public")) {
-      c.res.headers.set("Vary", CREDENTIALS_VARY);
+      const have = (c.res.headers.get("Vary") ?? "")
+        .split(",")
+        .map((v) => v.trim())
+        .filter((v) => v !== "");
+      const seen = new Set(have.map((v) => v.toLowerCase()));
+      for (const h of CREDENTIALS_VARY) {
+        if (!seen.has(h.toLowerCase())) have.push(h);
+      }
+      c.res.headers.set("Vary", have.join(", "));
     }
     c.res.headers.delete("Set-Cookie");
   };
 
-const CREDENTIALS_VARY = "Authorization, Cookie, Cf-Access-Jwt-Assertion";
+const CREDENTIALS_VARY = ["Authorization", "Cookie", "Cf-Access-Jwt-Assertion"];
 
 /** Fail closed: a route that never called cache() is no-store. */
 export const defaultNoStore =
