@@ -55,4 +55,54 @@ export default defineConfig(
   // Spec 07 req. 2: outside packages/db nothing reaches D1 or Drizzle except
   // through the repository (also runnable alone: pnpm lint:db-boundary).
   ...dbBoundary,
+  // 07-4d: the shared contract/client packages are what every consumer may
+  // import. They must stay free of the data layer, the Worker runtime and the
+  // HTTP framework; packages/api-client/src/boundary.test.ts proves the same
+  // over package.json, tsconfig and source specifiers.
+  {
+    files: [
+      "packages/contracts/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+      "packages/api-client/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@guia-la/db", "@guia-la/db/*"],
+              message: "contracts and api-client may not import packages/db",
+            },
+            {
+              group: ["drizzle-orm", "drizzle-orm/*"],
+              message: "contracts and api-client may not import drizzle-orm",
+            },
+            {
+              group: ["@cloudflare/*"],
+              message:
+                "contracts and api-client may not import Cloudflare types",
+            },
+            {
+              group: ["hono", "hono/*"],
+              message: "contracts and api-client may not import hono",
+            },
+            {
+              group: ["wrangler", "wrangler/*"],
+              message: "contracts and api-client may not import wrangler",
+            },
+            {
+              group: [
+                "../../db",
+                "../../db/*",
+                "../../../apps",
+                "../../../apps/*",
+              ],
+              message:
+                "relative imports into packages/db or apps/ are forbidden",
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

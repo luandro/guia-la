@@ -22,6 +22,9 @@ import type {
   tideResponseSchema,
 } from "@guia-la/contracts";
 
+import { operations } from "./operations.gen";
+import type { OperationId } from "./operations.gen";
+
 export type { OperationId } from "./operations.gen";
 
 export type Meta = z.infer<typeof metaSchema>;
@@ -83,8 +86,57 @@ export interface ApiClient {
   getTides(params: GetTidesParams): Promise<ApiResult<GetTidesData>>;
 }
 
-// RED stub (07-4d): the transport lands with the green commit.
 export function createClient(options: ClientOptions): ApiClient {
-  void options;
-  return {} as ApiClient;
+  const fetchImpl: FetchLike = options.fetch ?? fetch;
+  const baseUrl = options.baseUrl.replace(/\/+$/, "");
+
+  async function call<Data>(
+    id: OperationId,
+    params: Record<string, string>,
+    query: Record<string, string | undefined>,
+  ): Promise<ApiResult<Data>> {
+    const operation = operations[id];
+    const path = operation.path.replace(
+      /\{([^}]+)\}/g,
+      (_match, name: string) => {
+        const value = params[name];
+        if (value === undefined) {
+          throw new Error(`missing path parameter ${name} for ${id}`);
+        }
+        return encodeURIComponent(value);
+      },
+    );
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined) search.set(key, value);
+    }
+    const queryString = search.toString();
+    const response = await fetchImpl(
+      baseUrl + path + (queryString === "" ? "" : "?" + queryString),
+      { method: operation.method, headers: { accept: "application/json" } },
+    );
+    const body: unknown = await response.json();
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        error: body as ErrorEnvelope,
+      };
+    }
+    const envelope = body as { data: Data; meta: Meta };
+    return { ok: true, data: envelope.data, meta: envelope.meta };
+  }
+
+  return {
+    getMetaBuild: () => call<GetMetaBuildData>("getMetaBuild", {}, {}),
+    getDestination: (params) =>
+      call<GetDestinationData>("getDestination", params, {}),
+    listPlaces: (params, query = {}) =>
+      call<ListPlacesData>("listPlaces", params, query),
+    getPlace: (params, query = {}) =>
+      call<GetPlaceData>("getPlace", params, query),
+    getNextBoats: (params, query = {}) =>
+      call<GetNextBoatsData>("getNextBoats", params, query),
+    getTides: (params) => call<GetTidesData>("getTides", params, {}),
+  };
 }

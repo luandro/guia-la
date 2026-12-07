@@ -372,3 +372,32 @@ retargeted from `packages/core`; guard active). Decisions:
   leading/trailing SPACES (U+0020, SQLite's `trim()`) are ignored, and the
   key is looked up unchanged. A tab-only key is stored and servable; JS
   `trim()` rejected it and the route answered 500.
+
+**07-4d as built (2026-12-07).** Generated OpenAPI and typed client:
+- `packages/contracts/src/operations.ts` is the single operation surface:
+  one entry per mounted public route, keyed by operationId, reusing the route
+  validators and success envelopes. There is no `listDestinations`: the
+  contract has only `GET /v1/destinations/:slug` (getDestination).
+- `buildOpenApi()` is pure (no I/O, clock or network). Named contract schemas
+  are registered under ids in a local `z.registry()` and emitted with
+  `z.toJSONSchema({ target: "draft-2020-12", unrepresentable: "throw" })`;
+  params/query use `io: "input"` so transformed query schemas keep their wire
+  string type. `ErrorEnvelope` carries the `ERROR_CODES` enum. `$schema` and
+  the fragment-shaped `$id` are stripped from `components` (draft 2020-12
+  forbids a non-empty fragment in `$id`); keys are sorted, arrays keep order.
+- The generator is Vitest: `pnpm api:generate` runs the OpenAPI and codegen
+  file snapshots with `-u --no-file-parallelism` (serial so codegen never
+  reads a half-written document). `packages/api-client/src/codegen.ts` renders
+  `operations.gen.ts` (header, per-operation method/path/parameter names).
+  Without `-u`, a hand edit or stale file fails `pnpm test`; an explicit
+  `existsSync` assertion stops a missing file from being silently created.
+- `packages/api-client` exposes `createClient({ baseUrl, fetch? })`: one
+  method per operationId, path params encoded with `encodeURIComponent`,
+  defined query values only, and `{ ok: true, data, meta } | { ok: false,
+  status, error }`. Types are `z.infer` of the response schemas and `z.input`
+  of the param/query schemas, imported type-only from contracts.
+- Boundary: an ESLint `no-restricted-imports` block and
+  `packages/api-client/src/boundary.test.ts` (package.json, tsconfig `types`,
+  value/type-only/dynamic specifiers and triple-slash references) keep both
+  packages out of `packages/db`, `apps/`, `drizzle-orm`, `@cloudflare/*`,
+  `hono` and `wrangler`. Both generated files are in `.prettierignore`.
