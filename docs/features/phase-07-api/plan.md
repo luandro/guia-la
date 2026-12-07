@@ -449,3 +449,5 @@ retargeted from `packages/core`; guard active). Decisions:
   one exactly when the registry entry declares a query schema, typed as its
   `z.input`; `getDestination` and `getTides` declare `z.strictObject({})`, so
   they now take an optional query object that no key can go in.
+
+Round 4 (07-4d): the client type guard compares the full `Parameters<ApiClient[K]>` tuple with the params-then-query tuple derived from `OPERATIONS` (arity, optionality and extra elements are caught; three drift tests prove it). The db-boundary rule reads `TSImportType.source` before the deprecated `argument`.
