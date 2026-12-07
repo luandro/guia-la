@@ -1,6 +1,7 @@
 // The /v1/admin place routes (07-6a): the drafts of the path's destination,
 // and writes that carry an optimistic version and one audit row.
 import { createRepositoryContext } from "@guia-la/db";
+import { seedRows } from "@guia-la/db/test-support";
 import { OPERATIONS } from "@guia-la/contracts";
 import { describe, expect, it, vi } from "vitest";
 
@@ -10,20 +11,26 @@ import { TOKEN } from "../auth/route.test-helper";
 import {
   adminGet,
   adminList,
+  adminPage,
   adminPatch,
   adminPost,
   auditRows,
   bodyOf as body,
   counts,
+  cursorOf,
+  draftWith,
   entry,
   errorCode as code,
   idsOf,
+  pageOf,
   placeBody,
   seedAdminPlaces,
   seedDrafts,
+  sortedUuid,
   UUID,
   UUID_RE,
 } from "./places.test-helper";
+import type { Page } from "./places.test-helper";
 
 describe("POST /v1/admin/destinations/:slug/places", () => {
   it("creates a draft at version 1 and answers 201 with the admin place, private and never cached", async () => {
@@ -90,8 +97,9 @@ describe("POST /v1/admin/destinations/:slug/places", () => {
       occurred_at: FIXED_NOW.getTime(),
       before_summary: null,
       after_summary: '{"version":1}',
-      source: "synthetic",
-      source_url: "https://example.invalid/nova",
+      // Nothing of the place is copied: the marker in both text columns.
+      source: "redacted",
+      source_url: "https://redacted.invalid",
     });
     // No address, no content text, anywhere in the row.
     const logged = JSON.stringify(rows);
@@ -150,6 +158,7 @@ describe("POST /v1/admin/destinations/:slug/places", () => {
       ["an unknown key", { notes: "x" }],
       ["latitude 91", { lat: 91 }],
       ["an empty slug", { slug: "" }],
+      ["a slug of 101 characters", { slug: "a".repeat(101) }],
       ["an http source", { source_url: "http://example.invalid/x" }],
       ["a source without a host", { source_url: "https://" }],
       ["an unknown locale", { content: { xx: entry("X") } }],
@@ -264,7 +273,7 @@ describe("GET /v1/admin/destinations/:slug/places", () => {
     ).toContain(UUID.a.draft);
   });
 
-  it("sends the exact private header and meta, and takes no query key", async () => {
+  it("sends the exact private header and meta, and refuses every key but the page's", async () => {
     const w = await world();
     const res = await adminList(w, "serra", EDITORS.b);
     expect(res.status).toBe(200);
@@ -280,9 +289,10 @@ describe("GET /v1/admin/destinations/:slug/places", () => {
       cache: "private-no-store",
     });
     for (const path of [
-      "?limit=5",
       "?status=published",
       "?destination=serra",
+      "?locale=en",
+      "?offset=5",
     ]) {
       const refused = await w.get(
         `/v1/admin/destinations/cotijuba/places${path}`,
@@ -293,6 +303,10 @@ describe("GET /v1/admin/destinations/:slug/places", () => {
       expect(refused.status, path).toBe(400);
       expect(await code(refused), path).toBe("bad_request");
     }
+    // The page's own two keys are taken.
+    const paged = await adminPage(w, "serra", EDITORS.b, { limit: "5" });
+    expect(paged.status).toBe(200);
+    expect(paged.headers.get("cache-control")).toBe("private, no-store");
   });
 
   it("leaves out a draft the response contract cannot serve and answers the rest", async () => {
@@ -328,29 +342,176 @@ describe("GET /v1/admin/destinations/:slug/places", () => {
     }
   });
 
-  it("answers every draft up to its bound, and refuses a list that would run past it", async () => {
+  it("pages the drafts by cursor: each exactly once, past a thousand, with a draft created between pages", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      // The world seeds one Cotijuba draft: these make exactly a thousand.
-      const full = await world();
-      await seedDrafts(full, 999);
-      const res = await adminList(full, "cotijuba", EDITORS.a);
-      expect(res.status).toBe(200);
-      // The seeded draft's id is not a UUID, so it is the one left out.
-      expect((await idsOf(res)).length).toBe(999);
-
-      // One more, and the list would need an eleventh page: refused whole.
-      const over = await world();
-      await seedDrafts(over, 1000);
-      const refused = await adminList(over, "cotijuba", EDITORS.a);
-      expect(refused.status).toBe(500);
-      expect(await code(refused)).toBe("internal_error");
-      expect(refused.headers.get("cache-control")).toBe("no-store");
-      const logged = JSON.stringify(spy.mock.calls);
-      expect(logged).toContain("truncated");
-      expect(logged).not.toContain("SEED-A");
+      const w = await world();
+      const bulk = await seedDrafts(w, 1003);
+      const seen: string[] = [];
+      const sizes: number[] = [];
+      let cursor: string | null = null;
+      let created: string | undefined;
+      for (let page = 1; ; page++) {
+        // A walk that never ends would hang: eleven pages is what is expected.
+        expect(page, "pages walked").toBeLessThan(15);
+        const res = await adminPage(
+          w,
+          "cotijuba",
+          EDITORS.a,
+          cursor === null ? { limit: "100" } : { limit: "100", cursor },
+        );
+        const text = await res.text();
+        expect(res.status, text).toBe(200);
+        expect(
+          OPERATIONS.listAdminPlaces.response.safeParse(JSON.parse(text))
+            .success,
+          text,
+        ).toBe(true);
+        const parsed = JSON.parse(text) as Page;
+        sizes.push(parsed.data.length);
+        seen.push(...parsed.data.map((place) => place.id));
+        cursor = parsed.next_cursor;
+        if (page === 1) {
+          // A draft lands between the first page and the second.
+          const posted = await adminPost(
+            w,
+            "cotijuba",
+            EDITORS.a,
+            placeBody({ slug: "between-pages" }),
+          );
+          expect(posted.status).toBe(201);
+          created = String((await body(posted)).data.id);
+        }
+        if (cursor === null) break;
+      }
+      // Ten pages of a hundred, then the rows left over.
+      expect(sizes).toHaveLength(11);
+      expect(sizes.slice(0, 10)).toEqual(Array.from({ length: 10 }, () => 100));
+      // Each draft exactly once: the new one included when it sorts after
+      // the cursor, and the seeded draft whose id is not a UUID on no page.
+      expect(new Set(seen).size).toBe(seen.length);
+      expect(bulk.filter((id) => seen.includes(id))).toHaveLength(1003);
+      expect(seen.filter((id) => id === created).length).toBeLessThanOrEqual(1);
+      expect(seen).not.toContain(IDS.a.draft);
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it("the cursor is the last row read, so a draft the response cannot serve neither stalls a page nor repeats one", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const w = await world();
+      // Written out of id order on purpose: the list is in id order.
+      const partial = {
+        content: { en: { name: "SEED-A PARTIAL", machineTranslated: true } },
+      };
+      await seedRows(w.stand, w.a, "places", [
+        draftWith(sortedUuid(5)),
+        draftWith(sortedUuid(1)),
+        draftWith(sortedUuid(3), partial),
+        draftWith(sortedUuid(6)),
+        draftWith(sortedUuid(2)),
+        draftWith(sortedUuid(4), partial),
+      ]);
+      const walk: string[][] = [];
+      const cursors: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const res = await adminPage(
+          w,
+          "cotijuba",
+          EDITORS.a,
+          cursor === undefined ? { limit: "2" } : { limit: "2", cursor },
+        );
+        expect(res.status).toBe(200);
+        const page = await pageOf(res);
+        walk.push(page.data.map((place) => place.id.slice(-2)));
+        cursor = page.next_cursor ?? undefined;
+        if (cursor !== undefined) cursors.push(cursor);
+      } while (cursor !== undefined);
+      // Two rows are read a page: two served, the two partial ones (none
+      // served), two served, then the seeded draft whose id is not a UUID.
+      expect(walk).toEqual([["01", "02"], [], ["05", "06"], []]);
+      // A page that served nothing still says where the next one starts.
+      expect(cursors).toHaveLength(3);
+      // Opaque: the base64url of the last row read, never the id itself.
+      expect(cursors).toEqual([2, 4, 6].map((n) => cursorOf(sortedUuid(n))));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("answers fifty rows by default, and one to a hundred as asked, in id order", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const w = await world();
+      const bulk = await seedDrafts(w, 120);
+      // The order SQLite compares text in is the order JS sorts these in.
+      const order = [...bulk].sort();
+      const first = await pageOf(await adminList(w, "cotijuba", EDITORS.a));
+      expect(first.data.map((place) => place.id)).toEqual(order.slice(0, 50));
+      expect(first.next_cursor).toBeTypeOf("string");
+      const one = await pageOf(
+        await adminPage(w, "cotijuba", EDITORS.a, { limit: "1" }),
+      );
+      expect(one.data.map((place) => place.id)).toEqual(order.slice(0, 1));
+      const hundred = await pageOf(
+        await adminPage(w, "cotijuba", EDITORS.a, { limit: "100" }),
+      );
+      expect(hundred.data.map((place) => place.id)).toEqual(
+        order.slice(0, 100),
+      );
+      const rest = await pageOf(
+        await adminPage(w, "cotijuba", EDITORS.a, {
+          limit: "100",
+          cursor: hundred.next_cursor!,
+        }),
+      );
+      expect(rest.data.map((place) => place.id)).toEqual(order.slice(100));
+      expect(rest.next_cursor).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("a cursor that names no row answers an empty last page", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const beyond = await pageOf(
+      await adminPage(w, "cotijuba", EDITORS.a, {
+        cursor: cursorOf("zzzzzzzz-zzzz-4zzz-8zzz-zzzzzzzzzzzz"),
+      }),
+    );
+    expect(beyond).toEqual({ data: [], next_cursor: null });
+  });
+
+  it("a malformed cursor, a limit out of range or a repeated key is 400, like any unknown key", async () => {
+    const w = await world();
+    for (const query of [
+      "?cursor=",
+      "?cursor=%2Fw",
+      "?cursor=abc=",
+      "?cursor=%2B%2B",
+      // Well-formed text of an id longer than any stored one.
+      "?cursor=" + cursorOf("x".repeat(201)),
+      "?limit=0",
+      "?limit=101",
+      "?limit=abc",
+      "?limit=",
+      "?limit=5&limit=6",
+      "?cursor=YWJj&cursor=ZGVm",
+      "?status=published",
+      "?destination=serra",
+    ]) {
+      const refused = await w.get(
+        `/v1/admin/destinations/cotijuba/places${query}`,
+        {
+          headers: { [TOKEN]: await w.token(EDITORS.a) },
+        },
+      );
+      expect(refused.status, query).toBe(400);
+      expect(await code(refused), query).toBe("bad_request");
     }
   });
 });
@@ -562,6 +723,37 @@ describe("PATCH /v1/admin/destinations/:slug/places/:placeId", () => {
     expect(await auditRows(w)).toHaveLength(0);
   });
 
+  it("a stored row the response cannot present is 404 before anything is written, as its GET is 404", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const w = await world();
+      await seedAdminPlaces(w);
+      const row = () =>
+        w.stand
+          .prepare("SELECT version, lat FROM places WHERE id = ?")
+          .bind(UUID.a.partial)
+          .first();
+      expect(
+        (await adminGet(w, "cotijuba", UUID.a.partial, EDITORS.a)).status,
+      ).toBe(404);
+      const before = await counts(w);
+      // The version the row holds, and one it does not: neither is written.
+      for (const version of [1, 2]) {
+        const res = await adminPatch(w, "cotijuba", UUID.a.partial, EDITORS.a, {
+          version,
+          lat: 5,
+        });
+        expect(res.status, `version ${version}`).toBe(404);
+        expect(await code(res), `version ${version}`).toBe("not_found");
+      }
+      expect(await counts(w)).toEqual(before);
+      expect(await auditRows(w)).toHaveLength(0);
+      expect(await row()).toEqual({ version: 1, lat: 0 });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("a body with no field beside the version, without a version, or with a forbidden key is 400", async () => {
     const w = await world();
     await seedAdminPlaces(w);
@@ -579,6 +771,7 @@ describe("PATCH /v1/admin/destinations/:slug/places/:placeId", () => {
       ["the id in the body", { version: 1, id: UUID.b.draft }],
       ["an unknown key", { version: 1, lat: 1, owner: "x" }],
       ["a bad value", { version: 1, lat: 91 }],
+      ["a slug of 101 characters", { version: 1, slug: "a".repeat(101) }],
       ["a partial entry", { version: 1, content: { en: { name: "N" } } }],
       [
         "the default locale machine translated",

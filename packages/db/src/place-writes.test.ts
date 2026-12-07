@@ -5,9 +5,11 @@ import { createTestD1 } from "@guia-la/testing/d1";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { abIds, AB_NOW, seedAB } from "./ab-fixture.test-helper";
-import { resolveDestination } from "./destination-id";
+import { orm } from "./d1";
+import { resolveDestination, unwrapDestinationId } from "./destination-id";
 import type { DestinationId } from "./destination-id";
 import { applyMigrations } from "./migrate";
+import { placeWrites } from "./place-writes";
 import { forDestination } from "./repository";
 import type { PlaceCreateInput, Repository, WriteActor } from "./repository";
 
@@ -20,6 +22,12 @@ const ACTOR: WriteActor = {
 /** Test-only: makes every audit insert fail, as a broken audit path would. */
 const REFUSE =
   "CREATE TRIGGER refuse_audit BEFORE INSERT ON content_audit BEGIN SELECT RAISE(ABORT, 'audit refused'); END";
+/** Test-only: every audit insert succeeds and writes no row. */
+const SILENCE =
+  "CREATE TRIGGER silence_audit BEFORE INSERT ON content_audit BEGIN SELECT RAISE(IGNORE); END";
+/** Test-only: each audit row is removed as soon as it is written. */
+const ERASE =
+  "CREATE TRIGGER erase_audit AFTER INSERT ON content_audit BEGIN DELETE FROM content_audit WHERE id = NEW.id; END";
 
 let d1: ReturnType<typeof createTestD1>;
 let repoA: Repository;
@@ -108,9 +116,10 @@ describe("places.create", () => {
       occurred_at: AB_NOW,
       before_summary: null,
       after_summary: '{"version":1}',
-      // The place's own provenance, never the request's.
-      source: "synthetic",
-      source_url: "https://example.invalid/novo",
+      // Nothing of the place: the marker in both text columns, and the
+      // write's own instant where the column cannot be NULL.
+      source: "redacted",
+      source_url: "https://redacted.invalid",
       checked_at: AB_NOW,
     });
   });
@@ -167,6 +176,61 @@ describe("places.create", () => {
     const one = await repoA.places.create(input({ slug: "um" }), ACTOR);
     const two = await repoA.places.create(input({ slug: "dois" }), ACTOR);
     expect(one.ok && two.ok && one.row.id !== two.row.id).toBe(true);
+  });
+});
+
+describe("the audit row copies no value of the place", () => {
+  /** Unique values a leak would show by, in every free-text field. */
+  const SENTINELS = [
+    "SENTINEL-SRC-7f3a",
+    "SENTINEL-TOK-9c1e",
+    "SENTINEL-NAME-5b2d",
+    "SENTINEL-SUMMARY-e8f0",
+  ];
+  const markedText = {
+    name: "SENTINEL-NAME-5b2d",
+    summary: "SENTINEL-SUMMARY-e8f0",
+  };
+  const marked = input({
+    source: "SENTINEL-SRC-7f3a",
+    sourceUrl: "https://x.example/?token=SENTINEL-TOK-9c1e",
+    content: { en: { ...markedText, machineTranslated: false } },
+    // Not the instant of the write: were checked_at copied, it would show.
+    checkedAt: new Date(AB_NOW + 3_600_000),
+  });
+
+  it("a create and an update that both store them leave none in the audit table", async () => {
+    const created = await repoA.places.create(marked, ACTOR);
+    expect(created.ok).toBe(true);
+    // The patch writes the same sentinels into a second locale.
+    const patched = await repoA.places.update(
+      created.ok ? created.row.id : "",
+      1,
+      { content: { es: { ...markedText, machineTranslated: true } } },
+      ACTOR,
+    );
+    expect(patched.ok).toBe(true);
+    // The place holds them all.
+    const place = JSON.stringify(
+      await rows("SELECT * FROM places WHERE slug = 'novo'"),
+    );
+    for (const sentinel of SENTINELS) {
+      expect(place, sentinel).toContain(sentinel);
+    }
+    // The audit table holds none, in any column of either row.
+    const table = JSON.stringify(await audit());
+    for (const sentinel of SENTINELS) {
+      expect(table, sentinel).not.toContain(sentinel);
+    }
+    // What the provenance columns hold instead: the marker, and the write's
+    // instant, never the place's own values.
+    const marker = {
+      source: "redacted",
+      source_url: "https://redacted.invalid",
+      checked_at: AB_NOW,
+      occurred_at: AB_NOW,
+    };
+    expect(await audit()).toMatchObject([marker, marker]);
   });
 });
 
@@ -350,6 +414,135 @@ describe("the audit row of a committed write", () => {
     ).toHaveLength(1);
     expect(await stored(PLACE)).toMatchObject([{ version: 2, lat: 5 }]);
   });
+});
+
+describe("the row an update is merged from", () => {
+  it("must be at the version the request expects: once another writer has moved the row on, the answer is stale and that writer's fields stay", async () => {
+    const owner = unwrapDestinationId(
+      (await resolveDestination(d1, "cotijuba"))!,
+      d1,
+    );
+    const read = repoA.places.byId;
+    let raced = false;
+    // The pre-read answers the row as it is; the other writer commits right
+    // after it and before the write, as a concurrent editor would.
+    const writes = placeWrites(orm(d1), owner, async (id) => {
+      const row = await read(id);
+      if (!raced) {
+        raced = true;
+        const other = await repoA.places.update(
+          PLACE,
+          1,
+          { lat: 7, content: { "pt-BR": entry("OTHER-WRITER") } },
+          ACTOR,
+        );
+        expect(other.ok, "the other writer's update").toBe(true);
+      }
+      return row;
+    });
+    // The editor holds version 2, the one the other writer just made, while
+    // the row the merge reads is still version 1.
+    await expect(
+      writes.update(PLACE, 2, { content: { es: entry("LATER-PATCH") } }, ACTOR),
+    ).resolves.toEqual({ ok: false, reason: "stale" });
+    // Nothing of the stale merge was written over the other writer.
+    expect((await stored(PLACE))[0]).toMatchObject({
+      version: 2,
+      lat: 7,
+      content: {
+        en: { name: "seed-a" },
+        "pt-BR": { name: "OTHER-WRITER" },
+      },
+    });
+    // Only the other writer is audited.
+    expect(await audit(PLACE)).toHaveLength(1);
+    expect((await audit(PLACE))[0]).toMatchObject({
+      after_summary: '{"version":2,"changed":["lat","content"]}',
+    });
+  });
+
+  it("a row not at the expected version is stale before any batch runs", async () => {
+    let batches = 0;
+    const spy = {
+      prepare: (sql: string) => d1.prepare(sql),
+      batch: (statements: never[]) => {
+        batches += 1;
+        return d1.batch(statements);
+      },
+    } as never;
+    const repo = forDestination(
+      spy,
+      (await resolveDestination(spy, "cotijuba"))!,
+    );
+    await expect(
+      repo.places.update(PLACE, 2, { lat: 5 }, ACTOR),
+    ).resolves.toEqual({ ok: false, reason: "stale" });
+    expect(batches, "batches run for a stale version").toBe(0);
+    expect((await stored(PLACE))[0]).toMatchObject({ version: 1, lat: 0 });
+    expect(await audit()).toHaveLength(0);
+  });
+});
+
+describe("a write whose audit row is not written", () => {
+  /**
+   * An older audit row of the same place with plain-text summaries, as a row
+   * written outside the API may be: the guard must read past it.
+   */
+  const legacy = () =>
+    run(
+      "INSERT INTO content_audit (destination_id, source, source_url, checked_at, editor, entity_type, entity_id, action, occurred_at, route, before_summary, after_summary) VALUES (?, 'seed-a', 'https://example.invalid/legacy', ?, 'redacted', 'place', ?, 'update', ?, 'PATCH /v1/legacy', 'old', 'new')",
+      abIds("a").destination,
+      AB_NOW,
+      PLACE,
+      AB_NOW,
+    );
+  for (const [how, trigger, undo] of [
+    [
+      "an audit insert that writes no row",
+      SILENCE,
+      "DROP TRIGGER silence_audit",
+    ],
+    [
+      "an audit row removed as it is written",
+      ERASE,
+      "DROP TRIGGER erase_audit",
+    ],
+  ] as const) {
+    it(`${how}: the batch itself fails and the create is rolled back`, async () => {
+      await run(trigger);
+      await expect(repoA.places.create(input(), ACTOR)).rejects.toThrow(
+        /malformed JSON/i,
+      );
+      expect(
+        await rows("SELECT id FROM places WHERE slug = 'novo'"),
+      ).toHaveLength(0);
+      expect(await audit()).toHaveLength(0);
+      // Control: once audit rows are written again, the same create commits
+      // with its row.
+      await run(undo);
+      await expect(repoA.places.create(input(), ACTOR)).resolves.toMatchObject({
+        ok: true,
+      });
+      expect(await audit()).toHaveLength(1);
+    });
+
+    it(`${how}: the batch itself fails and the update is rolled back, older plain-text audit rows notwithstanding`, async () => {
+      await legacy();
+      await run(trigger);
+      await expect(
+        repoA.places.update(PLACE, 1, { lat: 42 }, ACTOR),
+      ).rejects.toThrow(/malformed JSON/i);
+      expect((await stored(PLACE))[0]).toMatchObject({ version: 1, lat: 0 });
+      expect(await audit(PLACE)).toHaveLength(1);
+      // Control: the same update commits once audit rows are written again.
+      await run(undo);
+      await expect(
+        repoA.places.update(PLACE, 1, { lat: 42 }, ACTOR),
+      ).resolves.toMatchObject({ ok: true });
+      expect((await stored(PLACE))[0]).toMatchObject({ version: 2, lat: 42 });
+      expect(await audit(PLACE)).toHaveLength(2);
+    });
+  }
 });
 
 describe("a malformed write is refused before any query", () => {

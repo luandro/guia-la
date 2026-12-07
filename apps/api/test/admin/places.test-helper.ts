@@ -84,14 +84,16 @@ export async function seedAdminPlaces(w: World): Promise<void> {
 /**
  * `count` more servable drafts of Cotijuba, each with a fresh UUID, on top of
  * the one the world seeds (whose id is not a UUID, so the routes drop it).
+ * Answers their ids.
  */
-export async function seedDrafts(w: World, count: number): Promise<void> {
+export async function seedDrafts(w: World, count: number): Promise<string[]> {
+  const ids = Array.from({ length: count }, () => crypto.randomUUID());
   await seedRows(
     w.stand,
     w.a,
     "places",
-    Array.from({ length: count }, (_, index) => ({
-      id: crypto.randomUUID(),
+    ids.map((id, index) => ({
+      id,
       slug: `bulk-draft-${index}`,
       categoryId: "beach",
       lat: 0,
@@ -100,7 +102,27 @@ export async function seedDrafts(w: World, count: number): Promise<void> {
       ...prov("A"),
     })),
   );
+  return ids;
 }
+
+/** A well-formed UUID that sorts by its number: id 1 before id 2, as SQLite compares text. */
+export const sortedUuid = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+/**
+ * A servable draft with the id given (see sortedUuid). `over` can make it one
+ * the response contract refuses, as a row written outside the API can be.
+ */
+export const draftWith = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  slug: `draft-${id.slice(-2)}`,
+  categoryId: "beach",
+  lat: 0,
+  lng: 0,
+  content: { en: entry(`SEED-A DRAFT ${id.slice(-2)}`) },
+  ...prov("A"),
+  ...over,
+});
 
 /** A valid create body for Cotijuba (default locale en). */
 export const placeBody = (over: Record<string, unknown> = {}) => ({
@@ -141,6 +163,29 @@ export async function adminList(
     headers: await headersOf(w, email, extra),
   });
 }
+
+/** GET .../places with a page query: the first page, or the one a cursor names. */
+export async function adminPage(
+  w: World,
+  slug: string,
+  email: string | undefined,
+  query: Record<string, string>,
+): Promise<Response> {
+  const search = new URLSearchParams(query).toString();
+  return w.get(`${PLACES}/${slug}/places?${search}`, {
+    headers: await headersOf(w, email, {}),
+  });
+}
+
+/** A page as the route answers it: the drafts, and the cursor of the page that follows. */
+export interface Page {
+  data: { id: string }[];
+  next_cursor: string | null;
+}
+export const pageOf = async (res: Response) => (await res.json()) as Page;
+/** A cursor as the wire carries it: base64url text of the id it was made from. */
+export const cursorOf = (id: string) =>
+  Buffer.from(id, "utf8").toString("base64url");
 
 /** GET .../places/:placeId. */
 export async function adminGet(

@@ -120,10 +120,11 @@ describe("the four admin place operations", () => {
     );
   });
 
-  it("reuse the exported params and query schemas, and take no query key", () => {
+  it("reuse the exported params and query schemas; only the list takes query keys", () => {
     const list = operation("listAdminPlaces");
     expect(list.params).toBe(contracts.destinationParamsSchema);
-    expect(list.query).toBe(byName("adminPlaceQuerySchema"));
+    // The list pages, so it is the one route with a query of its own.
+    expect(list.query).toBe(byName("adminPlaceListQuerySchema"));
     const detail = operation("getAdminPlace");
     expect(detail.params).toBe(byName("adminPlaceParamsSchema"));
     expect(detail.query).toBe(byName("adminPlaceQuerySchema"));
@@ -229,11 +230,22 @@ describe("the create body", () => {
     }
   });
 
-  it("takes the whole range of a coordinate and a slug of up to 200 characters", () => {
+  it("takes the whole range of a coordinate, and a slug of up to 100 characters like every path and query slug", () => {
     expect(accepts(body(), over(CREATE, { lat: 90, lng: -180 }))).toBe(true);
     expect(accepts(body(), over(CREATE, { lat: -90, lng: 180 }))).toBe(true);
     expect(accepts(body(), { ...CREATE, lat: 0, lng: 0 })).toBe(true);
-    expect(accepts(body(), over(CREATE, { slug: "a".repeat(200) }))).toBe(true);
+    // 07-6a round 2: the public routes' own constraint, so a slug a write
+    // stores is one a path can look up.
+    expect(accepts(body(), over(CREATE, { slug: "a".repeat(100) }))).toBe(true);
+    expect(accepts(body(), over(CREATE, { slug: "a".repeat(101) }))).toBe(
+      false,
+    );
+    expect(
+      accepts(updateBodyFor("en"), { version: 1, slug: "a".repeat(100) }),
+    ).toBe(true);
+    expect(
+      accepts(updateBodyFor("en"), { version: 1, slug: "a".repeat(101) }),
+    ).toBe(false);
     // The six locales, each a complete entry; a translation may be machine translated.
     const all = Object.fromEntries(
       ["en", "pt-BR", "es", "fr", "nl", "de"].map((l) => [
@@ -246,6 +258,63 @@ describe("the create body", () => {
     expect(
       accepts(body(), over(CREATE, { checked_at: "1970-01-01T00:00:00.001Z" })),
     ).toBe(true);
+  });
+});
+
+describe("the draft list query", () => {
+  const query = () => byName("adminPlaceListQuerySchema");
+  /** A cursor as the wire carries it: the base64url of some text. */
+  const cursorOf = (text: string) =>
+    Buffer.from(text, "utf8").toString("base64url");
+
+  it("takes the public list's own limit, an integer 1..100 left to its default of 50", () => {
+    expect(query().safeParse({}).success).toBe(true);
+    /** A query schema's fields, by name: the registry types them loosely. */
+    const fields = (query: z.ZodObject) =>
+      query.shape as Record<string, unknown>;
+    expect(
+      fields(contracts.OPERATIONS.listAdminPlaces.query!).limit,
+      "the same limit as GET /v1/destinations/:slug/places",
+    ).toBe(fields(contracts.OPERATIONS.listPlaces.query!).limit);
+    for (const limit of ["1", "50", "100", "005"]) {
+      expect(accepts(query(), { limit }), limit).toBe(true);
+    }
+    for (const limit of ["0", "101", "abc", "-1", "1.5", ""]) {
+      expect(accepts(query(), { limit }), limit).toBe(false);
+    }
+  });
+
+  it("takes an opaque cursor: base64url text, never empty, at most 268 characters", () => {
+    expect(accepts(query(), { cursor: cursorOf("the last id read") })).toBe(
+      true,
+    );
+    expect(accepts(query(), { limit: "5", cursor: cursorOf("x") })).toBe(true);
+    // 268 characters is 200 bytes of id, the longest an id may be.
+    expect(accepts(query(), { cursor: "A".repeat(268) })).toBe(true);
+    for (const cursor of [
+      "",
+      "not a cursor",
+      "a+b",
+      "abc=",
+      cursorOf("x").repeat(268),
+      "A".repeat(269),
+    ]) {
+      expect(accepts(query(), { cursor }), JSON.stringify(cursor)).toBe(false);
+    }
+  });
+
+  it("takes no other key: no status, no destination, no offset", () => {
+    for (const key of [
+      "destination",
+      "locale",
+      "status",
+      "category",
+      "offset",
+      "page",
+      "after",
+    ]) {
+      expect(accepts(query(), { [key]: "x" }), key).toBe(false);
+    }
   });
 });
 
@@ -375,11 +444,28 @@ describe("the admin place response", () => {
       accepts(byName("adminPlaceListResponseSchema"), {
         data: [PLACE],
         meta: META,
+        next_cursor: null,
       }),
     ).toBe(true);
     expect(
-      accepts(byName("adminPlaceListResponseSchema"), { data: [], meta: META }),
+      accepts(byName("adminPlaceListResponseSchema"), {
+        data: [],
+        meta: META,
+        next_cursor: "bGFzdA",
+      }),
     ).toBe(true);
+    // The list is a page: next_cursor is always there and is a cursor.
+    for (const page of [
+      { data: [PLACE], meta: META },
+      { data: [PLACE], meta: META, next_cursor: "" },
+      { data: [PLACE], meta: META, next_cursor: "not a cursor!" },
+      { data: [PLACE], meta: META, next_cursor: null, extra: 1 },
+    ]) {
+      expect(
+        accepts(byName("adminPlaceListResponseSchema"), page),
+        JSON.stringify(page),
+      ).toBe(false);
+    }
     const bad: [string, object][] = [
       ["a live status", { status: "live" }],
       ["version 0", { version: 0 }],

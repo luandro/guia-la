@@ -214,7 +214,19 @@ const PROBES: Record<string, Probe[]> = {
   listAdminPlaces: [
     { status: 401, path: `${ADMIN}/cotijuba/places` },
     { status: 400, path: `${ADMIN}/Not_A_Slug/places`, as: EDITORS.a },
-    { status: 400, path: `${ADMIN}/cotijuba/places?limit=5`, as: EDITORS.a },
+    { status: 400, path: `${ADMIN}/cotijuba/places?limit=0`, as: EDITORS.a },
+    { status: 400, path: `${ADMIN}/cotijuba/places?limit=101`, as: EDITORS.a },
+    {
+      status: 400,
+      path: `${ADMIN}/cotijuba/places?status=draft`,
+      as: EDITORS.a,
+    },
+    // "/w" is base64url for one byte that is no UTF-8 text.
+    {
+      status: 400,
+      path: `${ADMIN}/cotijuba/places?cursor=%2Fw`,
+      as: EDITORS.a,
+    },
     { status: 403, path: `${ADMIN}/cotijuba/places`, as: EDITORS.stranger },
     { status: 403, path: `${ADMIN}/cotijuba/places`, as: EDITORS.b },
     {

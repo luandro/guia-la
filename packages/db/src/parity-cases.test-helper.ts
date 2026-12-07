@@ -41,6 +41,12 @@ const INPUT = {
 /** Test-only: makes every audit insert fail, as a broken audit path would. */
 const REFUSE =
   "CREATE TRIGGER refuse_audit BEFORE INSERT ON content_audit BEGIN SELECT RAISE(ABORT, 'audit refused'); END";
+/**
+ * Test-only: every audit insert succeeds and writes no row (07-6a round 2).
+ * The write's batch must then fail on its own and roll the mutation back.
+ */
+const SILENCE =
+  "CREATE TRIGGER silence_audit BEFORE INSERT ON content_audit BEGIN SELECT RAISE(IGNORE); END";
 
 /** Raw reads for the assertions; the writes themselves go through the repository. */
 interface Reads {
@@ -74,6 +80,7 @@ export const parityCaseNames: string[] = [
   "repository: another destination's id is not found, like a missing id",
   "repository: create writes a draft at version 1 and exactly one audit row",
   "repository: a failing audit insert rolls back the create and the update",
+  "repository: a write whose audit row is not written is rolled back",
   "repository: a stale, missing or identical update writes nothing",
   "repository: of two updates with the same version exactly one wins",
 ];
@@ -206,6 +213,60 @@ export const repositoryParityCases: {
       );
       // Control: without the trigger the same writes commit, audit rows included.
       await reads(db).prepare("DROP TRIGGER refuse_audit").bind().run();
+      check((await writes[0]!()).ok, "control create failed");
+      check((await writes[1]!()).ok, "control update failed");
+      check(
+        (await count(db, "content_audit")) === 2,
+        "control: expected two audit rows",
+      );
+    },
+  },
+  {
+    // 07-6a round 2. The audit insert succeeds as SQL and writes nothing:
+    // the check after the batch could only report an already committed write,
+    // so a last statement of the batch must fail and D1 roll the batch back.
+    name: "repository: a write whose audit row is not written is rolled back",
+    async run(db) {
+      const { a } = await setup(db);
+      await reads(db).prepare(SILENCE).bind().run();
+      const writes = [
+        () => a.places.create(INPUT, ACTOR),
+        () => a.places.update(abIds("a").place, 1, { lat: 5 }, ACTOR),
+      ];
+      let refused = 0;
+      for (const write of writes) {
+        try {
+          await write();
+        } catch (error) {
+          check(
+            /malformed JSON/i.test(textOf(error)),
+            "the write failed for another reason: " + textOf(error),
+          );
+          refused++;
+        }
+      }
+      check(
+        refused === 2,
+        "the missing audit row refused " + refused + " of 2 writes",
+      );
+      check(
+        (await count(db, "places WHERE slug = 'novo'")) === 0,
+        "the place outlived its missing audit row",
+      );
+      check(
+        (await count(
+          db,
+          "places WHERE id = ? AND version = 1 AND lat = 0",
+          abIds("a").place,
+        )) === 1,
+        "the update outlived its missing audit row",
+      );
+      check(
+        (await count(db, "content_audit")) === 0,
+        "an audit row exists for a write that has none",
+      );
+      // Control: without the trigger the same writes commit, audit rows included.
+      await reads(db).prepare("DROP TRIGGER silence_audit").bind().run();
       check((await writes[0]!()).ok, "control create failed");
       check((await writes[1]!()).ok, "control update failed");
       check(

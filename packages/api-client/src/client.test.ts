@@ -301,14 +301,21 @@ describe("admin place writes (07-6a)", () => {
     const sent: RequestInit[] = [];
     const api = client(async (input, requestInit) => {
       sent.push(requestInit as RequestInit);
-      // The list answers an array of places; the detail one place.
+      // The list answers a page of places; the detail one place.
       return json({
         data: input.endsWith("/places") ? [PLACE] : PLACE,
         meta: ADMIN_META,
+        // Only a page carries the cursor of the page that follows.
+        ...(input.endsWith("/places") ? { next_cursor: null } : {}),
       });
     });
     const listed = await method(api, "listAdminPlaces")({ slug: "cotijuba" });
-    expect(listed).toEqual({ ok: true, data: [PLACE], meta: ADMIN_META });
+    expect(listed).toEqual({
+      ok: true,
+      data: [PLACE],
+      meta: ADMIN_META,
+      next_cursor: null,
+    });
     const read = await method(
       api,
       "getAdminPlace",
@@ -325,6 +332,44 @@ describe("admin place writes (07-6a)", () => {
         String(index),
       ).toEqual(["accept"]);
     }
+  });
+
+  it("follows the pages of the admin draft list: sends the cursor back and hands next_cursor to the caller", async () => {
+    const urls: string[] = [];
+    const LAST = { ...PLACE, id: "6f1c9d2e-3b4a-4c5d-8e9f-0a1b2c3d4e60" };
+    const pages = [
+      { data: [PLACE], meta: ADMIN_META, next_cursor: "cGFnZS0y" },
+      { data: [LAST], meta: ADMIN_META, next_cursor: null },
+    ];
+    const api = client(async (input) => {
+      urls.push(input);
+      return json(pages[urls.length - 1]);
+    });
+    const list = method(api, "listAdminPlaces");
+    const first = await list({ slug: "cotijuba" }, { limit: "1" });
+    expect(first).toEqual({
+      ok: true,
+      data: [PLACE],
+      meta: ADMIN_META,
+      next_cursor: "cGFnZS0y",
+    });
+    // Read loosely: the result type gains the cursor with the contract.
+    const next = (first as { next_cursor?: unknown }).next_cursor;
+    expect(next, "the cursor of the next page").toBe("cGFnZS0y");
+    const second = await list(
+      { slug: "cotijuba" },
+      { limit: "1", cursor: String(next) },
+    );
+    expect(urls).toEqual([
+      "https://api.example.invalid/v1/admin/destinations/cotijuba/places?limit=1",
+      "https://api.example.invalid/v1/admin/destinations/cotijuba/places?limit=1&cursor=cGFnZS0y",
+    ]);
+    expect(second).toEqual({
+      ok: true,
+      data: [LAST],
+      meta: ADMIN_META,
+      next_cursor: null,
+    });
   });
 
   it("returns a conflict with its status and the error envelope's inner error", async () => {
