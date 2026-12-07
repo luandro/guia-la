@@ -42,6 +42,38 @@ type DataOf<K extends keyof ApiClient> = Success<
 type ParamsOf<K extends keyof ApiClient> = Parameters<ApiClient[K]>[0];
 type QueryOf<K extends keyof ApiClient> = Parameters<ApiClient[K]>[1];
 
+/**
+ * What a method takes after its path params: `[query?: T]`, or `[]` when it
+ * takes no query. The type is what a caller without a default would write, so
+ * a parameter with a default compares equal to one without.
+ */
+type QueryArgs<F extends (...args: never[]) => unknown> =
+  Parameters<F> extends [params: unknown, ...rest: infer Rest]
+    ? Rest extends [query?: infer Q, ...more: unknown[]]
+      ? [query?: NonNullable<Q>]
+      : []
+    : [];
+
+/**
+ * The query argument the registry asks for, per operation: z.input of its
+ * query schema when that is a zod object, and no argument at all when the
+ * operation declares none. Derived over the operation ids, so nothing here
+ * lists them. `-readonly` because OPERATIONS is `as const`: a mapping over
+ * its keys would otherwise make every property readonly, as its are.
+ */
+type QueryArgsFromRegistry = {
+  -readonly [
+    K in keyof typeof OPERATIONS
+  ]: (typeof OPERATIONS)[K]["query"] extends z.ZodObject
+    ? [query?: z.input<NonNullable<(typeof OPERATIONS)[K]["query"]>>]
+    : [];
+};
+
+/** The query argument each client method really takes. */
+type QueryArgsFromClient = {
+  [K in keyof ApiClient]: QueryArgs<ApiClient[K]>;
+};
+
 const client = createClient({
   baseUrl: "https://example.invalid",
   fetch: async () => new Response("{}"),
@@ -150,16 +182,11 @@ describe("client type drift", () => {
     >();
   });
 
-  it("accepts a query exactly when the operation declares query keys", () => {
-    client.listPlaces({ slug: "cotijuba" }, { limit: "5" });
-    client.getPlace({ slug: "cotijuba", placeSlug: "praia" }, { locale: "en" });
-    client.getNextBoats({ slug: "cotijuba" }, { limit: "5" });
-
-    // @ts-expect-error getTides has no query keys
-    client.getTides({ slug: "cotijuba" }, {});
-    // @ts-expect-error getDestination has no query keys
-    client.getDestination({ slug: "cotijuba" }, {});
-    // @ts-expect-error getMetaBuild has no query keys
-    client.getMetaBuild({});
+  it("takes a query exactly when the registry declares a query schema, typed as its input", () => {
+    expectTypeOf<keyof QueryArgsFromClient>().toEqualTypeOf<
+      keyof QueryArgsFromRegistry
+    >();
+    // @ts-expect-error red at the round-3 red commit: getDestination and getTides take no query argument while the registry declares z.strictObject({})
+    expectTypeOf<QueryArgsFromClient>().toEqualTypeOf<QueryArgsFromRegistry>();
   });
 });

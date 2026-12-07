@@ -83,8 +83,11 @@ function assertPathParams(path: string, params: z.ZodObject | undefined): void {
   }
 }
 
-/** OpenAPI parameters for one params/query object, in schema declaration order. */
-function parametersOf(
+/**
+ * OpenAPI parameters for one params/query object, in schema declaration
+ * order. Exported for its own test: the builder below has no other way in.
+ */
+export function parametersOf(
   schema: z.ZodObject | undefined,
   location: "path" | "query",
 ) {

@@ -1,9 +1,12 @@
 // Generated-surface guard (07-4d): OPERATIONS, ROUTE_TABLE and the mounted
-// router must describe the same endpoints, and every 200 body must satisfy the
-// response schema the operation names. Adding a route without an operation
-// (or the reverse) fails here.
+// router must describe the same endpoints, every 200 body must satisfy the
+// response schema the operation names, and the error statuses a table of
+// probes observes must equal the statuses the operation declares. Adding a
+// route without an operation (or the reverse) fails here.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createRepositoryContext } from "@guia-la/db";
+import type { Repository } from "@guia-la/db";
 import {
   OPERATIONS,
   boatParamsSchema,
@@ -48,13 +51,126 @@ function concrete(path: string): string {
   });
 }
 
-/** A concrete path that names nothing in the seeded world. */
-function concreteUnknown(path: string): string {
-  return path.replace(/:([A-Za-z0-9_]+)/g, (_match, name: string) => {
-    if (name === "slug") return "nowhere";
-    if (name === "placeSlug") return "nope";
-    throw new Error(`no unknown sample value for :${name}`);
-  });
+/**
+ * A repository whose every method, at any depth, rejects: a database that is
+ * down. Reading any property returns the same stand-in, so
+ * `repo.places.list()` rejects exactly like `repo.destination.get()`.
+ */
+const DATABASE_DOWN = new Proxy<() => Promise<never>>(
+  () => Promise.reject(new Error("injected: database down")),
+  {
+    // Nothing may read a thenable here: awaiting it would never settle.
+    get: (_target, property) =>
+      property === "then" ? undefined : DATABASE_DOWN,
+  },
+) as unknown as Repository;
+
+/** One request and the status it must produce. */
+interface Probe {
+  status: number;
+  path: string;
+  /** The dependency that fails for this request; none means the seeded app. */
+  app?: "database down" | "clock down";
+}
+
+/**
+ * The error probes, written from what each route does and never read from
+ * OPERATIONS[id].errors: the test compares what they observe with that list,
+ * so a declared status nothing reaches, or a reachable status nothing
+ * declares, fails.
+ */
+const PROBES: Record<string, Probe[]> = {
+  getMetaBuild: [
+    // The handler reads nothing but the clock.
+    { status: 500, path: "/v1/meta/build", app: "clock down" },
+  ],
+  getDestination: [
+    { status: 400, path: "/v1/destinations/nowhere?__unknown=1" },
+    { status: 400, path: "/v1/destinations/Not_A_Slug" },
+    { status: 404, path: "/v1/destinations/nowhere" },
+    // Seeded with a name the destination contract rejects.
+    { status: 404, path: "/v1/destinations/vazio" },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba",
+      app: "database down",
+    },
+  ],
+  listPlaces: [
+    { status: 400, path: "/v1/destinations/nowhere/places?__unknown=1" },
+    { status: 400, path: "/v1/destinations/cotijuba/places?limit=0" },
+    { status: 400, path: "/v1/destinations/cotijuba/places?limit=101" },
+    {
+      status: 400,
+      path: "/v1/destinations/cotijuba/places?category=Bad%20Cat",
+    },
+    { status: 400, path: "/v1/destinations/cotijuba/places?locale=xx" },
+    { status: 404, path: "/v1/destinations/nowhere/places" },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba/places",
+      app: "database down",
+    },
+  ],
+  getPlace: [
+    { status: 400, path: "/v1/destinations/nowhere/places/nope?__unknown=1" },
+    { status: 400, path: "/v1/destinations/cotijuba/places/praia?locale=xx" },
+    { status: 404, path: "/v1/destinations/nowhere/places/nope" },
+    { status: 404, path: "/v1/destinations/cotijuba/places/nope" },
+    // A draft, one without default-locale text, one that fails the contract.
+    { status: 404, path: "/v1/destinations/cotijuba/places/rascunho" },
+    { status: 404, path: "/v1/destinations/cotijuba/places/orfa" },
+    { status: 404, path: "/v1/destinations/cotijuba/places/ruim" },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba/places/praia",
+      app: "database down",
+    },
+  ],
+  getNextBoats: [
+    { status: 400, path: "/v1/destinations/nowhere/boats/next?__unknown=1" },
+    { status: 400, path: "/v1/destinations/cotijuba/boats/next?limit=21" },
+    { status: 400, path: "/v1/destinations/cotijuba/boats/next?limit=abc" },
+    { status: 404, path: "/v1/destinations/nowhere/boats/next" },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba/boats/next",
+      app: "database down",
+    },
+  ],
+  getTides: [
+    // The day is the server's to pick: asking for one is an unknown key.
+    { status: 400, path: "/v1/destinations/nowhere/tides?day=2026-12-06" },
+    { status: 404, path: "/v1/destinations/nowhere/tides" },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba/tides",
+      app: "database down",
+    },
+  ],
+};
+
+/**
+ * The app a probe runs against. A failing dependency goes in through the same
+ * option the Worker entry uses for the real one.
+ */
+function appFor(probe: Probe): ReturnType<typeof createApp> {
+  if (probe.app === "clock down") {
+    return createApp({
+      now: () => {
+        throw new Error("injected: clock down");
+      },
+    });
+  }
+  if (probe.app === "database down") {
+    return createApp({
+      repo: {
+        ...createRepositoryContext({ DB: w.stand }),
+        forDestination: () => DATABASE_DOWN,
+      },
+    });
+  }
+  return w.app;
 }
 
 function readRoute(file: string): string {
@@ -113,35 +229,30 @@ describe("operations", () => {
     }
   });
 
-  it("reaches every documented 400 and 404 with the error envelope", async () => {
-    let triggered = 0;
+  it("answers exactly the error statuses it declares, each in the error envelope", async () => {
+    // An operation without probes, or a probe for no operation, is a gap.
+    expect(Object.keys(PROBES).sort(), "probe table").toEqual(
+      Object.keys(OPERATIONS).sort(),
+    );
     for (const [id, op] of Object.entries(OPERATIONS)) {
-      const path = concreteUnknown(op.path);
-      const errors: readonly number[] = op.errors;
-      if (errors.includes(400)) {
-        const res = await w.get(path + "?__unknown=1");
+      const observed = new Set<number>();
+      for (const probe of PROBES[id] ?? []) {
+        // Each request is its own invocation, as in production.
+        w.stand.resetInvocation();
+        const res = await appFor(probe).request(probe.path);
         const text = await res.text();
-        expect(res.status, `${id} 400: ${text}`).toBe(400);
-        expect(errors, id).toContain(res.status);
+        const at = `${id} [${probe.app ?? "seeded"}] ${probe.path}`;
+        expect(res.status, `${at}: ${text}`).toBe(probe.status);
         expect(
           errorEnvelopeSchema.safeParse(JSON.parse(text)).success,
-          `${id}: ${text}`,
+          `${at}: ${text}`,
         ).toBe(true);
-        triggered++;
+        observed.add(res.status);
       }
-      if (errors.includes(404)) {
-        const res = await w.get(path);
-        const text = await res.text();
-        expect(res.status, `${id} 404: ${text}`).toBe(404);
-        expect(errors, id).toContain(res.status);
-        expect(
-          errorEnvelopeSchema.safeParse(JSON.parse(text)).success,
-          `${id}: ${text}`,
-        ).toBe(true);
-        triggered++;
-      }
+      expect([...observed].sort(), `${id}: observed and declared`).toEqual(
+        [...op.errors].sort(),
+      );
     }
-    expect(triggered).toBeGreaterThan(0);
   });
 
   it("parses a real 200 body with each operation's response schema", async () => {

@@ -1,7 +1,9 @@
 // Lint guard (07-4d round 2): `no-restricted-imports` reads import and export
-// declarations and `import x = require()` only. It never sees `require()` or
-// `import()`, so those need `no-restricted-syntax`. The boundary test is the
-// gate that fails `pnpm test`; this keeps the same error in the editor.
+// declarations and `import x = require()` only. It never sees `require()`,
+// `import()` or `import()` types, so those need `no-restricted-syntax`. The
+// module text may be a string literal or a template literal without
+// substitutions (round 3). The boundary test is the gate that fails
+// `pnpm test`; this keeps the same error in the editor.
 import { ESLint } from "eslint";
 import { resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -70,6 +72,39 @@ describe("package boundary lint (contracts and api-client)", () => {
   );
 
   it.each([CONTRACTS, API_CLIENT])(
+    "flags import() types of every forbidden module in %s",
+    async (file) => {
+      const source = [
+        ...quoted.map((s) => `type Lazy = typeof import(${s});`),
+        ...quoted.map((s) => `type Named = import(${s}).Thing;`),
+      ].join("\n");
+      expect(await boundaryRuleIds(source, file)).toEqual([
+        ...all("no-restricted-syntax"),
+        ...all("no-restricted-syntax"),
+      ]);
+    },
+    120_000,
+  );
+
+  it.each([CONTRACTS, API_CLIENT])(
+    "flags require(), import() and import() types written as template literals in %s",
+    async (file) => {
+      const ticked = FORBIDDEN.map((specifier) => "`" + specifier + "`");
+      const source = [
+        ...ticked.map((s) => `require(${s});`),
+        ...ticked.map((s) => `const lazy = () => import(${s});`),
+        ...ticked.map((s) => `type Lazy = typeof import(${s});`),
+      ].join("\n");
+      expect(await boundaryRuleIds(source, file)).toEqual([
+        ...all("no-restricted-syntax"),
+        ...all("no-restricted-syntax"),
+        ...all("no-restricted-syntax"),
+      ]);
+    },
+    120_000,
+  );
+
+  it.each([CONTRACTS, API_CLIENT])(
     "still flags the declarations no-restricted-imports reads in %s",
     async (file) => {
       const source = [
@@ -93,6 +128,11 @@ describe("package boundary lint (contracts and api-client)", () => {
         'const path = await import("node:path");',
         'const lazy = () => import("./helper");',
         'export { helper } from "./helper";',
+        'type Dir = import("node:path").Dir;',
+        'type Lazy = typeof import("./helper");',
+        "require(`node:path`);",
+        "const ticked = () => import(`./helper`);",
+        "type Ticked = typeof import(`./helper`);",
       ].join("\n");
       expect(await boundaryRuleIds(source, file)).toEqual([]);
     },
@@ -104,6 +144,8 @@ describe("package boundary lint (contracts and api-client)", () => {
       'import { Hono } from "hono";',
       'require("hono");',
       'const lazy = () => import("hono");',
+      'type H = import("hono").Hono;',
+      "require(`hono`);",
     ].join("\n");
     expect(await boundaryRuleIds(source, API)).toEqual([]);
   }, 120_000);

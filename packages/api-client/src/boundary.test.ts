@@ -193,34 +193,96 @@ describe("package boundary", () => {
   );
 
   it("flags every forbidden import form", () => {
-    const sampleFile = join(CONTRACTS, "src/sample.ts");
-    const samples = [
-      'import { db } from "@guia-la/db";',
-      'import type { Table } from "drizzle-orm/sqlite-core";',
-      'import { Hono } from "hono";',
-      'import type { D1Database } from "@cloudflare/workers-types";',
-      'import "wrangler";',
-      'const db = await import("@guia-la/db");',
-      'const hono = require("hono");',
-      'const db = require("@guia-la/db");',
-      'import db = require("drizzle-orm");',
-      'export * from "../../../apps/api/src/app";',
-      'export { x } from "hono";',
-      'import { x } from "../../db/src/index";',
-      '/// <reference types="@cloudflare/workers-types" />',
-      '/// <reference path="../../db/src/index.ts" />',
+    const tsFile = join(CONTRACTS, "src/sample.ts");
+    const jsFile = join(CONTRACTS, "src/sample.js");
+    const samples: [file: string, source: string][] = [
+      [tsFile, 'import { db } from "@guia-la/db";'],
+      [tsFile, 'import type { Table } from "drizzle-orm/sqlite-core";'],
+      [tsFile, 'import { Hono } from "hono";'],
+      [tsFile, 'import type { D1Database } from "@cloudflare/workers-types";'],
+      [tsFile, 'import "wrangler";'],
+      [tsFile, 'const db = await import("@guia-la/db");'],
+      [tsFile, 'const hono = require("hono");'],
+      [tsFile, 'const db = require("@guia-la/db");'],
+      [tsFile, 'import db = require("drizzle-orm");'],
+      [tsFile, 'export * from "../../../apps/api/src/app";'],
+      [tsFile, 'export { x } from "hono";'],
+      [tsFile, 'import { x } from "../../db/src/index";'],
+      [tsFile, '/// <reference types="@cloudflare/workers-types" />'],
+      [tsFile, '/// <reference path="../../db/src/index.ts" />'],
+      // `import()` in a type reaches the module's types.
+      [tsFile, 'type H = typeof import("hono");'],
+      [tsFile, 'type Db = import("@guia-la/db").Db;'],
+      // In a JS file the checker reads JSDoc types.
+      [jsFile, '/** @type {import("hono")} */\nconst app = null;'],
+      [
+        jsFile,
+        '/** @param {import("@guia-la/db").Db} db */\nfunction run(db) {}',
+      ],
+      [
+        jsFile,
+        '/** @import { Hono } from "wrangler" */\nexport const app = null;',
+      ],
     ];
-    for (const source of samples) {
-      expect(scanSource(sampleFile, source), source).not.toEqual([]);
+    for (const [file, source] of samples) {
+      expect(scanSource(file, source), source).not.toEqual([]);
     }
   });
 
+  it("reads the module behind each import type and JSDoc form", () => {
+    const tsFile = join(CONTRACTS, "src/sample.ts");
+    const jsFile = join(CONTRACTS, "src/sample.js");
+    expect(specifiersIn(tsFile, 'type H = typeof import("hono");')).toEqual([
+      "hono",
+    ]);
+    expect(specifiersIn(tsFile, 'type Db = import("@guia-la/db").Db;')).toEqual(
+      ["@guia-la/db"],
+    );
+    expect(
+      specifiersIn(jsFile, '/** @type {import("hono")} */\nconst app = null;'),
+    ).toEqual(["hono"]);
+    expect(
+      specifiersIn(
+        jsFile,
+        '/** @param {import("@guia-la/db").Db} db */\nfunction run(db) {}',
+      ),
+    ).toEqual(["@guia-la/db"]);
+    expect(
+      specifiersIn(
+        jsFile,
+        '/** @import { Hono } from "wrangler" */\nexport const app = null;',
+      ),
+    ).toEqual(["wrangler"]);
+  });
+
   it("ignores import-shaped text that is only a string", () => {
-    const sampleFile = join(CONTRACTS, "src/sample.ts");
+    const tsFile = join(CONTRACTS, "src/sample.ts");
+    const jsFile = join(CONTRACTS, "src/sample.js");
+    expect(
+      scanSource(tsFile, "const example = 'import { Hono } from \"hono\"';"),
+    ).toEqual([]);
     expect(
       scanSource(
-        sampleFile,
-        "const example = 'import { Hono } from \"hono\"';",
+        jsFile,
+        'const example = "/** @type {import(\\"hono\\")} */";',
+      ),
+    ).toEqual([]);
+  });
+
+  it("ignores a module text the parser cannot read", () => {
+    const tsFile = join(CONTRACTS, "src/sample.ts");
+    const jsFile = join(CONTRACTS, "src/sample.js");
+    for (const source of [
+      "type H = typeof import(name);",
+      "const hono = require(`hono/${name}`);",
+      'const hono = await import("hono" + "/client");',
+    ]) {
+      expect(scanSource(tsFile, source), source).toEqual([]);
+    }
+    expect(
+      specifiersIn(
+        jsFile,
+        '/** @type {import(name)} */\nconst app = null;\n/** plain prose: import("hono") */\nconst other = null;',
       ),
     ).toEqual([]);
   });
