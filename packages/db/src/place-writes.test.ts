@@ -635,8 +635,12 @@ describe("the batch guard", () => {
       "UPDATE places SET version = 2, write_token = 'tok-guard' WHERE id = ?",
       PLACE,
     );
+    // The guard is a SELECT whose row fails the batch: a refusal is the
+    // malformed-JSON error, a satisfied guard answers no rows.
+    const refused = (token: string, why?: string) =>
+      expect(guarded(token), why).rejects.toThrow(/malformed JSON/i);
     // No audit row yet: refused.
-    expect(await guarded("tok-guard")).toHaveLength(1);
+    await refused("tok-guard");
     // A row with the same token but another destination, type or id is not
     // this write's, and must not stand in for it.
     for (const [destination, type, id] of [
@@ -645,15 +649,12 @@ describe("the batch guard", () => {
       [abIds("a").destination, "place", "other-place"],
     ] as [string, string, string][]) {
       await audit(destination, type, id, "tok-guard");
-      expect(
-        await guarded("tok-guard"),
-        `${destination} ${type} ${id}`,
-      ).toHaveLength(1);
+      await refused("tok-guard", `${destination} ${type} ${id}`);
       await run("DELETE FROM content_audit WHERE write_token = 'tok-guard'");
     }
     // This write's own row satisfies it.
     await audit(abIds("a").destination, "place", PLACE, "tok-guard");
-    expect(await guarded("tok-guard")).toHaveLength(0);
+    await expect(guarded("tok-guard")).resolves.toEqual([]);
   });
 
   it("reads content_audit through its write-token index", async () => {

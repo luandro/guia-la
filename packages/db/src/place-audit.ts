@@ -123,6 +123,9 @@ export function placeAuditGuard(
         sql`NOT EXISTS (
               SELECT 1 FROM ${audit}
                WHERE ${audit.writeToken} = ${token}
+                 AND ${audit.destinationId} = ${owner}
+                 AND ${audit.entityType} = ${ENTITY}
+                 AND ${audit.entityId} = ${id}
             )`,
       ),
     );

@@ -121,6 +121,13 @@
             "checked_at"
           ],
           "isUnique": false
+        },
+        "content_audit_write_token_idx": {
+          "name": "content_audit_write_token_idx",
+          "columns": [
+            "write_token"
+          ],
+          "isUnique": true
         }
       },
       "foreignKeys": {

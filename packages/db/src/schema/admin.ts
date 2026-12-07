@@ -6,6 +6,7 @@ import {
   sqliteTable,
   text,
   unique,
+  uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
 import { instant, isHttpUrl, isInstant } from "./columns";
@@ -67,6 +68,9 @@ export const contentAudit = sqliteTable(
       t.destinationId,
       t.checkedAt,
     ),
+    // The batch guard reads this write's audit row by token (round 4). SQLite
+    // allows many NULLs here, so legacy rows without a token stay fine.
+    uniqueIndex("content_audit_write_token_idx").on(t.writeToken),
     check(
       "content_audit_actor",
       sql`length(trim(${t.editor})) > 0 AND length(trim(${t.source})) > 0`,

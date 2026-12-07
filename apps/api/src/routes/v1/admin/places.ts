@@ -61,7 +61,14 @@ const ID_MAX_BYTES = 600;
  */
 function cursorOf(c: Context<ApiEnv>, id: string): string {
   const bytes = new TextEncoder().encode(id);
-  if (id.length > ID_MAX_CHARS || bytes.length > ID_MAX_BYTES) {
+  // The empty id is the lower bound: SQLite accepts it, and a cursor naming
+  // it would be "" - which idOfCursor rejects, so the next page could never
+  // be read (round 4).
+  if (
+    id.length === 0 ||
+    id.length > ID_MAX_CHARS ||
+    bytes.length > ID_MAX_BYTES
+  ) {
     console.error("cursor refused", {
       category: "contract_violation",
       kind: "place_id",
