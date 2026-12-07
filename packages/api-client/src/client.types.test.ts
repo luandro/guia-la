@@ -62,41 +62,43 @@ type Equal<A, B> =
     : false;
 
 /**
- * What a method takes after its path params: `[query?: T]`, or `[]` when it
- * takes no query. The type is what a caller without a default would write, so
- * a parameter with a default compares equal to one without.
+ * The path-params argument the registry asks for: z.input of a zod object,
+ * and no argument at all when the operation declares none.
  */
-type QueryArgs<F extends (...args: never[]) => unknown> =
-  Parameters<F> extends [params: unknown, ...rest: infer Rest]
-    ? Rest extends [query?: infer Q, ...more: unknown[]]
-      ? [query?: NonNullable<Q>]
-      : []
-    : [];
+type ParamsArg<S> = S extends z.ZodObject ? [params: z.input<S>] : [];
 
 /**
- * The query argument the registry asks for, per operation: z.input of its
- * query schema when that is a zod object, and no argument at all when the
- * operation declares none. Derived over the operation ids, so nothing here
- * lists them. `-readonly` because OPERATIONS is `as const`: a mapping over
- * its keys would otherwise make every property readonly, as its are.
+ * The query argument the registry asks for: an optional z.input of a zod
+ * object, and no argument at all when the operation declares none.
+ */
+type QueryArg<S> = S extends z.ZodObject ? [query?: z.input<S>] : [];
+
+/**
+ * The complete argument tuple the registry asks for, per operation: the
+ * params, then the query when the operation declares a query schema. Derived
+ * over the operation ids, so nothing here lists them. `-readonly` because
+ * OPERATIONS is `as const`: a mapping over its keys would otherwise make
+ * every property readonly, as its are.
  */
 type ArgsFromRegistry = {
-  -readonly [
-    K in keyof typeof OPERATIONS
-  ]: (typeof OPERATIONS)[K]["query"] extends z.ZodObject
-    ? [query?: z.input<NonNullable<(typeof OPERATIONS)[K]["query"]>>]
-    : [];
+  -readonly [K in keyof typeof OPERATIONS]: [
+    ...ParamsArg<(typeof OPERATIONS)[K]["params"]>,
+    ...QueryArg<(typeof OPERATIONS)[K]["query"]>,
+  ];
 };
 
 /** A client shape: every property a callable method. */
 type ClientLike<C> = { [K in keyof C]: (...args: never[]) => unknown };
 
-/** The query argument each method of `C` really takes. */
+/**
+ * The complete argument tuple each method of `C` really takes. `Parameters`
+ * keeps every element with its optionality: nothing is normalised away.
+ */
 type ArgsFromClient<C extends ClientLike<C>> = {
-  [K in keyof C]: QueryArgs<C[K]>;
+  [K in keyof C]: Parameters<C[K]>;
 };
 
-/** `true` when every method of `C` takes the query argument the registry asks for. */
+/** `true` when every method of `C` takes exactly the tuple the registry asks for. */
 type MatchesRegistry<C extends ClientLike<C>> = Equal<
   ArgsFromClient<C>,
   ArgsFromRegistry
@@ -244,17 +246,17 @@ describe("client type drift", () => {
   // unused directive when the guard lets the difference through.
 
   it("rejects a query argument the registry does not declare", () => {
-    // RED at the round-4 red commit: the guard accepts this client, so the @ts-expect-error that belongs on this line is unused (TS2578)
+    // @ts-expect-error getMetaBuild takes a query here; the registry's tuple is empty
     expectTypeOf<MatchesRegistry<UndeclaredQuery>>().toEqualTypeOf<true>();
   });
 
   it("rejects a query argument the registry declares as optional but the client requires", () => {
-    // RED at the round-4 red commit: the guard accepts this client, so the @ts-expect-error that belongs on this line is unused (TS2578)
+    // @ts-expect-error getDestination's query is required here; the registry's is optional
     expectTypeOf<MatchesRegistry<RequiredQuery>>().toEqualTypeOf<true>();
   });
 
   it("rejects an argument after the query", () => {
-    // RED at the round-4 red commit: the guard accepts this client, so the @ts-expect-error that belongs on this line is unused (TS2578)
+    // @ts-expect-error listPlaces takes a third argument here; the registry's tuple ends at the query
     expectTypeOf<MatchesRegistry<ExtraArgument>>().toEqualTypeOf<true>();
   });
 });

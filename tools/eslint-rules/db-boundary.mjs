@@ -360,7 +360,8 @@ const rule = {
         n.source && source(n, n.source.value, true),
       ImportExpression: (n) => dynamic(n, n.source),
       TSImportType(n) {
-        const arg = n.argument?.literal ?? n.argument;
+        // `source` first: `argument` is deprecated and warns on every read.
+        const arg = n.source ?? n.argument?.literal ?? n.argument;
         if (isPlainSpecifier(arg)) source(n, staticText(arg), false);
         const q = n.qualifier;
         const name = q?.type === "TSQualifiedName" ? q.right.name : q?.name;

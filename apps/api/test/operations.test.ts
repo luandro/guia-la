@@ -76,8 +76,9 @@ interface Probe {
 /**
  * The error probes, written from what each route does and never read from
  * OPERATIONS[id].errors: the test compares what they observe with that list,
- * so a declared status nothing reaches, or a reachable status nothing
- * declares, fails.
+ * so, for the documented GET method, a declared status nothing reaches, or a
+ * reachable status nothing declares, fails. Another method gets the router's
+ * 405, behaviour outside the documented operations.
  */
 const PROBES: Record<string, Probe[]> = {
   getMetaBuild: [
