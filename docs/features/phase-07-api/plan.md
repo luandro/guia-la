@@ -537,3 +537,45 @@ WebCrypto only, no new dependency, injected clock and fetch.
 - **Open.** The spec (requirement 6, Security) says the denial log carries an
   email hash. As decided for this unit it carries none. The spec text is
   unchanged and awaits the owner's word.
+
+**07-5 round 2 (2026-12-07).** The senior security review's four decisions,
+as built.
+
+- **Keys come from the team's origin only (`auth/jwks.ts`).** The certs fetch
+  sends `redirect: "manual"` and keeps its 3 s abort signal. A 3xx, an opaque
+  redirect (`type: "opaqueredirect"`, status 0) and any response whose URL is
+  set and is not the certs URL are `KeysUnavailable`: nothing reaches the
+  cache. A Response that reports no URL (one built by hand, as in the tests)
+  claims nothing and is read as before.
+- **A refresh cannot strand its waiters.** An attempt records when it started.
+  Every caller, the one that started the fetch included, waits no longer than
+  the attempt's first 4 s (the fetch timeout and a second), on injectable
+  timers. At the deadline it is answered as after a failed refresh: the stale
+  keyset inside its hour, else 401. A caller that finds an attempt older than
+  4 s evicts it and starts a new fetch. The abandoned attempt does not hold
+  the 30 s cooldown, and whatever it brings back late is discarded: it can
+  never replace a newer fetch's keys.
+- **`waitUntil`.** `getKey(kid, waitUntil?)` hands the attempt's promise to
+  the Worker's `waitUntil`, so the fetch outlives the request that started
+  it. `accessAuth` takes it off `c.executionCtx` inside a try/catch: Hono
+  throws when there is no ExecutionContext, and the lookup is then made
+  without it. The promise never rejects, so a late failure is neither an
+  unhandled rejection nor a runtime exception.
+- **Email claim (`auth/access-jwt.ts`).** An email must be printable ASCII
+  with no space (`/^[\x21-\x7e]+$/`) before it is lowercased, next to the
+  `@` and 254-character checks. Unicode case folding can no longer turn a
+  claim into a stored address (the Kelvin sign, U+212A, is a `k`) nor grow it
+  past the length just checked (the dotted capital I, U+0130, is two). The
+  claim is only lowercased now: of printable ASCII there is no whitespace to
+  trim.
+- **`aud` array.** Every member must be a string and the array must not be
+  empty: `[AUD, 42]` is refused.
+- **Tests.** `apps/api/test/auth/timers.test-helper.ts` (hand-fired
+  deadlines) is new. `jwks.test.ts` covers the four redirect shapes, the
+  deadline, eviction, the stale window under a hung refresh and the promise
+  handed over. `access-jwt.test.ts` covers the newly refused tokens and a
+  254-character email of every printable ASCII character. `middleware.test.ts`
+  covers the 401s through the app, a folded email that is a stored editor's
+  (200 before, 401 now) and `waitUntil` with and without an
+  ExecutionContext; the entry test covers `waitUntil` through the Worker
+  handler.

@@ -5,7 +5,7 @@ import { routePath } from "hono/route";
 import type { ApiEnv } from "../app";
 import type { AccessConfig } from "../auth/access-config";
 import { verifyAccessJwt } from "../auth/access-jwt";
-import type { KeySource } from "../auth/jwks";
+import type { KeySource, WaitUntil } from "../auth/jwks";
 import { KeysUnavailable } from "../auth/jwks";
 import { repoOf } from "../context";
 import { errorResponse } from "./error";
@@ -51,6 +51,20 @@ const granted = (role: EditorRole, required: EditorRole): boolean =>
   required === "editor" || role === "admin";
 
 /**
+ * The Worker's waitUntil for this request, when there is one. A keyset
+ * refresh is handed to it so the fetch outlives the request that started it.
+ * Hono throws on a context that has no ExecutionContext (a request made
+ * without one, outside a Worker): there is then nothing to hand work to.
+ */
+function waitUntilOf(c: Context<ApiEnv>): WaitUntil | undefined {
+  try {
+    return c.executionCtx.waitUntil.bind(c.executionCtx);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Why this request was refused, or null once its token is verified. A keyset
  * that cannot be read is a refusal like any other; anything else that throws
  * is a fault and is left to the error handlers.
@@ -66,6 +80,7 @@ async function refusal(
       opts.config,
       opts.keys,
       c.get("now")().getTime(),
+      waitUntilOf(c),
     );
     if (!result.ok) return result.reason;
     authenticated.set(c, result.email);

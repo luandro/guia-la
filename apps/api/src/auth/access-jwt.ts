@@ -1,6 +1,6 @@
 import type { AccessConfig } from "./access-config";
 import { decodeBase64Url } from "./base64url";
-import type { KeySource } from "./jwks";
+import type { KeySource, WaitUntil } from "./jwks";
 
 export type AccessJwtResult =
   | { readonly ok: true; readonly email: string }
@@ -10,6 +10,14 @@ export type AccessJwtResult =
 const MAX_TOKEN_BYTES = 8192;
 /** The SMTP path limit; editor_roles stores the same bound. */
 const MAX_EMAIL_CHARS = 254;
+/**
+ * An email as this verifier reads it: printable ASCII and no space. Checked
+ * before the claim is lowercased, because Unicode case folding could turn it
+ * into another address (the Kelvin sign, U+212A, is a `k`) or make it longer
+ * than the length just checked (the dotted capital I, U+0130, is two). Of
+ * printable ASCII, lowercasing changes no character and no length.
+ */
+const PRINTABLE_ASCII = /^[\x21-\x7e]+$/;
 /** How far the token's times may sit ahead of, or behind, the clock. */
 const CLOCK_SKEW_MS = 60_000;
 const MAX_KID_CHARS = 128;
@@ -26,9 +34,17 @@ function parseJson(bytes: Uint8Array): unknown {
   }
 }
 
-/** The audience claim names `audience`: a string, or one member of an array. */
+/**
+ * The audience claim names `audience`: the string itself, or a member of an
+ * array. Every member of that array must be a string, and there must be one.
+ */
 function hasAudience(aud: unknown, audience: string): boolean {
-  return aud === audience || (Array.isArray(aud) && aud.includes(audience));
+  if (!Array.isArray(aud)) return aud === audience;
+  return (
+    aud.length > 0 &&
+    aud.every((member) => typeof member === "string") &&
+    aud.includes(audience)
+  );
 }
 
 /**
@@ -36,13 +52,15 @@ function hasAudience(aud: unknown, audience: string): boolean {
  * carries a fixed internal reason for the auth log; it never reaches a client,
  * which only ever learns "401". The order is the point: nothing in the payload
  * is read before the signature is verified, and no key is looked up before the
- * header is exactly what an Access token's header may be.
+ * header is exactly what an Access token's header may be. A keyset refresh
+ * the lookup starts is handed to `waitUntil`, when the caller has one.
  */
 export async function verifyAccessJwt(
   token: unknown,
   cfg: AccessConfig,
   keys: KeySource,
   now: number,
+  waitUntil?: WaitUntil,
 ): Promise<AccessJwtResult> {
   const refused = (reason: string): AccessJwtResult => ({ ok: false, reason });
 
@@ -69,7 +87,7 @@ export async function verifyAccessJwt(
   if (header.typ !== undefined && header.typ !== "JWT") return refused("typ");
   if ("crit" in header) return refused("crit");
 
-  const key = await keys.getKey(kid);
+  const key = await keys.getKey(kid, waitUntil);
   if (key === null) return refused("unknown_kid");
 
   // RSASSA-PKCS1-v1_5 with SHA-256 over the ASCII bytes of "header.payload".
@@ -104,12 +122,15 @@ export async function verifyAccessJwt(
   if (
     typeof claim !== "string" ||
     claim.length > MAX_EMAIL_CHARS ||
+    !PRINTABLE_ASCII.test(claim) ||
     !claim.includes("@")
   ) {
     return refused("email");
   }
-  // editor_roles stores emails trimmed and lowercased: the lookup key is that form.
-  const email = claim.trim().toLowerCase();
+  // editor_roles stores emails lowercased: the lookup key is that form. Of
+  // printable ASCII there is no whitespace to trim, and no character that
+  // lowercases into another address.
+  const email = claim.toLowerCase();
   const at = email.indexOf("@");
   if (at < 1 || at === email.length - 1) return refused("email");
   return { ok: true, email };
