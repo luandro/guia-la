@@ -208,7 +208,7 @@ describe("migration application", () => {
   it("snapshot: the generated SQL, journal and snapshot are the reviewed ones", () => {
     // Intentional schema change: regenerate, review the SQL, update this hash.
     expect(hashMigrationDir(MIGRATIONS_DIR)).toBe(
-      "6a65de3f02664dffbb2951fe5c5a7379e6ec5d1aea4d537128a73e629e5c2b5e",
+      "d2ca645bc45cdf0ee07b9d566a560efbed97ee9883e7e15b4a6b68e27f18f021",
     );
   });
 });
@@ -257,6 +257,22 @@ describe("07-6a: place version and audit actor role", () => {
     ]);
   });
 
+  it("content_audit.write_token is unique when set, and many rows may leave it NULL", async () => {
+    const audit = (token: string | null) =>
+      run(
+        "INSERT INTO content_audit (destination_id, source, source_url, checked_at, editor, entity_type, entity_id, action, occurred_at, write_token) VALUES ('d1', 's', 'https://example.invalid', ?, 'redacted', 'place', 'p1', 'create', ?, ?)",
+        NOW,
+        NOW,
+        token,
+      );
+    // Legacy rows carry no token, and SQLite's unique index allows many NULLs.
+    await audit(null);
+    await audit(null);
+    await audit(null);
+    await audit("token-1");
+    await expect(audit("token-1")).rejects.toThrow(/UNIQUE/);
+  });
+
   it("0002 adds its columns in place: no table is rebuilt", () => {
     // A rebuild needs PRAGMA foreign_keys=OFF, which D1 rejects, and would
     // drop the composite keys media and local_services depend on.
@@ -268,5 +284,11 @@ describe("07-6a: place version and audit actor role", () => {
     // version, created_by, actor_role, and round 3's places.write_token and
     // content_audit.write_token.
     expect(sql.match(/ALTER TABLE/g)).toHaveLength(5);
+    // Round 4: the guard's subquery reads content_audit by write_token. One
+    // unique index; NULL tokens (legacy rows) stay allowed many times.
+    expect(sql.match(/CREATE UNIQUE INDEX/g)).toHaveLength(1);
+    expect(sql).toMatch(
+      /CREATE UNIQUE INDEX `content_audit_write_token_idx` ON `content_audit` \(`write_token`\);/,
+    );
   });
 });

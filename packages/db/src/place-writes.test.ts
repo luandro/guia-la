@@ -9,6 +9,7 @@ import { orm } from "./d1";
 import { resolveDestination, unwrapDestinationId } from "./destination-id";
 import type { DestinationId } from "./destination-id";
 import { applyMigrations } from "./migrate";
+import { placeAuditGuard } from "./place-audit";
 import { placeWrites } from "./place-writes";
 import { forDestination } from "./repository";
 import type { PlaceCreateInput, Repository, WriteActor } from "./repository";
@@ -593,6 +594,85 @@ describe("a write whose audit row is not written", () => {
     expect((await stored(PLACE))[0]).toMatchObject({ version: 1, lat: 0 });
     expect(await audit(PLACE)).toHaveLength(1);
     await run("DROP TRIGGER silence_audit");
+  });
+});
+
+describe("the batch guard", () => {
+  /** The rows the guard reads for this place, version and token. */
+  const guarded = async (token: string) => {
+    const q = placeAuditGuard(
+      orm(d1),
+      abIds("a").destination,
+      PLACE,
+      2,
+      token,
+    ).toSQL();
+    return (
+      await d1
+        .prepare(q.sql)
+        .bind(...q.params)
+        .all()
+    ).results;
+  };
+  const audit = (
+    destination: string,
+    type: string,
+    id: string,
+    token: string,
+  ) =>
+    run(
+      "INSERT INTO content_audit (destination_id, source, source_url, checked_at, editor, entity_type, entity_id, action, occurred_at, write_token) VALUES (?, 'seed-a', 'https://example.invalid/legacy', ?, 'redacted', ?, ?, 'update', ?, ?)",
+      destination,
+      AB_NOW,
+      type,
+      id,
+      AB_NOW,
+      token,
+    );
+
+  it("matches this write's audit row by token and by destination, entity type and id", async () => {
+    await run(
+      "UPDATE places SET version = 2, write_token = 'tok-guard' WHERE id = ?",
+      PLACE,
+    );
+    // No audit row yet: refused.
+    expect(await guarded("tok-guard")).toHaveLength(1);
+    // A row with the same token but another destination, type or id is not
+    // this write's, and must not stand in for it.
+    for (const [destination, type, id] of [
+      [abIds("b").destination, "place", PLACE],
+      [abIds("a").destination, "media", PLACE],
+      [abIds("a").destination, "place", "other-place"],
+    ] as [string, string, string][]) {
+      await audit(destination, type, id, "tok-guard");
+      expect(
+        await guarded("tok-guard"),
+        `${destination} ${type} ${id}`,
+      ).toHaveLength(1);
+      await run("DELETE FROM content_audit WHERE write_token = 'tok-guard'");
+    }
+    // This write's own row satisfies it.
+    await audit(abIds("a").destination, "place", PLACE, "tok-guard");
+    expect(await guarded("tok-guard")).toHaveLength(0);
+  });
+
+  it("reads content_audit through its write-token index", async () => {
+    const q = placeAuditGuard(
+      orm(d1),
+      abIds("a").destination,
+      PLACE,
+      1,
+      "tok-plan",
+    ).toSQL();
+    const plan = (
+      await d1
+        .prepare("EXPLAIN QUERY PLAN " + q.sql)
+        .bind(...q.params)
+        .all()
+    ).results as { detail: string }[];
+    expect(plan.map((row) => row.detail).join("\n")).toContain(
+      "content_audit_write_token_idx",
+    );
   });
 });
 

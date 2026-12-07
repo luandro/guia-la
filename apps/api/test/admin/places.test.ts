@@ -600,6 +600,34 @@ describe("GET /v1/admin/destinations/:slug/places", () => {
     }
   });
 
+  it("an empty stored id at a page boundary fails closed with a logged 500, never an unreplayable cursor", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const w = await world();
+      // SQLite accepts an empty places.id. It sorts first and a row follows it,
+      // so the page would end on it and write next_cursor "" - a cursor the
+      // read bound rejects (it names at least one character).
+      for (const [id, slug] of [
+        ["", "empty-id"],
+        [sortedUuid(1), "after-empty"],
+      ] as const) {
+        await w.stand
+          .prepare(
+            "INSERT INTO places (id, destination_id, slug, category_id, lat, lng, content, source, source_url, checked_at, license, status) VALUES (?, 'd-a', ?, 'beach', 0, 0, '{}', 'seed-A', 'https://example.invalid/a', ?, 'CC-BY-4.0', 'draft')",
+          )
+          .bind(id, slug, FIXED_NOW.getTime())
+          .run();
+      }
+      const res = await adminPage(w, "cotijuba", EDITORS.a, { limit: "1" });
+      const text = await res.text();
+      expect(res.status, text).toBe(500);
+      expect(JSON.parse(text).error.code).toBe("internal_error");
+      expect(spy).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("a malformed cursor, a limit out of range or a repeated key is 400, like any unknown key", async () => {
     const w = await world();
     for (const query of [
