@@ -299,13 +299,24 @@ describe("admin place writes (07-6a)", () => {
 
   it("sends no body and no content-type on the admin reads", async () => {
     const sent: RequestInit[] = [];
-    const api = client(async (_input, requestInit) => {
+    const api = client(async (input, requestInit) => {
       sent.push(requestInit as RequestInit);
-      return json({ data: PLACE, meta: ADMIN_META });
+      // The list answers an array of places; the detail one place.
+      return json({
+        data: input.endsWith("/places") ? [PLACE] : PLACE,
+        meta: ADMIN_META,
+      });
     });
     const listed = await method(api, "listAdminPlaces")({ slug: "cotijuba" });
-    expect(listed).toEqual({ ok: true, data: PLACE, meta: ADMIN_META });
-    await method(api, "getAdminPlace")({ slug: "cotijuba", placeId: PLACE.id });
+    expect(listed).toEqual({ ok: true, data: [PLACE], meta: ADMIN_META });
+    const read = await method(
+      api,
+      "getAdminPlace",
+    )({
+      slug: "cotijuba",
+      placeId: PLACE.id,
+    });
+    expect(read).toEqual({ ok: true, data: PLACE, meta: ADMIN_META });
     expect(sent.map((s) => s.method)).toEqual(["GET", "GET"]);
     for (const [index, s] of sent.entries()) {
       expect(s.body, String(index)).toBeUndefined();

@@ -1,12 +1,20 @@
-// Typed client for the public guia.la API (07-4d). Types come from the zod
-// contracts; runtime paths/methods come from operations.gen.ts, which is
-// generated from the OpenAPI document. No HTTP library: the injected fetch
-// (global by default) is the only transport. Every body is validated against
-// a contract schema before it becomes a result.
+// Typed client for the guia.la API (07-4d, 07-6a): the public reads and the
+// editor writes. Types come from the zod contracts; runtime paths, methods
+// and whether a body is sent come from operations.gen.ts, which is generated
+// from the OpenAPI document. No HTTP library: the injected fetch (global by
+// default) is the only transport. Every body is validated against a contract
+// schema before it becomes a result. A write body is sent as JSON.
 import type { z } from "zod";
 import {
   OPERATIONS,
   errorEnvelopeSchema,
+  type adminPlaceCreateBodySchema,
+  type adminPlaceListParamsSchema,
+  type adminPlaceListResponseSchema,
+  type adminPlaceParamsSchema,
+  type adminPlaceQuerySchema,
+  type adminPlaceResponseSchema,
+  type adminPlaceUpdateBodySchema,
   type boatParamsSchema,
   type boatQuerySchema,
   type boatResponseSchema,
@@ -53,6 +61,18 @@ export type GetPlaceData = z.infer<typeof placeResponseSchema>["data"];
 export type GetNextBoatsData = z.infer<typeof boatResponseSchema>["data"];
 export type GetTidesData = z.infer<typeof tideResponseSchema>["data"];
 export type GetAdminWhoamiData = z.infer<typeof whoamiResponseSchema>["data"];
+export type ListAdminPlacesData = z.infer<
+  typeof adminPlaceListResponseSchema
+>["data"];
+export type CreateAdminPlaceData = z.infer<
+  typeof adminPlaceResponseSchema
+>["data"];
+export type GetAdminPlaceData = z.infer<
+  typeof adminPlaceResponseSchema
+>["data"];
+export type UpdateAdminPlaceData = z.infer<
+  typeof adminPlaceResponseSchema
+>["data"];
 
 export type GetDestinationParams = z.input<typeof destinationParamsSchema>;
 export type ListPlacesParams = z.input<typeof listPlacesParamsSchema>;
@@ -60,6 +80,17 @@ export type GetPlaceParams = z.input<typeof placeParamsSchema>;
 export type GetNextBoatsParams = z.input<typeof boatParamsSchema>;
 export type GetTidesParams = z.input<typeof tideParamsSchema>;
 export type GetAdminWhoamiParams = z.input<typeof whoamiParamsSchema>;
+export type ListAdminPlacesParams = z.input<typeof adminPlaceListParamsSchema>;
+export type CreateAdminPlaceParams = z.input<typeof adminPlaceListParamsSchema>;
+export type GetAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
+export type UpdateAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
+
+/**
+ * A write body, as the registry declares it: z.input of the operation's body
+ * schema. A route that takes none has no body type.
+ */
+export type AdminPlaceCreateBody = z.input<typeof adminPlaceCreateBodySchema>;
+export type AdminPlaceUpdateBody = z.input<typeof adminPlaceUpdateBodySchema>;
 
 /**
  * A method takes a query argument exactly when the operation's registry entry
@@ -73,6 +104,10 @@ export type GetPlaceQuery = z.input<typeof placeQuerySchema>;
 export type GetNextBoatsQuery = z.input<typeof boatQuerySchema>;
 export type GetTidesQuery = z.input<typeof tideQuerySchema>;
 export type GetAdminWhoamiQuery = z.input<typeof whoamiQuerySchema>;
+export type ListAdminPlacesQuery = z.input<typeof adminPlaceQuerySchema>;
+export type CreateAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
+export type GetAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
+export type UpdateAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
 
 export type FetchLike = (
   input: string,
@@ -117,6 +152,28 @@ export interface ApiClient {
     params: GetAdminWhoamiParams,
     query?: GetAdminWhoamiQuery,
   ): Promise<ApiResult<GetAdminWhoamiData>>;
+  /** GET /v1/admin/destinations/:slug/places (07-6a): the drafts of the destination in the path. */
+  listAdminPlaces(
+    params: ListAdminPlacesParams,
+    query?: ListAdminPlacesQuery,
+  ): Promise<ApiResult<ListAdminPlacesData>>;
+  /** POST /v1/admin/destinations/:slug/places: the new draft. A slug taken is 409, an unknown category 422. */
+  createAdminPlace(
+    params: CreateAdminPlaceParams,
+    body: AdminPlaceCreateBody,
+    query?: CreateAdminPlaceQuery,
+  ): Promise<ApiResult<CreateAdminPlaceData>>;
+  /** GET /v1/admin/destinations/:slug/places/:placeId: a place of the destination in the path, or 404. */
+  getAdminPlace(
+    params: GetAdminPlaceParams,
+    query?: GetAdminPlaceQuery,
+  ): Promise<ApiResult<GetAdminPlaceData>>;
+  /** PATCH /v1/admin/destinations/:slug/places/:placeId: the row after the patch. A stale version is 409. */
+  updateAdminPlace(
+    params: UpdateAdminPlaceParams,
+    body: AdminPlaceUpdateBody,
+    query?: UpdateAdminPlaceQuery,
+  ): Promise<ApiResult<UpdateAdminPlaceData>>;
 }
 
 const INVALID_BODY = "invalid response body";
@@ -173,6 +230,7 @@ export function createClient(options: ClientOptions): ApiClient {
     id: OperationId,
     params: Record<string, string>,
     query: Record<string, string | undefined>,
+    payload?: unknown,
   ): Promise<ApiResult<Data>> {
     const operation = operations[id];
     const path = operation.path.replace(
@@ -185,11 +243,21 @@ export function createClient(options: ClientOptions): ApiClient {
     }
     const queryString = search.toString();
 
+    const init: RequestInit = {
+      method: operation.method,
+      headers: { accept: "application/json" },
+    };
+    // A write is JSON: the type the route requires, and the body as text.
+    if (operation.body) {
+      init.headers = { ...init.headers, "content-type": "application/json" };
+      init.body = JSON.stringify(payload);
+    }
+
     let response: Response;
     try {
       response = await fetchImpl(
         baseUrl + path + (queryString === "" ? "" : "?" + queryString),
-        { method: operation.method, headers: { accept: "application/json" } },
+        init,
       );
     } catch {
       return failure(0, NETWORK_ERROR);
@@ -229,5 +297,13 @@ export function createClient(options: ClientOptions): ApiClient {
       call<GetTidesData>("getTides", params, query),
     getAdminWhoami: (params, query = {}) =>
       call<GetAdminWhoamiData>("getAdminWhoami", params, query),
+    listAdminPlaces: (params, query = {}) =>
+      call<ListAdminPlacesData>("listAdminPlaces", params, query),
+    createAdminPlace: (params, body, query = {}) =>
+      call<CreateAdminPlaceData>("createAdminPlace", params, query, body),
+    getAdminPlace: (params, query = {}) =>
+      call<GetAdminPlaceData>("getAdminPlace", params, query),
+    updateAdminPlace: (params, body, query = {}) =>
+      call<UpdateAdminPlaceData>("updateAdminPlace", params, query, body),
   };
 }
