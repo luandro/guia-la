@@ -61,6 +61,20 @@ function errorOf(result: { error: unknown }) {
 }
 
 describe("client result handling", () => {
+  it("strips every trailing slash from the base URL, however many", async () => {
+    let seen = "";
+    const result = await createClient({
+      baseUrl: "https://api.example.invalid" + "/".repeat(50_000),
+      fetch: async (url) => {
+        seen = String(url);
+        return json({ data: BUILD, meta: META });
+      },
+    }).getMetaBuild();
+    expect(result.ok).toBe(true);
+    expect(seen.startsWith("https://api.example.invalid/")).toBe(true);
+    expect(seen.startsWith("https://api.example.invalid//")).toBe(false);
+  });
+
   it("returns validated data and meta on success", async () => {
     const result = await client(async () =>
       json({ data: BUILD, meta: META }),
