@@ -691,7 +691,10 @@ optimistic version and an audit row.
 - **Parity.** The run for this unit was taken on Node v22.22.3, the default
   on this machine, not on 24.13.0: the junior run could not execute that
   binary. 24 passed, 0 failed.
-- **Open.** A body slug may be 200 characters while the path validators
-  take 100, so a longer slug cannot be looked up by slug.
+- **Resolved in round 2.** A body slug may be 200 characters while the path
+  validators take 100, so a longer slug cannot be looked up by slug: admin
+  bodies now use the public slug schema (100 characters).
 
 **07-6a round 2 (after the senior review).** An update merges only from a row at the expected version, otherwise 409 before any batch. A third batch statement (a SELECT that fails on non-JSON text) aborts the batch when a place reaches its new version without its audit row; `assertAudited` stays as a second check. Audit rows copy nothing of the place: `source`/`source_url` hold the `redacted` marker and `https://redacted.invalid`. The draft list is keyset-paginated (`limit` 1..100, default 50, opaque `cursor`, `next_cursor`). Admin bodies use the public slug schema (100 characters). PATCH of a stored row the response contract cannot present is 404 before any write. The CSRF defence (JSON content type, `Sec-Fetch-Site`) relies on there being no CORS handler: adding CORS later must revisit it.
+
+**07-6a round 3 (after the third senior review).** The batch guard is keyed by a per-write token, not by a version: `places.write_token` and `content_audit.write_token` (both nullable, added to 0002) carry a fresh server-generated id on every create and update, and the guard fails only when the place holds this batch's token and no audit row does. A non-auditing writer (a future importer) that advances the version now loses the race to a 409, never a 500, and a historical audit row naming the new version no longer stands in for a suppressed audit insert; `assertAudited` stays. The draft cursor decodes with `ignoreBOM`, so an id starting with U+FEFF round-trips. The id bound (200 characters, at most 600 bytes: `places.id` has no CHECK) is shared by the read and the write end, and a stored id outside it is a logged 500, never an unreplayable cursor. The empty page is validated against the strict list response in its test.

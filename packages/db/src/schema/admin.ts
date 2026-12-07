@@ -59,6 +59,8 @@ export const contentAudit = sqliteTable(
     route: text("route"),
     beforeSummary: text("before_summary"),
     afterSummary: text("after_summary"),
+    /** The token of the place write this row audits: the batch guard matches on it (07-6a round 3). */
+    writeToken: text("write_token"),
   },
   (t) => [
     index("content_audit_destination_checked_idx").on(

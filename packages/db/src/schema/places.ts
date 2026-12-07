@@ -55,6 +55,13 @@ export const places = sqliteTable(
     version: integer("version").notNull().default(1),
     /** Who created the place; 07-6b sets it. An update never touches it. */
     createdBy: text("created_by"),
+    /**
+     * The token of the write that last changed this row (07-6a round 3): a
+     * fresh server-generated id per mutation, carried by its audit row. The
+     * batch's guard reads only this write's token, so a concurrent writer
+     * that advanced the version without auditing cannot make it fire.
+     */
+    writeToken: text("write_token"),
   },
   (t) => [
     unique("places_destination_id_id").on(t.destinationId, t.id),

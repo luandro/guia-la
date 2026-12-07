@@ -40,24 +40,53 @@ type PlaceRow = NonNullable<
 >;
 
 /**
+ * The id bound a cursor carries: 200 characters, at most 600 bytes in UTF-8
+ * (the contract caps the cursor at 800 base64url characters). places.id is
+ * TEXT PRIMARY KEY with no CHECK (packages/db/src/schema/places.ts), so the
+ * database stores any text; the route's bound is then the one both ends use.
+ * A cursor is only written for an id inside it and only read back inside it.
+ */
+const ID_MAX_CHARS = 200;
+const ID_MAX_BYTES = 600;
+
+/**
  * The cursor of the draft list (07-6a round 2): opaque to the client. It is
  * the base64url of the id of the last row a page read, so a client neither
  * builds one nor reads an id out of it, and the server stays free to change
  * what it holds. It is no credential: it only positions a read the caller's
  * role already permits, and the text it names is checked before a query.
+ *
+ * A row outside the id bound has no cursor the next request could read back
+ * (round 3): the route fails closed, logged, instead of paging on one.
  */
-const cursorOf = (id: string) => encodeBase64Url(new TextEncoder().encode(id));
+function cursorOf(c: Context<ApiEnv>, id: string): string {
+  const bytes = new TextEncoder().encode(id);
+  if (id.length > ID_MAX_CHARS || bytes.length > ID_MAX_BYTES) {
+    console.error("cursor refused", {
+      category: "contract_violation",
+      kind: "place_id",
+      requestId: c.get("requestId"),
+      route: routePath(c),
+    });
+    throw new Error("a stored place id is outside the cursor bound");
+  }
+  return encodeBase64Url(bytes);
+}
 
 /** The id a cursor names, or null when the text is none this route wrote. */
 function idOfCursor(cursor: string): string | null {
   const bytes = decodeBase64Url(cursor);
-  // An id is at most 200 characters, 600 bytes in UTF-8. The wire bound keeps
-  // a cursor inside that already; it is judged here again so this route never
-  // depends on the contract's number.
-  if (bytes === null || bytes.length === 0 || bytes.length > 600) return null;
+  if (bytes === null || bytes.length === 0 || bytes.length > ID_MAX_BYTES) {
+    return null;
+  }
   try {
-    const id = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    return id.length >= 1 && id.length <= 200 ? id : null;
+    // ignoreBOM: a leading U+FEFF belongs to the id, it is not a byte-order
+    // mark to strip, or the id would not round-trip (round 3).
+    const id = new TextDecoder("utf-8", {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(bytes);
+    return id.length >= 1 && id.length <= ID_MAX_CHARS ? id : null;
   } catch {
     // Not UTF-8 text.
     return null;
@@ -254,7 +283,8 @@ export function adminPlaceRoutes() {
       const last = page.rows.at(-1);
       return ok(c, drafts, {
         ...metaOf(scope),
-        nextCursor: page.more && last !== undefined ? cursorOf(last.id) : null,
+        nextCursor:
+          page.more && last !== undefined ? cursorOf(c, last.id) : null,
       });
     },
   );

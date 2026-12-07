@@ -46,10 +46,14 @@ export interface StatementReport {
  * the version is the defense that holds even where `changes()` could be
  * stale: a row the mutation did not touch is not at its new version.
  *
+ * `token` is the batch's own write token, the one the mutation just stored on
+ * the place (round 3): the guard below knows the batch by it, not by a version
+ * some other row may already name.
+ *
  * The builder writes the insert with every column of content_audit named, in
  * the schema's order; the select below yields its values in that same order,
- * so the table's physical column order (0002 appended actor_role) never
- * matters.
+ * so the table's physical column order (0002 appended actor_role and
+ * write_token) never matters.
  */
 export function placeAudit(
   o: Orm,
@@ -60,13 +64,14 @@ export function placeAudit(
   who: WriteAudit,
   before: string | null,
   after: string,
+  token: string,
 ) {
   return o.insert(s.contentAudit).select(sql`
     SELECT ${sql`null`}, ${s.places.destinationId}, ${SOURCE}, ${SOURCE_URL}, ${
       who.at
     }, ${EDITOR}, ${who.role}, ${ENTITY}, ${s.places.id}, ${action}, ${
       who.at
-    }, ${who.route}, ${before}, ${after}
+    }, ${who.route}, ${before}, ${after}, ${token}
       FROM ${s.places}
      WHERE ${s.places.destinationId} = ${owner}
        AND ${s.places.id} = ${id}
@@ -76,25 +81,32 @@ export function placeAudit(
 }
 
 /**
- * The last statement of a write's batch (07-6a round 2). The audit insert can
- * succeed as SQL and write no row, and the check after the batch could then
- * only report a write that has already committed. So the batch itself refuses
- * to end there: where the place is at its new version and no audit row names
- * that version, this statement reads JSON out of text that is not JSON and
- * fails, and D1 rolls the whole batch back. It is a SELECT on purpose: an
- * INSERT that writes nothing is swallowed by the same BEFORE INSERT trigger
- * that can swallow the audit row, and nothing swallows this.
+ * The last statement of a write's batch (07-6a rounds 2 and 3). The audit
+ * insert can succeed as SQL and write no row, and the check after the batch
+ * could then only report a write that has already committed. So the batch
+ * itself refuses to end there: where the place carries this batch's write
+ * token and no audit row carries it, this statement reads JSON out of text
+ * that is not JSON and fails, and D1 rolls the whole batch back. It is a
+ * SELECT on purpose: an INSERT that writes nothing is swallowed by the same
+ * BEFORE INSERT trigger that can swallow the audit row, and nothing swallows
+ * this.
+ *
+ * The token, not the version, names the batch (round 3). A version alone is
+ * ambiguous in both directions: a non-auditing writer (an importer) can
+ * advance the place to the version this write expected to make, and a
+ * historical audit row can already name it. The mutation stores the token on
+ * the place, the audit insert stores it in its row, and the guard asks only
+ * whether THIS token is audited.
  *
  * A write that changed nothing (a stale version, an identical patch) leaves
- * the place at its old version and never reaches the error. A row written
- * outside the API can have audit rows whose summaries are plain text:
- * json_valid comes first, so those are read past, not failed on.
+ * the place's token as it was and never reaches the error.
  */
 export function placeAuditGuard(
   o: Orm,
   owner: string,
   id: string,
   version: number,
+  token: string,
 ) {
   const audit = s.contentAudit;
   return o
@@ -107,13 +119,10 @@ export function placeAuditGuard(
         eq(s.places.destinationId, owner),
         eq(s.places.id, id),
         eq(s.places.version, version),
+        eq(s.places.writeToken, token),
         sql`NOT EXISTS (
               SELECT 1 FROM ${audit}
-               WHERE ${audit.destinationId} = ${owner}
-                 AND ${audit.entityType} = ${ENTITY}
-                 AND ${audit.entityId} = ${id}
-                 AND json_valid(${audit.afterSummary})
-                 AND json_extract(${audit.afterSummary}, '$.version') = ${version}
+               WHERE ${audit.writeToken} = ${token}
             )`,
       ),
     );

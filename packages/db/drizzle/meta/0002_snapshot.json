@@ -104,6 +104,13 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "write_token": {
+          "name": "write_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -1177,6 +1184,13 @@
         },
         "created_by": {
           "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "write_token": {
+          "name": "write_token",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

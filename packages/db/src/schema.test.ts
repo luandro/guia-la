@@ -208,7 +208,7 @@ describe("migration application", () => {
   it("snapshot: the generated SQL, journal and snapshot are the reviewed ones", () => {
     // Intentional schema change: regenerate, review the SQL, update this hash.
     expect(hashMigrationDir(MIGRATIONS_DIR)).toBe(
-      "a04ec1875c04ae8d91f7d06fb3d7d3e7fc6b61c1fe5d96ad43c149b60653a0f2",
+      "6a65de3f02664dffbb2951fe5c5a7379e6ec5d1aea4d537128a73e629e5c2b5e",
     );
   });
 });
@@ -265,6 +265,8 @@ describe("07-6a: place version and audit actor role", () => {
       "utf8",
     );
     expect(sql).not.toMatch(/__new_|PRAGMA|CREATE TABLE/i);
-    expect(sql.match(/ALTER TABLE/g)).toHaveLength(3);
+    // version, created_by, actor_role, and round 3's places.write_token and
+    // content_audit.write_token.
+    expect(sql.match(/ALTER TABLE/g)).toHaveLength(5);
   });
 });

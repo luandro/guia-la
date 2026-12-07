@@ -270,6 +270,9 @@ export function placeWrites(
       const values = inputOf(input);
       const who = actorOf(actor);
       const id = crypto.randomUUID();
+      // The batch's own name (round 3): the place and its audit row carry it,
+      // and the guard reads only it.
+      const token = crypto.randomUUID();
       let written: Written;
       try {
         written = await runBatch(o, [
@@ -282,6 +285,7 @@ export function placeWrites(
               status: "draft",
               version: 1,
               createdBy: null,
+              writeToken: token,
             })
             .returning(),
           placeAudit(
@@ -293,8 +297,9 @@ export function placeWrites(
             who,
             null,
             JSON.stringify({ version: 1 }),
+            token,
           ),
-          placeAuditGuard(o, owner, id, 1),
+          placeAuditGuard(o, owner, id, 1, token),
         ]);
       } catch (error) {
         return refused(error);
@@ -343,12 +348,20 @@ export function placeWrites(
         ([key]) => !same(key, before[key], next[key]),
       ).map(([, column]) => column.name);
       const summary = JSON.stringify({ version: version + 1, changed });
+      // The batch's own name (round 3): the place and its audit row carry it,
+      // and the guard reads only it. A write that changes nothing never stores
+      // it, so the guard cannot mistake a lost race for a missing audit row.
+      const token = crypto.randomUUID();
       let written: Written;
       try {
         written = await runBatch(o, [
           o
             .update(s.places)
-            .set({ ...next, version: sql`${s.places.version} + 1` })
+            .set({
+              ...next,
+              version: sql`${s.places.version} + 1`,
+              writeToken: token,
+            })
             .where(
               and(
                 eq(s.places.destinationId, owner),
@@ -367,8 +380,9 @@ export function placeWrites(
             who,
             JSON.stringify({ version }),
             summary,
+            token,
           ),
-          placeAuditGuard(o, owner, placeId, version + 1),
+          placeAuditGuard(o, owner, placeId, version + 1, token),
         ]);
       } catch (error) {
         return refused(error);
