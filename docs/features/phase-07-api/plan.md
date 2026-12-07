@@ -414,7 +414,10 @@ retargeted from `packages/core`; guard active). Decisions:
   memory; only `openapi.test.ts` checks the committed JSON. `pnpm
   api:generate` no longer passes `--no-file-parallelism` (this supersedes the
   note above) and sets `API_GENERATE=1`, which skips the two `existsSync`
-  assertions.
+  assertions. It updates with `--update=all`, not a bare `-u`: vitest's
+  update flag takes an optional value and would swallow the first test path,
+  so `openapi.json` stopped being regenerated until a guard in
+  `codegen.test.ts` caught it.
 - Wire constraints: `slugSchema` is a `.regex` of core's exported
   `SLUG_PATTERN` (a slug starts and ends alphanumeric, so "." and ".." are not
   slugs), and both `limit` schemas carry `.meta({ minimum, maximum })` for the
