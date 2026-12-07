@@ -123,6 +123,25 @@ describe("round 2 column rules", () => {
     },
   );
 
+  it.each([
+    ["places", place],
+    ["media", media],
+    ["content_audit", audit],
+  ] as const)(
+    "%s: source_url host must be real and the scheme is case-insensitive",
+    async (_n, insert) => {
+      for (const bad of [
+        "https://?",
+        "http://?x",
+        "https://#f",
+        "https:///p",
+      ]) {
+        await expect(insert(bad), bad).rejects.toThrow(/CHECK/);
+      }
+      await insert("HTTPS://example.org");
+    },
+  );
+
   it("content_audit rejects an empty editor or source", async () => {
     for (const bad of ["", "   "]) {
       await expect(audit("https://h", bad), "editor").rejects.toThrow(/CHECK/);
