@@ -324,9 +324,15 @@ export function nextDepartures(
         (a.p.s.id < b.p.s.id ? -1 : a.p.s.id > b.p.s.id ? 1 : 0),
     );
     {
+      // One conversion per distinct wall time, however many schedules share it.
+      const converted = new Map<string, Date | null>();
       for (const { p, time } of candidates) {
         if (day.length >= limit - out.length) break;
-        const departsAt = localInstant(date, time, zone);
+        let departsAt = converted.get(time);
+        if (departsAt === undefined) {
+          departsAt = localInstant(date, time, zone);
+          converted.set(time, departsAt);
+        }
         if (departsAt === null) {
           console.error("departure skipped", {
             category: "nonexistent_local_time",
