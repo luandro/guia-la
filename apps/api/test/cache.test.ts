@@ -123,3 +123,41 @@ describe("cache classes", () => {
     expect(ids).toEqual(["caller-one", "caller-two"]);
   });
 });
+
+describe("Vary handling", () => {
+  const varyOf = async (set: string[]) => {
+    const app = createApp();
+    app.get("/v1/t/v", cache("public-short"), (c) => {
+      for (const v of set) c.header("Vary", v, { append: true });
+      return ok(c, { x: 1 });
+    });
+    const res = await app.request("/v1/t/v", {}, await testBindings());
+    return res.headers.get("vary");
+  };
+
+  it("keeps a standalone Vary: * unchanged", async () => {
+    expect(await varyOf(["*"])).toBe("*");
+  });
+
+  it("keeps * when mixed with other values", async () => {
+    expect(await varyOf(["Accept-Language, *"])).toBe("*");
+  });
+
+  it("matches existing credential values case-insensitively without duplicates", async () => {
+    const vary =
+      (await varyOf(["authorization, COOKIE, Accept-Language"])) ?? "";
+    const parts = vary.split(",").map((v) => v.trim().toLowerCase());
+    expect(parts.sort()).toEqual([
+      "accept-language",
+      "authorization",
+      "cf-access-jwt-assertion",
+      "cookie",
+    ]);
+  });
+
+  it("collapses duplicate values the route set", async () => {
+    const vary = (await varyOf(["Accept-Language, accept-language"])) ?? "";
+    const parts = vary.split(",").map((v) => v.trim().toLowerCase());
+    expect(parts.filter((p) => p === "accept-language")).toHaveLength(1);
+  });
+});
