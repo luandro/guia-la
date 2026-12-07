@@ -294,7 +294,12 @@ const rule = {
         return report(n, "a default export that is not an object of handlers");
       }
       for (const q of obj.properties) {
-        if (q.type !== "Property" || q.computed || !HANDLERS.has(keyOf(q))) {
+        if (
+          q.type !== "Property" ||
+          q.kind !== "init" ||
+          q.computed ||
+          !HANDLERS.has(keyOf(q))
+        ) {
           report(q, "a default export member that is not a fixed handler key");
         }
       }
@@ -317,6 +322,11 @@ const rule = {
       }
       const key = keyOf(holder);
       if (!HANDLERS.has(key)) return;
+      // A getter or setter hides the handler behind an accessor the runtime
+      // reads: only plain members (kind "init" or "method") are judged.
+      if (!isTest && holder.kind !== "init" && holder.kind !== "method") {
+        return report(holder, "a Worker handler defined as an accessor");
+      }
       // A conditional, sequence or type assertion wraps a handler without
       // changing it: judge every value it can yield.
       for (const leaf of leaves(holder.value)) checkLeaf(holder, key, leaf);
