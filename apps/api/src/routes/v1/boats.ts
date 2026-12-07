@@ -80,12 +80,15 @@ export function boatRoutes() {
     // The clock is read after the reads: the answer and its freshness both
     // describe the moment of the response, not the start of the request.
     const now = instantOf(c);
-    const result = nextDepartures(schedules, now, zone, query.data.limit ?? 5);
+    // Over the row cap the answer is schedule_invalid: compute nothing.
+    const result = truncated
+      ? null
+      : nextDepartures(schedules, now, zone, query.data.limit ?? 5);
 
     let data: BoatData;
     let validUntil = endOfLocalDay(now, zone);
     let unavailable = false;
-    if (truncated || (rows > 0 && schedules.length === 0)) {
+    if (result === null || (rows > 0 && schedules.length === 0)) {
       // Too many rows to read, or every stored schedule malformed: say so,
       // never an empty "all clear" or a list from part of the rows.
       unavailable = true;
