@@ -351,3 +351,101 @@ describe("07-1b checks", () => {
     ]);
   });
 });
+
+describe("07-1b source_url needs a real host (mirrors the 0000 table in round2.test.ts)", () => {
+  const withUrl = (source_url: string) => ({ ...PROV, source_url });
+  const cases = [
+    [
+      "guides",
+      (u: string) =>
+        insert("guides", {
+          id: "gu",
+          destination_id: "d1",
+          slug: "gu",
+          content: "{}",
+          status: "draft",
+          ...withUrl(u),
+        }),
+    ],
+    [
+      "local_services",
+      (u: string) => service({ id: "su", slug: "su", ...withUrl(u) }),
+    ],
+    [
+      "trails",
+      (u: string) =>
+        insert("trails", {
+          id: "tu",
+          destination_id: "d1",
+          slug: "tu",
+          content: "{}",
+          status: "draft",
+          ...withUrl(u),
+        }),
+    ],
+    ["boat_schedules", (u: string) => boat({ id: "bu", ...withUrl(u) })],
+  ] as const;
+
+  it.each(cases)(
+    "%s: source_url needs a host after the scheme",
+    async (_n, ins) => {
+      for (const bad of ["https://", "http://"]) {
+        await expect(ins(bad), bad).rejects.toThrow(/CHECK/);
+      }
+      await ins("https://h");
+    },
+  );
+
+  it.each(cases)(
+    "%s: source_url host must be real and the scheme is case-insensitive",
+    async (_n, ins) => {
+      for (const bad of [
+        "https://?",
+        "http://?x",
+        "https://#f",
+        "https:///p",
+      ]) {
+        await expect(ins(bad), bad).rejects.toThrow(/CHECK/);
+      }
+      await ins("HTTPS://example.org");
+    },
+  );
+
+  it.each(cases)(
+    "%s: source_url authority must hold a host after userinfo (mirrors hardening.test.ts)",
+    async (n, ins) => {
+      for (const bad of [
+        "https://:443",
+        "https://:443/x",
+        "https://@?x",
+        "https://@",
+        "https://user@",
+        "https://user:pw@:80/x",
+        "https://a@b@c",
+        "https:///x",
+        "https://-x.invalid",
+        "http://.invalid",
+        "http://:",
+        "https://[",
+      ]) {
+        await expect(ins(bad), bad).rejects.toThrow(/CHECK/);
+      }
+      for (const good of [
+        "Http://Example.org/path",
+        "https://example.org:8443/x",
+        "https://user@example.org",
+        "https://@host.invalid",
+        "https://user:pw@example.org:81/x",
+        "https://[::1]",
+        "https://[::1]:8080/x",
+        "https://example.org?x=1",
+        "https://example.org#frag",
+        "https://127.0.0.1:80",
+        "https://1.invalid",
+      ]) {
+        await run(`DELETE FROM ${n}`);
+        await ins(good);
+      }
+    },
+  );
+});

@@ -136,7 +136,7 @@ export async function world(opts: WorldOptions = {}) {
       lng: 0,
       content: { en: entry("SEED-A ruim en") },
       ...prov("A"),
-      sourceUrl: "http://%",
+      sourceUrl: "http://a b",
     },
     {
       // Published but without default-locale (en) text: never servable.
