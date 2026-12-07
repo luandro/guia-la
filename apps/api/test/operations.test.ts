@@ -2,7 +2,22 @@
 // router must describe the same endpoints, and every 200 body must satisfy the
 // response schema the operation names. Adding a route without an operation
 // (or the reverse) fails here.
-import { OPERATIONS } from "@guia-la/contracts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  OPERATIONS,
+  boatParamsSchema,
+  boatQuerySchema,
+  destinationParamsSchema,
+  destinationQuerySchema,
+  errorEnvelopeSchema,
+  listPlacesParamsSchema,
+  placeListQuerySchema,
+  placeParamsSchema,
+  placeQuerySchema,
+  tideParamsSchema,
+  tideQuerySchema,
+} from "@guia-la/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../src/app";
@@ -33,6 +48,22 @@ function concrete(path: string): string {
   });
 }
 
+/** A concrete path that names nothing in the seeded world. */
+function concreteUnknown(path: string): string {
+  return path.replace(/:([A-Za-z0-9_]+)/g, (_match, name: string) => {
+    if (name === "slug") return "nowhere";
+    if (name === "placeSlug") return "nope";
+    throw new Error(`no unknown sample value for :${name}`);
+  });
+}
+
+function readRoute(file: string): string {
+  return readFileSync(
+    join(import.meta.dirname, "../src/routes/v1", file),
+    "utf8",
+  );
+}
+
 let w: World;
 beforeEach(async () => {
   w = await world();
@@ -48,7 +79,69 @@ describe("operations", () => {
   it("uses a unique id and a unique METHOD path per operation", () => {
     const ids = Object.keys(OPERATIONS);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(new Set(operationKeys()).size).toBe(operationKeys().length);
+    const rawKeys = Object.values(OPERATIONS).map(key);
+    expect(new Set(rawKeys).size).toBe(rawKeys.length);
+  });
+
+  it("uses the OPERATIONS params and query schemas, not local copies", () => {
+    expect(destinationParamsSchema).toBe(OPERATIONS.getDestination.params);
+    expect(destinationQuerySchema).toBe(OPERATIONS.getDestination.query);
+    expect(listPlacesParamsSchema).toBe(OPERATIONS.listPlaces.params);
+    expect(placeListQuerySchema).toBe(OPERATIONS.listPlaces.query);
+    expect(placeParamsSchema).toBe(OPERATIONS.getPlace.params);
+    expect(placeQuerySchema).toBe(OPERATIONS.getPlace.query);
+    expect(boatParamsSchema).toBe(OPERATIONS.getNextBoats.params);
+    expect(boatQuerySchema).toBe(OPERATIONS.getNextBoats.query);
+    expect(tideParamsSchema).toBe(OPERATIONS.getTides.params);
+    expect(tideQuerySchema).toBe(OPERATIONS.getTides.query);
+
+    const routes: [string, string[]][] = [
+      ["destinations.ts", ["getDestination"]],
+      ["places.ts", ["listPlaces", "getPlace"]],
+      ["boats.ts", ["getNextBoats"]],
+      ["tides.ts", ["getTides"]],
+    ];
+    for (const [file, ids] of routes) {
+      const text = readRoute(file);
+      expect(text, `${file} keeps a local .pick()`).not.toMatch(/\.pick\(/);
+      for (const id of ids) {
+        expect(text, `${file} ${id} params`).toContain(
+          `OPERATIONS.${id}.params`,
+        );
+        expect(text, `${file} ${id} query`).toContain(`OPERATIONS.${id}.query`);
+      }
+    }
+  });
+
+  it("reaches every documented 400 and 404 with the error envelope", async () => {
+    let triggered = 0;
+    for (const [id, op] of Object.entries(OPERATIONS)) {
+      const path = concreteUnknown(op.path);
+      const errors: readonly number[] = op.errors;
+      if (errors.includes(400)) {
+        const res = await w.get(path + "?__unknown=1");
+        const text = await res.text();
+        expect(res.status, `${id} 400: ${text}`).toBe(400);
+        expect(errors, id).toContain(res.status);
+        expect(
+          errorEnvelopeSchema.safeParse(JSON.parse(text)).success,
+          `${id}: ${text}`,
+        ).toBe(true);
+        triggered++;
+      }
+      if (errors.includes(404)) {
+        const res = await w.get(path);
+        const text = await res.text();
+        expect(res.status, `${id} 404: ${text}`).toBe(404);
+        expect(errors, id).toContain(res.status);
+        expect(
+          errorEnvelopeSchema.safeParse(JSON.parse(text)).success,
+          `${id}: ${text}`,
+        ).toBe(true);
+        triggered++;
+      }
+    }
+    expect(triggered).toBeGreaterThan(0);
   });
 
   it("parses a real 200 body with each operation's response schema", async () => {

@@ -3,6 +3,7 @@
 // `pnpm typecheck` fails on any drift; the runtime check fails when a method
 // disappears from the object the client returns.
 import type { z } from "zod";
+import { OPERATIONS } from "@guia-la/contracts";
 import type {
   boatParamsSchema,
   boatQuerySchema,
@@ -87,6 +88,27 @@ describe("client type drift", () => {
     >();
   });
 
+  it("keeps each data type on the OPERATIONS response schema too", () => {
+    expectTypeOf<DataOf<"getMetaBuild">>().toEqualTypeOf<
+      z.infer<typeof OPERATIONS.getMetaBuild.response>["data"]
+    >();
+    expectTypeOf<DataOf<"getDestination">>().toEqualTypeOf<
+      z.infer<typeof OPERATIONS.getDestination.response>["data"]
+    >();
+    expectTypeOf<DataOf<"listPlaces">>().toEqualTypeOf<
+      z.infer<typeof OPERATIONS.listPlaces.response>["data"]
+    >();
+    expectTypeOf<DataOf<"getPlace">>().toEqualTypeOf<
+      z.infer<typeof OPERATIONS.getPlace.response>["data"]
+    >();
+    expectTypeOf<DataOf<"getNextBoats">>().toEqualTypeOf<
+      z.infer<typeof OPERATIONS.getNextBoats.response>["data"]
+    >();
+    expectTypeOf<DataOf<"getTides">>().toEqualTypeOf<
+      z.infer<typeof OPERATIONS.getTides.response>["data"]
+    >();
+  });
+
   it("types params and queries from z.input of the contract schemas", () => {
     expectTypeOf<ParamsOf<"getDestination">>().toEqualTypeOf<
       z.input<typeof destinationParamsSchema>
@@ -126,5 +148,18 @@ describe("client type drift", () => {
     expectTypeOf<Awaited<ReturnType<ApiClient["getTides"]>>>().toEqualTypeOf<
       ApiResult<DataOf<"getTides">>
     >();
+  });
+
+  it("accepts a query exactly when the operation declares query keys", () => {
+    client.listPlaces({ slug: "cotijuba" }, { limit: "5" });
+    client.getPlace({ slug: "cotijuba", placeSlug: "praia" }, { locale: "en" });
+    client.getNextBoats({ slug: "cotijuba" }, { limit: "5" });
+
+    // @ts-expect-error getTides has no query keys
+    client.getTides({ slug: "cotijuba" }, {});
+    // @ts-expect-error getDestination has no query keys
+    client.getDestination({ slug: "cotijuba" }, {});
+    // @ts-expect-error getMetaBuild has no query keys
+    client.getMetaBuild({});
   });
 });
