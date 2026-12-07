@@ -81,6 +81,27 @@ export async function seedAdminPlaces(w: World): Promise<void> {
   ]);
 }
 
+/**
+ * `count` more servable drafts of Cotijuba, each with a fresh UUID, on top of
+ * the one the world seeds (whose id is not a UUID, so the routes drop it).
+ */
+export async function seedDrafts(w: World, count: number): Promise<void> {
+  await seedRows(
+    w.stand,
+    w.a,
+    "places",
+    Array.from({ length: count }, (_, index) => ({
+      id: crypto.randomUUID(),
+      slug: `bulk-draft-${index}`,
+      categoryId: "beach",
+      lat: 0,
+      lng: 0,
+      content: { en: entry(`SEED-A BULK ${index}`) },
+      ...prov("A"),
+    })),
+  );
+}
+
 /** A valid create body for Cotijuba (default locale en). */
 export const placeBody = (over: Record<string, unknown> = {}) => ({
   slug: "praia-nova",

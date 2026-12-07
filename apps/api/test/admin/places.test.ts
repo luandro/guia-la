@@ -1,7 +1,7 @@
 // The /v1/admin place routes (07-6a): the drafts of the path's destination,
 // and writes that carry an optimistic version and one audit row.
 import { OPERATIONS } from "@guia-la/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { EDITORS, FIXED_NOW, IDS, world } from "../seed.test-helper";
 import { TOKEN } from "../auth/route.test-helper";
@@ -18,6 +18,7 @@ import {
   idsOf,
   placeBody,
   seedAdminPlaces,
+  seedDrafts,
   UUID,
   UUID_RE,
 } from "./places.test-helper";
@@ -322,6 +323,32 @@ describe("GET /v1/admin/destinations/:slug/places", () => {
         await w.get(`/v1/destinations/${dest}/places?limit=100`)
       ).text();
       expect(text, dest).not.toMatch(/EDITOR DRAFT|PARTIAL|DRAFT/);
+    }
+  });
+
+  it("answers every draft up to its bound, and refuses a list that would run past it", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // The world seeds one Cotijuba draft: these make exactly a thousand.
+      const full = await world();
+      await seedDrafts(full, 999);
+      const res = await adminList(full, "cotijuba", EDITORS.a);
+      expect(res.status).toBe(200);
+      // The seeded draft's id is not a UUID, so it is the one left out.
+      expect((await idsOf(res)).length).toBe(999);
+
+      // One more, and the list would need an eleventh page: refused whole.
+      const over = await world();
+      await seedDrafts(over, 1000);
+      const refused = await adminList(over, "cotijuba", EDITORS.a);
+      expect(refused.status).toBe(500);
+      expect(await code(refused)).toBe("internal_error");
+      expect(refused.headers.get("cache-control")).toBe("no-store");
+      const logged = JSON.stringify(spy.mock.calls);
+      expect(logged).toContain("truncated");
+      expect(logged).not.toContain("SEED-A");
+    } finally {
+      spy.mockRestore();
     }
   });
 });
