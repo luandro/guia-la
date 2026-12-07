@@ -189,7 +189,7 @@ Only allowed when **explicitly authorized** for the PR/task, converged at the ex
    # If all checks are already green and PR is cleanly mergeable:
    gh pr merge "$PR" --squash --delete-branch
    ```
-3. Sync local `main`, remove `.worktrees/<task-slug>`, update the goal tracker (`goal now rm`, `goal log`, `goal progress`), and set the corresponding `tsk` task to `review` (only the user sets `done`).
+3. Leave the goal tracker unchanged while the PR is open, including after `gh pr merge --auto` returns (it may only enable a later merge). Confirm the merge with `gh pr view "$PR" --json state` showing `MERGED`; if it is still `OPEN`, keep the item in `review` and check again later. Once `MERGED`: sync local `main`, remove `.worktrees/<task-slug>`, update the goal tracker (`goal now rm`, `goal log`, `goal progress`), and set the corresponding `tsk` task to `review` (only the user sets `done`). This applies to an immediate merge too.
 
 ### Option B: `needs-human-review` (default)
 
