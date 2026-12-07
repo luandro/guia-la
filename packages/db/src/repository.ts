@@ -5,11 +5,13 @@ import { int, orm, str } from "./d1";
 import type { D1Like, Orm } from "./d1";
 import { mintDestinationId, unwrapDestinationId } from "./destination-id";
 import type { DestinationId } from "./destination-id";
+import { placeWrites } from "./place-writes";
 import * as s from "./schema";
 
 export type { D1Like };
 
-type Row<T extends { $inferSelect: unknown }> = T["$inferSelect"];
+/** One stored row of a table, with the column types the schema declares. */
+export type Row<T extends { $inferSelect: unknown }> = T["$inferSelect"];
 export type Status = "draft" | "published";
 export interface Page {
   /** Integer 1..100, default 50. */
@@ -242,6 +244,9 @@ export function forDestination(
   const fetch = s.tideFetchStatus;
   const mine = (t: { destinationId: Parameters<typeof eq>[0] }) =>
     eq(t.destinationId, owner);
+  const places = slugged(o, s.places, owner);
+  // The write methods share this scope and the destination-scoped row read.
+  const writes = placeWrites(o, owner, places.byId);
 
   return {
     destination: {
@@ -276,11 +281,9 @@ export function forDestination(
       },
     },
     places: {
-      ...slugged(o, s.places, owner),
-      // RED (07-6a): fail-closed stubs. Nothing is written until the place
-      // write path is built; place-writes.test.ts is its specification.
-      create: async () => ({ ok: false, reason: "not_found" }),
-      update: async () => ({ ok: false, reason: "not_found" }),
+      ...places,
+      create: writes.create,
+      update: writes.update,
     },
     media: {
       async byId(id) {

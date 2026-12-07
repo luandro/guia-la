@@ -1,0 +1,380 @@
+// Editor place writes (07-6a). Each write is ONE batch: the mutation with
+// RETURNING, then its audit row. Nothing is written in two steps, so a place
+// cannot commit without its audit row and an audit row cannot exist without
+// its write. destination_id, id, status and version are never input: the
+// destination is the repository's own, the id and the first version are made
+// here, and every later version comes from the row.
+import { and, eq, or, sql } from "drizzle-orm";
+
+import { int, str } from "./d1";
+import type { Orm } from "./d1";
+import { assertAudited, placeAudit } from "./place-audit";
+import type { StatementReport, WriteAudit } from "./place-audit";
+import type {
+  PlaceCreateInput,
+  PlacePatch,
+  PlaceWriteFailure,
+  PlaceWriteResult,
+  Row,
+  WriteActor,
+} from "./repository";
+import * as s from "./schema";
+import { placeContentSchema } from "./validators";
+
+type PlaceRow = Row<typeof s.places>;
+
+/**
+ * The columns an editor may write, in table order. It is also the order the
+ * changed names come in.
+ */
+const WRITABLE = [
+  ["slug", s.places.slug],
+  ["categoryId", s.places.categoryId],
+  ["lat", s.places.lat],
+  ["lng", s.places.lng],
+  ["content", s.places.content],
+  ["source", s.places.source],
+  ["sourceUrl", s.places.sourceUrl],
+  ["checkedAt", s.places.checkedAt],
+  ["license", s.places.license],
+] as const;
+type Field = (typeof WRITABLE)[number][0];
+/** The nine writable values of a row. */
+type Values = { [K in Field]: PlaceCreateInput[K] };
+
+/** Every column an editor may write, by column name: what a create sets. */
+const ALL: readonly string[] = Object.freeze(
+  WRITABLE.map(([, column]) => column.name),
+);
+
+const bad = (what: string) => new RangeError("invalid " + what);
+
+/** A bounded id: the same rule the read side applies. */
+const idOf = (value: unknown) => str(value, "id");
+
+/** Non-empty once SQLite's trim() (spaces only) is applied: the column CHECK's own rule. */
+function nonBlank(value: unknown, what: string): string {
+  if (typeof value !== "string" || value.replace(/^ +| +$/g, "") === "") {
+    throw bad(what);
+  }
+  return value;
+}
+
+/** http(s) plus at least one character: the source_url CHECK's own rule. */
+function httpUrl(value: unknown, what: string): string {
+  if (typeof value !== "string" || !/^(?:http|https):\/\/.+$/s.test(value)) {
+    throw bad(what);
+  }
+  return value;
+}
+
+/** A finite number inside its range, as the lat/lng CHECK judges it. */
+function coordinate(value: unknown, what: string, limit: number): number {
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    Math.abs(value) > limit
+  ) {
+    throw bad(what);
+  }
+  return value;
+}
+
+/** A Date after the epoch: the column stores a positive integer of milliseconds. */
+function instantOf(value: unknown, what: string): number {
+  if (
+    !(value instanceof Date) ||
+    !Number.isSafeInteger(value.getTime()) ||
+    value.getTime() <= 0
+  ) {
+    throw bad(what);
+  }
+  return value.getTime();
+}
+
+/** The per-locale shape the column's CHECK cannot judge (validators.ts). */
+function contentOf(value: unknown): PlaceRow["content"] {
+  const parsed = placeContentSchema.safeParse(value);
+  if (!parsed.success) throw bad("content");
+  // A partial record spells the absent locales out; the row keeps only the present ones.
+  return Object.fromEntries(
+    Object.entries(parsed.data).filter(([, entry]) => entry !== undefined),
+  );
+}
+
+/** One writable value, checked before any query as the database would store it. */
+function checked(field: Field, value: unknown): unknown {
+  switch (field) {
+    case "slug":
+      return str(value, "slug", 200);
+    case "categoryId":
+      return str(value, "categoryId", 200);
+    case "lat":
+      return coordinate(value, "lat", 90);
+    case "lng":
+      return coordinate(value, "lng", 180);
+    case "content":
+      return contentOf(value);
+    case "source":
+    case "license":
+      return nonBlank(value, field);
+    case "sourceUrl":
+      return httpUrl(value, field);
+    case "checkedAt":
+      return new Date(instantOf(value, field));
+  }
+}
+
+/**
+ * The writable fields of a create input or a patch. Anything else in the
+ * object (destination_id, created_by, id, status, version, a typo) is refused
+ * before any query: a place never changes owner, identity or state here.
+ */
+function fieldsOf(value: object, what: "input" | "patch"): Partial<Values> {
+  const out: Record<string, unknown> = {};
+  for (const [key, raw] of Object.entries(value)) {
+    const field = WRITABLE.find(([name]) => name === key);
+    if (field === undefined) throw new RangeError(`unknown ${what} field`);
+    out[key] = checked(field[0], raw);
+  }
+  return out as Partial<Values>;
+}
+
+function inputOf(input: PlaceCreateInput): Values {
+  const fields = fieldsOf(input, "input");
+  const full: Record<string, unknown> = {};
+  for (const [key] of WRITABLE) {
+    if (!Object.hasOwn(fields, key))
+      throw new RangeError("missing input field");
+    full[key] = fields[key];
+  }
+  return full as Values;
+}
+
+function patchOf(patch: PlacePatch): Partial<Values> {
+  const fields = fieldsOf(patch, "patch");
+  if (Object.keys(fields).length === 0) {
+    throw new RangeError("a patch sets no field");
+  }
+  return fields;
+}
+
+function actorOf(actor: WriteActor): WriteAudit {
+  if (actor.role !== "editor" && actor.role !== "admin") throw bad("role");
+  return {
+    role: actor.role,
+    route: str(actor.route, "route"),
+    at: instantOf(actor.at, "at"),
+  };
+}
+
+/** The writable values of a stored row. */
+function valuesOf(row: PlaceRow): Values {
+  return {
+    slug: row.slug,
+    categoryId: row.categoryId,
+    lat: row.lat,
+    lng: row.lng,
+    content: row.content,
+    source: row.source,
+    sourceUrl: row.sourceUrl,
+    checkedAt: row.checkedAt,
+    license: row.license,
+  };
+}
+
+/**
+ * Whether two values of one column are the same, as the UPDATE's own
+ * comparison sees it: text and numbers exactly, instants by their
+ * milliseconds, and content by its JSON (whitespace ignored, key order kept).
+ */
+function same(field: Field, before: unknown, after: unknown): boolean {
+  if (field === "checkedAt") {
+    return (before as Date).getTime() === (after as Date).getTime();
+  }
+  if (field === "content") {
+    return JSON.stringify(before) === JSON.stringify(after);
+  }
+  return before === after;
+}
+
+/** The row differs in at least one written column. */
+function differsFrom(next: Values) {
+  return or(
+    ...WRITABLE.map(([key, column]) => {
+      const value = column.mapToDriverValue(next[key]);
+      return column === s.places.content
+        ? sql`json(${column}) IS NOT json(${value})`
+        : sql`${column} IS NOT ${value}`;
+    }),
+  );
+}
+
+/** The message of an error or of what it wraps (a driver wraps the database's). */
+function textOf(error: unknown): string {
+  let text = "";
+  for (
+    let depth = 0;
+    error !== null && typeof error === "object" && depth < 5;
+    depth++
+  ) {
+    text += ` ${(error as { message?: unknown }).message} `;
+    error = (error as { cause?: unknown }).cause;
+  }
+  return text;
+}
+
+/**
+ * Why the database refused a write, when it is a refusal a caller can act
+ * on: a UNIQUE index (the slug is taken in this destination) or a FOREIGN KEY
+ * (the category belongs to another destination). Anything else is a fault and
+ * is thrown on.
+ */
+function refused(error: unknown): { ok: false; reason: PlaceWriteFailure } {
+  const text = textOf(error);
+  if (/UNIQUE constraint failed/i.test(text)) {
+    return { ok: false, reason: "slug_taken" };
+  }
+  if (/FOREIGN KEY constraint failed/i.test(text)) {
+    return { ok: false, reason: "unknown_category" };
+  }
+  throw error;
+}
+
+/** What the write's batch reports: the RETURNING rows, then the audit statement. */
+type Written = [PlaceRow[], StatementReport];
+async function runBatch(o: Orm, statements: unknown[]): Promise<Written> {
+  return (await o.batch(statements as never)) as never;
+}
+
+/**
+ * The place writes of one destination. `find` is the destination-scoped read
+ * the merge and the changed names are built from; the version inside the
+ * UPDATE, not that read, decides whether a write may land.
+ */
+export function placeWrites(
+  o: Orm,
+  owner: string,
+  find: (id: string) => Promise<PlaceRow | null>,
+) {
+  return {
+    async create(
+      input: PlaceCreateInput,
+      actor: WriteActor,
+    ): Promise<PlaceWriteResult> {
+      const values = inputOf(input);
+      const who = actorOf(actor);
+      const id = crypto.randomUUID();
+      let written: Written;
+      try {
+        written = await runBatch(o, [
+          o
+            .insert(s.places)
+            .values({
+              id,
+              destinationId: owner,
+              ...values,
+              status: "draft",
+              version: 1,
+              createdBy: null,
+            })
+            .returning(),
+          placeAudit(
+            o,
+            owner,
+            id,
+            1,
+            "create",
+            who,
+            null,
+            JSON.stringify({ version: 1 }),
+          ),
+        ]);
+      } catch (error) {
+        return refused(error);
+      }
+      const [rows, audit] = written;
+      const row = rows[0];
+      if (row === undefined) throw new Error("a place create returned no row");
+      assertAudited(audit);
+      return { ok: true, row, changed: ALL };
+    },
+
+    async update(
+      id: string,
+      expectedVersion: number,
+      patch: PlacePatch,
+      actor: WriteActor,
+    ): Promise<PlaceWriteResult> {
+      const placeId = idOf(id);
+      const version = int(
+        expectedVersion,
+        "expectedVersion",
+        1,
+        Number.MAX_SAFE_INTEGER,
+      );
+      const fields = patchOf(patch);
+      const who = actorOf(actor);
+      // The row as it is: the patch is merged onto it and the changed names
+      // are read off it. If it moved since, the UPDATE below matches nothing.
+      const before = await find(placeId);
+      if (before === null) return { ok: false, reason: "not_found" };
+      const next: Values = {
+        ...valuesOf(before),
+        ...fields,
+        // The merge is per locale (D-14): a patch that sends one locale
+        // replaces that locale's entry and leaves every other one in place.
+        content:
+          fields.content === undefined
+            ? before.content
+            : { ...before.content, ...fields.content },
+      };
+      const changed = WRITABLE.filter(
+        ([key]) => !same(key, before[key], next[key]),
+      ).map(([, column]) => column.name);
+      const summary = JSON.stringify({ version: version + 1, changed });
+      let written: Written;
+      try {
+        written = await runBatch(o, [
+          o
+            .update(s.places)
+            .set({ ...next, version: sql`${s.places.version} + 1` })
+            .where(
+              and(
+                eq(s.places.destinationId, owner),
+                eq(s.places.id, placeId),
+                eq(s.places.version, version),
+                differsFrom(next),
+              ),
+            )
+            .returning(),
+          placeAudit(
+            o,
+            owner,
+            placeId,
+            version + 1,
+            "update",
+            who,
+            JSON.stringify({ version }),
+            summary,
+          ),
+        ]);
+      } catch (error) {
+        return refused(error);
+      }
+      const [rows, audit] = written;
+      const row = rows[0];
+      if (row !== undefined) {
+        assertAudited(audit);
+        return { ok: true, row, changed };
+      }
+      // Nothing changed. One read tells a missing row, a moved version and a
+      // no-op apart; none of them has an audit row.
+      const current = await find(placeId);
+      if (current === null) return { ok: false, reason: "not_found" };
+      return current.version === version
+        ? { ok: true, row: current, changed: [] }
+        : { ok: false, reason: "stale" };
+    },
+  };
+}

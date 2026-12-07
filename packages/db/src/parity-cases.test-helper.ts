@@ -143,7 +143,11 @@ export const repositoryParityCases: {
         again.ok === false && again.reason === "slug_taken",
         "a duplicate slug in the destination was not slug_taken",
       );
-      const elsewhere = await b.places.create(INPUT, ACTOR);
+      // The other destination: the same slug, with its own category.
+      const elsewhere = await b.places.create(
+        { ...INPUT, categoryId: abIds("b").category },
+        ACTOR,
+      );
       check(elsewhere.ok, "the slug was not free in the other destination");
       const foreign = await a.places.create(
         { ...INPUT, slug: "outsider", categoryId: abIds("b").category },

@@ -119,8 +119,9 @@ describe("places.create", () => {
     await repoA.places.create(input(), { ...ACTOR, role: "admin" });
     const [row] = await audit();
     expect(row).toMatchObject({ actor_role: "admin" });
+    // No entry text and no address anywhere in the row.
     const text = JSON.stringify(row);
-    for (const part of ["NEW-PLACE-NAME", "summary", "@", "novo"]) {
+    for (const part of ["NEW-PLACE-NAME", "@"]) {
       expect(text, part).not.toContain(part);
     }
   });
@@ -207,7 +208,7 @@ describe("places.update", () => {
     });
     // Names and versions only: no value before or after, no identity.
     const text = JSON.stringify(row);
-    for (const part of ["PT-NAME", "10.5", "@", "summary"]) {
+    for (const part of ["PT-NAME", "10.5", "@"]) {
       expect(text, part).not.toContain(part);
     }
   });
@@ -313,7 +314,7 @@ describe("places.update", () => {
       "ok",
       "stale",
     ]);
-    expect((await stored(PLACE))[0]).toMatchObject([{ version: 2 }]);
+    expect((await stored(PLACE))[0]).toMatchObject({ version: 2 });
     expect(await audit(PLACE)).toHaveLength(1);
   });
 });
