@@ -460,6 +460,37 @@ describe("a later window inside the 14-day listing horizon (07-4b senior review)
   });
 });
 
+describe("work budget never reports a completed search it did not finish (07-4b senior)", () => {
+  it("1000 schedules starting on day 120 still give the next service date", () => {
+    const many = Array.from({ length: 1000 }, (_v, i) =>
+      sched({
+        id: "late" + String(i).padStart(4, "0"),
+        validFrom: "2027-04-05", // 120 days after 2026-12-06
+        validUntil: "2027-12-31",
+      }),
+    );
+    const r = run(many, belemInstant("2026-12-06T00:00"), 1);
+    expect(r).toMatchObject({
+      available: true,
+      departures: [],
+      nextServiceDate: "2027-04-05",
+    });
+  });
+
+  it("a search the budget cuts short is unavailable, not an empty all-clear", () => {
+    const never = Array.from({ length: 1000 }, (_v, i) =>
+      sched({
+        id: "never" + String(i).padStart(4, "0"),
+        daysOfWeek: 0,
+        validFrom: "2026-01-01",
+        validUntil: "2027-12-31",
+      }),
+    );
+    const r = run(never, belemInstant("2026-12-06T00:00"), 1);
+    expect(r).toMatchObject({ available: false, reason: "schedule_invalid" });
+  });
+});
+
 describe("DST overlap and gap (Europe/Berlin, table driven through Intl)", () => {
   const BERLIN = "Europe/Berlin";
   it.each([
