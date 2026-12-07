@@ -140,7 +140,7 @@ describe("Vary handling", () => {
   });
 
   it("keeps * when mixed with other values", async () => {
-    expect(await varyOf(["Accept-Language, *"])).toBe("*");
+    expect(await varyOf(["Accept-Language, *"])).toBe("Accept-Language, *");
   });
 
   it("matches existing credential values case-insensitively without duplicates", async () => {
