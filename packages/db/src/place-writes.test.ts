@@ -319,6 +319,39 @@ describe("places.update", () => {
   });
 });
 
+describe("the audit row of a committed write", () => {
+  it("is required: a batch that reports none is thrown on, never answered as a success", async () => {
+    // The stand-in runs the real batch; the handle then reports its audit
+    // statement as having written nothing, as a misreporting engine would.
+    const lying = {
+      prepare: (sql: string) => d1.prepare(sql),
+      batch: async (statements: never[]) => {
+        const out = await d1.batch(statements);
+        return out.map((result, index) =>
+          index === 1
+            ? { ...result, meta: { ...result.meta, changes: 0 } }
+            : result,
+        );
+      },
+    } as never;
+    const repo = forDestination(
+      lying,
+      (await resolveDestination(lying, "cotijuba"))!,
+    );
+    await expect(repo.places.create(input(), ACTOR)).rejects.toThrow(
+      /audit row/,
+    );
+    await expect(
+      repo.places.update(PLACE, 1, { lat: 5 }, ACTOR),
+    ).rejects.toThrow(/audit row/);
+    // The batches themselves committed; the caller sees a fault, not an ok.
+    expect(
+      await rows("SELECT id FROM places WHERE slug = 'novo'"),
+    ).toHaveLength(1);
+    expect(await stored(PLACE)).toMatchObject([{ version: 2, lat: 5 }]);
+  });
+});
+
 describe("a malformed write is refused before any query", () => {
   let prepared = 0;
   let spy: typeof d1;

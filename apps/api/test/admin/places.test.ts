@@ -1,8 +1,10 @@
 // The /v1/admin place routes (07-6a): the drafts of the path's destination,
 // and writes that carry an optimistic version and one audit row.
+import { createRepositoryContext } from "@guia-la/db";
 import { OPERATIONS } from "@guia-la/contracts";
 import { describe, expect, it, vi } from "vitest";
 
+import { createApp } from "../../src/app";
 import { EDITORS, FIXED_NOW, IDS, world } from "../seed.test-helper";
 import { TOKEN } from "../auth/route.test-helper";
 import {
@@ -652,5 +654,62 @@ describe("PATCH /v1/admin/destinations/:slug/places/:placeId", () => {
       expect(res.headers.get("allow"), method).toBe("GET, HEAD, PATCH");
     }
     expect(await auditRows(w)).toHaveLength(0);
+  });
+});
+
+describe("a destination that cannot be read once its role was granted", () => {
+  it("is a fault on every place route, never an empty list or a 201", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    // The role lookup still finds the grant; the destination row is gone.
+    const real = createRepositoryContext({ DB: w.stand });
+    const app = createApp({
+      repo: {
+        ...real,
+        forDestination: (id) => {
+          const repo = real.forDestination(id);
+          return { ...repo, destination: { get: async () => null } };
+        },
+      },
+      auth: w.auth,
+      now: () => FIXED_NOW,
+    });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const headers = {
+        [TOKEN]: await w.token(EDITORS.a),
+        "content-type": "application/json",
+      };
+      const list = "/v1/admin/destinations/cotijuba/places";
+      const detail = `${list}/${UUID.a.draft}`;
+      const sends: [string, RequestInit][] = [
+        [list, { headers }],
+        [detail, { headers }],
+        [list, { method: "POST", body: JSON.stringify(placeBody()), headers }],
+        [
+          detail,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ version: 1, lat: 1 }),
+            headers,
+          },
+        ],
+      ];
+      for (const [path, init] of sends) {
+        // Each request is its own invocation, as in production.
+        w.stand.resetInvocation();
+        const res = await app.request(path, init);
+        const text = await res.text();
+        expect(res.status, `${init.method ?? "GET"} ${path}`).toBe(500);
+        expect(JSON.parse(text).error.code).toBe("internal_error");
+        // The thrown message is developer text and stays out of the answer.
+        expect(text).not.toMatch(/granted role|missing/);
+        expect(res.headers.get("cache-control")).toBe("no-store");
+      }
+      // Nothing was written by the fault.
+      expect(await auditRows(w)).toHaveLength(0);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -207,11 +207,12 @@ export function adminPlaceRoutes() {
       const query = parseQuery(c, OPERATIONS.listAdminPlaces.query);
       if (query === null || !query.ok) return fail(c, 400, "bad_request");
       const scope = await scopeFor(c, params.data.slug);
-      // Every draft of the destination, read in bounded pages. A page that is
-      // still full after the last one means the list cannot be answered whole:
-      // it is refused, never cut short without a word.
+      // Every draft of the destination, read in bounded pages. A last page
+      // that is still full says nothing on its own: one more read decides
+      // whether the list is complete or too long to answer, and a list too
+      // long is refused, never cut short without a word.
       const drafts: AdminPlaceData[] = [];
-      for (let page = 0; page < MAX_PAGES; page++) {
+      for (let page = 0; ; page++) {
         const rows = await scope.repo.places.list({
           status: "draft",
           limit: PAGE,
@@ -222,7 +223,14 @@ export function adminPlaceRoutes() {
           if (place !== null) drafts.push(place);
         }
         if (rows.length < PAGE) return ok(c, drafts, metaOf(scope));
+        if (page + 1 === MAX_PAGES) break;
       }
+      const [beyond] = await scope.repo.places.list({
+        status: "draft",
+        limit: 1,
+        offset: MAX_PAGES * PAGE,
+      });
+      if (beyond === undefined) return ok(c, drafts, metaOf(scope));
       console.error("response truncated", {
         category: "truncated",
         kind: "admin_places",
