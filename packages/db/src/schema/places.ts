@@ -3,6 +3,7 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   primaryKey,
   real,
   sqliteTable,
@@ -47,6 +48,13 @@ export const places = sqliteTable(
       .$type<Partial<Record<Locale, ContentEntry>>>()
       .notNull(),
     ...provenance(),
+    /**
+     * Optimistic concurrency (07-6a): every write bumps it, and an update
+     * names the version it expects or changes nothing.
+     */
+    version: integer("version").notNull().default(1),
+    /** Who created the place; 07-6b sets it. An update never touches it. */
+    createdBy: text("created_by"),
   },
   (t) => [
     unique("places_destination_id_id").on(t.destinationId, t.id),
@@ -63,5 +71,8 @@ export const places = sqliteTable(
     ),
     index("places_destination_category_idx").on(t.destinationId, t.categoryId),
     ...provenanceChecks(t, "places"),
+    // 0002 adds this as a constraint of the version column itself: SQLite
+    // cannot add a table-level constraint without rebuilding the table.
+    check("places_version", sql`${t.version} >= 1`),
   ],
 );

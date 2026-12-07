@@ -39,7 +39,15 @@ export const contentAudit = sqliteTable(
     source: text("source").notNull(),
     sourceUrl: text("source_url").notNull(),
     checkedAt: instant("checked_at").notNull(),
+    /**
+     * Who changed the content. Until the owner approves storing an editor
+     * identity (approval-list item 13) the repository writes a fixed marker
+     * here and the principal's role in actor_role; nothing else identifies
+     * the editor.
+     */
     editor: text("editor").notNull(),
+    /** The role the principal held for the destination (editor or admin). */
+    actorRole: text("actor_role"),
     entityType: text("entity_type").notNull(),
     entityId: text("entity_id").notNull(),
     action: text("action", {

@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { createTestD1 } from "@guia-la/testing/d1";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -205,7 +208,63 @@ describe("migration application", () => {
   it("snapshot: the generated SQL, journal and snapshot are the reviewed ones", () => {
     // Intentional schema change: regenerate, review the SQL, update this hash.
     expect(hashMigrationDir(MIGRATIONS_DIR)).toBe(
-      "3c4e66a8d08ebc6cd88054ea2405e2f73fe91b6dcaa084af48be41abde31f646",
+      "a04ec1875c04ae8d91f7d06fb3d7d3e7fc6b61c1fe5d96ad43c149b60653a0f2",
     );
+  });
+});
+
+describe("07-6a: place version and audit actor role", () => {
+  it("gives every place a version that starts at 1 and never goes below 1", async () => {
+    await place("v1", "d1", "v1");
+    expect(
+      (await db.prepare("SELECT version FROM places").all()).results,
+    ).toEqual([{ version: 1 }]);
+    await expect(
+      run("UPDATE places SET version = 0 WHERE id = 'v1'"),
+    ).rejects.toThrow(/CHECK/);
+    await expect(
+      run("UPDATE places SET version = NULL WHERE id = 'v1'"),
+    ).rejects.toThrow(/NOT NULL/);
+    await expect(
+      run(
+        "INSERT INTO places (id, destination_id, slug, category_id, lat, lng, content, source, source_url, checked_at, license, version) VALUES ('v0', 'd1', 'v0', 'beach', 0, 0, '{}', 's', 'https://x.invalid', ?, 'CC0', 0)",
+        NOW,
+      ),
+    ).rejects.toThrow(/CHECK/);
+    await run("UPDATE places SET version = 2 WHERE id = 'v1'");
+  });
+
+  it("places.created_by and content_audit.actor_role are nullable and unset by default", async () => {
+    await place("c1", "d1", "c1");
+    expect(
+      (await db.prepare("SELECT created_by FROM places").all()).results,
+    ).toEqual([{ created_by: null }]);
+    const audit = (role: string | null) =>
+      run(
+        "INSERT INTO content_audit (destination_id, source, source_url, checked_at, editor, actor_role, entity_type, entity_id, action, occurred_at) VALUES ('d1', 's', 'https://example.invalid', ?, 'redacted', ?, 'place', 'c1', 'create', ?)",
+        NOW,
+        role,
+        NOW,
+      );
+    await audit("editor");
+    await audit(null);
+    expect(
+      (await db.prepare("SELECT editor, actor_role FROM content_audit").all())
+        .results,
+    ).toEqual([
+      { editor: "redacted", actor_role: "editor" },
+      { editor: "redacted", actor_role: null },
+    ]);
+  });
+
+  it("0002 adds its columns in place: no table is rebuilt", () => {
+    // A rebuild needs PRAGMA foreign_keys=OFF, which D1 rejects, and would
+    // drop the composite keys media and local_services depend on.
+    const sql = readFileSync(
+      join(MIGRATIONS_DIR, "0002_place_version.sql"),
+      "utf8",
+    );
+    expect(sql).not.toMatch(/__new_|PRAGMA|CREATE TABLE/i);
+    expect(sql.match(/ALTER TABLE/g)).toHaveLength(3);
   });
 });
