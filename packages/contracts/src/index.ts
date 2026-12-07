@@ -11,6 +11,25 @@ export { OPERATIONS, listPlacesParamsSchema } from "./operations";
 export type { Operation } from "./operations";
 export { buildOpenApi, stableJson } from "./openapi";
 export {
+  adminPlaceContentSchema,
+  adminPlaceCreateBody,
+  adminPlaceCreateBodySchema,
+  adminPlaceDataSchema,
+  adminPlaceListParamsSchema,
+  adminPlaceListResponseSchema,
+  adminPlaceParamsSchema,
+  adminPlaceQuerySchema,
+  adminPlaceResponseSchema,
+  adminPlaceUpdateBody,
+  adminPlaceUpdateBodySchema,
+  checkedAtInputSchema,
+  httpsUrlSchema,
+  latitudeSchema,
+  longitudeSchema,
+  placeSlugSchema,
+} from "./admin-place";
+export type { AdminPlaceData } from "./admin-place";
+export {
   whoamiDataSchema,
   whoamiParamsSchema,
   whoamiQuerySchema,

@@ -4,6 +4,15 @@
 // response schemas: nothing in this file duplicates a contract.
 import type { z } from "zod";
 
+import {
+  adminPlaceCreateBodySchema,
+  adminPlaceListParamsSchema,
+  adminPlaceListResponseSchema,
+  adminPlaceParamsSchema,
+  adminPlaceQuerySchema,
+  adminPlaceResponseSchema,
+  adminPlaceUpdateBodySchema,
+} from "./admin-place";
 import { boatParamsSchema, boatQuerySchema, boatResponseSchema } from "./boats";
 import {
   destinationParamsSchema,
@@ -26,13 +35,17 @@ export type SecurityScheme = "cfAccess";
 
 /** Params/query are zod objects whose shape names the path/query parameters. */
 export type Operation = {
-  readonly method: "GET";
+  readonly method: "GET" | "POST" | "PATCH";
   /** Hono syntax; the OpenAPI builder converts `:name` to `{name}`. */
   readonly path: string;
   readonly params: z.ZodObject | undefined;
   readonly query: z.ZodObject | undefined;
-  /** The success envelope the route returns on 200. */
+  /** The JSON body a write accepts; a route that takes none declares none. */
+  readonly body?: z.ZodType;
+  /** The success envelope the route returns on its success status. */
   readonly response: z.ZodType;
+  /** A create answers 201; every other route answers 200. */
+  readonly successStatus?: 200 | 201;
   /** Statuses that return the error envelope (all share ErrorEnvelope). */
   readonly errors: readonly number[];
   /** Set for a protected route: the security scheme it requires. */
@@ -99,6 +112,49 @@ export const OPERATIONS = {
     response: whoamiResponseSchema,
     // A destination without a role for the caller is 403, never a 404.
     errors: [400, 401, 403, 500],
+    security: "cfAccess",
+  },
+  listAdminPlaces: {
+    method: "GET",
+    path: "/v1/admin/destinations/:slug/places",
+    params: adminPlaceListParamsSchema,
+    query: adminPlaceQuerySchema,
+    response: adminPlaceListResponseSchema,
+    // The drafts of the path's destination; one without a role is 403, never a 404.
+    errors: [400, 401, 403, 500],
+    security: "cfAccess",
+  },
+  createAdminPlace: {
+    method: "POST",
+    path: "/v1/admin/destinations/:slug/places",
+    params: adminPlaceListParamsSchema,
+    query: adminPlaceQuerySchema,
+    body: adminPlaceCreateBodySchema,
+    response: adminPlaceResponseSchema,
+    successStatus: 201,
+    // 409: the slug is taken in this destination. 422: the category is not one of its own.
+    errors: [400, 401, 403, 409, 422, 500],
+    security: "cfAccess",
+  },
+  getAdminPlace: {
+    method: "GET",
+    path: "/v1/admin/destinations/:slug/places/:placeId",
+    params: adminPlaceParamsSchema,
+    query: adminPlaceQuerySchema,
+    response: adminPlaceResponseSchema,
+    // 404: no such place in this destination; another destination's id is the same 404.
+    errors: [400, 401, 403, 404, 500],
+    security: "cfAccess",
+  },
+  updateAdminPlace: {
+    method: "PATCH",
+    path: "/v1/admin/destinations/:slug/places/:placeId",
+    params: adminPlaceParamsSchema,
+    query: adminPlaceQuerySchema,
+    body: adminPlaceUpdateBodySchema,
+    response: adminPlaceResponseSchema,
+    // 409: the version is stale or the slug is taken. 422: the category is not one of its own.
+    errors: [400, 401, 403, 404, 409, 422, 500],
     security: "cfAccess",
   },
 } as const satisfies Record<string, Operation>;

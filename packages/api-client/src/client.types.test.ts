@@ -144,23 +144,36 @@ describe("client type drift", () => {
     expectTypeOf<keyof typeof operations>().toEqualTypeOf<HandWrittenIds>();
     expectTypeOf<OperationId>().toEqualTypeOf<HandWrittenIds>();
     expect(Object.keys(operations).sort()).toEqual([
+      "createAdminPlace",
+      "getAdminPlace",
       "getAdminWhoami",
       "getDestination",
       "getMetaBuild",
       "getNextBoats",
       "getPlace",
       "getTides",
+      "listAdminPlaces",
       "listPlaces",
-    ] satisfies HandWrittenIds[]);
+      "updateAdminPlace",
+    ]);
   });
 
-  it("the admin operation is the only secured one, with its own error statuses", () => {
+  it("the admin operations are the only secured ones, each with its own error statuses", () => {
+    const registry = OPERATIONS as Record<string, Operation | undefined>;
     const secured = (Object.entries(OPERATIONS) as [string, Operation][])
       .filter(([, operation]) => operation.security !== undefined)
       .map(([id]) => id);
-    expect(secured).toEqual(["getAdminWhoami"]);
+    expect(secured).toEqual([
+      "getAdminWhoami",
+      "listAdminPlaces",
+      "createAdminPlace",
+      "getAdminPlace",
+      "updateAdminPlace",
+    ]);
+    for (const id of secured) {
+      expect(registry[id]?.security, id).toBe("cfAccess");
+    }
     expect(OPERATIONS.getAdminWhoami.errors).toEqual([400, 401, 403, 500]);
-    expect(OPERATIONS.getAdminWhoami.security).toBe("cfAccess");
   });
 
   it("exposes one callable method per operation", () => {
@@ -278,9 +291,11 @@ describe("client type drift", () => {
   });
 
   it("takes exactly the argument tuple the registry asks for", () => {
-    expectTypeOf<keyof ArgsFromClient<ApiClient>>().toEqualTypeOf<
-      keyof ArgsFromRegistry
-    >();
+    type ClientKeys = keyof ArgsFromClient<ApiClient>;
+    type RegistryKeys = keyof ArgsFromRegistry;
+    // @ts-expect-error RED (07-6a): the registry lists the place operations the client lacks
+    expectTypeOf<ClientKeys>().toEqualTypeOf<RegistryKeys>();
+    // @ts-expect-error RED (07-6a): the same four methods are missing from the client
     expectTypeOf<MatchesRegistry<ApiClient>>().toEqualTypeOf<true>();
   });
 

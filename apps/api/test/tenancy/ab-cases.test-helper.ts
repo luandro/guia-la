@@ -3,6 +3,18 @@
 // B (serra) and asserts A never sees B, a foreign id is 404, a draft is invisible.
 import { expect } from "vitest";
 
+import {
+  adminGet,
+  adminList,
+  adminPatch,
+  adminPost,
+  bodyOf,
+  counts,
+  errorCode,
+  placeBody,
+  seedAdminPlaces,
+  UUID,
+} from "../admin/places.test-helper";
 import { TOKEN } from "../auth/route.test-helper";
 import { EDITORS, IDS } from "../seed.test-helper";
 import type { World } from "../seed.test-helper";
@@ -148,5 +160,196 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       const res = await w.get(`/v1/destinations/${dest}/places/${slug}`);
       expect(res.status, dest + "/" + slug).toBe(404);
     }
+  },
+
+  // 07-6a: the admin place routes. The same slug "editor-rascunho" is a draft
+  // in both destinations; each row is tagged SEED-A or SEED-B.
+  "GET /v1/admin/destinations/:slug/places": async (w) => {
+    await seedAdminPlaces(w);
+    // Anonymous is 401 on both destinations, before any row is read.
+    for (const slug of ["cotijuba", "serra"]) {
+      expect((await adminList(w, slug)).status, slug).toBe(401);
+    }
+    // Each editor sees only the drafts of their own destination.
+    const a = await adminList(w, "cotijuba", EDITORS.a);
+    const b = await adminList(w, "serra", EDITORS.b);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    const [ta, tb] = [await text(a), await text(b)];
+    expect(ta).toContain(UUID.a.draft);
+    expect(ta).toContain("SEED-A");
+    expect(ta).not.toMatch(new RegExp(`${UUID.b.draft}|SEED-B|serra`));
+    expect(tb).toContain(UUID.b.draft);
+    expect(tb).toContain("SEED-B");
+    expect(tb).not.toMatch(new RegExp(`${UUID.a.draft}|SEED-A|cotijuba`));
+    // A role for the other destination, or no role at all, is 403.
+    for (const [slug, email] of [
+      ["cotijuba", EDITORS.b],
+      ["cotijuba", EDITORS.stranger],
+      ["serra", EDITORS.a],
+      ["serra", EDITORS.adminA],
+    ] as const) {
+      const res = await adminList(w, slug, email);
+      expect(res.status, `${email} on ${slug}`).toBe(403);
+    }
+    // A destination the client names never widens the grant.
+    const header = await adminList(w, "serra", EDITORS.a, {
+      headers: { "x-destination": "cotijuba" },
+    });
+    expect(header.status).toBe(403);
+    const query = await w.get(
+      "/v1/admin/destinations/serra/places?destination=cotijuba",
+      {
+        headers: { [TOKEN]: await w.token(EDITORS.a) },
+      },
+    );
+    expect(query.status).toBe(403);
+  },
+
+  "POST /v1/admin/destinations/:slug/places": async (w) => {
+    await seedAdminPlaces(w);
+    // Anonymous is 401 with any body.
+    expect(
+      (await adminPost(w, "cotijuba", undefined, placeBody())).status,
+    ).toBe(401);
+    // A stranger, or the other destination's editor, is 403 and learns nothing.
+    for (const [slug, email] of [
+      ["cotijuba", EDITORS.stranger],
+      ["cotijuba", EDITORS.b],
+      ["serra", EDITORS.a],
+      ["serra", EDITORS.adminA],
+    ] as const) {
+      const denied = await adminPost(w, slug, email, placeBody());
+      expect(denied.status, `${email} on ${slug}`).toBe(403);
+      expect(await text(denied)).not.toMatch(/SEED-|@|cotijuba|serra/);
+    }
+    const before = await counts(w);
+    // The body never names the destination: the path's is the only one.
+    const smuggled = await adminPost(w, "cotijuba", EDITORS.a, {
+      ...placeBody(),
+      destination_id: "d-b",
+    });
+    expect(smuggled.status).toBe(400);
+    expect(await errorCode(smuggled)).toBe("bad_request");
+    expect(await counts(w)).toEqual(before);
+    // An editor creates in their own destination only: the new place is in
+    // A's list, and B's editor cannot reach it by slug or by id.
+    const created = await adminPost(w, "cotijuba", EDITORS.a, placeBody());
+    expect(created.status).toBe(201);
+    const id = String((await bodyOf(created)).data.id);
+    expect(await text(await adminList(w, "cotijuba", EDITORS.a))).toContain(id);
+    expect(await text(await adminList(w, "serra", EDITORS.b))).not.toContain(
+      id,
+    );
+    expect((await adminGet(w, "cotijuba", id, EDITORS.b)).status).toBe(403);
+    expect((await adminGet(w, "serra", id, EDITORS.b)).status).toBe(404);
+  },
+
+  "GET /v1/admin/destinations/:slug/places/:placeId": async (w) => {
+    await seedAdminPlaces(w);
+    // Anonymous is 401 on both destinations.
+    for (const slug of ["cotijuba", "serra"]) {
+      expect((await adminGet(w, slug, UUID.a.draft)).status, slug).toBe(401);
+    }
+    // Each editor reads their own draft and never the other's.
+    const own = await adminGet(w, "cotijuba", UUID.a.draft, EDITORS.a);
+    expect(own.status).toBe(200);
+    const read = await text(own);
+    expect(read).toContain("SEED-A");
+    expect(read).not.toMatch(/SEED-B|serra/);
+    // A foreign id under the caller's own destination is 404, the same
+    // answer as a missing id.
+    for (const [slug, placeId, email] of [
+      ["cotijuba", UUID.b.draft, EDITORS.a],
+      ["cotijuba", UUID.missing, EDITORS.a],
+      ["serra", UUID.a.draft, EDITORS.b],
+      ["serra", UUID.missing, EDITORS.b],
+    ] as const) {
+      const res = await adminGet(w, slug, placeId, email);
+      expect(res.status, `${slug}/${placeId}`).toBe(404);
+      expect(await text(res)).not.toMatch(/SEED-/);
+    }
+    // The other destination's slug is 403, and says nothing about the place.
+    for (const [slug, placeId, email] of [
+      ["cotijuba", UUID.a.draft, EDITORS.b],
+      ["cotijuba", UUID.a.draft, EDITORS.stranger],
+      ["serra", UUID.b.draft, EDITORS.a],
+      ["serra", UUID.b.draft, EDITORS.adminA],
+    ] as const) {
+      const res = await adminGet(w, slug, placeId, email);
+      expect(res.status, `${email} on ${slug}`).toBe(403);
+      expect(await text(res)).not.toMatch(/SEED-|editor-/);
+    }
+  },
+
+  "PATCH /v1/admin/destinations/:slug/places/:placeId": async (w) => {
+    await seedAdminPlaces(w);
+    const patch = { version: 1, source: "PATCHED-BY-EDITOR" };
+    // Anonymous is 401 on both destinations.
+    for (const [slug, placeId] of [
+      ["cotijuba", UUID.a.draft],
+      ["serra", UUID.b.draft],
+    ] as const) {
+      expect(
+        (await adminPatch(w, slug, placeId, undefined, patch)).status,
+      ).toBe(401);
+    }
+    const before = await counts(w);
+    // The other destination's slug is 403.
+    for (const [slug, placeId, email] of [
+      ["cotijuba", UUID.a.draft, EDITORS.b],
+      ["cotijuba", UUID.a.draft, EDITORS.stranger],
+      ["serra", UUID.b.draft, EDITORS.a],
+      ["serra", UUID.b.draft, EDITORS.adminA],
+    ] as const) {
+      const denied = await adminPatch(w, slug, placeId, email, patch);
+      expect(denied.status, `${email} on ${slug}`).toBe(403);
+      expect(await text(denied)).not.toMatch(/SEED-|PATCHED/);
+    }
+    // A foreign id under the caller's own slug, or a missing one, is 404.
+    for (const [slug, placeId, email] of [
+      ["cotijuba", UUID.b.draft, EDITORS.a],
+      ["serra", UUID.a.draft, EDITORS.b],
+      ["cotijuba", UUID.missing, EDITORS.a],
+    ] as const) {
+      const res = await adminPatch(w, slug, placeId, email, patch);
+      expect(res.status, `${slug}/${placeId}`).toBe(404);
+    }
+    // A denied write leaves the places and the audit table as they were.
+    expect(await counts(w)).toEqual(before);
+    // Each editor updates their own draft; a row only ever carries the change
+    // made under its own destination.
+    const sides = [
+      ["cotijuba", UUID.a.draft, EDITORS.a, "SEED-A", "SEED-B"],
+      ["serra", UUID.b.draft, EDITORS.b, "SEED-B", "SEED-A"],
+    ] as const;
+    for (const [slug, placeId, email, own, foreign] of sides) {
+      const res = await adminPatch(w, slug, placeId, email, {
+        ...patch,
+        content: {
+          en: {
+            name: own + " PATCHED",
+            summary: "s",
+            machineTranslated: false,
+          },
+        },
+      });
+      expect(res.status, slug).toBe(200);
+      const answered = await text(res);
+      expect(answered).toContain(own + " PATCHED");
+      expect(answered).not.toContain(foreign + " PATCHED");
+    }
+    // Stored as answered.
+    for (const [slug, placeId, email, own, foreign] of sides) {
+      const read = await text(await adminGet(w, slug, placeId, email));
+      expect(read, slug).toContain(own + " PATCHED");
+      expect(read, slug).not.toContain(foreign + " PATCHED");
+    }
+    // Two writes, two audit rows: one per destination.
+    expect(await counts(w)).toEqual({
+      ...before,
+      auditA: before.auditA + 1,
+      auditB: before.auditB + 1,
+    });
   },
 };

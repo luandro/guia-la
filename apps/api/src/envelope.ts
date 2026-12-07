@@ -13,22 +13,27 @@ export interface MetaOptions {
   validUntil?: string | null;
   /** The instant the answer was computed at; defaults to the clock now. */
   generatedAt?: Date;
+  /** The success status: 201 for a create, 200 for everything else. */
+  status?: 200 | 201;
 }
 
 /** Success envelope: { data, meta }. meta.cache is the class the route really sends. */
 export function ok<T>(c: Context<ApiEnv>, data: T, opts: MetaOptions = {}) {
-  return c.json({
-    data,
-    meta: {
-      destination: opts.destination ?? null,
-      locale: opts.locale ?? "en",
-      fallback: opts.fallback ?? false,
-      generated_at: (opts.generatedAt ?? c.get("now")()).toISOString(),
-      source: opts.source ?? "api",
-      valid_until: opts.validUntil ?? null,
-      cache: c.get("cacheClass") ?? "no-store",
+  return c.json(
+    {
+      data,
+      meta: {
+        destination: opts.destination ?? null,
+        locale: opts.locale ?? "en",
+        fallback: opts.fallback ?? false,
+        generated_at: (opts.generatedAt ?? c.get("now")()).toISOString(),
+        source: opts.source ?? "api",
+        valid_until: opts.validUntil ?? null,
+        cache: c.get("cacheClass") ?? "no-store",
+      },
     },
-  });
+    opts.status ?? 200,
+  );
 }
 
 /** Error envelope with this request's id (non-2xx is no-store via cache()). */

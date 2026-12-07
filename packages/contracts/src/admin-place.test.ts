@@ -1,0 +1,416 @@
+// Contracts of the editor place routes under /v1/admin (07-6a). Looked up by
+// name, so a missing schema fails an assertion here instead of breaking the
+// import. What is valid is never read from the schemas: each test says it.
+import { describe, expect, it } from "vitest";
+import type { z } from "zod";
+
+import * as contracts from "./index";
+import type { Operation } from "./operations";
+
+type Schema = z.ZodType;
+
+const byName = (name: string): Schema => {
+  const found = (contracts as unknown as Record<string, unknown>)[name];
+  expect(found, `contracts.${name}`).toBeDefined();
+  return found as Schema;
+};
+const operation = (id: string): Operation => {
+  const found = (contracts.OPERATIONS as Record<string, Operation | undefined>)[
+    id
+  ];
+  expect(found, `OPERATIONS.${id}`).toBeDefined();
+  return found as Operation;
+};
+/** A schema's verdict, so a table reads as one assertion per value. */
+const accepts = (schema: Schema, value: unknown) =>
+  schema.safeParse(value).success;
+const createBodyFor = (defaultLocale: string): Schema =>
+  (byName("adminPlaceCreateBody") as unknown as (l: string) => Schema)(
+    defaultLocale,
+  );
+const updateBodyFor = (defaultLocale: string): Schema =>
+  (byName("adminPlaceUpdateBody") as unknown as (l: string) => Schema)(
+    defaultLocale,
+  );
+
+const META = {
+  destination: "cotijuba",
+  locale: "en",
+  fallback: false,
+  generated_at: "2026-12-06T12:00:00.000Z",
+  source: "d1",
+  valid_until: null,
+  cache: "private-no-store",
+} as const;
+const ENTRY = {
+  name: "Praia do Sol",
+  summary: "A long beach west of town.",
+  machineTranslated: false,
+};
+const CREATE = {
+  slug: "praia-do-sol",
+  category_id: "beach",
+  lat: -1.2,
+  lng: -48.6,
+  source: "synthetic",
+  source_url: "https://example.invalid/praia-do-sol",
+  checked_at: "2026-11-01T00:00:00.000Z",
+  license: "CC-BY-4.0",
+  content: { en: ENTRY },
+};
+const PLACE = {
+  id: "6f1c9d2e-3b4a-4c5d-8e9f-0a1b2c3d4e5f",
+  slug: CREATE.slug,
+  category_id: "beach",
+  lat: -1.2,
+  lng: -48.6,
+  content: { en: ENTRY },
+  source: "synthetic",
+  source_url: "https://example.invalid/praia-do-sol",
+  checked_at: "2026-11-01T00:00:00.000Z",
+  license: "CC-BY-4.0",
+  status: "draft",
+  version: 1,
+};
+const over = (base: object, change: object) => ({ ...base, ...change });
+
+describe("the four admin place operations", () => {
+  it("are listed once each, with their method, body, success status and errors, behind the Access header", () => {
+    expect(operation("listAdminPlaces")).toMatchObject({
+      method: "GET",
+      path: "/v1/admin/destinations/:slug/places",
+      errors: [400, 401, 403, 500],
+      security: "cfAccess",
+    });
+    expect(operation("createAdminPlace")).toMatchObject({
+      method: "POST",
+      path: "/v1/admin/destinations/:slug/places",
+      successStatus: 201,
+      errors: [400, 401, 403, 409, 422, 500],
+      security: "cfAccess",
+    });
+    expect(operation("getAdminPlace")).toMatchObject({
+      method: "GET",
+      path: "/v1/admin/destinations/:slug/places/:placeId",
+      errors: [400, 401, 403, 404, 500],
+      security: "cfAccess",
+    });
+    expect(operation("updateAdminPlace")).toMatchObject({
+      method: "PATCH",
+      path: "/v1/admin/destinations/:slug/places/:placeId",
+      errors: [400, 401, 403, 404, 409, 422, 500],
+      security: "cfAccess",
+    });
+    // No read answers 404 for an unknown destination: that is a 403.
+    expect(operation("listAdminPlaces").errors).not.toContain(404);
+    // Only the two writes carry a body.
+    expect(operation("listAdminPlaces").body).toBeUndefined();
+    expect(operation("getAdminPlace").body).toBeUndefined();
+    expect(operation("createAdminPlace").body).toBe(
+      byName("adminPlaceCreateBodySchema"),
+    );
+    expect(operation("updateAdminPlace").body).toBe(
+      byName("adminPlaceUpdateBodySchema"),
+    );
+    expect(operation("createAdminPlace").response).toBe(
+      byName("adminPlaceResponseSchema"),
+    );
+    expect(operation("listAdminPlaces").response).toBe(
+      byName("adminPlaceListResponseSchema"),
+    );
+  });
+
+  it("reuse the exported params and query schemas, and take no query key", () => {
+    const list = operation("listAdminPlaces");
+    expect(list.params).toBe(contracts.destinationParamsSchema);
+    expect(list.query).toBe(byName("adminPlaceQuerySchema"));
+    const detail = operation("getAdminPlace");
+    expect(detail.params).toBe(byName("adminPlaceParamsSchema"));
+    expect(detail.query).toBe(byName("adminPlaceQuerySchema"));
+    expect(operation("createAdminPlace").params).toBe(list.params);
+    expect(operation("updateAdminPlace").params).toBe(detail.params);
+    expect(
+      accepts(detail.params!, { slug: "cotijuba", placeId: PLACE.id }),
+    ).toBe(true);
+    for (const bad of [
+      { slug: "cotijuba", placeId: "pa-praia" },
+      { slug: "cotijuba", placeId: "6f1c9d2e3b4a4c5d8e9f0a1b2c3d4e5f" },
+      { slug: "cotijuba", placeId: "" },
+      { slug: "Not_A_Slug", placeId: PLACE.id },
+      { slug: "cotijuba" },
+      { slug: "cotijuba", placeId: PLACE.id, extra: 1 },
+    ]) {
+      expect(accepts(detail.params!, bad), JSON.stringify(bad)).toBe(false);
+    }
+    expect(accepts(list.query!, {})).toBe(true);
+    for (const key of ["destination", "locale", "limit", "status"]) {
+      expect(accepts(list.query!, { [key]: "x" }), key).toBe(false);
+    }
+  });
+});
+
+describe("the create body", () => {
+  const body = () => byName("adminPlaceCreateBodySchema");
+
+  it("accepts a place and refuses a key the server owns, an unknown key, or a missing field", () => {
+    expect(accepts(body(), CREATE)).toBe(true);
+    for (const key of [
+      "id",
+      "destination_id",
+      "status",
+      "version",
+      "created_by",
+      "actor_role",
+    ]) {
+      expect(accepts(body(), over(CREATE, { [key]: "x" })), key).toBe(false);
+    }
+    for (const key of Object.keys(CREATE)) {
+      const rest: Record<string, unknown> = { ...CREATE };
+      delete rest[key];
+      expect(accepts(body(), rest), "without " + key).toBe(false);
+    }
+    for (const notAnObject of [null, [], "place", 42]) {
+      expect(accepts(body(), notAnObject)).toBe(false);
+    }
+  });
+
+  it("checks every field", () => {
+    const bad: [string, object][] = [
+      ["an empty slug", { slug: "" }],
+      ["an upper-case slug", { slug: "Praia" }],
+      ["an underscore in the slug", { slug: "praia_sol" }],
+      ["a slug of 201 characters", { slug: "a".repeat(201) }],
+      ["an empty category", { category_id: "" }],
+      ["a category id that is not text", { category_id: 7 }],
+      ["latitude 91", { lat: 91 }],
+      ["latitude -91", { lat: -91 }],
+      ["a NaN latitude", { lat: NaN }],
+      ["a latitude as text", { lat: "1" }],
+      ["longitude 181", { lng: 181 }],
+      ["longitude -181", { lng: -181 }],
+      ["an empty source", { source: "" }],
+      ["a blank source", { source: "   " }],
+      ["an http source", { source_url: "http://example.invalid/x" }],
+      ["a source without a host", { source_url: "https://" }],
+      ["a source without slashes", { source_url: "https:example.invalid" }],
+      ["a source without a scheme", { source_url: "example.invalid/x" }],
+      ["an ftp source", { source_url: "ftp://example.invalid/x" }],
+      ["a source that is not a URL", { source_url: "not a url" }],
+      ["a checked_at without a zone", { checked_at: "2026-11-01T00:00:00" }],
+      [
+        "a checked_at with an offset",
+        { checked_at: "2026-11-01T00:00:00+02:00" },
+      ],
+      ["a checked_at that is a date only", { checked_at: "2026-11-01" }],
+      [
+        "a checked_at that is not a date",
+        { checked_at: "2026-11-01T00:00:00Z!" },
+      ],
+      ["a checked_at before the epoch", { checked_at: "1969-12-31T23:59:59Z" }],
+      ["a checked_at that is text", { checked_at: "last Tuesday" }],
+      ["an empty license", { license: "" }],
+      ["content without a locale", { content: {} }],
+      ["content that is not an object", { content: [] }],
+      ["a locale outside the six", { content: { xx: ENTRY } }],
+      ["a partial entry", { content: { en: { name: "N" } } }],
+      [
+        "an entry with an extra key",
+        { content: { en: { ...ENTRY, notes: "x" } } },
+      ],
+      ["an empty name", { content: { en: { ...ENTRY, name: "" } } }],
+      ["an empty summary", { content: { en: { ...ENTRY, summary: "" } } }],
+      [
+        "a machineTranslated that is text",
+        { content: { en: { ...ENTRY, machineTranslated: "no" } } },
+      ],
+    ];
+    for (const [name, change] of bad) {
+      expect(accepts(body(), over(CREATE, change)), name).toBe(false);
+    }
+  });
+
+  it("takes the whole range of a coordinate and a slug of up to 200 characters", () => {
+    expect(accepts(body(), over(CREATE, { lat: 90, lng: -180 }))).toBe(true);
+    expect(accepts(body(), over(CREATE, { lat: -90, lng: 180 }))).toBe(true);
+    expect(accepts(body(), { ...CREATE, lat: 0, lng: 0 })).toBe(true);
+    expect(accepts(body(), over(CREATE, { slug: "a".repeat(200) }))).toBe(true);
+    // The six locales, each a complete entry; a translation may be machine translated.
+    const all = Object.fromEntries(
+      ["en", "pt-BR", "es", "fr", "nl", "de"].map((l) => [
+        l,
+        l === "en" ? ENTRY : { ...ENTRY, machineTranslated: true },
+      ]),
+    );
+    expect(accepts(body(), over(CREATE, { content: all }))).toBe(true);
+    // An instant at the epoch's first millisecond is storable.
+    expect(
+      accepts(body(), over(CREATE, { checked_at: "1970-01-01T00:00:00.001Z" })),
+    ).toBe(true);
+  });
+});
+
+describe("the default locale is reviewed content, never machine translated", () => {
+  const translated = (locale: string) => ({
+    en: ENTRY,
+    [locale]: { ...ENTRY, machineTranslated: true },
+  });
+
+  it("on create, for the destination's default locale only", () => {
+    expect(
+      accepts(
+        createBodyFor("en"),
+        over(CREATE, { content: translated("pt-BR") }),
+      ),
+    ).toBe(true);
+    expect(
+      accepts(
+        createBodyFor("en"),
+        over(CREATE, {
+          content: { en: { ...ENTRY, machineTranslated: true } },
+        }),
+      ),
+    ).toBe(false);
+    // The same body is sound for a destination whose default locale is pt-BR.
+    expect(
+      accepts(
+        createBodyFor("pt-BR"),
+        over(CREATE, {
+          content: {
+            en: { ...ENTRY, machineTranslated: true },
+            "pt-BR": ENTRY,
+          },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      accepts(
+        createBodyFor("pt-BR"),
+        over(CREATE, { content: translated("en") }),
+      ),
+    ).toBe(false);
+    // A draft with translations only is allowed: publishing is another gate.
+    expect(
+      accepts(
+        createBodyFor("en"),
+        over(CREATE, {
+          content: { "pt-BR": { ...ENTRY, machineTranslated: true } },
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("on update, for the entry the patch sends", () => {
+    expect(
+      accepts(updateBodyFor("en"), {
+        version: 1,
+        content: translated("pt-BR"),
+      }),
+    ).toBe(true);
+    expect(
+      accepts(updateBodyFor("en"), {
+        version: 1,
+        content: { en: { ...ENTRY, machineTranslated: true } },
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("the update body", () => {
+  const body = () => byName("adminPlaceUpdateBodySchema");
+
+  it("carries a positive version and at least one field", () => {
+    for (const good of [
+      { version: 1, lat: 5 },
+      { version: 12, content: { "pt-BR": ENTRY } },
+      { ...CREATE, version: 3 },
+      { version: 1, checked_at: "2026-11-02T00:00:00.000Z" },
+    ]) {
+      expect(accepts(body(), good), JSON.stringify(good)).toBe(true);
+    }
+    for (const bad of [
+      { version: 1 },
+      { lat: 5 },
+      {},
+      { version: 0, lat: 5 },
+      { version: -1, lat: 5 },
+      { version: 1.5, lat: 5 },
+      { version: "1", lat: 5 },
+      { version: 1, lat: 91 },
+      { version: 1, content: {} },
+      { version: 1, source_url: "http://example.invalid" },
+    ]) {
+      expect(accepts(body(), bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it("refuses the keys the server owns and an unknown key", () => {
+    for (const key of [
+      "id",
+      "destination_id",
+      "status",
+      "created_by",
+      "actor_role",
+      "owner",
+    ]) {
+      expect(accepts(body(), { version: 1, lat: 5, [key]: "x" }), key).toBe(
+        false,
+      );
+    }
+  });
+});
+
+describe("the admin place response", () => {
+  const data = () => byName("adminPlaceDataSchema");
+  const envelope = () => byName("adminPlaceResponseSchema");
+
+  it("is the stored place with its status and version", () => {
+    expect(accepts(envelope(), { data: PLACE, meta: META })).toBe(true);
+    expect(
+      accepts(byName("adminPlaceListResponseSchema"), {
+        data: [PLACE],
+        meta: META,
+      }),
+    ).toBe(true);
+    expect(
+      accepts(byName("adminPlaceListResponseSchema"), { data: [], meta: META }),
+    ).toBe(true);
+    const bad: [string, object][] = [
+      ["a live status", { status: "live" }],
+      ["version 0", { version: 0 }],
+      ["a missing version", { version: undefined }],
+      ["a missing status", { status: undefined }],
+      ["a version that is text", { version: "1" }],
+      ["an id that is not a UUID", { id: "pa-praia" }],
+      ["an extra key", { created_by: "x" }],
+      ["a partial entry", { content: { en: { name: "N" } } }],
+      ["no locale at all", { content: {} }],
+      ["a lat out of range", { lat: 100 }],
+      ["an empty license", { license: "" }],
+      ["a checked_at that is not an instant", { checked_at: "yesterday" }],
+    ];
+    for (const [name, change] of bad) {
+      expect(
+        accepts(envelope(), { data: over(PLACE, change), meta: META }),
+        name,
+      ).toBe(false);
+    }
+    expect(Object.keys(data().parse(PLACE) as object).sort()).toEqual(
+      Object.keys(PLACE).sort(),
+    );
+  });
+
+  it("serves a published place and an http source as stored, though no write takes them", () => {
+    expect(
+      accepts(data(), over(PLACE, { status: "published", version: 4 })),
+    ).toBe(true);
+    expect(
+      accepts(data(), over(PLACE, { source_url: "http://example.invalid/x" })),
+    ).toBe(true);
+    expect(accepts(byName("httpsUrlSchema"), "http://example.invalid/x")).toBe(
+      false,
+    );
+    expect(accepts(byName("httpsUrlSchema"), "https://example.invalid/x")).toBe(
+      true,
+    );
+  });
+});

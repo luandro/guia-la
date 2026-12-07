@@ -1,0 +1,629 @@
+// The /v1/admin place routes (07-6a): the drafts of the path's destination,
+// and writes that carry an optimistic version and one audit row.
+import { OPERATIONS } from "@guia-la/contracts";
+import { describe, expect, it } from "vitest";
+
+import { EDITORS, FIXED_NOW, IDS, world } from "../seed.test-helper";
+import { TOKEN } from "../auth/route.test-helper";
+import {
+  adminGet,
+  adminList,
+  adminPatch,
+  adminPost,
+  auditRows,
+  bodyOf as body,
+  counts,
+  entry,
+  errorCode as code,
+  idsOf,
+  placeBody,
+  seedAdminPlaces,
+  UUID,
+  UUID_RE,
+} from "./places.test-helper";
+
+describe("POST /v1/admin/destinations/:slug/places", () => {
+  it("creates a draft at version 1 and answers 201 with the admin place, private and never cached", async () => {
+    const w = await world();
+    const res = await adminPost(w, "cotijuba", EDITORS.a, placeBody());
+    const text = await res.text();
+    expect(res.status, text).toBe(201);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("vary")).toBeNull();
+    expect(res.headers.get("set-cookie")).toBeNull();
+    const parsed = JSON.parse(text);
+    expect(
+      OPERATIONS.createAdminPlace.response.safeParse(parsed).success,
+      text,
+    ).toBe(true);
+    expect(parsed.data).toMatchObject({
+      slug: "praia-nova",
+      category_id: "beach",
+      lat: -1.5,
+      lng: -48.5,
+      source: "synthetic",
+      source_url: "https://example.invalid/nova",
+      checked_at: "2026-11-01T00:00:00.000Z",
+      license: "CC-BY-4.0",
+      content: {
+        en: {
+          name: "NEW-PLACE-NAME",
+          summary: "NEW-PLACE-NAME summary",
+          machineTranslated: false,
+        },
+      },
+      status: "draft",
+      version: 1,
+    });
+    expect(parsed.data.id).toMatch(UUID_RE);
+    expect(Object.keys(parsed.data).sort()).toEqual(
+      Object.keys(placeBody()).concat("id", "status", "version").sort(),
+    );
+    expect(parsed.meta).toMatchObject({
+      destination: "cotijuba",
+      locale: "en",
+      fallback: false,
+      source: "d1",
+      valid_until: null,
+      cache: "private-no-store",
+      generated_at: FIXED_NOW.toISOString(),
+    });
+  });
+
+  it("writes exactly one audit row: the role, the route pattern and the instant, never the editor", async () => {
+    const w = await world();
+    const created = await adminPost(w, "cotijuba", EDITORS.a, placeBody());
+    const { data } = await body(created);
+    const rows = await auditRows(w);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      destination_id: "d-a",
+      editor: "redacted",
+      actor_role: "editor",
+      entity_type: "place",
+      entity_id: data.id,
+      action: "create",
+      route: "POST /v1/admin/destinations/:slug/places",
+      occurred_at: FIXED_NOW.getTime(),
+      before_summary: null,
+      after_summary: '{"version":1}',
+      source: "synthetic",
+      source_url: "https://example.invalid/nova",
+    });
+    // No address, no content text, anywhere in the row.
+    const logged = JSON.stringify(rows);
+    for (const part of [EDITORS.a, "@", "NEW-PLACE-NAME"]) {
+      expect(logged, part).not.toContain(part);
+    }
+  });
+
+  it("an admin of the destination creates too, and is audited as admin", async () => {
+    const w = await world();
+    expect(
+      (await adminPost(w, "cotijuba", EDITORS.adminA, placeBody())).status,
+    ).toBe(201);
+    expect(await auditRows(w)).toMatchObject([
+      { actor_role: "admin", editor: "redacted", action: "create" },
+    ]);
+  });
+
+  it("takes the instant of the audit row from the injected clock", async () => {
+    const later = new Date(FIXED_NOW.getTime() + 5 * 60_000);
+    const w = await world({ now: () => later });
+    expect(
+      (await adminPost(w, "cotijuba", EDITORS.a, placeBody())).status,
+    ).toBe(201);
+    expect(await auditRows(w)).toMatchObject([
+      { occurred_at: later.getTime() },
+    ]);
+  });
+
+  it("a body that carries destination_id, id, status, version or created_by is 400 and writes nothing", async () => {
+    const w = await world();
+    const before = await counts(w);
+    for (const key of [
+      "destination_id",
+      "id",
+      "status",
+      "version",
+      "created_by",
+      "actor_role",
+    ]) {
+      const res = await adminPost(w, "cotijuba", EDITORS.a, {
+        ...placeBody(),
+        [key]: "d-b",
+      });
+      expect(res.status, key).toBe(400);
+      expect(await code(res), key).toBe("bad_request");
+    }
+    expect(await counts(w)).toEqual(before);
+  });
+
+  it("an unknown key, a bad value, an unknown locale or an empty content is 400 and writes nothing", async () => {
+    const w = await world();
+    const before = await counts(w);
+    const translated = { ...entry("N"), machineTranslated: true };
+    const bad: [string, Record<string, unknown>][] = [
+      ["an unknown key", { notes: "x" }],
+      ["latitude 91", { lat: 91 }],
+      ["an empty slug", { slug: "" }],
+      ["an http source", { source_url: "http://example.invalid/x" }],
+      ["a source without a host", { source_url: "https://" }],
+      ["an unknown locale", { content: { xx: entry("X") } }],
+      ["a partial entry", { content: { en: { name: "N" } } }],
+      ["no locale", { content: {} }],
+      ["a checked_at before the epoch", { checked_at: "1969-12-31T00:00:00Z" }],
+      [
+        "the default locale machine translated",
+        { content: { en: translated } },
+      ],
+    ];
+    for (const [name, change] of bad) {
+      const res = await adminPost(w, "cotijuba", EDITORS.a, placeBody(change));
+      expect(res.status, name).toBe(400);
+      expect(await code(res), name).toBe("bad_request");
+    }
+    expect(await auditRows(w)).toHaveLength(0);
+    expect(await counts(w)).toEqual(before);
+  });
+
+  it("the default-locale rule follows the destination: Serra's is pt-BR", async () => {
+    const w = await world();
+    const translated = { ...entry("N"), machineTranslated: true };
+    const refused = await adminPost(
+      w,
+      "serra",
+      EDITORS.b,
+      placeBody({ content: { "pt-BR": translated } }),
+    );
+    expect(refused.status).toBe(400);
+    // The English entry may be machine translated there.
+    const taken = await adminPost(
+      w,
+      "serra",
+      EDITORS.b,
+      placeBody({ content: { en: translated } }),
+    );
+    expect(taken.status).toBe(201);
+  });
+
+  it("a slug taken in the destination is 409 conflict and an unknown category is 422 unprocessable; nothing is written", async () => {
+    const w = await world();
+    const before = await counts(w);
+    const taken = await adminPost(
+      w,
+      "cotijuba",
+      EDITORS.a,
+      placeBody({ slug: "praia" }),
+    );
+    expect(taken.status).toBe(409);
+    expect(await code(taken)).toBe("conflict");
+    const category = await adminPost(
+      w,
+      "cotijuba",
+      EDITORS.a,
+      placeBody({ slug: "livre", category_id: "nope" }),
+    );
+    expect(category.status).toBe(422);
+    expect(await code(category)).toBe("unprocessable");
+    expect(await auditRows(w)).toHaveLength(0);
+    expect(await counts(w)).toEqual(before);
+    // The same slug is free in the other destination.
+    expect((await adminPost(w, "serra", EDITORS.b, placeBody())).status).toBe(
+      201,
+    );
+  });
+
+  it("a new draft stays off the public routes and shows in its own editor's list", async () => {
+    const w = await world();
+    const created = await adminPost(w, "cotijuba", EDITORS.a, placeBody());
+    expect(created.status).toBe(201);
+    const { data } = await body(created);
+    const list = await (
+      await w.get("/v1/destinations/cotijuba/places?limit=100")
+    ).text();
+    expect(list).not.toContain(data.id);
+    expect(list).not.toContain("praia-nova");
+    expect(list).not.toContain("NEW-PLACE-NAME");
+    expect(
+      (await w.get("/v1/destinations/cotijuba/places/praia-nova")).status,
+    ).toBe(404);
+    expect(await idsOf(await adminList(w, "cotijuba", EDITORS.a))).toContain(
+      data.id,
+    );
+  });
+});
+
+describe("GET /v1/admin/destinations/:slug/places", () => {
+  it("lists the drafts of that destination only, for the roles of that destination", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const res = await adminList(w, "cotijuba", EDITORS.a);
+    expect(res.status).toBe(200);
+    const parsed = (await res.json()) as { data: { id: string }[] };
+    expect(OPERATIONS.listAdminPlaces.response.safeParse(parsed).success).toBe(
+      true,
+    );
+    const listed: string[] = parsed.data.map((place) => place.id);
+    expect(listed).toContain(UUID.a.draft);
+    // Not the other destination's draft, and no published place.
+    for (const other of [UUID.b.draft, IDS.a.place, IDS.a.fonte, IDS.a.cafe]) {
+      expect(listed, other).not.toContain(other);
+    }
+    // Serra's editor sees Serra's draft and nothing of Cotijuba.
+    const serra = await (await adminList(w, "serra", EDITORS.b)).text();
+    expect(serra).toContain(UUID.b.draft);
+    expect(serra).toContain("SEED-B");
+    expect(serra).not.toMatch(/SEED-A|cotijuba/);
+    // An admin of the destination reads the same list as its editor.
+    expect(
+      await idsOf(await adminList(w, "cotijuba", EDITORS.adminA)),
+    ).toContain(UUID.a.draft);
+  });
+
+  it("sends the exact private header and meta, and takes no query key", async () => {
+    const w = await world();
+    const res = await adminList(w, "serra", EDITORS.b);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("vary")).toBeNull();
+    expect(res.headers.get("set-cookie")).toBeNull();
+    // meta.locale is the destination's default, not a hardcoded one.
+    expect((await body(res)).meta).toMatchObject({
+      destination: "serra",
+      locale: "pt-BR",
+      fallback: false,
+      source: "d1",
+      cache: "private-no-store",
+    });
+    for (const path of [
+      "?limit=5",
+      "?status=published",
+      "?destination=serra",
+    ]) {
+      const refused = await w.get(
+        `/v1/admin/destinations/cotijuba/places${path}`,
+        {
+          headers: { [TOKEN]: await w.token(EDITORS.a) },
+        },
+      );
+      expect(refused.status, path).toBe(400);
+      expect(await code(refused), path).toBe("bad_request");
+    }
+  });
+
+  it("leaves out a draft the response contract cannot serve and answers the rest", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const res = await adminList(w, "cotijuba", EDITORS.a);
+    expect(res.status).toBe(200);
+    const listed = await idsOf(res);
+    expect(listed).not.toContain(UUID.a.partial);
+    expect(listed).toContain(UUID.a.draft);
+  });
+
+  it("the drafts are on no public route", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    for (const [dest, slug] of [
+      ["cotijuba", "editor-rascunho"],
+      ["serra", "editor-rascunho"],
+      ["cotijuba", "editor-parcial"],
+      ["cotijuba", "rascunho"],
+      ["serra", "rascunho"],
+    ]) {
+      expect(
+        (await w.get(`/v1/destinations/${dest}/places/${slug}`)).status,
+        slug,
+      ).toBe(404);
+    }
+    for (const dest of ["cotijuba", "serra"]) {
+      const text = await (
+        await w.get(`/v1/destinations/${dest}/places?limit=100`)
+      ).text();
+      expect(text, dest).not.toMatch(/EDITOR DRAFT|PARTIAL|DRAFT/);
+    }
+  });
+});
+
+describe("GET /v1/admin/destinations/:slug/places/:placeId", () => {
+  it("answers a draft of the destination by its UUID, whatever letter case", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const res = await adminGet(w, "cotijuba", UUID.a.draft, EDITORS.a);
+    expect(res.status).toBe(200);
+    const parsed = (await res.json()) as { data: Record<string, unknown> };
+    expect(OPERATIONS.getAdminPlace.response.safeParse(parsed).success).toBe(
+      true,
+    );
+    expect(parsed.data).toMatchObject({
+      id: UUID.a.draft,
+      slug: "editor-rascunho",
+      status: "draft",
+      version: 1,
+      content: { en: { name: "SEED-A EDITOR DRAFT" } },
+    });
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    // A UUID is case-insensitive; the row answers with the id it stores.
+    const upper = await adminGet(
+      w,
+      "cotijuba",
+      UUID.a.draft.toUpperCase(),
+      EDITORS.a,
+    );
+    expect(upper.status).toBe(200);
+    expect((await body(upper)).data.id).toBe(UUID.a.draft);
+  });
+
+  it("is 404 for a missing id and for another destination's id, and 400 for an id that is not a UUID", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    for (const placeId of [UUID.missing, UUID.b.draft]) {
+      const res = await adminGet(w, "cotijuba", placeId, EDITORS.a);
+      expect(res.status, placeId).toBe(404);
+      expect(await code(res)).toBe("not_found");
+    }
+    for (const placeId of [
+      "pa-praia",
+      "praia",
+      "1f0e6d4c",
+      "1f0e6d4c-2b3a-4c5d-0e9f-0a1b2c3d4e01",
+    ]) {
+      const res = await adminGet(w, "cotijuba", placeId, EDITORS.a);
+      expect(res.status, placeId).toBe(400);
+    }
+  });
+
+  it("an Access user without a role, or with one elsewhere, is 403 by slug and by id, and learns nothing", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    for (const [email, slug, placeId] of [
+      [EDITORS.b, "cotijuba", UUID.a.draft],
+      [EDITORS.b, "cotijuba", UUID.missing],
+      [EDITORS.stranger, "cotijuba", UUID.a.draft],
+      [EDITORS.a, "serra", UUID.b.draft],
+      [EDITORS.adminA, "serra", UUID.b.draft],
+      [EDITORS.a, "nowhere", UUID.a.draft],
+    ] as const) {
+      const res = await adminGet(w, slug, placeId, email);
+      expect(res.status, `${email} on ${slug}`).toBe(403);
+      const text = await res.text();
+      expect(text).not.toMatch(/SEED-|draft|praia|editor-/);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+    }
+    // The path is checked once the token is verified.
+    for (const [slug, placeId] of [
+      ["Not_A_Slug", UUID.a.draft],
+      ["cotijuba", "nope"],
+    ] as const) {
+      expect((await adminGet(w, slug, placeId, EDITORS.a)).status).toBe(400);
+    }
+  });
+});
+
+describe("PATCH /v1/admin/destinations/:slug/places/:placeId", () => {
+  const DETAIL = `/v1/admin/destinations/cotijuba/places/${UUID.a.draft}`;
+
+  it("updates at the version sent, answers 200 with the new row and audits the changed names only", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const res = await adminPatch(w, "cotijuba", UUID.a.draft, EDITORS.a, {
+      version: 1,
+      lat: 10.5,
+      // One locale: every other one stays as it is.
+      content: { "pt-BR": entry("PATCHED-NAME") },
+    });
+    const text = await res.text();
+    expect(res.status, text).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    const parsed = JSON.parse(text);
+    expect(
+      OPERATIONS.updateAdminPlace.response.safeParse(parsed).success,
+      text,
+    ).toBe(true);
+    expect(parsed.data).toMatchObject({
+      id: UUID.a.draft,
+      version: 2,
+      lat: 10.5,
+      status: "draft",
+      content: {
+        en: { name: "SEED-A EDITOR DRAFT" },
+        "pt-BR": { name: "PATCHED-NAME" },
+      },
+    });
+    expect(parsed.meta).toMatchObject({
+      destination: "cotijuba",
+      cache: "private-no-store",
+    });
+    const rows = await auditRows(w);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      destination_id: "d-a",
+      entity_id: UUID.a.draft,
+      action: "update",
+      editor: "redacted",
+      actor_role: "editor",
+      route: "PATCH /v1/admin/destinations/:slug/places/:placeId",
+      occurred_at: FIXED_NOW.getTime(),
+      before_summary: '{"version":1}',
+      after_summary: '{"version":2,"changed":["lat","content"]}',
+    });
+    // Names and versions only: no value, no address.
+    const logged = JSON.stringify(rows);
+    for (const part of [EDITORS.a, "@", "PATCHED-NAME", "10.5"]) {
+      expect(logged, part).not.toContain(part);
+    }
+    // What the editor wrote is what the next read returns.
+    expect(
+      await body(await adminGet(w, "cotijuba", UUID.a.draft, EDITORS.a)),
+    ).toEqual(parsed);
+  });
+
+  it("a stale version is 409 conflict and nothing changes", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const before = await counts(w);
+    const ahead = await adminPatch(w, "cotijuba", UUID.a.draft, EDITORS.a, {
+      version: 2,
+      lat: 1,
+    });
+    expect(ahead.status).toBe(409);
+    expect(await code(ahead)).toBe("conflict");
+    expect(await counts(w)).toEqual(before);
+    expect(await auditRows(w)).toHaveLength(0);
+    // After a real update the version the editor held is the stale one.
+    expect(
+      (
+        await adminPatch(w, "cotijuba", UUID.a.draft, EDITORS.a, {
+          version: 1,
+          lat: 1,
+        })
+      ).status,
+    ).toBe(200);
+    const again = await adminPatch(w, "cotijuba", UUID.a.draft, EDITORS.a, {
+      version: 1,
+      lat: 2,
+    });
+    expect(again.status).toBe(409);
+    expect(await auditRows(w)).toHaveLength(1);
+    expect(
+      (await body(await adminGet(w, "cotijuba", UUID.a.draft, EDITORS.a))).data,
+    ).toMatchObject({
+      version: 2,
+      lat: 1,
+    });
+  });
+
+  it("an identical patch is 200 with the row unchanged and no audit row", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const before = await body(
+      await adminGet(w, "cotijuba", UUID.a.draft, EDITORS.a),
+    );
+    const countsBefore = await counts(w);
+    const res = await adminPatch(w, "cotijuba", UUID.a.draft, EDITORS.a, {
+      version: 1,
+      slug: "editor-rascunho",
+      lat: -1.2,
+      source: "seed-A",
+    });
+    expect(res.status).toBe(200);
+    expect(await body(res)).toEqual(before);
+    expect(await auditRows(w)).toHaveLength(0);
+    expect(await counts(w)).toEqual(countsBefore);
+  });
+
+  it("a missing id or another destination's id is 404 and nothing changes", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const before = await counts(w);
+    for (const [slug, placeId, email] of [
+      ["cotijuba", UUID.missing, EDITORS.a],
+      ["cotijuba", UUID.b.draft, EDITORS.a],
+      ["serra", UUID.a.draft, EDITORS.b],
+    ] as const) {
+      const res = await adminPatch(w, slug, placeId, email, {
+        version: 1,
+        lat: 1,
+      });
+      expect(res.status, `${slug}/${placeId}`).toBe(404);
+      expect(await code(res)).toBe("not_found");
+    }
+    expect(await counts(w)).toEqual(before);
+    expect(await auditRows(w)).toHaveLength(0);
+  });
+
+  it("a body with no field beside the version, without a version, or with a forbidden key is 400", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const before = await counts(w);
+    for (const [name, data] of [
+      ["the version alone", { version: 1 }],
+      ["no version", { lat: 1 }],
+      ["an empty body", {}],
+      ["version 0", { version: 0, lat: 1 }],
+      [
+        "a destination in the body",
+        { version: 1, lat: 1, destination_id: "d-b" },
+      ],
+      ["the status in the body", { version: 1, lat: 1, status: "published" }],
+      ["the id in the body", { version: 1, id: UUID.b.draft }],
+      ["an unknown key", { version: 1, lat: 1, owner: "x" }],
+      ["a bad value", { version: 1, lat: 91 }],
+      ["a partial entry", { version: 1, content: { en: { name: "N" } } }],
+      [
+        "the default locale machine translated",
+        {
+          version: 1,
+          content: { en: { ...entry("N"), machineTranslated: true } },
+        },
+      ],
+      ["not JSON", "{"],
+      ["an array", []],
+    ] as const) {
+      const res = await adminPatch(
+        w,
+        "cotijuba",
+        UUID.a.draft,
+        EDITORS.a,
+        data,
+      );
+      expect(res.status, name).toBe(400);
+      expect(await code(res), name).toBe("bad_request");
+    }
+    expect(await counts(w)).toEqual(before);
+  });
+
+  it("a slug taken in the destination is 409 and an unknown category is 422; nothing changes", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const before = await counts(w);
+    const taken = await adminPatch(w, "cotijuba", UUID.a.draft, EDITORS.a, {
+      version: 1,
+      slug: "praia",
+    });
+    expect(taken.status).toBe(409);
+    expect(await code(taken)).toBe("conflict");
+    const category = await adminPatch(w, "cotijuba", UUID.a.draft, EDITORS.a, {
+      version: 1,
+      category_id: "nope",
+    });
+    expect(category.status).toBe(422);
+    expect(await code(category)).toBe("unprocessable");
+    expect(await counts(w)).toEqual(before);
+    expect(await auditRows(w)).toHaveLength(0);
+  });
+
+  it("of two patches with the same version exactly one wins", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const statuses = await Promise.all(
+      [1, 2].map((lat) =>
+        adminPatch(w, "cotijuba", UUID.a.draft, EDITORS.a, { version: 1, lat }),
+      ),
+    );
+    expect(statuses.map((res) => res.status).sort()).toEqual([200, 409]);
+    expect(await auditRows(w)).toHaveLength(1);
+    expect(
+      (await body(await adminGet(w, "cotijuba", UUID.a.draft, EDITORS.a))).data,
+    ).toMatchObject({ version: 2 });
+  });
+
+  it("an id that is not a UUID is 400, and other methods are 405 with Allow", async () => {
+    const w = await world();
+    const bad = await adminPatch(w, "cotijuba", "pa-draft", EDITORS.a, {
+      version: 1,
+      lat: 1,
+    });
+    expect(bad.status).toBe(400);
+    for (const method of ["PUT", "DELETE"]) {
+      const res = await w.get(DETAIL, {
+        method: method as "GET",
+        headers: { [TOKEN]: await w.token(EDITORS.a) },
+      });
+      expect(res.status, method).toBe(405);
+      expect(res.headers.get("allow"), method).toBe("GET, HEAD, PATCH");
+    }
+    expect(await auditRows(w)).toHaveLength(0);
+  });
+});
