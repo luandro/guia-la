@@ -331,7 +331,7 @@ describe("a request without a valid token", () => {
       logged.push(...spy.mock.calls);
       const text = JSON.stringify(logged);
       for (const [, token] of cases) {
-        for (const part of (token ?? "").split(".")) {
+        for (const part of (token ?? "").split(".").filter(Boolean)) {
           expect(text, "a token segment in the log").not.toContain(part);
         }
       }

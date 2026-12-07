@@ -4,9 +4,15 @@
  * - `createJwksKeySource`: the team's certs endpoint, with a bounded fetch and
  *   a module-level cache per certs URL.
  * - `staticKeySource`: a JWKS held in memory (tests, no network).
+ *
+ * A key is kept only when it can verify an Access token: RSA, alg RS256 or
+ * absent, use sig or absent, a modulus of at least 2048 bits. Everything else
+ * in the document is ignored.
  */
+import { decodeBase64Url } from "./base64url";
+
+/** Where verification keys come from. Null for a kid the keyset does not hold. */
 export interface KeySource {
-  /** The verification key for this kid, or null when the keyset has none. */
   getKey(kid: string): Promise<CryptoKey | null>;
 }
 
@@ -25,7 +31,8 @@ export type FetchLike = (
 
 export interface JwksOptions {
   certsUrl: string;
-  fetch: FetchLike;
+  /** The transport. Defaults to the global fetch, read when a fetch is made. */
+  fetch?: FetchLike;
   /** The clock, in epoch milliseconds. */
   now: () => number;
   /** A fetched keyset is fresh for this long. Default 5 minutes. */
@@ -34,20 +41,256 @@ export interface JwksOptions {
   cooldownMs?: number;
 }
 
-// Fail closed: no kid is known. (Used by the RED stubs below.)
-const noKeys = (): KeySource => ({ getKey: () => Promise.resolve(null) });
+const MAX_BODY_BYTES = 64 * 1024;
+const MAX_KEYS = 20;
+const TIMEOUT_MS = 3000;
+const DEFAULT_TTL_MS = 300_000;
+const DEFAULT_COOLDOWN_MS = 30_000;
+/** Past its TTL, a keyset outlives failed refetches for this long, no more. */
+const STALE_GRACE_MS = 3_600_000;
 
-// RED (07-5): fail-closed stubs. No key is ever available until the key
-// sources are built; test/auth/jwks.test.ts is their specification.
-export function createJwksKeySource(opts: JwksOptions): KeySource {
-  void opts;
-  return noKeys();
+/** The global fetch, looked up per call so a replacement is honoured. */
+const globalFetch: FetchLike = (input, init) => globalThis.fetch(input, init);
+
+type KeySet = Map<string, CryptoKey>;
+
+interface Entry {
+  /** The last good keyset that arrived: at least one key. */
+  keyset: KeySet | null;
+  /** When that keyset arrived, in epoch milliseconds. */
+  fetchedAt: number;
+  /** When the last fetch attempt started, whatever its outcome. */
+  lastAttempt: number;
+  /** The fetch in flight, shared by every caller that needs its result. */
+  inflight: Promise<void> | null;
 }
 
-export function staticKeySource(jwks: unknown): KeySource {
-  void jwks;
-  return noKeys();
-}
+/**
+ * Keysets by certs URL. Module level on purpose: the Worker entry builds the
+ * app (and with it a key source) once per request, and isolates are reused.
+ */
+const cache = new Map<string, Entry>();
 
 /** Test-only: forgets every cached keyset. */
-export function resetJwksCache(): void {}
+export function resetJwksCache(): void {
+  cache.clear();
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The bit length of an unsigned big-endian integer. */
+function modulusBits(bytes: Uint8Array): number {
+  let first = 0;
+  while (first < bytes.length && bytes[first] === 0) first++;
+  if (first === bytes.length) return 0;
+  return (bytes.length - first - 1) * 8 + (32 - Math.clz32(bytes[first]!));
+}
+
+/** What this library needs of a kept key. */
+interface RsaJwk {
+  readonly kty: "RSA";
+  readonly n: string;
+  readonly e: string;
+}
+
+/**
+ * The key under its kid when it can verify an Access token, else null. Only
+ * the modulus and exponent go to WebCrypto: key_ops and ext are not consulted.
+ */
+function usable(jwk: unknown): { kid: string; jwk: RsaJwk } | null {
+  if (!isObject(jwk) || jwk.kty !== "RSA") return null;
+  if (jwk.alg !== undefined && jwk.alg !== "RS256") return null;
+  if (jwk.use !== undefined && jwk.use !== "sig") return null;
+  const { kid, n, e } = jwk;
+  if (typeof kid !== "string" || kid === "") return null;
+  if (typeof n !== "string" || typeof e !== "string") return null;
+  const modulus = decodeBase64Url(n);
+  if (modulus === null || modulusBits(modulus) < 2048) return null;
+  return { kid, jwk: { kty: "RSA", n, e } };
+}
+
+async function importVerifyKey(jwk: RsaJwk): Promise<CryptoKey | null> {
+  try {
+    return await crypto.subtle.importKey(
+      "jwk",
+      jwk,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["verify"],
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The usable keys of a JWKS document, by kid. The first key of a duplicated
+ * kid wins. Null when nothing in it can verify a token.
+ */
+async function importKeySet(document: unknown): Promise<KeySet | null> {
+  if (
+    !isObject(document) ||
+    !Array.isArray(document.keys) ||
+    document.keys.length > MAX_KEYS
+  ) {
+    return null;
+  }
+  const keyset: KeySet = new Map();
+  for (const raw of document.keys) {
+    const key = usable(raw);
+    if (key === null || keyset.has(key.kid)) continue;
+    const imported = await importVerifyKey(key.jwk);
+    if (imported !== null) keyset.set(key.kid, imported);
+  }
+  return keyset.size > 0 ? keyset : null;
+}
+
+/** The body as UTF-8 text, or null when it is over the cap or unreadable. */
+async function readBounded(
+  res: Response,
+  maxBytes: number,
+): Promise<string | null> {
+  const reader = res.body?.getReader();
+  if (reader === undefined) return "";
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try {
+          await reader.cancel();
+        } catch {
+          // Already refused; how the stream closes is not this call's concern.
+        }
+        return null;
+      }
+      chunks.push(value);
+    }
+    const joined = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      joined.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return new TextDecoder("utf-8", { fatal: true }).decode(joined);
+  } catch {
+    return null;
+  }
+}
+
+/** One fetch of the certs endpoint. Rejects whenever the result is unusable. */
+async function fetchKeySet(opts: JwksOptions): Promise<KeySet> {
+  const res = await (opts.fetch ?? globalFetch)(opts.certsUrl, {
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (res.status !== 200) throw new KeysUnavailable();
+  const text = await readBounded(res, MAX_BODY_BYTES);
+  if (text === null) throw new KeysUnavailable();
+  let document: unknown;
+  try {
+    document = JSON.parse(text);
+  } catch {
+    throw new KeysUnavailable();
+  }
+  const keyset = await importKeySet(document);
+  if (keyset === null) throw new KeysUnavailable();
+  return keyset;
+}
+
+const entryOf = (certsUrl: string): Entry => {
+  let entry = cache.get(certsUrl);
+  if (entry === undefined) {
+    entry = {
+      keyset: null,
+      fetchedAt: 0,
+      lastAttempt: Number.NEGATIVE_INFINITY,
+      inflight: null,
+    };
+    cache.set(certsUrl, entry);
+  }
+  return entry;
+};
+
+/**
+ * The key for `kid` out of what is held. Throws KeysUnavailable when nothing
+ * usable was ever fetched, or when the last good keyset is past its grace.
+ */
+function finish(
+  entry: Entry,
+  kid: string,
+  ttl: number,
+  now: () => number,
+): CryptoKey | null {
+  const { keyset } = entry;
+  if (keyset === null || now() - entry.fetchedAt > ttl + STALE_GRACE_MS) {
+    throw new KeysUnavailable();
+  }
+  return keyset.get(kid) ?? null;
+}
+
+/** The key source behind the team's certs endpoint. */
+export function createJwksKeySource(opts: JwksOptions): KeySource {
+  const ttl = opts.ttlMs ?? DEFAULT_TTL_MS;
+  const cooldown = opts.cooldownMs ?? DEFAULT_COOLDOWN_MS;
+
+  /** Starts one fetch and shares it; records when it started. */
+  const startFetch = (entry: Entry): Promise<void> => {
+    entry.lastAttempt = opts.now();
+    const attempt = fetchKeySet(opts).then((keyset) => {
+      entry.keyset = keyset;
+      entry.fetchedAt = opts.now();
+    });
+    const shared = attempt.finally(() => {
+      if (entry.inflight === shared) entry.inflight = null;
+    });
+    entry.inflight = shared;
+    return shared;
+  };
+
+  return {
+    async getKey(kid) {
+      const entry = entryOf(opts.certsUrl);
+      // A fresh hit is answered at once: no fetch, and no waiting for a
+      // refetch some other caller has started.
+      if (
+        entry.keyset !== null &&
+        opts.now() - entry.fetchedAt < ttl &&
+        entry.keyset.has(kid)
+      ) {
+        return entry.keyset.get(kid) ?? null;
+      }
+      let inflight = entry.inflight;
+      if (inflight === null) {
+        // At most one fetch per cooldown window, hit or miss.
+        if (opts.now() - entry.lastAttempt < cooldown) {
+          return finish(entry, kid, ttl, opts.now);
+        }
+        inflight = startFetch(entry);
+      }
+      try {
+        await inflight;
+      } catch {
+        // The refetch failed: what is held is served, inside its grace.
+      }
+      return finish(entry, kid, ttl, opts.now);
+    },
+  };
+}
+
+/** A key source over a JWKS already in memory. The keys are imported once, on first use. */
+export function staticKeySource(jwks: unknown): KeySource {
+  let ready: Promise<KeySet> | null = null;
+  return {
+    getKey(kid) {
+      ready ??= importKeySet(jwks).then((keyset) => {
+        if (keyset === null) throw new KeysUnavailable();
+        return keyset;
+      });
+      return ready.then((keyset) => keyset.get(kid) ?? null);
+    },
+  };
+}

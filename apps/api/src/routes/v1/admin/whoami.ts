@@ -1,11 +1,13 @@
+import { OPERATIONS, whoamiDataSchema } from "@guia-la/contracts";
 import { Hono } from "hono";
 
 import type { ApiEnv } from "../../../app";
 import { principalOf } from "../../../context";
-import { ok } from "../../../envelope";
+import { fail, ok } from "../../../envelope";
 import { accessAuth, requireRole } from "../../../middleware/auth";
 import type { AuthOptions } from "../../../middleware/auth";
 import { cache } from "../../../middleware/cache";
+import { parseQuery } from "../../../query";
 
 /**
  * /v1/admin. Every route here is behind the Access token and a role for the
@@ -21,17 +23,28 @@ export function adminRoutes(opts: AuthOptions | undefined) {
     cache("private-no-store"),
     requireRole("editor"),
     (c) => {
-      // RED (07-5): placeholder; the real handler reads the OPERATIONS entry.
+      const params = OPERATIONS.getAdminWhoami.params.safeParse(c.req.param());
+      if (!params.success) return fail(c, 400, "bad_request");
+      const query = parseQuery(c, OPERATIONS.getAdminWhoami.query);
+      if (query === null || !query.ok) return fail(c, 400, "bad_request");
+      // Who is calling was decided by requireRole; the slug it decided on is the path's.
       const principal = principalOf(c);
-      return ok(
-        c,
-        {
-          email: principal.email,
-          role: principal.role,
-          destination_slug: principal.destinationSlug,
-        },
-        { destination: principal.destinationSlug },
-      );
+      const data = whoamiDataSchema.safeParse({
+        email: principal.email,
+        role: principal.role,
+        destination_slug: principal.destinationSlug,
+      });
+      if (!data.success) {
+        console.error("response dropped", {
+          category: "contract_violation",
+          kind: "whoami",
+        });
+        return fail(c, 500, "internal_error");
+      }
+      return ok(c, data.data, {
+        destination: params.data.slug,
+        source: "d1",
+      });
     },
   );
   return r;

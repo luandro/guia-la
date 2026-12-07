@@ -40,6 +40,15 @@ export async function tokenFor(
   return ring.token({ email, ...claims }, header, kid);
 }
 
+/**
+ * A token valid against the real clock, for the Worker entry: its clock is
+ * Date.now, not the injected FIXED_NOW the rest of the tests freeze.
+ */
+export async function tokenNow(email: string): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  return tokenFor(email, { iat: now - 60, nbf: now - 60, exp: now + 3600 });
+}
+
 /** A body with its request id replaced, and the other response headers. */
 export async function fingerprint(res: Response) {
   const text = await res.text();

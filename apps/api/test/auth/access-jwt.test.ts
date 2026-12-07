@@ -20,6 +20,7 @@ import {
   spkiPem,
   standardClaims,
   tokenAtLeast,
+  tokenAtMost,
 } from "./keys.test-helper";
 import type { Claims, KeyRing, RsaTestKey } from "./keys.test-helper";
 
@@ -297,7 +298,9 @@ const ATTACKS: Attack[] = [
   ["padding in the header", () => changed(([, p, s]) => `=${pad}.${p}.${s}`)],
   [
     "a segment of length 1 mod 4",
-    () => changed(([h, p, s]) => `${h}A.${p}.${s}`),
+    // Enough characters to leave the header segment one over a multiple of 4.
+    () =>
+      changed(([h, p, s]) => `${h}${"A".repeat(5 - (h.length % 4))}.${p}.${s}`),
   ],
   [
     "a non-canonical segment",
@@ -306,7 +309,10 @@ const ATTACKS: Attack[] = [
   ["a whitespace prefix", () => edited((x) => " " + x)],
   ["a newline suffix", () => edited((x) => x + "\n")],
   ["a non-ASCII character", () => edited((x) => x + "é")],
-  ["a token of 8193 bytes", () => tokenAtLeast(t.ring, 8193)],
+  [
+    "a token of 8193 bytes, one over the limit",
+    () => tokenAtLeast(t.ring, 8193, { typ: undefined }),
+  ],
   ["a token far over the limit", () => tokenAtLeast(t.ring, 20_000)],
   ["a number", () => 42],
   ["null", () => null],
@@ -321,7 +327,7 @@ const ATTACKS: Attack[] = [
 
 /** Which check refuses an attack: the reason the auth log carries. */
 const NAMED: [name: string, reason: string][] = [
-  ["a token of 8193 bytes", "oversize"],
+  ["a token of 8193 bytes, one over the limit", "oversize"],
   ["a number", "malformed"],
   ["two segments", "malformed"],
   ["an empty header", "malformed"],
@@ -332,7 +338,10 @@ const NAMED: [name: string, reason: string][] = [
   ["a header that is an array", "header"],
   ["a header that is null", "header"],
   ["no alg", "alg"],
-  ["alg none, unsigned", "alg"],
+  // An unsigned token (alg none) has no third segment to speak of: it fails
+  // the structure check before its header is read.
+  ["alg none, unsigned", "malformed"],
+  ["alg none with a signature", "alg"],
   ["alg HS256 keyed with the public key PEM", "alg"],
   ["no kid", "kid"],
   ["a kid of 129 characters", "kid"],
@@ -425,12 +434,29 @@ describe("verifyAccessJwt", () => {
   });
 
   it("accepts a token of exactly 8192 bytes", async () => {
-    const token = await tokenAtLeast(t.ring, 8192);
-    expect(token).toHaveLength(8192);
-    expect(await verify(token)).toEqual({
+    // Unpadded base64 skips one length in four, so the header decides which
+    // sizes a token can have. With the ring's five-character kid the largest
+    // signable size at or under the limit is 8191; with a six-character kid
+    // (the same key under another kid) exactly 8192 is signable.
+    const smaller = await tokenAtMost(t.ring, 8192);
+    expect(smaller).toHaveLength(8191);
+    expect(await verify(smaller)).toEqual({
       ok: true,
       email: "editor@example.org",
     });
+    const keys = staticKeySource({
+      keys: [...t.ring.jwks().keys, { ...t.first.jwk, kid: "key-1x" }],
+    });
+    const header = { kid: "key-1x" };
+    const token = await tokenAtLeast(t.ring, 8192, header);
+    expect(token).toHaveLength(8192);
+    expect(await verify(token, NOW_MS, keys)).toEqual({
+      ok: true,
+      email: "editor@example.org",
+    });
+    const over = await tokenAtLeast(t.ring, 8193, header);
+    expect(over).toHaveLength(8194);
+    expect(await refusal(over, NOW_MS, keys)).toBe("oversize");
   });
 
   it("accepts a kid of exactly 128 characters", async () => {

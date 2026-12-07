@@ -11,11 +11,18 @@
 // "@guia-la/db". Paths are resolved against the importing file and anchored at
 // packages/db. A false positive is cheaper than a missed route to the binding.
 // Inside packages/db the rule does not apply.
+//
+// One more exception (07-5): in the entry file, `env` may also be the single
+// direct argument of readAccessConfig, and only when that name is imported
+// from ./auth/access-config (the specifier resolved from the importing file).
+// It reads the two Cloudflare Access bindings; nothing else may look at them.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 const ENTRY = "apps/api/src/index.ts";
 const FACTORY = "createRepositoryContext";
+const ACCESS_READER = "readAccessConfig";
+const ACCESS_READER_FILE = "apps/api/src/auth/access-config";
 const HANDLERS = new Set(["fetch", "scheduled", "queue", "email", "tail"]);
 const SENSITIVE = new Set([
   "c",
@@ -172,16 +179,52 @@ const rule = {
     const report = (node, what) =>
       context.report({ node, messageId: "forbidden", data: { what } });
 
-    /** The imported createRepositoryContext of @guia-la/db, proven by scope analysis. */
-    const isFactory = (callee) => {
-      if (callee?.type !== "Identifier") return false;
-      const v = findVariable(sourceCode.getScope(callee), callee.name);
+    /** The name a specifier was imported under: `{ x }` and `{ x as y }` both give "x". */
+    const importedName = (specifier) =>
+      specifier.imported.name ?? specifier.imported.value;
+
+    /**
+     * Is `node` an identifier bound to a named import, aliased or not, of
+     * `name` from `source`? Scope analysis answers, so a local of the same
+     * name never passes.
+     */
+    const importedFrom = (node, name, source) => {
+      if (node?.type !== "Identifier") return false;
+      const v = findVariable(sourceCode.getScope(node), node.name);
       const def = v?.defs[0];
       return (
         def?.type === "ImportBinding" &&
         def.node.type === "ImportSpecifier" &&
-        def.node.imported.name === FACTORY &&
-        def.parent.source.value === "@guia-la/db"
+        importedName(def.node) === name &&
+        def.parent.source.value === source
+      );
+    };
+
+    /** The imported createRepositoryContext of @guia-la/db. */
+    const isFactory = (callee) => importedFrom(callee, FACTORY, "@guia-la/db");
+
+    /**
+     * The imported readAccessConfig of the real module: a named import of that
+     * name whose relative specifier resolves to apps/api/src/auth/access-config
+     * from this file. Anything else called readAccessConfig is not it.
+     */
+    const isAccessReader = (callee) => {
+      if (callee?.type !== "Identifier") return false;
+      const v = findVariable(sourceCode.getScope(callee), callee.name);
+      const def = v?.defs[0];
+      if (
+        def?.type !== "ImportBinding" ||
+        def.node.type !== "ImportSpecifier" ||
+        importedName(def.node) !== ACCESS_READER
+      ) {
+        return false;
+      }
+      const spec = def.parent.source.value;
+      return (
+        typeof spec === "string" &&
+        spec.startsWith(".") &&
+        path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec)) ===
+          ACCESS_READER_FILE
       );
     };
 
@@ -347,6 +390,15 @@ const rule = {
           p.type === "CallExpression" &&
           p.arguments[0] === n &&
           isFactory(p.callee)
+        )
+          return;
+        // The Access config reader takes env alone: no second argument, and
+        // never wrapped, aliased or read through.
+        if (
+          p.type === "CallExpression" &&
+          p.arguments.length === 1 &&
+          p.arguments[0] === n &&
+          isAccessReader(p.callee)
         )
           return;
       }

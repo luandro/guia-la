@@ -225,6 +225,8 @@ describe("a verified email without a grant", () => {
     const real = createRepositoryContext({ DB: w.stand });
     const app = createApp({
       auth: w.auth,
+      // The tokens are minted for FIXED_NOW.
+      now: () => FIXED_NOW,
       repo: {
         ...real,
         resolveEditorRole: () => {
@@ -290,6 +292,7 @@ describe("a verified email without a grant", () => {
     try {
       const app = createApp({
         auth: w.auth,
+        now: () => FIXED_NOW,
         repo: {
           ...createRepositoryContext({ DB: w.stand }),
           resolveEditorRoleFor: () =>

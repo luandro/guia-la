@@ -22,11 +22,21 @@ export interface AccessEnv {
   ACCESS_AUD?: unknown;
 }
 
-// RED (07-5): fail-closed stub. Every binding set reads as missing until the
-// reader is built; test/auth/access-config.test.ts is its specification.
+const ISSUER = /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/;
+const AUDIENCE = /^[A-Za-z0-9]{16,128}$/;
+
+/** The configuration, frozen, or null when a binding is missing or malformed. Never throws. */
 export function readAccessConfig(
   bindings: AccessEnv | undefined,
 ): AccessConfig | null {
-  void bindings;
-  return null;
+  if (bindings === null || typeof bindings !== "object") return null;
+  const issuer = bindings.ACCESS_TEAM_DOMAIN;
+  const audience = bindings.ACCESS_AUD;
+  if (typeof issuer !== "string" || !ISSUER.test(issuer)) return null;
+  if (typeof audience !== "string" || !AUDIENCE.test(audience)) return null;
+  return Object.freeze({
+    issuer,
+    audience,
+    certsUrl: issuer + "/cdn-cgi/access/certs",
+  });
 }

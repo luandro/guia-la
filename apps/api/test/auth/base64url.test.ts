@@ -36,8 +36,8 @@ describe("base64url codec", () => {
     ["AQI", [1, 2]],
     ["AQID", [1, 2, 3]],
     ["-A", [248]],
-    ["-_8", [251, 254]],
-    ["______", [255, 255, 255]],
+    ["-_8", [251, 255]],
+    ["____", [255, 255, 255]],
   ])("decodes %j by hand", (segment, expected) => {
     expect([...(decodeBase64Url(segment) ?? [])]).toEqual(expected);
     expect(encodeBase64Url(Uint8Array.from(expected))).toBe(segment);
@@ -52,6 +52,7 @@ describe("base64url codec", () => {
     ["a non-zero trailing nibble", "AB"],
     ["another non-zero trailing nibble", "AAB"],
     ["another non-zero trailing nibble", "--"],
+    ["six characters with stray bits", "______"],
     ["a space", "AQ A"],
     ["a newline", "AQ\n"],
     ["the standard alphabet's +", "AQ+"],

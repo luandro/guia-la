@@ -26,7 +26,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { ROUTE_TABLE, mountedRoutes } from "../src/route-table";
 import { TOKEN } from "./auth/route.test-helper";
-import { EDITORS, world } from "./seed.test-helper";
+import { EDITORS, FIXED_NOW, world } from "./seed.test-helper";
 import type { World } from "./seed.test-helper";
 
 const key = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
@@ -214,6 +214,8 @@ function appFor(probe: Probe): ReturnType<typeof createApp> {
           Promise.reject(new Error("injected: database down")),
       },
       auth: w.auth,
+      // The admin probe carries a token minted for FIXED_NOW.
+      now: () => FIXED_NOW,
     });
   }
   return w.app;

@@ -174,7 +174,7 @@ describe("createJwksKeySource", () => {
     expect(f.calls, "fresh again").toHaveLength(2);
   });
 
-  it("uses a 5 minute TTL and a 30 second cooldown by default", async () => {
+  it("uses a 30 second cooldown by default", async () => {
     const f = fixture(() => json(ring.jwks()));
     const source = f.make();
     await source.getKey("key-1");
@@ -184,12 +184,22 @@ describe("createJwksKeySource", () => {
     f.advance(1);
     await source.getKey("nope");
     expect(f.calls, "past the cooldown").toHaveLength(2);
-    f.advance(TTL - COOLDOWN - 1);
+  });
+
+  it("uses a 5 minute TTL by default", async () => {
+    const f = fixture(() => json(ring.jwks()));
+    const source = f.make();
     await source.getKey("key-1");
-    expect(f.calls, "inside the TTL").toHaveLength(2);
+    f.advance(TTL - 1);
+    await source.getKey("key-1");
+    expect(f.calls, "inside the TTL").toHaveLength(1);
     f.advance(1);
     await source.getKey("key-1");
-    expect(f.calls, "past the TTL").toHaveLength(3);
+    expect(f.calls, "past the TTL").toHaveLength(2);
+    // The refetch renewed the keyset: the TTL starts again from it.
+    f.advance(TTL - 1);
+    await source.getKey("key-1");
+    expect(f.calls, "fresh again").toHaveLength(2);
   });
 
   it("concurrent lookups on a cold cache share one fetch", async () => {
@@ -429,7 +439,7 @@ describe("staticKeySource", () => {
         { ...good, kid: "pad", n: (good.n as string) + "=" },
         { ...good, kid: "short", n: "AAAA" },
         { ...good, kid: "spaced", n: " " + good.n },
-        { ...good, kid: "noexponent" },
+        { ...good, kid: "noexponent", e: undefined },
         { kty: "RSA", n: good.n, e: good.e },
         { ...good, kid: "" },
         "not a key",

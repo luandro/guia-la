@@ -190,20 +190,43 @@ export function accessConfig(): {
 }
 
 /**
- * A valid token whose total length is the smallest multiple of 4 that is at
- * least `size` (a padding claim absorbs the difference).
+ * A valid token whose total length is the smallest this ring can sign that is
+ * at least `size` (a padding claim absorbs the difference). Unpadded base64
+ * skips one length in four, so one size in four is not signable for a given
+ * header; `header` can change the header's length to reach such a size.
  */
 export async function tokenAtLeast(
   ring: KeyRing,
   size: number,
+  header: Claims = {},
 ): Promise<string> {
   let low = 0;
   let high = size;
   while (low < high) {
     const mid = (low + high) >> 1;
-    const token = await ring.token({ pad: "x".repeat(mid) });
+    const token = await ring.token({ pad: "x".repeat(mid) }, header);
     if (token.length >= size) high = mid;
     else low = mid + 1;
   }
-  return ring.token({ pad: "x".repeat(low) });
+  return ring.token({ pad: "x".repeat(low) }, header);
+}
+
+/**
+ * A valid token of the largest length this ring can sign that is at most
+ * `size`. See tokenAtLeast for why one size in four is not signable.
+ */
+export async function tokenAtMost(
+  ring: KeyRing,
+  size: number,
+  header: Claims = {},
+): Promise<string> {
+  let low = 0;
+  let high = size;
+  while (low < high) {
+    const mid = (low + high + 1) >> 1;
+    const token = await ring.token({ pad: "x".repeat(mid) }, header);
+    if (token.length <= size) low = mid;
+    else high = mid - 1;
+  }
+  return ring.token({ pad: "x".repeat(low) }, header);
 }

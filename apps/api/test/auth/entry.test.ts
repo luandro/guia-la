@@ -10,12 +10,21 @@ import {
   ISSUER,
   accessKeys,
 } from "./keys.test-helper";
-import { TOKEN, UNAUTHORIZED, WHOAMI, fingerprint } from "./route.test-helper";
+import {
+  TOKEN,
+  UNAUTHORIZED,
+  WHOAMI,
+  fingerprint,
+  tokenNow,
+} from "./route.test-helper";
 
 /** What the Worker entry accepts: the D1 binding and the two Access bindings. */
 type EntryEnv = Parameters<typeof worker.fetch>[1];
 
 const ctx = { waitUntil() {}, passThroughOnException() {} } as never;
+
+// The entry's clock is Date.now, not the injected FIXED_NOW: its tokens are
+// minted for the real clock.
 
 const call = (path: string, bindings: EntryEnv, init: RequestInit = {}) =>
   worker.fetch(new Request("https://x.test" + path, init), bindings, ctx);
@@ -46,7 +55,7 @@ afterEach(() => {
 describe("Worker entry", () => {
   it("serves public routes and refuses every admin route without both Access bindings", async () => {
     const w = await world();
-    const token = await w.token(EDITORS.a);
+    const token = await tokenNow(EDITORS.a);
     const sets: EntryEnv[] = [
       { DB: w.stand },
       { DB: w.stand, ACCESS_AUD: AUDIENCE },
@@ -86,7 +95,7 @@ describe("Worker entry", () => {
     const bindings: EntryEnv = { DB: w.stand, ...BINDINGS };
     w.stand.resetInvocation();
     const res = await call(WHOAMI, bindings, {
-      headers: { [TOKEN]: await w.token(EDITORS.a) },
+      headers: { [TOKEN]: await tokenNow(EDITORS.a) },
     });
     expect(res.status).toBe(200);
     expect(((await res.json()) as { data: unknown }).data).toEqual({
@@ -98,7 +107,7 @@ describe("Worker entry", () => {
     // The keyset is cached per certs URL: the next invocation does not refetch.
     w.stand.resetInvocation();
     const again = await call(WHOAMI, bindings, {
-      headers: { [TOKEN]: await w.token(EDITORS.b) },
+      headers: { [TOKEN]: await tokenNow(EDITORS.b) },
     });
     expect(again.status).toBe(403);
     expect(urls).toEqual([CERTS_URL]);
@@ -122,7 +131,7 @@ describe("Worker entry", () => {
     const bindings: EntryEnv = { DB: w.stand, ...BINDINGS };
     w.stand.resetInvocation();
     const res = await call(WHOAMI, bindings, {
-      headers: { [TOKEN]: await w.token(EDITORS.a) },
+      headers: { [TOKEN]: await tokenNow(EDITORS.a) },
     });
     expect(res.status).toBe(401);
     expect((await fingerprint(res)).body).toBe(UNAUTHORIZED);
