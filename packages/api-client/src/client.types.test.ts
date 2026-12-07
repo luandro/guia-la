@@ -23,7 +23,17 @@ import type {
 import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { createClient } from "./client";
-import type { ApiClient, ApiResult } from "./client";
+import type {
+  ApiClient,
+  ApiResult,
+  GetDestinationData,
+  GetDestinationParams,
+  GetDestinationQuery,
+  GetMetaBuildData,
+  ListPlacesData,
+  ListPlacesParams,
+  ListPlacesQuery,
+} from "./client";
 import { operations } from "./operations.gen";
 import type { OperationId } from "./operations.gen";
 
@@ -41,6 +51,15 @@ type DataOf<K extends keyof ApiClient> = Success<
 >["data"];
 type ParamsOf<K extends keyof ApiClient> = Parameters<ApiClient[K]>[0];
 type QueryOf<K extends keyof ApiClient> = Parameters<ApiClient[K]>[1];
+
+/**
+ * Exact type equality: an optional against a required tuple element, or an
+ * extra element, makes it `false`.
+ */
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? true
+    : false;
 
 /**
  * What a method takes after its path params: `[query?: T]`, or `[]` when it
@@ -61,7 +80,7 @@ type QueryArgs<F extends (...args: never[]) => unknown> =
  * lists them. `-readonly` because OPERATIONS is `as const`: a mapping over
  * its keys would otherwise make every property readonly, as its are.
  */
-type QueryArgsFromRegistry = {
+type ArgsFromRegistry = {
   -readonly [
     K in keyof typeof OPERATIONS
   ]: (typeof OPERATIONS)[K]["query"] extends z.ZodObject
@@ -69,9 +88,40 @@ type QueryArgsFromRegistry = {
     : [];
 };
 
-/** The query argument each client method really takes. */
-type QueryArgsFromClient = {
-  [K in keyof ApiClient]: QueryArgs<ApiClient[K]>;
+/** A client shape: every property a callable method. */
+type ClientLike<C> = { [K in keyof C]: (...args: never[]) => unknown };
+
+/** The query argument each method of `C` really takes. */
+type ArgsFromClient<C extends ClientLike<C>> = {
+  [K in keyof C]: QueryArgs<C[K]>;
+};
+
+/** `true` when every method of `C` takes the query argument the registry asks for. */
+type MatchesRegistry<C extends ClientLike<C>> = Equal<
+  ArgsFromClient<C>,
+  ArgsFromRegistry
+>;
+
+/** Drift: getMetaBuild takes a query although its operation declares none. */
+type UndeclaredQuery = Omit<ApiClient, "getMetaBuild"> & {
+  getMetaBuild(query?: { debug: string }): Promise<ApiResult<GetMetaBuildData>>;
+};
+
+/** Drift: getDestination's query is required. */
+type RequiredQuery = Omit<ApiClient, "getDestination"> & {
+  getDestination(
+    params: GetDestinationParams,
+    query: GetDestinationQuery,
+  ): Promise<ApiResult<GetDestinationData>>;
+};
+
+/** Drift: listPlaces takes a third argument. */
+type ExtraArgument = Omit<ApiClient, "listPlaces"> & {
+  listPlaces(
+    params: ListPlacesParams,
+    query?: ListPlacesQuery,
+    extra?: { debug: string },
+  ): Promise<ApiResult<ListPlacesData>>;
 };
 
 const client = createClient({
@@ -182,10 +232,29 @@ describe("client type drift", () => {
     >();
   });
 
-  it("takes a query exactly when the registry declares a query schema, typed as its input", () => {
-    expectTypeOf<keyof QueryArgsFromClient>().toEqualTypeOf<
-      keyof QueryArgsFromRegistry
+  it("takes exactly the argument tuple the registry asks for", () => {
+    expectTypeOf<keyof ArgsFromClient<ApiClient>>().toEqualTypeOf<
+      keyof ArgsFromRegistry
     >();
-    expectTypeOf<QueryArgsFromClient>().toEqualTypeOf<QueryArgsFromRegistry>();
+    expectTypeOf<MatchesRegistry<ApiClient>>().toEqualTypeOf<true>();
+  });
+
+  // Drift tests. Each drifted client above differs from ApiClient in one
+  // method, so each assertion must not compile: `pnpm typecheck` fails on an
+  // unused directive when the guard lets the difference through.
+
+  it("rejects a query argument the registry does not declare", () => {
+    // RED at the round-4 red commit: the guard accepts this client, so the @ts-expect-error that belongs on this line is unused (TS2578)
+    expectTypeOf<MatchesRegistry<UndeclaredQuery>>().toEqualTypeOf<true>();
+  });
+
+  it("rejects a query argument the registry declares as optional but the client requires", () => {
+    // RED at the round-4 red commit: the guard accepts this client, so the @ts-expect-error that belongs on this line is unused (TS2578)
+    expectTypeOf<MatchesRegistry<RequiredQuery>>().toEqualTypeOf<true>();
+  });
+
+  it("rejects an argument after the query", () => {
+    // RED at the round-4 red commit: the guard accepts this client, so the @ts-expect-error that belongs on this line is unused (TS2578)
+    expectTypeOf<MatchesRegistry<ExtraArgument>>().toEqualTypeOf<true>();
   });
 });

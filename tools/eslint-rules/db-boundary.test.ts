@@ -1,6 +1,6 @@
 import { ESLint, Linter } from "eslint";
 import tseslint from "typescript-eslint";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import plugin from "./db-boundary.mjs";
 import dbBoundary from "./db-boundary.config.mjs";
@@ -141,6 +141,33 @@ describe("inside packages/db", () => {
       expect(lint(code, IN)).toEqual([]);
     });
   }
+});
+
+describe("import() types", () => {
+  it("reads each module specifier without a deprecated node property", () => {
+    // One DeprecationWarning per import() type node means the rule reads the
+    // deprecated `argument` property instead of `source`.
+    const warnings = vi.spyOn(process, "emitWarning");
+    const what = (code: string) => lint(code, OUT).map((m) => m.message);
+    try {
+      expect(what('type Lazy = typeof import("@guia-la/db/src/x");')).toEqual([
+        expect.stringContaining("a packages/db subpath"),
+      ]);
+      expect(what("type Lazy = typeof import(`@guia-la/db/src/x`);")).toEqual([
+        expect.stringContaining("a packages/db subpath"),
+      ]);
+      expect(what('type Lazy = typeof import("drizzle-orm");')).toEqual([
+        expect.stringContaining("importing drizzle-orm"),
+      ]);
+      expect(what('type Lazy = typeof import("zod");')).toEqual([]);
+      expect(
+        what('const id = "x" as import("@guia-la/db").DestinationId;'),
+      ).toEqual([expect.stringContaining("casting to DestinationId")]);
+      expect(warnings).not.toHaveBeenCalled();
+    } finally {
+      warnings.mockRestore();
+    }
+  });
 });
 
 describe("wiring", () => {
