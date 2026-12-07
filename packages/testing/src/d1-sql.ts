@@ -83,7 +83,15 @@ export function scan(sql: string): Scanned {
     } else if (c === "/" && d === "*") {
       const e = sql.indexOf("*/", i + 2);
       i = e < 0 ? sql.length : e + 2;
-    } else if (/\s/.test(c)) {
+    } else if (
+      c === " " ||
+      c === "\t" ||
+      c === "\n" ||
+      c === "\f" ||
+      c === "\r"
+    ) {
+      // SQLite whitespace is exactly these five; every other character (U+00A0,
+      // \v, U+2028, ...) is an identifier character or an illegal token.
       i++;
     } else if (c === ";" && !inBody) {
       end(i);
@@ -128,7 +136,7 @@ export function scan(sql: string): Scanned {
         token("");
       } else if (
         (c === ":" || c === "@" || c === "$") &&
-        /[A-Za-z0-9_\u0080-\uFFFF]/.test(d ?? "")
+        /[A-Za-z0-9_$\u0080-\uFFFF]/.test(d ?? "")
       ) {
         // Inferred from the Workers binding docs, which only show ? and ?N: D1
         // binds positionally, so every named form (:x, @x, $x, and digit-led
