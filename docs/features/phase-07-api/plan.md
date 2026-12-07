@@ -693,3 +693,5 @@ optimistic version and an audit row.
   binary. 24 passed, 0 failed.
 - **Open.** A body slug may be 200 characters while the path validators
   take 100, so a longer slug cannot be looked up by slug.
+
+**07-6a round 2 (after the senior review).** An update merges only from a row at the expected version, otherwise 409 before any batch. A third batch statement (a SELECT that fails on non-JSON text) aborts the batch when a place reaches its new version without its audit row; `assertAudited` stays as a second check. Audit rows copy nothing of the place: `source`/`source_url` hold the `redacted` marker and `https://redacted.invalid`. The draft list is keyset-paginated (`limit` 1..100, default 50, opaque `cursor`, `next_cursor`). Admin bodies use the public slug schema (100 characters). PATCH of a stored row the response contract cannot present is 404 before any write. The CSRF defence (JSON content type, `Sec-Fetch-Site`) relies on there being no CORS handler: adding CORS later must revisit it.

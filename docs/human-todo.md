@@ -62,3 +62,4 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [ ] 07-6a: the admin reads leave out a stored row the response contract cannot serve (only a row written outside the API can be one) and answer 404 for it. Confirm, or widen the read contract when 07-6b allows partial translation entries.
 - [ ] 07-6a: the admin draft list holds at most 1000 places; a longer list is refused with a 500. Confirm, or ask for paging.
 - [ ] 07-6a: re-run `pnpm test:parity` on Node 24.13.0 before merge. The junior run took it on Node v22.22.3 (24 passed) because it could not execute the 24.13.0 binary.
+- [ ] Decide whether editors may PATCH a published place directly (today they can, and the change is live at once) or only drafts, with published edits going through a separate review step (07-6a).
