@@ -117,6 +117,7 @@ export function tideRoutes() {
       const series: Series[] = [];
       const seen = new Set<string>();
       let malformed = 0;
+      const malformedSources: string[] = [];
       // With a covering row, rows[0] is the newest and the only candidate:
       // a malformed one is series_invalid, never an older fetch. Without one,
       // every fallback row is a diagnostic, so all are parsed.
@@ -127,6 +128,7 @@ export function tideRoutes() {
         const s = parseSeries(row);
         if (s === null) {
           malformed++;
+          malformedSources.push(row.source);
           console.error("response row dropped", {
             category: "contract_violation",
             kind: "tide_series",
@@ -140,6 +142,7 @@ export function tideRoutes() {
         series,
         statuses,
         malformed,
+        malformedSources,
         newestMalformed: newest !== undefined && malformed > 0,
       });
       let data: TideData;
