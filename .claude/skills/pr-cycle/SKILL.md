@@ -33,7 +33,7 @@ These rules **override `auto-merge`** and unconditionally require `needs-human-r
 1. Confirm work lives in `.worktrees/<task-slug>` (not directly on `main`) and run local lint/typecheck/tests.
 2. Follow `AGENTS.md`:
    - **Hard PR** (production code paths, security, money, concurrency, data handling, or wide/risky diffs): run local `codex review`, then conditional `ohmybug` (`lite`) if triggered, and fix confirmed findings before opening the PR.
-   - **Setup/docs/config/scaffolding PR**: self-review the diff and record the skip in `.state/goal.md`.
+   - **Setup/docs/config/scaffolding PR**: self-review the diff and record the skip with `goal log`.
 3. Push the branch and open the PR (`gh pr create`) if one does not exist yet.
 
 ### 1. Trigger & Wait (each round)
@@ -189,7 +189,7 @@ Only allowed when **explicitly authorized** for the PR/task, converged at the ex
    # If all checks are already green and PR is cleanly mergeable:
    gh pr merge "$PR" --squash --delete-branch
    ```
-3. Sync local `main`, remove `.worktrees/<task-slug>`, update `.state/goal.md`, and set the corresponding `tsk` task to `review` (only the user sets `done`).
+3. Sync local `main`, remove `.worktrees/<task-slug>`, update the goal tracker (`goal now rm`, `goal log`, `goal progress`), and set the corresponding `tsk` task to `review` (only the user sets `done`).
 
 ### Option B: `needs-human-review` (default)
 
@@ -206,4 +206,4 @@ Used whenever `auto-merge` is not explicitly authorized, any hard human-review g
    - Fixes pushed and any `Won't fix` / `Deferred` / `Wrong` decisions
    - CI check summary
    - Exact decision(s) needed from the human maintainer
-3. Update `.state/goal.md`, leave the PR open and `.worktrees/<task-slug>` intact until the human merges.
+3. Update the goal tracker (`goal now set <n> waiting-owner`, `goal log`), leave the PR open and `.worktrees/<task-slug>` intact until the human merges.

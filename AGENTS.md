@@ -61,14 +61,23 @@ Machine-local, gitignored; rebuild rather than trust stale entries.
   available and the role each can play. Rebuild it from live CLI checks when
   something in it fails, and at least monthly: `free-models` for free-model
   candidates, `agy models`, `codex doctor`.
-- `.state/goal.md` — the goal, the current task, and a progress log. Update it
-  at every task start, milestone, and finish. The `goal-progress` mod renders
-  this file as a band above the prompt; it parses exactly: the `Goal:` single
-  line, `Progress:` with an integer percent (`Progress: 40%`), and tasks as
-  `- [x] title` / `- [ ] title` under `## Tasks`. The `Task:` line is for
-  humans only, not parsed.
+- `.state/goal.json` — the goal tracker: the goal, progress, phase states,
+  and the work in flight (`now`). The `goal-progress` mod renders it as a
+  band above the prompt; `.goal-tracker.json` (committed) turns the band on.
+  Change it only with the `goal` CLI (`goal --help`); never edit the JSON.
+  - The goal and the phase list (titles, order) change only when the owner
+    asks (`--owner-asked`).
+  - Everything else must match reality at all times: phase states (`done`,
+    `active`, `waiting-owner`, `blocked`, `todo`), `now` items
+    (`building`, `review`, `waiting-owner`, `blocked`), and `progress`,
+    which counts merged work only.
+  - Update it when you start or finish a task, open or merge a PR, or hit a
+    blocker, with one `goal log` line each.
+  - Never report a task, PR or phase done (in chat, a PR comment or tsk)
+    until the tracker shows it, in the same turn.
+- `.state/goal.md` — the progress log, newest first (`goal log "<line>"`).
 
-If `.state/goal.md` has no real goal yet (says TBD), ask the user for the goal
+If the goal tracker has no real goal yet (says TBD), ask the user for the goal
 once, record it, and proceed.
 
 ## Review tiers (all agents)
@@ -87,7 +96,7 @@ once, record it, and proceed.
 ## Task tracking
 
 Track this repo's tasks on the tsk board under the `guia.la` project (this
-repo's path). Keep `.state/goal.md` in sync with the active task.
+repo's path). Keep the goal tracker (`.state/goal.json`) in sync with the active task.
 
 ## Project records
 
