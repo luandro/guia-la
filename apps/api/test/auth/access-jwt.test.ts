@@ -145,6 +145,16 @@ async function edited(edit: (token: string) => string): Promise<string> {
 
 const pad = "x".repeat(80);
 
+/** Not kate@example.org until it is lowercased: U+212A is a `k`. */
+const KELVIN_EMAIL = String.fromCodePoint(0x212a) + "ate@example.org";
+/** One character longer once lowercased: U+0130 is `i` and U+0307. */
+const DOTTED_I_EMAIL = "ka" + String.fromCodePoint(0x130) + "e@example.org";
+/** A letter outside ASCII (U+00F6). */
+const NON_ASCII_EMAIL = "edit" + String.fromCodePoint(0xf6) + "r@example.org";
+/** A U+00A0 at the end: the kind of space `trim` removes. */
+const NO_BREAK_SPACE_EMAIL =
+  "editor-a@example.org" + String.fromCodePoint(0xa0);
+
 /** Every token the verifier must refuse, by what it models. */
 const ATTACKS: Attack[] = [
   ["a tampered payload", () => t.tampered({ email: "attacker@example.org" })],
@@ -178,6 +188,13 @@ const ATTACKS: Attack[] = [
     "an object audience naming the tag",
     () => t.token({ aud: { [AUDIENCE]: 1 } }),
   ],
+  ["the tag in an array with a number", () => t.token({ aud: [AUDIENCE, 42] })],
+  ["the tag in an array with a null", () => t.token({ aud: [AUDIENCE, null] })],
+  [
+    "the tag in an array with an array",
+    () => t.token({ aud: [AUDIENCE, ["x"]] }),
+  ],
+  ["an empty audience array", () => t.token({ aud: [] })],
   ["no audience", () => t.token({ aud: undefined })],
   ["a null audience", () => t.token({ aud: null })],
   [
@@ -223,6 +240,42 @@ const ATTACKS: Attack[] = [
   [
     "an email of 255 characters",
     () => t.token({ email: "a".repeat(243) + "@example.org" }),
+  ],
+  [
+    "an email that only folds onto another address: a Kelvin sign for the k",
+    () => t.token({ email: KELVIN_EMAIL }),
+  ],
+  [
+    "an email that grows when lowercased: a dotted capital I",
+    () => t.token({ email: DOTTED_I_EMAIL }),
+  ],
+  [
+    "an email with a letter outside ASCII",
+    () => t.token({ email: NON_ASCII_EMAIL }),
+  ],
+  [
+    "an email with a space inside",
+    () => t.token({ email: "editor a@example.org" }),
+  ],
+  [
+    "an email with a no-break space at the end",
+    () => t.token({ email: NO_BREAK_SPACE_EMAIL }),
+  ],
+  [
+    "an email with a tab at the end",
+    () => t.token({ email: "editor-a@example.org\t" }),
+  ],
+  [
+    "an email with a newline inside",
+    () => t.token({ email: "editor-a\n@example.org" }),
+  ],
+  [
+    "an email with a control character",
+    () => t.token({ email: "editor-a@example.org\u0007" }),
+  ],
+  [
+    "an email with a delete character",
+    () => t.token({ email: "editor-a@example.org\u007f" }),
   ],
   [
     "alg none, unsigned",
@@ -355,6 +408,8 @@ const NAMED: [name: string, reason: string][] = [
   ["a payload that is an array, rightly signed", "payload"],
   ["a wrong issuer", "iss"],
   ["a wrong audience", "aud"],
+  ["the tag in an array with a number", "aud"],
+  ["the tag in an array with an array", "aud"],
   ["no exp", "exp"],
   ["a string exp", "exp"],
   ["an exp too large for a float", "exp"],
@@ -363,6 +418,13 @@ const NAMED: [name: string, reason: string][] = [
   ["a null nbf", "nbf"],
   ["no email", "email"],
   ["a number email", "email"],
+  [
+    "an email that only folds onto another address: a Kelvin sign for the k",
+    "email",
+  ],
+  ["an email that grows when lowercased: a dotted capital I", "email"],
+  ["an email with a letter outside ASCII", "email"],
+  ["an email with a no-break space at the end", "email"],
 ];
 
 describe("verifyAccessJwt", () => {
@@ -474,6 +536,19 @@ describe("verifyAccessJwt", () => {
 
   it("accepts an email of exactly 254 characters", async () => {
     const email = "a".repeat(242) + "@example.org";
+    expect(email).toHaveLength(254);
+    expect(await verify(await t.token({ email }))).toEqual({ ok: true, email });
+  });
+
+  it("accepts a 254-character email of any printable ASCII, lowercased and nothing else", async () => {
+    // Every printable ASCII character but the @ (the separator) and the
+    // uppercase letters (they are lowercased), cycled to the limit.
+    const chars: string[] = [];
+    for (let code = 0x21; code <= 0x7e; code++) {
+      const char = String.fromCharCode(code);
+      if (char !== "@" && !/[A-Z]/.test(char)) chars.push(char);
+    }
+    const email = chars.join("").repeat(10).slice(0, 242) + "@example.org";
     expect(email).toHaveLength(254);
     expect(await verify(await t.token({ email }))).toEqual({ ok: true, email });
   });

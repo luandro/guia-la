@@ -1,13 +1,27 @@
 import { createRepositoryContext } from "@guia-la/db";
-import { describe, expect, it, vi } from "vitest";
+import { seedEditorRole } from "@guia-la/db/test-support";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../../src/app";
-import { KeysUnavailable } from "../../src/auth/jwks";
+import {
+  KeysUnavailable,
+  createJwksKeySource,
+  resetJwksCache,
+} from "../../src/auth/jwks";
 import type { KeySource } from "../../src/auth/jwks";
-import { EDITORS, world } from "../seed.test-helper";
+import { EDITORS, FIXED_NOW, world } from "../seed.test-helper";
 import type { World } from "../seed.test-helper";
-import { NOW_S, accessKeys, hs256Token, spkiPem } from "./keys.test-helper";
+import {
+  AUDIENCE,
+  CERTS_URL,
+  NOW_MS,
+  NOW_S,
+  accessKeys,
+  hs256Token,
+  spkiPem,
+} from "./keys.test-helper";
 import type { KeyRing } from "./keys.test-helper";
+import { WAIT, deadlines, hangs, reported } from "./timers.test-helper";
 import {
   FORBIDDEN,
   SERRA_WHOAMI,
@@ -51,6 +65,10 @@ const REFUSED: [
           aud: "anotheraudience0000000000000000000000000000000000",
         }),
       ),
+  ],
+  [
+    "the audience tag in an array with a number",
+    async () => bearing(tokenFor(EDITORS.a, { aud: [AUDIENCE, 42] })),
   ],
   [
     "a token from another issuer",
@@ -378,4 +396,164 @@ describe("a request without a valid token", () => {
     expect(res.status).toBe(403);
     expect((await fingerprint(res)).body).toBe(FORBIDDEN);
   });
+});
+
+describe("an email the token spells another way", () => {
+  it("one that only folds onto an editor's address is 401, never a role", async () => {
+    const w = await world();
+    // A stored editor whose address has a `k`...
+    const stored = "kate@example.org";
+    await seedEditorRole(w.stand, w.a, {
+      id: "role-fold-editor",
+      email: stored,
+      role: "editor",
+    });
+    // ...which the Kelvin sign (U+212A) lowercases onto, character for character.
+    const folded = String.fromCodePoint(0x212a) + "ate@example.org";
+    expect(folded.toLowerCase()).toBe(stored);
+    // The premise: the address the claim folds onto is a stored editor...
+    const own = await w.get(WHOAMI, {
+      headers: await bearing(w.token("Kate@Example.org")),
+    });
+    expect(own.status).toBe(200);
+    // ...and a claim that only lowercases onto it never reaches the lookup.
+    // The dotted capital I (U+0130) is two characters once lowercased.
+    const grown = "ka" + String.fromCodePoint(0x130) + "e@example.org";
+    expect(grown.toLowerCase()).toHaveLength(grown.length + 1);
+    for (const email of [folded, grown]) {
+      const res = await w.get(WHOAMI, {
+        headers: await bearing(w.token(email)),
+      });
+      expect(res.status, email).toBe(401);
+      expect((await fingerprint(res)).body, email).toBe(UNAUTHORIZED);
+    }
+  });
+});
+
+/** The certs endpoint of another team: where a redirect must never lead. */
+const ELSEWHERE =
+  "https://other-team.cloudflareaccess.com/cdn-cgi/access/certs";
+
+const jwks = (ring: KeyRing) =>
+  new Response(JSON.stringify(ring.jwks()), {
+    headers: { "content-type": "application/json" },
+  });
+
+describe("the team's certs endpoint and the Worker", () => {
+  afterEach(() => {
+    resetJwksCache();
+  });
+
+  /**
+   * An app built the way the Worker entry builds one, its keys fetched from
+   * the certs endpoint. `extra` is what each case adds to the key source.
+   */
+  function appOver(w: World, extra: object) {
+    resetJwksCache();
+    return createApp({
+      repo: createRepositoryContext({ DB: w.stand }),
+      now: () => FIXED_NOW,
+      auth: {
+        config: w.auth.config,
+        keys: createJwksKeySource({
+          certsUrl: CERTS_URL,
+          now: () => NOW_MS,
+          ...extra,
+        }),
+      },
+    });
+  }
+
+  /** Lets a request reach the key source before its deadline is looked at. */
+  const sent = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  it.each([
+    [
+      "a redirect to another origin, valid keys as its body",
+      (ring: KeyRing) =>
+        new Response(JSON.stringify(ring.jwks()), {
+          status: 302,
+          headers: { location: ELSEWHERE },
+        }),
+    ],
+    [
+      "its keys from another origin, as a followed redirect leaves them",
+      (ring: KeyRing) => reported(jwks(ring), { url: ELSEWHERE }),
+    ],
+  ])(
+    "answers %s: no key is taken, and the request is the one 401",
+    async (_name, reply) => {
+      const w = await world();
+      const ring = await accessKeys();
+      const app = appOver(w, { fetch: async () => reply(ring) });
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const res = await app.request(WHOAMI, {
+          headers: await bearing(w.token(EDITORS.a)),
+        });
+        expect(res.status).toBe(401);
+        expect((await fingerprint(res)).body).toBe(UNAUTHORIZED);
+        const reasons = byCategory(spy.mock.calls, "auth_failed").map(
+          (entry) => entry.reason,
+        );
+        expect(reasons).toEqual(["keys_unavailable"]);
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
+
+  it("hands a keyset refresh to waitUntil: the refresh itself, once, and only when there is one", async () => {
+    const w = await world();
+    const ring = await accessKeys();
+    const app = appOver(w, { fetch: async () => jwks(ring) });
+    const kept: Promise<unknown>[] = [];
+    const ctx = {
+      waitUntil(promise: Promise<unknown>) {
+        kept.push(promise);
+      },
+      passThroughOnException() {},
+      props: {},
+    };
+    const first = await app.request(
+      WHOAMI,
+      { headers: await bearing(w.token(EDITORS.a)) },
+      undefined,
+      ctx,
+    );
+    expect(first.status).toBe(200);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toBeInstanceOf(Promise);
+    // A fresh cache hit needs no refresh: nothing more is handed over.
+    const second = await app.request(
+      WHOAMI,
+      { headers: await bearing(w.token(EDITORS.adminA)) },
+      undefined,
+      ctx,
+    );
+    expect(second.status).toBe(200);
+    expect(kept).toHaveLength(1);
+    // With no ExecutionContext (not in a Worker) the lookup is made all the same.
+    resetJwksCache();
+    const bare = await app.request(WHOAMI, {
+      headers: await bearing(w.token(EDITORS.a)),
+    });
+    expect(bare.status).toBe(200);
+    expect(kept).toHaveLength(1);
+  });
+
+  it("a refresh that never settles is the one 401 at its deadline, never a hung request", async () => {
+    const w = await world();
+    const d = deadlines();
+    const app = appOver(w, { fetch: hangs, timers: d.timers });
+    const pending = app.request(WHOAMI, {
+      headers: await bearing(w.token(EDITORS.a)),
+    });
+    await sent();
+    expect(d.asked).toEqual([WAIT]);
+    d.fire();
+    const res = await pending;
+    expect(res.status).toBe(401);
+    expect((await fingerprint(res)).body).toBe(UNAUTHORIZED);
+  }, 1000);
 });

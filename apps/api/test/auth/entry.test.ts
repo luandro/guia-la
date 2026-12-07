@@ -125,6 +125,31 @@ describe("Worker entry", () => {
     expect(urls).toEqual([]);
   });
 
+  it("hands the keyset refresh to the Worker's waitUntil, so the fetch outlives the request", async () => {
+    const w = await world();
+    const ring = await accessKeys();
+    stubFetch(async () => json(ring.jwks()));
+    const kept: Promise<unknown>[] = [];
+    const ctx = {
+      waitUntil(promise: Promise<unknown>) {
+        kept.push(promise);
+      },
+      passThroughOnException() {},
+      props: {},
+    };
+    const bindings: EntryEnv = { DB: w.stand, ...BINDINGS };
+    const res = await worker.fetch(
+      new Request("https://x.test" + WHOAMI, {
+        headers: { [TOKEN]: await tokenNow(EDITORS.a) },
+      }),
+      bindings,
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toBeInstanceOf(Promise);
+  });
+
   it("is 401, like any other refusal, when the certs endpoint cannot be read", async () => {
     const w = await world();
     stubFetch(async () => Promise.reject(new TypeError("injected: down")));

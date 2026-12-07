@@ -16,6 +16,8 @@ import {
   rsaKey,
 } from "./keys.test-helper";
 import type { KeyRing } from "./keys.test-helper";
+import { WAIT, deadlines, hangs, reported } from "./timers.test-helper";
+import type { HandTimers } from "./timers.test-helper";
 
 const TTL = 300_000;
 const COOLDOWN = 30_000;
@@ -33,6 +35,8 @@ interface Call {
   init: RequestInit | undefined;
 }
 type Reply = () => Response | Promise<Response>;
+/** Extra options every source of a fixture is built with: the hand-fired timers. */
+type Extra = Partial<HandTimers>;
 
 /** A certs endpoint double: a fetch spy, a hand-set clock and a switchable reply. */
 interface Fixture {
@@ -42,7 +46,7 @@ interface Fixture {
   reply(next: Reply): void;
 }
 
-function fixture(first: Reply): Fixture {
+function fixture(first: Reply, extra: Extra = {}): Fixture {
   let clock = NOW_MS;
   let respond = first;
   const calls: Call[] = [];
@@ -58,6 +62,7 @@ function fixture(first: Reply): Fixture {
         certsUrl: CERTS_URL,
         fetch,
         now,
+        ...extra,
         ttlMs,
         cooldownMs,
       }),
@@ -378,6 +383,198 @@ describe("createJwksKeySource", () => {
     resetJwksCache();
     expect(isKey(await f.make(TTL, COOLDOWN).getKey("key-1"))).toBe(true);
     expect(f.calls).toHaveLength(2);
+  });
+});
+
+/** The certs endpoint of another team: where a redirect must never lead. */
+const ELSEWHERE =
+  "https://other-team.cloudflareaccess.com/cdn-cgi/access/certs";
+
+type WaitUntil = (promise: Promise<void>) => void;
+
+/** One lookup as the middleware makes it: the kid, and the Worker's waitUntil. */
+const lookup = (source: KeySource, kid: string, waitUntil?: WaitUntil) =>
+  (
+    source.getKey as (
+      kid: string,
+      waitUntil?: WaitUntil,
+    ) => Promise<CryptoKey | null>
+  )(kid, waitUntil);
+
+describe("where a refresh takes its keys from", () => {
+  it.each([
+    [
+      "a 302 to another origin",
+      () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: ELSEWHERE },
+        }),
+    ],
+    [
+      "an opaque redirect",
+      () => reported(new Response(null), { status: 0, type: "opaqueredirect" }),
+    ],
+    [
+      "a 200 from another origin, as a followed redirect leaves it",
+      () =>
+        reported(new Response(JSON.stringify(ring.jwks())), {
+          url: ELSEWHERE,
+          redirected: true,
+        }),
+    ],
+    [
+      "a 200 from another URL, as the real fetch reports one",
+      async () =>
+        fetch(
+          "data:application/json;base64," + btoa(JSON.stringify(ring.jwks())),
+        ),
+    ],
+  ])("takes no key from %s", async (_name, reply) => {
+    const f = fixture(() => reply());
+    const source = f.make(TTL, COOLDOWN);
+    await expect(source.getKey("key-1")).rejects.toBeInstanceOf(
+      KeysUnavailable,
+    );
+    const init = f.calls[0]?.init;
+    expect(init?.redirect, "a redirect is never followed").toBe("manual");
+    expect(init?.signal, "the fetch is still bounded").toBeInstanceOf(
+      AbortSignal,
+    );
+    // Nothing reached the cache: from any source of this URL there is no key...
+    await expect(f.make(TTL, COOLDOWN).getKey("key-1")).rejects.toBeInstanceOf(
+      KeysUnavailable,
+    );
+    await expect(source.getKey("key-2")).rejects.toBeInstanceOf(
+      KeysUnavailable,
+    );
+    expect(f.calls, "still inside the cooldown").toHaveLength(1);
+    // ...and the endpoint is asked again once the cooldown ends.
+    f.advance(COOLDOWN);
+    f.reply(() => json(ring.jwks()));
+    expect(isKey(await source.getKey("key-1"))).toBe(true);
+    expect(f.calls).toHaveLength(2);
+  });
+});
+
+describe("a refresh that does not settle", () => {
+  it("fails its waiters over at the deadline, and a later lookup starts afresh", async () => {
+    const d = deadlines();
+    const f = fixture(hangs, d);
+    const source = f.make(TTL, COOLDOWN);
+    const owner = source.getKey("key-1");
+    const joiner = source.getKey("key-2");
+    // One fetch for both, and each waits for the whole budget, no longer.
+    expect(f.calls).toHaveLength(1);
+    expect(d.asked).toEqual([WAIT, WAIT]);
+    expect(d.armed, "nothing settled: both deadlines are armed").toBe(2);
+    d.fire();
+    await expect(owner).rejects.toBeInstanceOf(KeysUnavailable);
+    await expect(joiner).rejects.toBeInstanceOf(KeysUnavailable);
+    // At exactly the limit the attempt is not abandoned: it is still shared,
+    // and the budget that is left is nothing.
+    f.advance(WAIT);
+    const last = source.getKey("key-1");
+    expect(d.asked.at(-1)).toBe(0);
+    expect(f.calls).toHaveLength(1);
+    d.fire();
+    await expect(last).rejects.toBeInstanceOf(KeysUnavailable);
+    // Past it the attempt is evicted and a new fetch starts, even inside the
+    // cooldown the abandoned attempt began.
+    f.advance(1);
+    f.reply(() => json(ring.jwks()));
+    expect(isKey(await source.getKey("key-1"))).toBe(true);
+    expect(f.calls).toHaveLength(2);
+  }, 1000);
+
+  it("serves the stale keyset, up to the end of its hour", async () => {
+    const d = deadlines();
+    const f = fixture(() => json(ring.jwks()), d);
+    const source = f.make(TTL, COOLDOWN);
+    const key = await source.getKey("key-1");
+    expect(d.armed, "the first fetch settled: its deadline is cleared").toBe(0);
+    f.advance(TTL + 1);
+    f.reply(hangs);
+    const pending = source.getKey("key-1");
+    expect(d.asked).toEqual([WAIT, WAIT]);
+    d.fire();
+    expect(await pending, "past the deadline").toBe(key);
+    // The last instant inside the hour is still served...
+    f.advance(TTL + GRACE - (TTL + 1));
+    const last = source.getKey("key-1");
+    d.fire();
+    expect(await last, "last ms of the hour").toBe(key);
+    // ...and the first one past it is not.
+    f.advance(2);
+    const past = source.getKey("key-1");
+    d.fire();
+    await expect(past, "past the hour").rejects.toBeInstanceOf(KeysUnavailable);
+  }, 1000);
+
+  it("brings nothing back once evicted: a late result does not replace a newer fetch's keys", async () => {
+    const rotated = await rsaKey("key-3");
+    const d = deadlines();
+    let land = () => {};
+    const f = fixture(
+      () =>
+        new Promise<Response>((resolve) => {
+          land = () => resolve(json({ keys: [rotated.jwk] }));
+        }),
+      d,
+    );
+    const source = f.make(TTL, COOLDOWN);
+    const abandoned = source.getKey("key-1");
+    expect(d.asked).toEqual([WAIT]);
+    d.fire();
+    await expect(abandoned).rejects.toBeInstanceOf(KeysUnavailable);
+    // Past the limit the next lookup evicts the attempt and fetches anew.
+    f.advance(WAIT + 1);
+    f.reply(() => json(ring.jwks()));
+    const key = await source.getKey("key-1");
+    expect(isKey(key)).toBe(true);
+    expect(f.calls).toHaveLength(2);
+    // The abandoned fetch answers now, with another keyset altogether.
+    land();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(await source.getKey("key-1"), "the newer fetch's keys stand").toBe(
+      key,
+    );
+    expect(await source.getKey("key-3")).toBeNull();
+    expect(f.calls).toHaveLength(2);
+  }, 1000);
+
+  it("hands the refresh to the waitUntil it is given: the fetch itself, once per caller", async () => {
+    let release = () => {};
+    const f = fixture(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = () => resolve(json(ring.jwks()));
+        }),
+    );
+    const source = f.make(TTL, COOLDOWN);
+    const kept: Promise<void>[] = [];
+    const waitUntil: WaitUntil = (promise) => {
+      kept.push(promise);
+    };
+    const owner = lookup(source, "key-1", waitUntil);
+    // A lookup for an unknown kid joins the same refresh.
+    const joiner = lookup(source, "key-3", waitUntil);
+    expect(kept).toHaveLength(2);
+    expect(kept[1], "one refresh, shared").toBe(kept[0]);
+    // What was handed over is the refresh: it settles when the fetch does.
+    let settled = false;
+    void kept[0]!.then(() => {
+      settled = true;
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(settled, "the fetch is still in flight").toBe(false);
+    release();
+    expect(isKey(await owner)).toBe(true);
+    expect(await joiner).toBeNull();
+    expect(settled).toBe(true);
+    // A fresh cache hit starts no refresh, so there is nothing to hand over.
+    await lookup(source, "key-1", waitUntil);
+    expect(kept).toHaveLength(2);
   });
 });
 
