@@ -42,14 +42,23 @@ export const cache =
         .split(",")
         .map((v) => v.trim())
         .filter((v) => v !== "");
-      const seen = new Set(have.map((v) => v.toLowerCase()));
-      const add = opts.varyAcceptLanguage
-        ? [...CREDENTIALS_VARY, "Accept-Language"]
-        : CREDENTIALS_VARY;
-      for (const h of add) {
-        if (!seen.has(h.toLowerCase())) have.push(h);
+      // Vary: * already means "never reuse"; adding names would change it.
+      if (!have.includes("*")) {
+        const seen = new Set<string>();
+        const merged = have.filter((v) => {
+          const k = v.toLowerCase();
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+        const add = opts.varyAcceptLanguage
+          ? [...CREDENTIALS_VARY, "Accept-Language"]
+          : CREDENTIALS_VARY;
+        for (const h of add) {
+          if (!seen.has(h.toLowerCase())) merged.push(h);
+        }
+        c.res.headers.set("Vary", merged.join(", "));
       }
-      c.res.headers.set("Vary", have.join(", "));
     }
     c.res.headers.delete("Set-Cookie");
   };
