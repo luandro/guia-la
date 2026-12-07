@@ -65,6 +65,8 @@ Machine-local, gitignored; rebuild rather than trust stale entries.
   and the work in flight (`now`). The `goal-progress` mod renders it as a
   band above the prompt; `.goal-tracker.json` (committed) turns the band on.
   Change it only with the `goal` CLI (`goal --help`); never edit the JSON.
+  If `goal` is not installed, stop and ask the owner to install it; do not
+  edit the JSON and do not report work done until the tracker shows it.
   - The goal and the phase list (titles, order) change only when the owner
     asks (`--owner-asked`).
   - Everything else must match reality at all times: phase states (`done`,
