@@ -7,6 +7,7 @@ import { boatResponseSchema } from "@guia-la/contracts";
 import { seedDestination, seedRows } from "@guia-la/db/test-support";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import * as boats from "../src/boats";
 import { FIXED_NOW, world } from "./seed.test-helper";
 
 // JSON.parse is typed loosely on purpose: bodies are asserted field by field.
@@ -218,6 +219,51 @@ describe("freshness is measured at response time, after the reads", () => {
     expect(body.meta.valid_until).toBe("2026-12-08T00:30:00.000Z");
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
+});
+
+describe("over the row cap, no departures are computed (07-4b senior)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("1001 schedules answer schedule_invalid without converting any", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const w = await world({ now: () => FIXED_NOW });
+    const dest = await seedDestination(w.stand, {
+      id: "d-o",
+      slug: "denso",
+      name: "Denso",
+      defaultLocale: "en",
+      locales: ["en"],
+      timeZone: "America/Belem",
+    });
+    await seedRows(
+      w.stand,
+      dest,
+      "boatSchedules",
+      Array.from({ length: 1001 }, (_v, i) => ({
+        id: "o" + String(i).padStart(5, "0"),
+        routeFrom: "from-" + i,
+        routeTo: "to",
+        operator: "op",
+        daysOfWeek: 127,
+        departures: ["10:00"],
+        exceptions: [],
+        validFrom: "2026-01-01",
+        validUntil: "2026-12-31",
+        source: "seed",
+        sourceUrl: "https://example.invalid/o",
+        checkedAt: new Date("2026-11-01T00:00:00.000Z"),
+        license: "CC-BY-4.0",
+        status: "published" as const,
+      })),
+    );
+    const spy = vi.spyOn(boats, "nextDepartures");
+    const res = await w.get("/v1/destinations/denso/boats/next");
+    const calls = spy.mock.calls.length;
+    spy.mockRestore();
+    const body = (await res.json()) as Body;
+    expect(body.data.reason).toBe("schedule_invalid");
+    // Never compute a listing from the first 1000 rows of an over-cap table.
+    expect(calls).toBe(0);
+  }, 60_000);
 });
 
 describe("the schedule row cap fails closed", () => {
