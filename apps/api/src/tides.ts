@@ -181,7 +181,10 @@ export function resolveTideDay(input: {
     .filter(
       (s) =>
         s.validFrom.getTime() <= dayStart &&
-        s.validUntil.getTime() >= dayEnd - 1000,
+        s.validUntil.getTime() >= dayEnd - 1000 &&
+        // A window that has already expired at the answer instant is never a
+        // candidate, even when it still covers the day by the second rule.
+        s.validUntil.getTime() >= at.getTime(),
     )
     .sort(
       (a, b) =>

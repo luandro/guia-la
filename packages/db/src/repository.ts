@@ -55,11 +55,16 @@ export interface Repository {
       at: number,
     ): Promise<Row<typeof s.tideObservations> | null>;
     latest(stationId: string): Promise<Row<typeof s.tideObservations> | null>;
-    /** Series of the destination whose window overlaps [from, to] (epoch ms), newest fetch first. limit 1..100. */
+    /**
+     * Series of the destination whose window overlaps [from, to] (epoch ms),
+     * newest fetch first, at most `limit`; when fetchedBy is given, only rows
+     * fetched at or before it count (the cutoff applies before the limit).
+     */
     window(
       from: number,
       to: number,
       limit: number,
+      fetchedBy?: number,
     ): Promise<Row<typeof s.tideObservations>[]>;
     /**
      * Series whose window holds the whole day [dayStart, dayEnd) (epoch ms),
@@ -73,8 +78,14 @@ export interface Repository {
       fetchedBy: number,
       limit: number,
     ): Promise<Row<typeof s.tideObservations>[]>;
-    /** The series with the latest window end strictly before the instant (epoch ms). */
-    endedBefore(at: number): Promise<Row<typeof s.tideObservations> | null>;
+    /**
+     * The series with the latest window end strictly before the instant (epoch
+     * ms); when fetchedBy is given, rows fetched after it are ignored.
+     */
+    endedBefore(
+      at: number,
+      fetchedBy?: number,
+    ): Promise<Row<typeof s.tideObservations> | null>;
   };
   tideFetchStatus: {
     list(): Promise<Row<typeof s.tideFetchStatus>[]>;
@@ -98,6 +109,18 @@ function statusOf(status: unknown): Status | undefined {
     throw new RangeError("invalid status");
   }
   return status;
+}
+
+/**
+ * A source key exactly as the schema can store it: the CHECK only requires a
+ * non-empty trimmed string, and SQLite text has no smaller limit. A lookup
+ * with a tighter arbitrary bound would turn a valid stored row into a 500.
+ */
+function sourceOf(source: unknown): string {
+  if (typeof source !== "string" || source.trim().length === 0) {
+    throw new RangeError("invalid source");
+  }
+  return source;
 }
 
 type SluggedTable =
@@ -262,11 +285,15 @@ export function forDestination(
             .limit(1),
         );
       },
-      async window(from, to, limit) {
+      async window(from, to, limit, fetchedBy) {
         const lo = int(from, "from", 1, 8.64e15);
         const hi = int(to, "to", 1, 8.64e15);
         if (hi < lo) throw new RangeError("to must not be before from");
         const n = int(limit, "limit", 1, 100);
+        const by =
+          fetchedBy === undefined
+            ? undefined
+            : int(fetchedBy, "fetchedBy", 1, 8.64e15);
         return o
           .select()
           .from(tide)
@@ -275,6 +302,7 @@ export function forDestination(
               mine(tide),
               lte(tide.validFrom, new Date(hi)),
               gte(tide.validUntil, new Date(lo)),
+              by === undefined ? undefined : lte(tide.fetchedAt, new Date(by)),
             ),
           )
           .orderBy(desc(tide.fetchedAt), asc(tide.id))
@@ -301,13 +329,25 @@ export function forDestination(
           .orderBy(desc(tide.fetchedAt), asc(tide.id))
           .limit(n);
       },
-      async endedBefore(at) {
+      async endedBefore(at, fetchedBy) {
         const instant = new Date(int(at, "at", 1, 8.64e15));
+        const by =
+          fetchedBy === undefined
+            ? undefined
+            : int(fetchedBy, "fetchedBy", 1, 8.64e15);
         return first(
           o
             .select()
             .from(tide)
-            .where(and(mine(tide), lt(tide.validUntil, instant)))
+            .where(
+              and(
+                mine(tide),
+                lt(tide.validUntil, instant),
+                by === undefined
+                  ? undefined
+                  : lte(tide.fetchedAt, new Date(by)),
+              ),
+            )
             .orderBy(desc(tide.validUntil), desc(tide.fetchedAt), asc(tide.id))
             .limit(1),
         );
@@ -327,7 +367,7 @@ export function forDestination(
           o
             .select()
             .from(fetch)
-            .where(and(mine(fetch), eq(fetch.source, str(source, "source"))))
+            .where(and(mine(fetch), eq(fetch.source, sourceOf(source))))
             .limit(1),
         );
       },

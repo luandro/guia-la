@@ -62,12 +62,22 @@ export function tideRoutes() {
           COVERING_LIMIT,
         )),
       ];
-      if (rows.length === 0) {
-        // Nothing covers: look at what is near the day, to say why.
+      // Only the newest covering row is ever a candidate: an older fetch must
+      // not answer when the newest one is malformed.
+      const covering = rows.length > 0;
+      if (!covering) {
+        // Nothing covers: look at what is near the day, to say why. The
+        // fetched-at cutoff is part of the query, so the limit bounds the
+        // eligible rows and future-fetched rows cannot hide them.
         rows.push(
-          ...(await tides.window(dayStart, dayEnd - 1, COVERING_LIMIT)),
+          ...(await tides.window(
+            dayStart,
+            dayEnd - 1,
+            COVERING_LIMIT,
+            t.getTime(),
+          )),
         );
-        const ended = await tides.endedBefore(dayStart);
+        const ended = await tides.endedBefore(dayStart, t.getTime());
         if (ended !== null) rows.push(ended);
       }
       const sources = [...new Set(rows.map((x) => x.source))];
@@ -100,7 +110,11 @@ export function tideRoutes() {
       const series: Series[] = [];
       const seen = new Set<string>();
       let malformed = 0;
-      for (const row of rows) {
+      // With a covering row, rows[0] is the newest and the only candidate:
+      // a malformed one is series_invalid, never an older fetch. Without one,
+      // every fallback row is a diagnostic, so all are parsed.
+      const candidates = covering ? rows.slice(0, 1) : rows;
+      for (const row of candidates) {
         if (seen.has(row.id)) continue;
         seen.add(row.id);
         const s = parseSeries(row);
@@ -163,7 +177,10 @@ export function tideRoutes() {
       }
 
       const fin = instantOf(c);
-      if (dateOf(fin) !== day) {
+      // The answer is redone if the local date moved or the answer's own
+      // validity (day end, series end, staleness horizon) expired while it
+      // was built: an expired series is never served as fresh.
+      if (dateOf(fin) !== day || fin.getTime() > validUntil.getTime()) {
         t = fin;
         continue;
       }

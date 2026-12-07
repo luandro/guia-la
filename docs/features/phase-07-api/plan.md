@@ -324,3 +324,27 @@ retargeted from `packages/core`; guard active). Decisions:
   checks the two agree.
 - The world test helper resets the D1 invocation budget per request.
 - No parity runtime case: the logic is pure and uses `Intl` like boats.
+
+**07-4c round 3 as built (2026-12-07).** Senior review follow-up:
+- Only `rows[0]` from `coveringDay` (the newest fetched_at) is a candidate.
+  A malformed newest row answers `series_invalid` with `last_good_fetch_at`
+  and no points; an older valid fetch never replaces it. This supersedes the
+  earlier route test that expected the older row to answer, which was updated
+  with the new rule.
+- `resolveTideDay` accepts a covering series only while
+  `valid_until >= at`. The route re-checks the answer's own `validUntil`
+  (day end, series end, 7-day horizon) at finalization and re-resolves when
+  the clock passed it; an expired series is never served as fresh.
+- `startOfLocalDay`/`endOfLocalDay` derive the local day's first and last
+  instants from the instants whose local date key matches, using UTC-offset
+  segments probed with `Intl` within about +/-27 h. This fixes skipped
+  midnight (Asia/Kathmandu, 1 Jan 1986 starts at 00:15), repeated hours
+  (America/St_Johns, 31 Oct 2009 runs to 1 Nov 03:30Z) and
+  `nextLocalDateChange`, which is now always strictly after the instant.
+- `tideObservations.window` and `endedBefore` take the `fetched_at <= at`
+  cutoff (optional argument, validated like the others), so fallback limits
+  and diagnostic sources come from eligible rows only; future-fetched rows
+  cannot hide an eligible partial series.
+- `tideFetchStatus.bySource` accepts any non-empty source key the schema can
+  store (the CHECK only trims for emptiness), so a stored key over 200
+  characters is served instead of throwing into a 500.

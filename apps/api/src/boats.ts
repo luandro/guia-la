@@ -214,63 +214,146 @@ function weekdayBit(date: string): number {
   return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
 }
 
-/** The next local midnight after the instant. */
-export function endOfLocalDay(at: Date, zone: string): Date {
-  const tomorrow = addDays(localParts(at, zone).date, 1);
-  return (
-    localInstant(tomorrow, "00:00", zone) ??
-    localInstant(tomorrow, "01:00", zone) ??
-    at
-  );
+/** How far around the instant the day's bounds are searched (about 26 h). */
+const DAY_SEARCH_MS = 27 * 3_600_000;
+/** Offset-change probes: closer than any real pair of transitions. */
+const OFFSET_PROBE_MS = 30 * 60_000;
+const MINUTE_MS = 60_000;
+
+/** The zone's UTC offset at an instant (ms), at minute precision. */
+function offsetAt(t: number, zone: string): number {
+  const p = localParts(new Date(t), zone);
+  return wallAsUtc(p.date, p.time) - Math.floor(t / MINUTE_MS) * MINUTE_MS;
 }
 
-/** The most recent local midnight at or before the instant (the local day's start). */
-export function startOfLocalDay(at: Date, zone: string): Date {
-  const today = localParts(at, zone).date;
-  return (
-    localInstant(today, "00:00", zone) ??
-    // A DST gap swallowed midnight: the day starts at the first real hour.
-    localInstant(today, "01:00", zone) ??
-    at
-  );
+interface LocalSegment {
+  start: number;
+  end: number;
+  offset: number;
 }
 
 /**
- * The first instant after `at` at which the local date may differ from the
- * date at `at`: the next local midnight, or sooner when the zone's UTC offset
- * changes before it (a repeated hour can bring the same date back or skip one).
- * Conservative: it can be early, never late. Offsets are probed every 30
- * minutes and bisected to the minute.
+ * The window split at every UTC-offset change. Inside a segment the wall
+ * clock (and so the local date) is linear in time, which makes the day's first
+ * and last instants exact even where midnight is skipped or repeated.
  */
-export function nextLocalDateChange(at: Date, zone: string): Date {
-  const end = endOfLocalDay(at, zone).getTime();
-  const offset = (t: number) => {
-    const p = localParts(new Date(t), zone);
-    return wallAsUtc(p.date, p.time) - Math.floor(t / 60_000) * 60_000;
-  };
-  const t0 = at.getTime();
-  const base = offset(t0);
-  const STEP = 30 * 60_000;
-  let lo = t0;
-  for (;;) {
-    const probe = Math.min(lo + STEP, end);
-    if (probe <= lo) return new Date(end);
-    if (offset(probe) !== base) {
-      let l = lo;
-      let h = probe;
-      while (h - l > 60_000) {
-        const m = Math.floor((l + h) / 2 / 60_000) * 60_000;
+function localSegments(lo: number, hi: number, zone: string): LocalSegment[] {
+  const from = Math.floor(lo / MINUTE_MS) * MINUTE_MS;
+  const to = Math.ceil(hi / MINUTE_MS) * MINUTE_MS;
+  const bounds = [from];
+  let p = from;
+  let off = offsetAt(p, zone);
+  while (p < to) {
+    const next = Math.min(p + OFFSET_PROBE_MS, to);
+    if (offsetAt(next, zone) !== off) {
+      let l = p;
+      let h = next;
+      while (h - l > MINUTE_MS) {
+        const m = l + Math.floor((h - l) / 2 / MINUTE_MS) * MINUTE_MS;
         if (m <= l) break;
-        if (offset(m) === base) l = m;
+        if (offsetAt(m, zone) === off) l = m;
         else h = m;
       }
-      return new Date(
-        Math.min(end, Math.max(t0 + 1, Math.floor(h / 60_000) * 60_000)),
-      );
+      bounds.push(h);
+      p = h;
+      off = offsetAt(h, zone);
+    } else {
+      p = next;
     }
-    if (probe >= end) return new Date(end);
-    lo = probe;
   }
+  bounds.push(to);
+  const segments: LocalSegment[] = [];
+  for (let i = 0; i < bounds.length - 1; i++) {
+    const start = bounds[i] as number;
+    const end = bounds[i + 1] as number;
+    if (end > start) {
+      segments.push({ start, end, offset: offsetAt(start, zone) });
+    }
+  }
+  return segments;
+}
+
+/**
+ * The local day's first and last instants, derived from the date key itself:
+ * the instants in the zone whose local calendar date is the date at `at`.
+ * A skipped midnight (Asia/Kathmandu, 1 Jan 1986 starts at 00:15) and a
+ * repeated hour (America/St_Johns, 31 Oct 2009 runs past 1 Nov 00:00 NDT)
+ * both fall out of the segments instead of assuming midnight or 01:00.
+ */
+function localDayBounds(
+  at: Date,
+  zone: string,
+): { start: number; end: number } {
+  const t0 = at.getTime();
+  const date = localParts(at, zone).date;
+  const tomorrow = addDays(date, 1);
+  const wantStart = wallAsUtc(date, "00:00");
+  const wantEnd = wallAsUtc(tomorrow, "00:00");
+  let start: number | null = null;
+  let end: number | null = null;
+  for (const seg of localSegments(
+    t0 - DAY_SEARCH_MS,
+    t0 + DAY_SEARCH_MS,
+    zone,
+  )) {
+    const s = Math.max(seg.start, wantStart - seg.offset);
+    const e = Math.min(seg.end, wantEnd - seg.offset);
+    if (e <= s) continue;
+    if (start === null || s < start) start = s;
+    if (end === null || e > end) end = e;
+  }
+  if (start === null || end === null) {
+    // The date was skipped in this window: keep a bounded, honest answer.
+    const s = localInstant(date, "00:00", zone)?.getTime() ?? t0;
+    const e = localInstant(tomorrow, "00:00", zone)?.getTime() ?? t0;
+    return { start: s, end: Math.max(s, e) };
+  }
+  return { start, end };
+}
+
+/** The instant the local date first leaves the day: the day's last instant + 1. */
+export function endOfLocalDay(at: Date, zone: string): Date {
+  return new Date(localDayBounds(at, zone).end);
+}
+
+/** The local day's first instant: the first instant whose local date is the date. */
+export function startOfLocalDay(at: Date, zone: string): Date {
+  return new Date(localDayBounds(at, zone).start);
+}
+
+/**
+ * The first instant strictly after `at` at which the local date may differ
+ * from the date at `at`: the first date change in the day's own terms, or an
+ * earlier UTC-offset change (a repeated hour can bring the same date back or
+ * skip one). Conservative: it can be early, never late. It is always strictly
+ * after `at`, even inside a repeated hour.
+ */
+export function nextLocalDateChange(at: Date, zone: string): Date {
+  const t0 = at.getTime();
+  const date = localParts(at, zone).date;
+  const wantEnd = wallAsUtc(addDays(date, 1), "00:00");
+  let best: number | null = null;
+  const consider = (t: number) => {
+    if (t > t0 && (best === null || t < best)) best = t;
+  };
+  for (const seg of localSegments(
+    t0 - DAY_SEARCH_MS,
+    t0 + DAY_SEARCH_MS,
+    zone,
+  )) {
+    // A segment that starts after t0 starts at a UTC-offset change.
+    if (seg.start > t0) consider(seg.start);
+    if (seg.end <= t0) continue;
+    // First instant in this segment whose local date differs from `date`.
+    const boundary = wantEnd - seg.offset;
+    if (boundary > Math.max(t0, seg.start) && boundary <= seg.end) {
+      consider(boundary);
+    }
+  }
+  if (best === null) {
+    best = Math.max(t0 + 1, endOfLocalDay(at, zone).getTime());
+  }
+  return new Date(best);
 }
 
 /** A schedule with its exceptions indexed by local date, built once. */
