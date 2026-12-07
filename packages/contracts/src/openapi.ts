@@ -84,6 +84,30 @@ function assertPathParams(path: string, params: z.ZodObject | undefined): void {
 }
 
 /**
+ * A parameter is text on the wire, so a bounded query value is a string
+ * schema. `minimum` and `maximum` on a string are keywords JSON Schema
+ * ignores: a validator would accept ?limit=0. The range belongs to the
+ * pattern, which is the contract's own wire regex; the numbers stay as prose.
+ */
+function wireHonest(schema: Record<string, unknown>): Record<string, unknown> {
+  if (schema.type !== "string") return schema;
+  const { minimum, maximum, ...rest } = schema;
+  if (minimum === undefined && maximum === undefined) return schema;
+  const range =
+    minimum !== undefined && maximum !== undefined
+      ? `${minimum} to ${maximum}`
+      : minimum !== undefined
+        ? `${minimum} or more`
+        : `up to ${maximum}`;
+  return {
+    ...rest,
+    description: [`Integer ${range}.`, rest.description]
+      .filter((part): part is string => typeof part === "string" && part !== "")
+      .join(" "),
+  };
+}
+
+/**
  * OpenAPI parameters for one params/query object, in schema declaration
  * order. Exported for its own test: the builder below has no other way in.
  */
@@ -98,11 +122,13 @@ export function parametersOf(
     // Path params are always required. Query params follow the zod schema:
     // transforms keep their input (string) shape, hence io "input".
     required: location === "path" ? true : !field.isOptional(),
-    schema: z.toJSONSchema(field, {
-      target: "draft-2020-12",
-      io: "input",
-      unrepresentable: "throw",
-    }),
+    schema: wireHonest(
+      z.toJSONSchema(field, {
+        target: "draft-2020-12",
+        io: "input",
+        unrepresentable: "throw",
+      }) as Record<string, unknown>,
+    ),
   }));
 }
 

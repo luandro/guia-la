@@ -186,7 +186,6 @@ describe("client type drift", () => {
     expectTypeOf<keyof QueryArgsFromClient>().toEqualTypeOf<
       keyof QueryArgsFromRegistry
     >();
-    // @ts-expect-error red at the round-3 red commit: getDestination and getTides take no query argument while the registry declares z.strictObject({})
     expectTypeOf<QueryArgsFromClient>().toEqualTypeOf<QueryArgsFromRegistry>();
   });
 });

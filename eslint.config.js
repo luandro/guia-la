@@ -13,6 +13,41 @@ import i18n from "./tools/eslint-rules/index.mjs";
 const FORBIDDEN_SOURCE =
   "/^(?:@guia-la\\/db(?:\\/|$)|@cloudflare\\/|drizzle-orm(?:\\/|$)|hono(?:\\/|$)|wrangler(?:\\/|$))/";
 
+/**
+ * esquery attribute tests for a module text at `path`: a string literal, or a
+ * template literal without substitutions. The cooked text is what the runtime
+ * sees; a template with substitutions has no static text to read.
+ */
+const moduleText = (path) => [
+  `[${path}.type='Literal'][${path}.value=${FORBIDDEN_SOURCE}]`,
+  `[${path}.type='TemplateLiteral'][${path}.expressions.length=0][${path}.quasis.0.value.cooked=${FORBIDDEN_SOURCE}]`,
+];
+
+/**
+ * The three import forms no-restricted-imports never sees: where its module
+ * text sits in the node, and what to say. Each gets one selector per spelling.
+ */
+const RESTRICTED_SYNTAX = [
+  {
+    node: "CallExpression[callee.name='require']",
+    text: "arguments.0",
+    message:
+      "contracts and api-client may not require() packages/db, drizzle-orm, @cloudflare/*, hono or wrangler",
+  },
+  {
+    node: "ImportExpression",
+    text: "source",
+    message:
+      "contracts and api-client may not import() packages/db, drizzle-orm, @cloudflare/*, hono or wrangler",
+  },
+  {
+    node: "TSImportType",
+    text: "source",
+    message:
+      "contracts and api-client may not take types from packages/db, drizzle-orm, @cloudflare/*, hono or wrangler with import()",
+  },
+];
+
 export default defineConfig(
   globalIgnores([
     "**/node_modules/",
@@ -66,8 +101,8 @@ export default defineConfig(
   // HTTP framework; packages/api-client/src/boundary.test.ts proves the same
   // over package.json, tsconfig and every module specifier the TypeScript
   // parser finds. no-restricted-imports reads import and export declarations
-  // and `import x = require()` only, so require() and import() get their own
-  // selectors (tools/eslint-rules/package-boundary.test.ts).
+  // and `import x = require()` only, so require(), import() and `import()`
+  // types get their own selectors (tools/eslint-rules/package-boundary.test.ts).
   {
     files: [
       "packages/contracts/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
@@ -114,16 +149,12 @@ export default defineConfig(
       ],
       "no-restricted-syntax": [
         "error",
-        {
-          selector: `CallExpression[callee.name='require'][arguments.0.type='Literal'][arguments.0.value=${FORBIDDEN_SOURCE}]`,
-          message:
-            "contracts and api-client may not require() packages/db, drizzle-orm, @cloudflare/*, hono or wrangler",
-        },
-        {
-          selector: `ImportExpression[source.type='Literal'][source.value=${FORBIDDEN_SOURCE}]`,
-          message:
-            "contracts and api-client may not import() packages/db, drizzle-orm, @cloudflare/*, hono or wrangler",
-        },
+        ...RESTRICTED_SYNTAX.flatMap(({ node, text, message }) =>
+          moduleText(text).map((attribute) => ({
+            selector: node + attribute,
+            message,
+          })),
+        ),
       ],
     },
   },

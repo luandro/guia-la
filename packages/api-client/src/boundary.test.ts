@@ -2,7 +2,8 @@
 // shared surface, so neither may reach the data layer or the Worker runtime.
 // The scan covers package.json dependencies, tsconfig `types`, and every module
 // specifier the TypeScript parser finds: import/export-from, import type,
-// import = require, dynamic import(), require() and triple-slash references.
+// import = require, dynamic import(), require(), `import()` in a type,
+// triple-slash references and, in a JS file, JSDoc type imports.
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -70,14 +71,20 @@ function literalText(node: ts.Expression | undefined): string | null {
  * AST so a string that merely looks like an import is not a violation.
  */
 export function specifiersIn(file: string, text: string): string[] {
+  const kind = scriptKind(file);
   const source = ts.createSourceFile(
     file,
     text,
-    ts.ScriptTarget.Latest,
+    {
+      languageVersion: ts.ScriptTarget.Latest,
+      // JSDoc types are parsed only on request; a JS file's imports can sit there.
+      jsDocParsingMode: ts.JSDocParsingMode.ParseAll,
+    },
     true,
-    scriptKind(file),
+    kind,
   );
   const specifiers: string[] = [];
+  const readTags = new Set<ts.JSDocTag>();
   const add = (node: ts.Expression | undefined) => {
     const specifier = literalText(node);
     if (specifier !== null) specifiers.push(specifier);
@@ -92,6 +99,9 @@ export function specifiersIn(file: string, text: string): string[] {
       ts.isExternalModuleReference(node.moduleReference)
     ) {
       add(node.moduleReference.expression);
+    } else if (ts.isImportTypeNode(node)) {
+      // `typeof import("m")` and `import("m").T` reach the module's types.
+      if (ts.isLiteralTypeNode(node.argument)) add(node.argument.literal);
     } else if (ts.isCallExpression(node)) {
       if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
         add(node.arguments[0]);
@@ -100,6 +110,22 @@ export function specifiersIn(file: string, text: string): string[] {
         node.expression.text === "require"
       ) {
         add(node.arguments[0]);
+      }
+    }
+    // forEachChild never enters a node's JSDoc. In a JS file the checker
+    // reads its types, so `@type {import("m")}` and `@import ... from "m"`
+    // reach the module. The accessor also hands a comment to the nodes it
+    // was written on, so each tag is read once.
+    if (kind === ts.ScriptKind.JS || kind === ts.ScriptKind.JSX) {
+      for (const part of ts.getJSDocCommentsAndTags(node)) {
+        for (const tag of ts.isJSDoc(part) ? (part.tags ?? []) : [part]) {
+          if (readTags.has(tag)) continue;
+          readTags.add(tag);
+          const type = (tag as ts.JSDocTag & { typeExpression?: ts.Node })
+            .typeExpression;
+          if (type !== undefined) visit(type);
+          if (ts.isJSDocImportTag(tag)) add(tag.moduleSpecifier);
+        }
       }
     }
     ts.forEachChild(node, visit);

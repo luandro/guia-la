@@ -427,3 +427,25 @@ retargeted from `packages/core`; guard active). Decisions:
   exact path. ESLint adds `no-restricted-syntax` for `require()` and
   `import()` of the forbidden packages, which `no-restricted-imports` does not
   read (`tools/eslint-rules/package-boundary.test.ts`).
+
+**07-4d round 3 as built (2026-12-07).** Senior review follow-up:
+- Boundary: the scanner also reads `import()` in a type (`typeof import("m")`,
+  `import("m").T`) and, in a JS file, JSDoc type imports (`@type`, `@param`,
+  `@import ... from`). ESLint adds a `TSImportType` selector and a
+  template-literal spelling (no substitutions) for each `require()`,
+  `import()` and `import()` type selector.
+- Query limits: JSON Schema ignores `minimum` and `maximum` on a string, so
+  the boats and places `limit` wire patterns are now the range itself
+  (`^(?:0?[1-9]|1[0-9]|20)$`, `^(?:0{0,2}[1-9]|0?[1-9][0-9]|100)$`) and the
+  builder moves a string's numeric range keywords into its description
+  ("Integer 1 to 20."). `openapi.test.ts` compares every pattern-carrying
+  query parameter with its zod field over a value set and over all digit
+  strings of up to four digits.
+- Error statuses: `apps/api/test/operations.test.ts` drives an independent
+  probe table per operation (400, 404, and 500 with the repository or the
+  clock injected as failing through the `createApp` options) and requires the
+  statuses observed to equal `OPERATIONS[id].errors`.
+- Client: the query argument is derived over the operation ids. A method takes
+  one exactly when the registry entry declares a query schema, typed as its
+  `z.input`; `getDestination` and `getTides` declare `z.strictObject({})`, so
+  they now take an optional query object that no key can go in.

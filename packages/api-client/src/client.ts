@@ -12,6 +12,7 @@ import {
   type boatResponseSchema,
   type buildResponseSchema,
   type destinationParamsSchema,
+  type destinationQuerySchema,
   type destinationResponseSchema,
   type listPlacesParamsSchema,
   type metaSchema,
@@ -21,6 +22,7 @@ import {
   type placeQuerySchema,
   type placeResponseSchema,
   type tideParamsSchema,
+  type tideQuerySchema,
   type tideResponseSchema,
 } from "@guia-la/contracts";
 
@@ -54,9 +56,17 @@ export type GetPlaceParams = z.input<typeof placeParamsSchema>;
 export type GetNextBoatsParams = z.input<typeof boatParamsSchema>;
 export type GetTidesParams = z.input<typeof tideParamsSchema>;
 
+/**
+ * A method takes a query argument exactly when the operation's registry entry
+ * declares a query schema; the argument is that schema's input. An empty
+ * strict object means the operation takes no query keys (they are a 400), so
+ * its argument is an object nothing can go in.
+ */
+export type GetDestinationQuery = z.input<typeof destinationQuerySchema>;
 export type ListPlacesQuery = z.input<typeof placeListQuerySchema>;
 export type GetPlaceQuery = z.input<typeof placeQuerySchema>;
 export type GetNextBoatsQuery = z.input<typeof boatQuerySchema>;
+export type GetTidesQuery = z.input<typeof tideQuerySchema>;
 
 export type FetchLike = (
   input: string,
@@ -74,6 +84,7 @@ export interface ApiClient {
   getMetaBuild(): Promise<ApiResult<GetMetaBuildData>>;
   getDestination(
     params: GetDestinationParams,
+    query?: GetDestinationQuery,
   ): Promise<ApiResult<GetDestinationData>>;
   listPlaces(
     params: ListPlacesParams,
@@ -87,7 +98,10 @@ export interface ApiClient {
     params: GetNextBoatsParams,
     query?: GetNextBoatsQuery,
   ): Promise<ApiResult<GetNextBoatsData>>;
-  getTides(params: GetTidesParams): Promise<ApiResult<GetTidesData>>;
+  getTides(
+    params: GetTidesParams,
+    query?: GetTidesQuery,
+  ): Promise<ApiResult<GetTidesData>>;
 }
 
 const INVALID_BODY = "invalid response body";
@@ -188,14 +202,15 @@ export function createClient(options: ClientOptions): ApiClient {
 
   return {
     getMetaBuild: () => call<GetMetaBuildData>("getMetaBuild", {}, {}),
-    getDestination: (params) =>
-      call<GetDestinationData>("getDestination", params, {}),
+    getDestination: (params, query = {}) =>
+      call<GetDestinationData>("getDestination", params, query),
     listPlaces: (params, query = {}) =>
       call<ListPlacesData>("listPlaces", params, query),
     getPlace: (params, query = {}) =>
       call<GetPlaceData>("getPlace", params, query),
     getNextBoats: (params, query = {}) =>
       call<GetNextBoatsData>("getNextBoats", params, query),
-    getTides: (params) => call<GetTidesData>("getTides", params, {}),
+    getTides: (params, query = {}) =>
+      call<GetTidesData>("getTides", params, query),
   };
 }
