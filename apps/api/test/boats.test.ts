@@ -435,6 +435,31 @@ describe("last valid day, after the last boat (expired, not an empty all-clear)"
   });
 });
 
+describe("a later window inside the 14-day listing horizon (07-4b senior review)", () => {
+  // The original fixture of the "later window" case: the next window starts on
+  // 2026-12-20, 14 days after the local day, which is inside the horizon. The
+  // boat is listed as a later departure, not reported as a next service date.
+  it("is listed with the 'later' label and gives no next service date", () => {
+    const s = sched({
+      departures: ["08:00", "17:30"],
+      validFrom: "2026-01-01",
+      validUntil: "2026-12-06",
+    });
+    const later = sched({
+      id: "next",
+      validFrom: "2026-12-20",
+      validUntil: "2027-03-01",
+    });
+    const r = run([s, later], belemInstant("2026-12-06T22:00"));
+    expect(r).toMatchObject({ available: true, nextServiceDate: null });
+    expect(list(r)[0]).toMatchObject({
+      scheduleId: "next",
+      localDate: "2026-12-20",
+      day: "later",
+    });
+  });
+});
+
 describe("DST overlap and gap (Europe/Berlin, table driven through Intl)", () => {
   const BERLIN = "Europe/Berlin";
   it.each([
