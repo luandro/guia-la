@@ -88,6 +88,26 @@ describe("cache classes", () => {
     }
   });
 
+  it("keeps a Vary the route already set and adds the credential headers", async () => {
+    const app = appWithClasses();
+    app.get("/v1/t/vary", cache("public-short"), (c) => {
+      c.header("Vary", "Accept-Language");
+      return ok(c, { x: 1 });
+    });
+    const res = await app.request("/v1/t/vary", {}, await testBindings());
+    const vary = (res.headers.get("vary") ?? "")
+      .split(",")
+      .map((v) => v.trim().toLowerCase());
+    expect(vary).toEqual(
+      expect.arrayContaining([
+        "accept-language",
+        "authorization",
+        "cookie",
+        "cf-access-jwt-assertion",
+      ]),
+    );
+  });
+
   it("each response carries its own request id", async () => {
     const app = appWithClasses();
     const ids: string[] = [];

@@ -141,7 +141,7 @@
         },
         "content_audit_source_url": {
           "name": "content_audit_source_url",
-          "value": "(\"content_audit\".\"source_url\" GLOB 'http://?*' OR \"content_audit\".\"source_url\" GLOB 'https://?*')"
+          "value": "(lower(\"content_audit\".\"source_url\") GLOB 'http://[^/?#]*' OR lower(\"content_audit\".\"source_url\") GLOB 'https://[^/?#]*')"
         },
         "content_audit_action": {
           "name": "content_audit_action",
@@ -495,7 +495,7 @@
         },
         "guides_source_url": {
           "name": "guides_source_url",
-          "value": "(\"guides\".\"source_url\" GLOB 'http://?*' OR \"guides\".\"source_url\" GLOB 'https://?*')"
+          "value": "(lower(\"guides\".\"source_url\") GLOB 'http://[^/?#]*' OR lower(\"guides\".\"source_url\") GLOB 'https://[^/?#]*')"
         },
         "guides_checked_at": {
           "name": "guides_checked_at",
@@ -695,7 +695,7 @@
         },
         "local_services_source_url": {
           "name": "local_services_source_url",
-          "value": "(\"local_services\".\"source_url\" GLOB 'http://?*' OR \"local_services\".\"source_url\" GLOB 'https://?*')"
+          "value": "(lower(\"local_services\".\"source_url\") GLOB 'http://[^/?#]*' OR lower(\"local_services\".\"source_url\") GLOB 'https://[^/?#]*')"
         },
         "local_services_checked_at": {
           "name": "local_services_checked_at",
@@ -840,7 +840,7 @@
         },
         "trails_source_url": {
           "name": "trails_source_url",
-          "value": "(\"trails\".\"source_url\" GLOB 'http://?*' OR \"trails\".\"source_url\" GLOB 'https://?*')"
+          "value": "(lower(\"trails\".\"source_url\") GLOB 'http://[^/?#]*' OR lower(\"trails\".\"source_url\") GLOB 'https://[^/?#]*')"
         },
         "trails_checked_at": {
           "name": "trails_checked_at",
@@ -1002,7 +1002,7 @@
         },
         "media_source_url": {
           "name": "media_source_url",
-          "value": "(\"media\".\"source_url\" GLOB 'http://?*' OR \"media\".\"source_url\" GLOB 'https://?*')"
+          "value": "(lower(\"media\".\"source_url\") GLOB 'http://[^/?#]*' OR lower(\"media\".\"source_url\") GLOB 'https://[^/?#]*')"
         },
         "media_checked_at": {
           "name": "media_checked_at",
@@ -1242,7 +1242,7 @@
         },
         "places_source_url": {
           "name": "places_source_url",
-          "value": "(\"places\".\"source_url\" GLOB 'http://?*' OR \"places\".\"source_url\" GLOB 'https://?*')"
+          "value": "(lower(\"places\".\"source_url\") GLOB 'http://[^/?#]*' OR lower(\"places\".\"source_url\") GLOB 'https://[^/?#]*')"
         },
         "places_checked_at": {
           "name": "places_checked_at",
@@ -1446,7 +1446,7 @@
         },
         "boat_schedules_source_url": {
           "name": "boat_schedules_source_url",
-          "value": "(\"boat_schedules\".\"source_url\" GLOB 'http://?*' OR \"boat_schedules\".\"source_url\" GLOB 'https://?*')"
+          "value": "(lower(\"boat_schedules\".\"source_url\") GLOB 'http://[^/?#]*' OR lower(\"boat_schedules\".\"source_url\") GLOB 'https://[^/?#]*')"
         },
         "boat_schedules_checked_at": {
           "name": "boat_schedules_checked_at",
