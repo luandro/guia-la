@@ -1,7 +1,7 @@
-import { Hono } from "hono";
 import type { CacheClass } from "@guia-la/contracts";
 import type { RepositoryContext } from "@guia-la/db";
 
+import { ApiHono } from "./hono";
 import { injectedBuildInfo, parseBuildInfo } from "./build-info";
 import { defaultNoStore } from "./middleware/cache";
 import { installErrorHandlers, normalizeThrown } from "./middleware/error";
@@ -30,7 +30,7 @@ export interface AppOptions {
 }
 
 export function createApp(opts: AppOptions = {}) {
-  const app = new Hono<ApiEnv>();
+  const app = new ApiHono();
   const now = opts.now ?? (() => new Date());
   app.use("*", requestId());
   app.use("*", normalizeThrown());

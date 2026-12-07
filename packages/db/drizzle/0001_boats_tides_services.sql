@@ -11,7 +11,7 @@ CREATE TABLE `guides` (
 	FOREIGN KEY (`destination_id`) REFERENCES `destinations`(`id`) ON UPDATE no action ON DELETE no action,
 	CONSTRAINT "guides_content_json" CHECK(json_valid("guides"."content") AND json_type("guides"."content") = 'object'),
 	CONSTRAINT "guides_provenance_nonempty" CHECK(length(trim("guides"."source")) > 0 AND length(trim("guides"."license")) > 0),
-	CONSTRAINT "guides_source_url" CHECK(("guides"."source_url" GLOB 'http://?*' OR "guides"."source_url" GLOB 'https://?*')),
+	CONSTRAINT "guides_source_url" CHECK((lower("guides"."source_url") GLOB 'http://[^/?#]*' OR lower("guides"."source_url") GLOB 'https://[^/?#]*')),
 	CONSTRAINT "guides_checked_at" CHECK(typeof("guides"."checked_at") = 'integer' AND "guides"."checked_at" > 0),
 	CONSTRAINT "guides_status" CHECK("guides"."status" IN ('draft', 'published'))
 );
@@ -40,7 +40,7 @@ CREATE TABLE `local_services` (
 	CONSTRAINT "local_services_consent_flags" CHECK("local_services"."contact_consent" IN (0, 1) AND "local_services"."publish_contact" IN (0, 1)),
 	CONSTRAINT "local_services_contact_consent" CHECK("local_services"."publish_contact" = 0 OR "local_services"."contact_consent" = 1),
 	CONSTRAINT "local_services_provenance_nonempty" CHECK(length(trim("local_services"."source")) > 0 AND length(trim("local_services"."license")) > 0),
-	CONSTRAINT "local_services_source_url" CHECK(("local_services"."source_url" GLOB 'http://?*' OR "local_services"."source_url" GLOB 'https://?*')),
+	CONSTRAINT "local_services_source_url" CHECK((lower("local_services"."source_url") GLOB 'http://[^/?#]*' OR lower("local_services"."source_url") GLOB 'https://[^/?#]*')),
 	CONSTRAINT "local_services_checked_at" CHECK(typeof("local_services"."checked_at") = 'integer' AND "local_services"."checked_at" > 0),
 	CONSTRAINT "local_services_status" CHECK("local_services"."status" IN ('draft', 'published'))
 );
@@ -64,7 +64,7 @@ CREATE TABLE `trails` (
 	CONSTRAINT "trails_content_json" CHECK(json_valid("trails"."content") AND json_type("trails"."content") = 'object'),
 	CONSTRAINT "trails_distance_m" CHECK("trails"."distance_m" IS NULL OR (typeof("trails"."distance_m") = 'integer' AND "trails"."distance_m" > 0)),
 	CONSTRAINT "trails_provenance_nonempty" CHECK(length(trim("trails"."source")) > 0 AND length(trim("trails"."license")) > 0),
-	CONSTRAINT "trails_source_url" CHECK(("trails"."source_url" GLOB 'http://?*' OR "trails"."source_url" GLOB 'https://?*')),
+	CONSTRAINT "trails_source_url" CHECK((lower("trails"."source_url") GLOB 'http://[^/?#]*' OR lower("trails"."source_url") GLOB 'https://[^/?#]*')),
 	CONSTRAINT "trails_checked_at" CHECK(typeof("trails"."checked_at") = 'integer' AND "trails"."checked_at" > 0),
 	CONSTRAINT "trails_status" CHECK("trails"."status" IN ('draft', 'published'))
 );
@@ -97,7 +97,7 @@ CREATE TABLE `boat_schedules` (
 	CONSTRAINT "boat_schedules_valid_until" CHECK(typeof("boat_schedules"."valid_until") = 'text' AND "boat_schedules"."valid_until" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date("boat_schedules"."valid_until") IS "boat_schedules"."valid_until"),
 	CONSTRAINT "boat_schedules_window" CHECK("boat_schedules"."valid_until" >= "boat_schedules"."valid_from"),
 	CONSTRAINT "boat_schedules_provenance_nonempty" CHECK(length(trim("boat_schedules"."source")) > 0 AND length(trim("boat_schedules"."license")) > 0),
-	CONSTRAINT "boat_schedules_source_url" CHECK(("boat_schedules"."source_url" GLOB 'http://?*' OR "boat_schedules"."source_url" GLOB 'https://?*')),
+	CONSTRAINT "boat_schedules_source_url" CHECK((lower("boat_schedules"."source_url") GLOB 'http://[^/?#]*' OR lower("boat_schedules"."source_url") GLOB 'https://[^/?#]*')),
 	CONSTRAINT "boat_schedules_checked_at" CHECK(typeof("boat_schedules"."checked_at") = 'integer' AND "boat_schedules"."checked_at" > 0),
 	CONSTRAINT "boat_schedules_status" CHECK("boat_schedules"."status" IN ('draft', 'published'))
 );
