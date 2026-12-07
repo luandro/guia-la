@@ -1689,7 +1689,7 @@
         },
         "tide_observations_points": {
           "name": "tide_observations_points",
-          "value": "json_valid(\"tide_observations\".\"points\") AND json_type(\"tide_observations\".\"points\") = 'array' AND json_array_length(\"tide_observations\".\"points\") > 0 AND json_type(json_extract(\"tide_observations\".\"points\", '$[0]')) = 'object'"
+          "value": "json_valid(\"tide_observations\".\"points\") AND json_type(\"tide_observations\".\"points\") = 'array' AND json_array_length(\"tide_observations\".\"points\") > 0 AND json_type(\"tide_observations\".\"points\", '$[0]') IS 'object'"
         }
       }
     }

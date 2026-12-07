@@ -138,7 +138,7 @@ CREATE TABLE `tide_observations` (
 	CONSTRAINT "tide_observations_valid_from" CHECK(typeof("tide_observations"."valid_from") = 'integer' AND "tide_observations"."valid_from" > 0),
 	CONSTRAINT "tide_observations_valid_until" CHECK(typeof("tide_observations"."valid_until") = 'integer' AND "tide_observations"."valid_until" > 0),
 	CONSTRAINT "tide_observations_window" CHECK("tide_observations"."valid_until" >= "tide_observations"."valid_from"),
-	CONSTRAINT "tide_observations_points" CHECK(json_valid("tide_observations"."points") AND json_type("tide_observations"."points") = 'array' AND json_array_length("tide_observations"."points") > 0 AND json_type(json_extract("tide_observations"."points", '$[0]')) = 'object')
+	CONSTRAINT "tide_observations_points" CHECK(json_valid("tide_observations"."points") AND json_type("tide_observations"."points") = 'array' AND json_array_length("tide_observations"."points") > 0 AND json_type("tide_observations"."points", '$[0]') IS 'object')
 );
 --> statement-breakpoint
 CREATE INDEX `tide_observations_destination_station_idx` ON `tide_observations` (`destination_id`,`station_id`,`valid_from`);--> statement-breakpoint
