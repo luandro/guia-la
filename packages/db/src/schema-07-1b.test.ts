@@ -270,6 +270,8 @@ describe("07-1b checks", () => {
   it("tide points must be a non-empty array of objects", async () => {
     await expect(obs({ points: "[]" })).rejects.toThrow(/CHECK/);
     await expect(obs({ points: "[1]" })).rejects.toThrow(/CHECK/);
+    await expect(obs({ points: "[null]" })).rejects.toThrow(/CHECK/);
+    await expect(obs({ points: '["{}"]' })).rejects.toThrow(/CHECK/);
   });
 
   it("one tide series per destination, station and window start, whatever the source", async () => {
