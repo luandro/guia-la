@@ -491,6 +491,37 @@ describe("work budget never reports a completed search it did not finish (07-4b 
   });
 });
 
+describe("rejected candidates cost no extra conversions (07-4b senior)", () => {
+  it("100 dense schedules inside Berlin's repeated hour stay cheap at limit 1", () => {
+    const minutes = Array.from(
+      { length: 1440 },
+      (_v, i) =>
+        String(Math.floor(i / 60)).padStart(2, "0") +
+        ":" +
+        String(i % 60).padStart(2, "0"),
+    );
+    const dense = Array.from({ length: 100 }, (_v, i) =>
+      sched({
+        id: "d" + String(i).padStart(3, "0"),
+        departures: minutes,
+        validFrom: "2026-01-01",
+        validUntil: "2026-12-31",
+      }),
+    );
+    // 01:30Z is 02:30 CET, the second pass through the repeated hour.
+    const at = new Date("2026-10-25T01:30:00Z");
+    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    const r = nextDepartures(dense, at, "Europe/Berlin", 1);
+    const calls = spy.mock.calls.length;
+    spy.mockRestore();
+    expect(list(r)[0]).toMatchObject({
+      scheduleId: "d000",
+      localTime: "03:00",
+    });
+    expect(calls).toBeLessThan(2000);
+  });
+});
+
 describe("DST overlap and gap (Europe/Berlin, table driven through Intl)", () => {
   const BERLIN = "Europe/Berlin";
   it.each([
