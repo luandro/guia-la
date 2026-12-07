@@ -11,7 +11,8 @@
  *
  * Keys come from the team's origin and nowhere else: the fetch never follows
  * a redirect. A refresh is single-flight per certs URL, and no caller waits
- * for one longer than the fetch timeout and a second.
+ * for one, and no invocation is kept alive for one, longer than the fetch
+ * timeout and a second.
  */
 import { decodeBase64Url } from "./base64url";
 
@@ -24,7 +25,9 @@ export type WaitUntil = (promise: Promise<void>) => void;
 
 /**
  * Where verification keys come from. Null for a kid the keyset does not hold.
- * A lookup that fetches hands the fetch to `waitUntil`, when it has one.
+ * The lookup that starts a fetch hands it to `waitUntil`, when it has one,
+ * under the fetch's deadline. A lookup that joins a fetch already in flight
+ * hands over nothing.
  */
 export interface KeySource {
   getKey(kid: string, waitUntil?: WaitUntil): Promise<CryptoKey | null>;
@@ -49,7 +52,10 @@ export interface JwksOptions {
   fetch?: FetchLike;
   /** The clock, in epoch milliseconds. */
   now: () => number;
-  /** Where a waiting caller arms its deadline. Defaults to the global timers. */
+  /**
+   * Where a refresh deadline is armed, for a waiting caller and for the
+   * promise handed to `waitUntil`. Defaults to the global timers.
+   */
   timers?: JwksTimers;
   /** A fetched keyset is fresh for this long. Default 5 minutes. */
   ttlMs?: number;
@@ -67,8 +73,9 @@ const MAX_BODY_BYTES = 64 * 1024;
 const MAX_KEYS = 20;
 const TIMEOUT_MS = 3000;
 /**
- * How long a caller waits for a refresh: the fetch timeout, and a second for
- * its result to be stored. An attempt still in flight past it is abandoned.
+ * How long a caller waits for a refresh, and an invocation is held for one:
+ * the fetch timeout, and a second for its result to be stored. An attempt
+ * still in flight past it is abandoned.
  */
 const WAIT_MS = TIMEOUT_MS + 1000;
 const DEFAULT_TTL_MS = 300_000;
@@ -355,11 +362,13 @@ export function createJwksKeySource(opts: JwksOptions): KeySource {
         return entry.keyset.get(kid) ?? null;
       }
       let attempt = entry.inflight;
-      // An attempt this old is abandoned: the request that owned it ended
-      // before the runtime ran its continuation, so nothing will settle it.
+      // An attempt this old is abandoned. Its fetch carries a 3 s abort signal,
+      // so one still in flight is usually a transport that ignores the signal:
+      // nothing will settle it.
       const abandoned =
         attempt !== null && opts.now() - attempt.startedAt > WAIT_MS;
       if (abandoned) entry.inflight = attempt = null;
+      let started = false;
       if (attempt === null) {
         // At most one fetch per cooldown window, hit or miss. An abandoned
         // attempt never finished, so the window does not wait on it.
@@ -367,15 +376,21 @@ export function createJwksKeySource(opts: JwksOptions): KeySource {
           return finish(entry, kid, ttl, opts.now);
         }
         attempt = startFetch(entry);
+        started = true;
       }
-      // The fetch outlives this request when the runtime is told to keep it.
-      waitUntil?.(attempt.promise);
       // Nobody waits past the attempt's deadline, wherever they joined it.
-      await untilSettledOrDeadline(
+      const settled = untilSettledOrDeadline(
         attempt.promise,
         leftToWait(attempt, opts.now()),
         opts.timers ?? globalTimers,
       );
+      // The fetch outlives the request that started it when the runtime is
+      // told to keep it. That request alone hands it over, and under the
+      // deadline above: a request that joined the refresh keeps no invocation
+      // alive, and one that never settles holds its starter's invocation for
+      // no longer than the budget.
+      if (started) waitUntil?.(settled);
+      await settled;
       // Settled or timed out, what the entry holds is the answer: the key, a
       // stale one inside the grace, or (from finish) no key at all.
       return finish(entry, kid, ttl, opts.now);

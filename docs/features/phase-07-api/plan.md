@@ -579,3 +579,25 @@ as built.
   (200 before, 401 now) and `waitUntil` with and without an
   ExecutionContext; the entry test covers `waitUntil` through the Worker
   handler.
+
+**07-5 round 3 (2026-12-07).** The senior review's one decision, as built.
+It replaces the `waitUntil` bullet of round 2.
+
+- **`waitUntil` holds one invocation, for the budget and no longer.** Only
+  the lookup that starts a fetch hands anything to the Worker's
+  `waitUntil`. A lookup that joins a refresh in flight hands over nothing,
+  so a burst of unknown-kid requests on a refresh that hangs keeps no
+  invocation alive but the one that started it. What that lookup hands over
+  is the refresh raced with the attempt's own 4 s deadline, on the same
+  timers as its waiters: it settles when the fetch does or at the deadline,
+  whichever comes first, and never rejects. Before, every caller handed the
+  attempt's promise, so each kept its invocation alive until the fetch
+  ended.
+- **An abandoned attempt.** A lookup that finds one older than 4 s evicts it
+  as before. Its fetch carries a 3 s abort signal, so the usual cause is a
+  transport that ignores the signal.
+- **Tests.** `jwks.test.ts`: a burst of six unknown-kid lookups on a hung
+  refresh, each with a `waitUntil` of its own. Only the first is called,
+  once, and what it is given settles at the deadline. The round-2 test that
+  asserted one handover per caller now asserts that a joining lookup hands
+  over nothing.

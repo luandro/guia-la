@@ -394,12 +394,7 @@ type WaitUntil = (promise: Promise<void>) => void;
 
 /** One lookup as the middleware makes it: the kid, and the Worker's waitUntil. */
 const lookup = (source: KeySource, kid: string, waitUntil?: WaitUntil) =>
-  (
-    source.getKey as (
-      kid: string,
-      waitUntil?: WaitUntil,
-    ) => Promise<CryptoKey | null>
-  )(kid, waitUntil);
+  source.getKey(kid, waitUntil);
 
 describe("where a refresh takes its keys from", () => {
   it.each([
