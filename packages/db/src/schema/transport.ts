@@ -86,6 +86,7 @@ export const tideObservations = sqliteTable(
     source: text("source").notNull(),
     fetchedAt: instant("fetched_at").notNull(),
     validFrom: instant("valid_from").notNull(),
+    /** Inclusive at second precision: a series ending at 23:59:59 local still covers that local day (07-4c). */
     validUntil: instant("valid_until").notNull(),
     /** JSON array of { at (UTC epoch ms), height_m }, strictly increasing; shape is tidePointsSchema (validators.ts). */
     points: text("points", { mode: "json" }).$type<unknown[]>().notNull(),

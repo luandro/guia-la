@@ -7,19 +7,30 @@ import type { TideData } from "@guia-la/contracts";
 import { Hono } from "hono";
 
 import type { ApiEnv } from "../../app";
-import { endOfLocalDay, localParts, startOfLocalDay } from "../../boats";
+import {
+  endOfLocalDay,
+  localParts,
+  nextLocalDateChange,
+  startOfLocalDay,
+} from "../../boats";
 import { instantOf } from "../../clock";
 import { scopeOf } from "../../context";
 import { fail, ok } from "../../envelope";
 import { cache } from "../../middleware/cache";
 import { parseQuery } from "../../query";
-import { MAX_SERIES, parseSeries, resolveTideDay } from "../../tides";
+import { parseSeries, resolveTideDay } from "../../tides";
 import type { FetchStatus, Series } from "../../tides";
 
 /** A data_available: false answer is cached briefly so recovery shows fast. */
 const UNAVAILABLE_MAX_AGE = 15;
-/** The local day is re-derived if the clock crosses midnight during the reads. */
+/** The day is re-derived if local midnight passes while the answer is built. */
 const MAX_ATTEMPTS = 3;
+/**
+ * Newest covering fetches considered. Ingest (07-9) writes one series per
+ * fetch window, at most a few per day per station, so a handful of newest
+ * covering rows is all a day can have; only the newest is ever served.
+ */
+const COVERING_LIMIT = 5;
 
 export function tideRoutes() {
   const r = new Hono<ApiEnv>();
@@ -32,85 +43,99 @@ export function tideRoutes() {
     if (scope === null) return fail(c, 404, "not_found");
     const zone = scope.destination.timeZone;
     const tides = scope.repo.tideObservations;
+    const dateOf = (d: Date) => localParts(d, zone).date;
 
-    // The reads are shaped by the local day, so the clock is read once to pick
-    // it and again AFTER the reads: the answer, generated_at and the cache
-    // lifetime describe the moment of the response. If midnight passed in
-    // between, the reads are redone for the new day.
-    let now = instantOf(c);
-    let rows: unknown[] = [];
-    let statuses: FetchStatus[] = [];
-    let truncated = false;
-    let settled = false;
-    for (let attempt = 0; attempt < MAX_ATTEMPTS && !settled; attempt++) {
-      const day = localParts(now, zone).date;
-      const dayStart = startOfLocalDay(now, zone).getTime();
-      const dayEnd = endOfLocalDay(now, zone).getTime();
-      const window = await tides.window(dayStart, dayEnd - 1, MAX_SERIES + 1);
-      const ended = await tides.endedBefore(dayStart);
-      const status = await scope.repo.tideFetchStatus.list();
-      truncated = window.length > MAX_SERIES;
-      rows = ended === null ? window : [...window, ended];
-      statuses = status.map((s) => ({
-        source: s.source,
-        status: s.status,
-        lastSuccessAt: s.lastSuccessAt,
-      }));
-      const after = instantOf(c);
-      settled = localParts(after, zone).date === day;
-      now = after;
-    }
-    if (!settled) {
-      console.error("clock unstable", { category: "clock_unstable" });
-      return fail(c, 500, "internal_error");
-    }
+    // The reads are shaped by the local day, so the clock is read to pick it,
+    // again AFTER the reads (the answer is for that instant), and once more
+    // after the answer is built (the cache lifetime is measured from there).
+    // If local midnight passed between any two reads, the work is redone.
+    let t = instantOf(c);
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      const day = dateOf(t);
+      const dayStart = startOfLocalDay(t, zone).getTime();
+      const dayEnd = endOfLocalDay(t, zone).getTime();
+      const rows: { id: string; source: string }[] = [
+        ...(await tides.coveringDay(
+          dayStart,
+          dayEnd,
+          t.getTime(),
+          COVERING_LIMIT,
+        )),
+      ];
+      if (rows.length === 0) {
+        // Nothing covers: look at what is near the day, to say why.
+        rows.push(
+          ...(await tides.window(dayStart, dayEnd - 1, COVERING_LIMIT)),
+        );
+        const ended = await tides.endedBefore(dayStart);
+        if (ended !== null) rows.push(ended);
+      }
+      const sources = [...new Set(rows.map((x) => x.source))];
+      const statuses: FetchStatus[] = [];
+      for (const source of sources) {
+        const s = await scope.repo.tideFetchStatus.bySource(source);
+        if (s !== null) {
+          statuses.push({
+            source: s.source,
+            status: s.status,
+            lastSuccessAt: s.lastSuccessAt,
+          });
+        }
+      }
+      if (sources.length === 0) {
+        for (const s of await scope.repo.tideFetchStatus.list()) {
+          statuses.push({
+            source: s.source,
+            status: s.status,
+            lastSuccessAt: s.lastSuccessAt,
+          });
+        }
+      }
+      const now = instantOf(c);
+      if (dateOf(now) !== day) {
+        t = now;
+        continue;
+      }
 
-    const series: Series[] = [];
-    for (const row of rows) {
-      const s = parseSeries(row);
-      if (s === null) {
-        console.error("response row dropped", {
-          category: "contract_violation",
-          kind: "tide_series",
-        });
-      } else series.push(s);
-    }
+      const series: Series[] = [];
+      const seen = new Set<string>();
+      let malformed = 0;
+      for (const row of rows) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        const s = parseSeries(row);
+        if (s === null) {
+          malformed++;
+          console.error("response row dropped", {
+            category: "contract_violation",
+            kind: "tide_series",
+          });
+        } else series.push(s);
+      }
 
-    const dayEnd = endOfLocalDay(now, zone);
-    let data: TideData;
-    let validUntil = dayEnd;
-    let unavailable = true;
-    if (truncated) {
-      // More series than any real day can have: say so, never pick among a
-      // partial read.
-      console.error("response truncated", {
-        category: "truncated",
-        kind: "tide_series",
+      const answer = resolveTideDay({
+        at: now,
+        zone,
+        series,
+        statuses,
+        malformed,
       });
-      data = {
-        data_available: false,
-        reason: "series_invalid",
-        timezone: zone,
-        local_date: localParts(now, zone).date,
-        last_good_fetch_at: null,
-      };
-    } else {
-      const day = resolveTideDay({ at: now, zone, series, statuses });
-      if (day.available) {
-        unavailable = false;
-        validUntil = day.validUntil;
+      let data: TideData;
+      let validUntil = nextLocalDateChange(now, zone);
+      if (answer.available) {
+        validUntil = answer.validUntil;
         data = {
           data_available: true,
           timezone: zone,
-          local_date: day.localDate,
-          source: day.series.source,
-          station_id: day.series.stationId,
+          local_date: answer.localDate,
+          source: answer.series.source,
+          station_id: answer.series.stationId,
           series: {
-            fetched_at: day.series.fetchedAt.toISOString(),
-            valid_from: day.series.validFrom.toISOString(),
-            valid_until: day.series.validUntil.toISOString(),
+            fetched_at: answer.series.fetchedAt.toISOString(),
+            valid_from: answer.series.validFrom.toISOString(),
+            valid_until: answer.series.validUntil.toISOString(),
           },
-          points: day.points.map((p) => ({
+          points: answer.points.map((p) => ({
             at: new Date(p.at).toISOString(),
             local_time: localParts(new Date(p.at), zone).time,
             height_m: p.heightM,
@@ -119,36 +144,46 @@ export function tideRoutes() {
       } else {
         data = {
           data_available: false,
-          reason: day.reason,
+          reason: answer.reason,
           timezone: zone,
-          local_date: day.localDate,
+          local_date: answer.localDate,
           last_good_fetch_at:
-            day.lastGoodFetchAt === null
+            answer.lastGoodFetchAt === null
               ? null
-              : day.lastGoodFetchAt.toISOString(),
+              : answer.lastGoodFetchAt.toISOString(),
         };
       }
-    }
-    const checked = tideDataSchema.safeParse(data);
-    if (!checked.success) {
-      console.error("response dropped", {
-        category: "contract_violation",
-        kind: "tides",
+      const checked = tideDataSchema.safeParse(data);
+      if (!checked.success) {
+        console.error("response dropped", {
+          category: "contract_violation",
+          kind: "tides",
+        });
+        return fail(c, 500, "internal_error");
+      }
+
+      const fin = instantOf(c);
+      if (dateOf(fin) !== day) {
+        t = fin;
+        continue;
+      }
+      const remaining = Math.floor(
+        (validUntil.getTime() - fin.getTime()) / 1000,
+      );
+      c.set(
+        "maxAgeCap",
+        answer.available ? remaining : Math.min(remaining, UNAVAILABLE_MAX_AGE),
+      );
+      return ok(c, checked.data, {
+        destination: scope.destination.slug,
+        locale: scope.destination.defaultLocale,
+        source: "d1",
+        validUntil: validUntil.toISOString(),
+        generatedAt: now,
       });
-      return fail(c, 500, "internal_error");
     }
-    const remaining = Math.floor((validUntil.getTime() - now.getTime()) / 1000);
-    c.set(
-      "maxAgeCap",
-      unavailable ? Math.min(remaining, UNAVAILABLE_MAX_AGE) : remaining,
-    );
-    return ok(c, checked.data, {
-      destination: scope.destination.slug,
-      locale: scope.destination.defaultLocale,
-      source: "d1",
-      validUntil: validUntil.toISOString(),
-      generatedAt: now,
-    });
+    console.error("clock unstable", { category: "clock_unstable" });
+    return fail(c, 500, "internal_error");
   });
   return r;
 }

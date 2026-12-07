@@ -85,7 +85,8 @@ describe("tideObservations.coveringDay", () => {
       T0,
       10,
     );
-    expect(early.map((r) => r.id)).toEqual(["mid", "old"]);
+    // "old" ends at T0 - 24h, before this day ends: not covering.
+    expect(early.map((r) => r.id)).toEqual(["mid"]);
   });
   it("valid_until is inclusive at second precision (covers when >= dayEnd - 1000)", async () => {
     // "mid" ends at T0 + 12h exactly.

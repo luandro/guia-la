@@ -280,9 +280,26 @@ export function forDestination(
           .orderBy(desc(tide.fetchedAt), asc(tide.id))
           .limit(n);
       },
-      // RED STUB (07-4c review): behaviour arrives in the green commit.
-      async coveringDay() {
-        return [];
+      async coveringDay(dayStart, dayEnd, fetchedBy, limit) {
+        const lo = int(dayStart, "dayStart", 1, 8.64e15);
+        const hi = int(dayEnd, "dayEnd", 1, 8.64e15);
+        if (hi < lo) throw new RangeError("dayEnd must not be before dayStart");
+        const by = int(fetchedBy, "fetchedBy", 1, 8.64e15);
+        const n = int(limit, "limit", 1, 100);
+        return o
+          .select()
+          .from(tide)
+          .where(
+            and(
+              mine(tide),
+              lte(tide.validFrom, new Date(lo)),
+              // valid_until is inclusive at second precision.
+              gte(tide.validUntil, new Date(hi - 1000)),
+              lte(tide.fetchedAt, new Date(by)),
+            ),
+          )
+          .orderBy(desc(tide.fetchedAt), asc(tide.id))
+          .limit(n);
       },
       async endedBefore(at) {
         const instant = new Date(int(at, "at", 1, 8.64e15));

@@ -37,6 +37,7 @@ export const tideDataSchema = z.discriminatedUnion("data_available", [
     series: z.strictObject({
       fetched_at: z.iso.datetime(),
       valid_from: z.iso.datetime(),
+      /** Inclusive at second precision: ending at 23:59:59 local still covers that day. */
       valid_until: z.iso.datetime(),
     }),
     /** Only points inside the local day, ascending. */

@@ -5,7 +5,12 @@
 // answer says why and carries no points.
 import { z } from "zod";
 
-import { endOfLocalDay, localParts, startOfLocalDay } from "./boats";
+import {
+  endOfLocalDay,
+  localParts,
+  nextLocalDateChange,
+  startOfLocalDay,
+} from "./boats";
 
 export interface TidePoint {
   /** UTC epoch ms. */
@@ -26,7 +31,8 @@ export interface FetchStatus {
   status: "ok" | "failed" | "stale";
   lastSuccessAt: Date | null;
 }
-export type UnavailableReason = "no_series" | "stale" | "provider_failed";
+export type UnavailableReason =
+  "no_series" | "stale" | "provider_failed" | "series_invalid";
 export type TideDay =
   | {
       available: true;
@@ -44,8 +50,8 @@ export type TideDay =
       lastGoodFetchAt: Date | null;
     };
 
-/** Most series rows read for one local day; more is a fail-closed answer. */
-export const MAX_SERIES = 50;
+/** Points this far outside the day's instants are still checked by date key. */
+const DAY_MARGIN_MS = 3 * 3_600_000;
 /** Most points one series row may carry; more is a malformed row. */
 export const MAX_POINTS = 5000;
 /**
@@ -126,16 +132,24 @@ const latest = (dates: (Date | null | undefined)[]): Date | null => {
 /**
  * What can honestly be said about the destination's local day at an instant.
  *
- * - Covering: the series window holds the whole local day AND at least one
- *   point falls inside the day. The newest fetch wins.
- * - A covering series is stale when its fetch status is 'stale' or it was
- *   fetched more than MAX_SERIES_AGE_MS ago. A failed latest fetch does not
- *   hide a covering series: its points are real and its window is its own bound.
- * - With nothing covering: a failed fetch status is provider_failed; else a
- *   series whose window ended before or inside the day (or a 'stale' status)
- *   is stale; else no_series.
- * The last good fetch comes from the fetch status; a stale series with no
- * status row falls back to its own recorded fetched_at.
+ * - Rows fetched after the instant are ignored (a clock-skewed or future row
+ *   never ranks).
+ * - Covering: the window holds the day (`valid_from <=` day start and
+ *   `valid_until >= ` day end - 1000 ms: valid_until is inclusive at second
+ *   precision). Only the NEWEST covering fetch is a candidate; it is never
+ *   replaced by an older one.
+ * - The newest covering series answers only if its fetch status (looked up
+ *   by its own source) is not 'failed' (provider_failed), not 'stale', it is
+ *   not older than MAX_SERIES_AGE_MS (stale), and it has points on the local
+ *   DATE (stale otherwise).
+ * - With nothing covering: a failed status of an involved source is
+ *   provider_failed; malformed rows only is series_invalid; a series that
+ *   started before the day ended but does not cover it (ended before, ended
+ *   inside, or starts inside the day: a partial day) or a 'stale' status is
+ *   stale; else no_series. Diagnostics use only the statuses of the sources
+ *   of the series involved (all statuses when there are none).
+ * Points are chosen by their local DATE KEY in the zone, not by an instant
+ * range: a day around a repeated hour is not one run of instants.
  */
 export function resolveTideDay(input: {
   at: Date;
@@ -145,26 +159,29 @@ export function resolveTideDay(input: {
   /** Rows read but unusable (malformed); only matters when no series parsed. */
   malformed?: number;
 }): TideDay {
-  const { at, zone, series, statuses } = input;
+  const { at, zone, statuses } = input;
   const localDate = localParts(at, zone).date;
   const dayStart = startOfLocalDay(at, zone).getTime();
   const dayEnd = endOfLocalDay(at, zone).getTime();
-  const statusLastGood = latest(statuses.map((s) => s.lastSuccessAt));
+  const eligible = input.series.filter(
+    (s) => s.fetchedAt.getTime() <= at.getTime(),
+  );
+  const sources = new Set(eligible.map((s) => s.source));
+  const scoped =
+    eligible.length > 0
+      ? statuses.filter((s) => sources.has(s.source))
+      : statuses;
+  const statusLastGood = latest(scoped.map((s) => s.lastSuccessAt));
   const unavailable = (
     reason: UnavailableReason,
     lastGoodFetchAt: Date | null,
   ): TideDay => ({ available: false, reason, localDate, lastGoodFetchAt });
 
-  const inDay = (s: Series) =>
-    s.points
-      .filter((p) => p.at >= dayStart && p.at < dayEnd)
-      .sort((a, b) => a.at - b.at);
-  const covering = series
+  const newest = eligible
     .filter(
       (s) =>
         s.validFrom.getTime() <= dayStart &&
-        s.validUntil.getTime() >= dayEnd - 1 &&
-        inDay(s).length > 0,
+        s.validUntil.getTime() >= dayEnd - 1000,
     )
     .sort(
       (a, b) =>
@@ -172,34 +189,50 @@ export function resolveTideDay(input: {
         (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
     )[0];
 
-  if (covering !== undefined) {
-    const status = statuses.find((s) => s.source === covering.source);
-    const horizon = covering.fetchedAt.getTime() + MAX_SERIES_AGE_MS;
-    if (status?.status === "stale" || at.getTime() > horizon) {
-      return unavailable("stale", status?.lastSuccessAt ?? covering.fetchedAt);
+  if (newest !== undefined) {
+    const status = scoped.find((s) => s.source === newest.source);
+    if (status?.status === "failed") {
+      return unavailable("provider_failed", status.lastSuccessAt);
     }
+    const horizon = newest.fetchedAt.getTime() + MAX_SERIES_AGE_MS;
+    const lastGood = status?.lastSuccessAt ?? newest.fetchedAt;
+    if (status?.status === "stale" || at.getTime() > horizon) {
+      return unavailable("stale", lastGood);
+    }
+    const points = newest.points
+      .filter(
+        (p) =>
+          p.at >= dayStart - DAY_MARGIN_MS && p.at < dayEnd + DAY_MARGIN_MS,
+      )
+      .filter((p) => localParts(new Date(p.at), zone).date === localDate)
+      .sort((a, b) => a.at - b.at);
+    if (points.length === 0) return unavailable("stale", lastGood);
     return {
       available: true,
       localDate,
-      series: covering,
-      points: inDay(covering),
+      series: newest,
+      points,
       validUntil: new Date(
-        Math.min(dayEnd, covering.validUntil.getTime(), horizon),
+        Math.min(
+          nextLocalDateChange(at, zone).getTime(),
+          newest.validUntil.getTime(),
+          horizon,
+        ),
       ),
     };
   }
 
-  if (statuses.some((s) => s.status === "failed")) {
+  if (scoped.some((s) => s.status === "failed")) {
     return unavailable("provider_failed", statusLastGood);
   }
-  const ended = series.filter(
-    (s) =>
-      s.validFrom.getTime() < dayEnd && s.validUntil.getTime() < dayEnd - 1,
-  );
-  if (ended.length > 0 || statuses.some((s) => s.status === "stale")) {
+  if ((input.malformed ?? 0) > 0 && eligible.length === 0) {
+    return unavailable("series_invalid", statusLastGood);
+  }
+  const touched = eligible.filter((s) => s.validFrom.getTime() < dayEnd);
+  if (touched.length > 0 || scoped.some((s) => s.status === "stale")) {
     return unavailable(
       "stale",
-      statusLastGood ?? latest(ended.map((s) => s.fetchedAt)),
+      statusLastGood ?? latest(touched.map((s) => s.fetchedAt)),
     );
   }
   return unavailable("no_series", statusLastGood);

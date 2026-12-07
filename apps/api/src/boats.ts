@@ -235,6 +235,44 @@ export function startOfLocalDay(at: Date, zone: string): Date {
   );
 }
 
+/**
+ * The first instant after `at` at which the local date may differ from the
+ * date at `at`: the next local midnight, or sooner when the zone's UTC offset
+ * changes before it (a repeated hour can bring the same date back or skip one).
+ * Conservative: it can be early, never late. Offsets are probed every 30
+ * minutes and bisected to the minute.
+ */
+export function nextLocalDateChange(at: Date, zone: string): Date {
+  const end = endOfLocalDay(at, zone).getTime();
+  const offset = (t: number) => {
+    const p = localParts(new Date(t), zone);
+    return wallAsUtc(p.date, p.time) - Math.floor(t / 60_000) * 60_000;
+  };
+  const t0 = at.getTime();
+  const base = offset(t0);
+  const STEP = 30 * 60_000;
+  let lo = t0;
+  for (;;) {
+    const probe = Math.min(lo + STEP, end);
+    if (probe <= lo) return new Date(end);
+    if (offset(probe) !== base) {
+      let l = lo;
+      let h = probe;
+      while (h - l > 60_000) {
+        const m = Math.floor((l + h) / 2 / 60_000) * 60_000;
+        if (m <= l) break;
+        if (offset(m) === base) l = m;
+        else h = m;
+      }
+      return new Date(
+        Math.min(end, Math.max(t0 + 1, Math.floor(h / 60_000) * 60_000)),
+      );
+    }
+    if (probe >= end) return new Date(end);
+    lo = probe;
+  }
+}
+
 /** A schedule with its exceptions indexed by local date, built once. */
 interface Prepared {
   s: Schedule;
