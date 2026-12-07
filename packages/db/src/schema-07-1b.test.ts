@@ -410,4 +410,42 @@ describe("07-1b source_url needs a real host (mirrors the 0000 table in round2.t
       await ins("HTTPS://example.org");
     },
   );
+
+  it.each(cases)(
+    "%s: source_url authority must hold a host after userinfo (mirrors hardening.test.ts)",
+    async (n, ins) => {
+      for (const bad of [
+        "https://:443",
+        "https://:443/x",
+        "https://@?x",
+        "https://@",
+        "https://user@",
+        "https://user:pw@:80/x",
+        "https://a@b@c",
+        "https:///x",
+        "https://-x.invalid",
+        "http://.invalid",
+        "http://:",
+        "https://[",
+      ]) {
+        await expect(ins(bad), bad).rejects.toThrow(/CHECK/);
+      }
+      for (const good of [
+        "Http://Example.org/path",
+        "https://example.org:8443/x",
+        "https://user@example.org",
+        "https://@host.invalid",
+        "https://user:pw@example.org:81/x",
+        "https://[::1]",
+        "https://[::1]:8080/x",
+        "https://example.org?x=1",
+        "https://example.org#frag",
+        "https://127.0.0.1:80",
+        "https://1.invalid",
+      ]) {
+        await run(`DELETE FROM ${n}`);
+        await ins(good);
+      }
+    },
+  );
 });
