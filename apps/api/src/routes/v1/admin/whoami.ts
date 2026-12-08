@@ -1,7 +1,5 @@
 import { OPERATIONS, whoamiDataSchema } from "@guia-la/contracts";
-import { Hono } from "hono";
-
-import type { ApiEnv } from "../../../app";
+import { ApiHono } from "../../../hono";
 import { principalOf } from "../../../context";
 import { fail, ok } from "../../../envelope";
 import { accessAuth, requireRole } from "../../../middleware/auth";
@@ -14,7 +12,7 @@ import { parseQuery } from "../../../query";
  * destination in its path.
  */
 export function adminRoutes(opts: AuthOptions | undefined) {
-  const r = new Hono<ApiEnv>();
+  const r = new ApiHono();
   // First, so an unknown /v1/admin path is a 401 for a caller without a
   // valid token, never a 404 that says which admin paths exist.
   r.use("*", accessAuth(opts));

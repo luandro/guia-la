@@ -167,7 +167,9 @@ function pathValue(
 
 export function createClient(options: ClientOptions): ApiClient {
   const fetchImpl: FetchLike = options.fetch ?? fetch;
-  const baseUrl = options.baseUrl.replace(/\/+$/, "");
+  let baseEnd = options.baseUrl.length;
+  while (baseEnd > 0 && options.baseUrl[baseEnd - 1] === "/") baseEnd -= 1;
+  const baseUrl = options.baseUrl.slice(0, baseEnd);
 
   async function call<Data>(
     id: OperationId,
