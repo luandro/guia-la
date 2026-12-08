@@ -35,8 +35,22 @@ export interface DrillReport {
   failures: DrillFailure[];
 }
 
+/** A/B seed expectations the tenancy probe checks independently of scratch. */
+export interface TenancyFixture {
+  placeSlug: string;
+  tideStation: string;
+  source: string;
+  /** destination row id -> the row ids and failure reason that tenant owns. */
+  destinations: Record<
+    string,
+    { placeId: string; tideId: string; failureReason: string }
+  >;
+}
+
 export interface DrillOptions {
-  dump: string;
+  dump?: string;
+  /** A published backup directory: exactly one .sql file in it. */
+  backup?: string;
   /** Default: the dump path with .sql replaced by .manifest.json. */
   manifest?: string;
   /** Must be "scratch". */
@@ -45,6 +59,7 @@ export interface DrillOptions {
   /** Test seams. */
   afterRestore?: (scratchPath: string) => void;
   repositoryFor?: (db: unknown) => RepositoryContext;
+  fixture?: TenancyFixture;
 }
 
 export function runDrill(opts: DrillOptions): Promise<DrillReport>;

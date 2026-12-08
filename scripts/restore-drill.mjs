@@ -4,7 +4,13 @@
 // schema, then reads both restored destinations through the repository and
 // expects zero cross-tenant rows. `--target scratch` only: a remote restore is
 // an owner-run path (docs/runbooks/backup-restore.md).
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -64,17 +70,27 @@ const defaultRepository = (db) => createRepositoryContext({ DB: db });
 
 /**
  * @param {{
- *   dump: string;
+ *   dump?: string;
+ *   backup?: string;
  *   manifest?: string;
  *   target: string;
  *   keep?: boolean;
  *   afterRestore?: (scratchPath: string) => void;
  *   repositoryFor?: (db: unknown) => unknown;
+ *   fixture?: {
+ *     placeSlug: string;
+ *     tideStation: string;
+ *     source: string;
+ *     destinations: Record<
+ *       string,
+ *       { placeId: string; tideId: string; failureReason: string }
+ *     >;
+ *   };
  * }} opts
  */
 export async function runDrill(opts) {
   const failures = [];
-  const tables = {};
+  const tables = Object.create(null);
   const integrity = [];
   const foreignKeyViolations = [];
   const tenancy = { destinations: [], rowsRead: 0, crossRows: 0 };
@@ -102,20 +118,34 @@ export async function runDrill(opts) {
     add("input", "only --target scratch; remote restore is owner-run");
     return finish();
   }
-  if (!existsSync(opts.dump)) {
-    add("input", "dump not found: " + opts.dump);
+  let dumpPath = opts.dump;
+  if (opts.backup !== undefined) {
+    let names = [];
+    try {
+      names = readdirSync(opts.backup).filter((name) => name.endsWith(".sql"));
+    } catch {
+      names = [];
+    }
+    if (names.length !== 1) {
+      add("input", "--backup needs exactly one .sql file in " + opts.backup);
+      return finish();
+    }
+    dumpPath = join(opts.backup, names[0]);
+  }
+  if (!dumpPath) {
+    add("input", "--dump or --backup is required");
     return finish();
   }
-  const manifestPath = opts.manifest ?? defaultManifest(opts.dump);
+  if (!existsSync(dumpPath)) {
+    add("input", "dump not found: " + dumpPath);
+    return finish();
+  }
+  const manifestPath = opts.manifest ?? defaultManifest(dumpPath);
   if (!existsSync(manifestPath)) {
     add("input", "manifest not found: " + manifestPath);
     return finish();
   }
-  const dump = readFileSync(opts.dump, "utf8");
-  if (findVirtualTables(dump).length > 0) {
-    add("input", "dump contains a virtual table");
-    return finish();
-  }
+  const dump = readFileSync(dumpPath, "utf8");
   let manifest;
   try {
     manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
@@ -156,6 +186,18 @@ export async function runDrill(opts) {
 
     try {
       raw = new DatabaseSync(scratch, { enableForeignKeyConstraints: true });
+      const virtual = userObjects(raw).filter(
+        (object) =>
+          object.type === "table" && findVirtualTables(object.sql).length > 0,
+      );
+      if (virtual.length > 0) {
+        add(
+          "input",
+          "dump contains a virtual table: " +
+            virtual.map((object) => object.name).join(","),
+        );
+        return finish();
+      }
       const rows = raw.prepare("PRAGMA integrity_check").all();
       integrity.push(...rows.map((row) => row.integrity_check));
       if (!(integrity.length === 1 && integrity[0] === "ok")) {
@@ -191,12 +233,14 @@ export async function runDrill(opts) {
         add("foreign_key_check", messageOf(error));
       }
 
-      const actualTables = {};
+      const actualTables = Object.create(null);
       for (const table of dataTables(raw)) {
         actualTables[table] = tableDigest(raw, table);
       }
       for (const [name, expected] of Object.entries(manifest.tables)) {
-        const actual = actualTables[name] ?? null;
+        const actual = Object.hasOwn(actualTables, name)
+          ? actualTables[name]
+          : null;
         tables[name] = { expected, actual };
         if (actual === null) {
           add("missing_table", "table missing after restore", name);
@@ -211,12 +255,12 @@ export async function runDrill(opts) {
         }
       }
       for (const name of Object.keys(actualTables)) {
-        if (!(name in manifest.tables)) {
+        if (!Object.hasOwn(manifest.tables, name)) {
           add("extra_table", "table not in manifest", name);
         }
       }
 
-      const schemaNow = {};
+      const schemaNow = Object.create(null);
       for (const object of userObjects(raw)) {
         schemaNow[object.type + ":" + object.name] = sha256(object.sql);
       }
@@ -225,9 +269,9 @@ export async function runDrill(opts) {
         ...Object.keys(schemaNow),
       ])) {
         const owner = name.split(":")[1];
-        if (!(name in schemaNow)) {
+        if (!Object.hasOwn(schemaNow, name)) {
           add("schema", "missing after restore: " + name, owner);
-        } else if (!(name in manifest.schema)) {
+        } else if (!Object.hasOwn(manifest.schema, name)) {
           add("schema", "not in manifest: " + name, owner);
         } else if (manifest.schema[name] !== schemaNow[name]) {
           add("schema", "schema differs for " + name, owner);
@@ -241,6 +285,7 @@ export async function runDrill(opts) {
           opts.repositoryFor ?? defaultRepository,
           tenancy,
           add,
+          opts.fixture,
         );
       } catch (error) {
         add("tenancy_missing", "probe failed: " + messageOf(error));
@@ -263,16 +308,57 @@ function groupBy(rows) {
   return out;
 }
 
+/** Every table read through the repository by the tenancy probe. */
+const PROBED_TABLES = new Set([
+  "categories",
+  "places",
+  "media",
+  "boat_schedules",
+  "local_services",
+  "guides",
+  "trails",
+  "tide_observations",
+  "tide_fetch_status",
+]);
+/** Scoped tables the repository does not expose: the checksum covers them. */
+const CHECKSUM_ONLY_TABLES = new Set(["content_audit", "editor_roles"]);
+
+const quoteIdent = (name) => '"' + name.replaceAll('"', '""') + '"';
+
+/**
+ * Runs the probe on its own file-backed handle and closes it, so the scratch
+ * file is not still open when the drill removes it.
+ */
+async function probeTenancy(
+  raw,
+  scratch,
+  repositoryFor,
+  tenancy,
+  add,
+  fixture,
+) {
+  const DB = createTestD1({ filename: scratch });
+  try {
+    await probeWith(raw, DB, repositoryFor, tenancy, add, fixture);
+  } finally {
+    DB.close();
+  }
+}
+
 /**
  * Reads every table the repository exposes for every restored destination and
- * compares it with the raw rows: a cross-tenant row, a missing row or an
- * unreported table is a failure. Then checks shared natural keys (same slug,
- * station or source in two tenants): each tenant reads its own row, and the
- * other tenant's id is never found. An empty read cannot pass: the expected
- * keys come from the restored database, not from the repository.
+ * compares it with the raw rows: a cross-tenant row, a missing row or a
+ * scoped table with no probe is a failure. Then checks shared natural keys
+ * (same slug, station or source in two tenants): each tenant reads its own row,
+ * and the other tenant's id is never found. An empty read cannot pass: the
+ * expected keys come from the restored database, and the optional fixture
+ * expectations come from the seed, not from the restore.
+ *
+ * The invocation budget is reset before every repository call group (one
+ * table page, one media lookup, one shared-key lookup), because the stand-in
+ * charges a fixed 50 queries per invocation like D1 Free.
  */
-async function probeTenancy(raw, scratch, repositoryFor, tenancy, add) {
-  const DB = createTestD1({ filename: scratch });
+async function probeWith(raw, DB, repositoryFor, tenancy, add, fixture) {
   const context = repositoryFor(DB);
   const destinations = raw
     .prepare("SELECT id, slug FROM destinations ORDER BY id")
@@ -280,9 +366,28 @@ async function probeTenancy(raw, scratch, repositoryFor, tenancy, add) {
   tenancy.destinations = destinations.map((d) => d.id);
   const repos = new Map();
 
+  // A scoped table is one with a destination_id column. One that is not read
+  // through the repository here, and not explicitly checksum-only, would pass
+  // the drill with no tenancy check at all.
+  for (const table of dataTables(raw)) {
+    const columns = raw
+      .prepare("PRAGMA table_info(" + quoteIdent(table) + ")")
+      .all()
+      .map((column) => column.name);
+    if (!columns.includes("destination_id")) continue;
+    if (!PROBED_TABLES.has(table) && !CHECKSUM_ONLY_TABLES.has(table)) {
+      add(
+        "tenancy_missing",
+        "table has destination_id but no tenancy probe",
+        table,
+      );
+    }
+  }
+
   const paged = async (fn) => {
     const out = [];
     for (let offset = 0; ; offset += 100) {
+      DB.resetInvocation();
       const page = await fn({ limit: 100, offset });
       out.push(...page);
       if (page.length < 100) return out;
@@ -346,6 +451,7 @@ async function probeTenancy(raw, scratch, repositoryFor, tenancy, add) {
     };
 
     // destinations has no destination_id column: its id is the tenant.
+    DB.resetInvocation();
     const destination = await repo.destination.get();
     tenancy.rowsRead += destination ? 1 : 0;
     if (destination && destination.id !== dest.id) {
@@ -376,8 +482,10 @@ async function probeTenancy(raw, scratch, repositoryFor, tenancy, add) {
     expectKeys("places", "id", places);
 
     const media = [];
-    for (const place of places)
+    for (const place of places) {
+      DB.resetInvocation();
       media.push(...(await repo.media.forPlace(place.id)));
+    }
     count(media, "media");
     expectKeys("media", "id", media);
 
@@ -405,6 +513,7 @@ async function probeTenancy(raw, scratch, repositoryFor, tenancy, add) {
     );
     expectKeys("trails", "id", trails);
 
+    DB.resetInvocation();
     const tides = count(
       await repo.tideObservations.window(1, 8.64e15, 100),
       "tide_observations",
@@ -425,6 +534,7 @@ async function probeTenancy(raw, scratch, repositoryFor, tenancy, add) {
       expectKeys("tide_observations", "id", tides);
     }
 
+    DB.resetInvocation();
     const statuses = count(
       await repo.tideFetchStatus.list(),
       "tide_fetch_status",
@@ -434,7 +544,6 @@ async function probeTenancy(raw, scratch, repositoryFor, tenancy, add) {
 
   // Shared natural keys: positive (own row) and negative (the other id is not
   // found) checks. The A/B fixture shares the place slug, station and source.
-  DB.resetInvocation();
   const placesBySlug = groupBy(
     raw
       .prepare("SELECT destination_id AS d, slug AS k, id AS v FROM places")
@@ -445,6 +554,7 @@ async function probeTenancy(raw, scratch, repositoryFor, tenancy, add) {
     for (const [destId, own] of byDest) {
       const repo = repos.get(destId);
       if (!repo) continue;
+      DB.resetInvocation();
       const got = await repo.places.bySlug(slug);
       tenancy.rowsRead += got ? 1 : 0;
       if (!got) {
@@ -477,6 +587,7 @@ async function probeTenancy(raw, scratch, repositoryFor, tenancy, add) {
       }
       for (const other of byDest.values()) {
         if (other.d === destId) continue;
+        DB.resetInvocation();
         const leaked = await repo.places.byId(other.v);
         tenancy.rowsRead += leaked ? 1 : 0;
         if (leaked) {
@@ -503,6 +614,7 @@ async function probeTenancy(raw, scratch, repositoryFor, tenancy, add) {
     for (const destId of byDest.keys()) {
       const repo = repos.get(destId);
       if (!repo) continue;
+      DB.resetInvocation();
       const latest = await repo.tideObservations.latest(station);
       tenancy.rowsRead += latest ? 1 : 0;
       if (!latest) {
@@ -537,6 +649,7 @@ async function probeTenancy(raw, scratch, repositoryFor, tenancy, add) {
     for (const [destId, own] of byDest) {
       const repo = repos.get(destId);
       if (!repo) continue;
+      DB.resetInvocation();
       const got = await repo.tideFetchStatus.bySource(source);
       tenancy.rowsRead += got ? 1 : 0;
       if (!got) {
@@ -564,6 +677,133 @@ async function probeTenancy(raw, scratch, repositoryFor, tenancy, add) {
             String(got.failureReason) +
             ", not " +
             String(own.v),
+          "tide_fetch_status",
+        );
+      }
+    }
+  }
+
+  // Fixture expectations: what the seed put in each tenant, independent of
+  // what the restored database happens to hold. A restore that drops tenant B
+  // cannot pass by comparing A with itself.
+  if (fixture) {
+    for (const [destId, expected] of Object.entries(fixture.destinations)) {
+      const repo = repos.get(destId);
+      if (!repo) {
+        add("tenancy_missing", "fixture destination missing: " + destId);
+        continue;
+      }
+
+      DB.resetInvocation();
+      const bySlug = await repo.places.bySlug(fixture.placeSlug);
+      tenancy.rowsRead += bySlug ? 1 : 0;
+      if (!bySlug) {
+        add(
+          "tenancy_missing",
+          "fixture place slug " + fixture.placeSlug + " did not resolve",
+          "places",
+        );
+      } else if (bySlug.destinationId !== destId) {
+        tenancy.crossRows++;
+        add(
+          "tenancy_cross",
+          "fixture place slug " +
+            fixture.placeSlug +
+            " resolved to " +
+            String(bySlug.destinationId),
+          "places",
+        );
+      } else if (bySlug.id !== expected.placeId) {
+        add(
+          "tenancy_missing",
+          "fixture place slug " +
+            fixture.placeSlug +
+            " resolved to " +
+            bySlug.id +
+            ", not " +
+            expected.placeId,
+          "places",
+        );
+      }
+
+      for (const [otherId, other] of Object.entries(fixture.destinations)) {
+        if (otherId === destId) continue;
+        DB.resetInvocation();
+        const leaked = await repo.places.byId(other.placeId);
+        tenancy.rowsRead += leaked ? 1 : 0;
+        if (leaked) {
+          tenancy.crossRows++;
+          add(
+            "tenancy_cross",
+            "fixture byId(" +
+              other.placeId +
+              ") returned " +
+              String(leaked.destinationId),
+            "places",
+          );
+        }
+      }
+
+      DB.resetInvocation();
+      const latest = await repo.tideObservations.latest(fixture.tideStation);
+      tenancy.rowsRead += latest ? 1 : 0;
+      if (!latest) {
+        add(
+          "tenancy_missing",
+          "fixture tide station " + fixture.tideStation + " did not resolve",
+          "tide_observations",
+        );
+      } else if (latest.destinationId !== destId) {
+        tenancy.crossRows++;
+        add(
+          "tenancy_cross",
+          "fixture tide station " +
+            fixture.tideStation +
+            " resolved to " +
+            String(latest.destinationId),
+          "tide_observations",
+        );
+      } else if (latest.id !== expected.tideId) {
+        add(
+          "tenancy_missing",
+          "fixture tide station " +
+            fixture.tideStation +
+            " resolved to " +
+            latest.id +
+            ", not " +
+            expected.tideId,
+          "tide_observations",
+        );
+      }
+
+      DB.resetInvocation();
+      const got = await repo.tideFetchStatus.bySource(fixture.source);
+      tenancy.rowsRead += got ? 1 : 0;
+      if (!got) {
+        add(
+          "tenancy_missing",
+          "fixture source " + fixture.source + " did not resolve",
+          "tide_fetch_status",
+        );
+      } else if (got.destinationId !== destId) {
+        tenancy.crossRows++;
+        add(
+          "tenancy_cross",
+          "fixture source " +
+            fixture.source +
+            " resolved to " +
+            String(got.destinationId),
+          "tide_fetch_status",
+        );
+      } else if (got.failureReason !== expected.failureReason) {
+        add(
+          "tenancy_missing",
+          "fixture source " +
+            fixture.source +
+            " failure reason is " +
+            String(got.failureReason) +
+            ", not " +
+            expected.failureReason,
           "tide_fetch_status",
         );
       }
@@ -610,10 +850,11 @@ function parse(argv) {
     if (arg === "--keep") opts.keep = true;
     else if (arg === "--target") opts.target = argv[++i];
     else if (arg === "--dump") opts.dump = argv[++i];
+    else if (arg === "--backup") opts.backup = argv[++i];
     else if (arg === "--manifest") opts.manifest = argv[++i];
     else return "unknown argument " + arg;
   }
-  if (!opts.dump) return "--dump is required";
+  if (!opts.dump && !opts.backup) return "--dump or --backup is required";
   return opts;
 }
 

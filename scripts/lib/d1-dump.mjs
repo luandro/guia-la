@@ -71,8 +71,42 @@ function columnsOf(db, table) {
 /**
  * Rows as arrays in column order, integers as bigint: a 64-bit id must not be
  * rounded into a different value.
+ *
+ * node:sqlite converts a TEXT value to JS up to its first NUL byte, silently:
+ * `a<NUL>b` becomes "a". The check runs in SQL, where the full bytes are
+ * visible, before any conversion, so a truncated value can never reach the
+ * dump or the digest. (A NUL inside a BLOB is fine: blobs are hex-encoded.)
  */
 function readRows(db, table, columns, order = "") {
+  if (columns.length > 0) {
+    const suspicious = columns
+      .map(
+        (column) =>
+          "(typeof(" +
+          quoteIdent(column) +
+          ") = 'text' AND instr(" +
+          quoteIdent(column) +
+          ", char(0)) > 0)",
+      )
+      .join(" OR ");
+    const { n } = db
+      .prepare(
+        "SELECT count(*) AS n FROM " +
+          quoteIdent(table) +
+          " WHERE " +
+          suspicious,
+      )
+      .get();
+    if (Number(n) > 0) {
+      throw new DumpError(
+        "nul_in_text",
+        "text contains a NUL byte (table " +
+          table +
+          "): JS would truncate it at the NUL",
+        table,
+      );
+    }
+  }
   const stmt = db.prepare(
     "SELECT " +
       columns.map(quoteIdent).join(", ") +
@@ -85,11 +119,14 @@ function readRows(db, table, columns, order = "") {
   return stmt.all();
 }
 
+/** Number to SQL/JSON text; -0 keeps its sign, which String() drops. */
+const numberText = (value) => (Object.is(value, -0) ? "-0" : String(value));
+
 /** Type-tagged cell: a value, its storage type or a column name change is a new digest. */
 function tag(value) {
   if (value === null) return ["n"];
   if (typeof value === "bigint") return ["i", value.toString()];
-  if (typeof value === "number") return ["r", String(value)];
+  if (typeof value === "number") return ["r", numberText(value)];
   if (typeof value === "string") return ["t", value];
   if (value instanceof Uint8Array) return ["b", hex(value)];
   throw new DumpError("bad_value", "unsupported value type " + typeof value);
@@ -112,11 +149,13 @@ export function tableDigest(db, table) {
 }
 
 export function buildManifest(db, now) {
+  // Null prototypes: a table named __proto__ must be an own key, not a
+  // prototype assignment that silently disappears from the manifest.
   /** @type {Record<string, { rows: number; sha256: string }>} */
-  const tables = {};
+  const tables = Object.create(null);
   for (const table of dataTables(db)) tables[table] = tableDigest(db, table);
   /** @type {Record<string, string>} */
-  const schema = {};
+  const schema = Object.create(null);
   for (const object of userObjects(db)) {
     schema[object.type + ":" + object.name] = sha256(object.sql);
   }
@@ -137,7 +176,7 @@ function literal(value, table) {
     if (!Number.isFinite(value)) {
       throw new DumpError("bad_value", "non-finite number " + value, table);
     }
-    const text = String(value);
+    const text = numberText(value);
     // A REAL that happens to be integral must stay REAL after the round trip.
     return /[.eEn]/.test(text) ? text : text + ".0";
   }

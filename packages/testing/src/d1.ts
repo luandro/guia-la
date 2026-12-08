@@ -95,6 +95,7 @@ const toRow = (cols: string[], row: unknown[]): Row =>
 interface Engine {
   charge(): void;
   reset(): void;
+  close(): void;
   query(sql: string, values: readonly unknown[]): Executed;
   batch(items: { sql: string; values: readonly unknown[] }[]): Executed[];
   exec(sql: string): { count: number; duration: number };
@@ -188,6 +189,9 @@ function createEngine(
   return {
     reset() {
       queries = 0;
+    },
+    close() {
+      db.close();
     },
     charge() {
       if (++queries > o.maxQueriesPerInvocation) {
@@ -356,6 +360,11 @@ export class TestD1 {
   /** Test helper, not part of D1: starts a new "Worker invocation". */
   resetInvocation(): void {
     this.#engine.reset();
+  }
+
+  /** Test helper, not part of D1: releases the backing file handle. */
+  close(): void {
+    this.#engine.close();
   }
 }
 

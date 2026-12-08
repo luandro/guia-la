@@ -4,10 +4,11 @@
 // stand-in while no remote D1 exists; it needs no Cloudflare account.
 import { randomBytes } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   renameSync,
-  unlinkSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -30,9 +31,12 @@ const utcStamp = (date) =>
     .replace(/\.\d{3}Z$/, "Z");
 
 /**
- * Export a SQLite file to `<outDir>/backup-<stamp>.sql` plus
- * `.manifest.json`. The source is opened read-only and both outputs are
- * written under temporary names, renamed only once both are complete.
+ * Export a SQLite file to `<outDir>/backup-<stamp>/` holding
+ * `backup-<stamp>.sql` and `.manifest.json`. The source is opened read-only.
+ * Both files are written, private, into a temporary directory next to the
+ * final name, and published with ONE rename of that directory: a reader never
+ * sees half a backup, and a concurrent export of the same stamp refuses
+ * instead of overwriting.
  *
  * @param {{ db: string; outDir: string; now?: () => Date }} opts
  * @returns {{
@@ -51,29 +55,31 @@ export function exportD1(opts) {
   const now = opts.now ?? (() => new Date());
   const at = now();
   const base = "backup-" + utcStamp(at);
-  const dumpPath = join(opts.outDir, base + ".sql");
-  const manifestPath = join(opts.outDir, base + ".manifest.json");
-  for (const path of [dumpPath, manifestPath]) {
-    if (existsSync(path)) throw new Error("refusing to overwrite " + path);
-  }
   mkdirSync(opts.outDir, { recursive: true });
+  const finalDir = join(opts.outDir, base);
+  const dumpPath = join(finalDir, base + ".sql");
+  const manifestPath = join(finalDir, base + ".manifest.json");
 
   const source = new DatabaseSync(opts.db, { readOnly: true });
   let dump;
   let manifest;
   try {
-    for (const object of userObjects(source)) {
-      if (object.type === "table" && findVirtualTables(object.sql).length > 0) {
-        throw new DumpError(
-          "virtual_table",
-          "cannot export virtual table " + object.name,
-          object.name,
-        );
-      }
-    }
-    // One read transaction: the dump and the manifest describe one snapshot.
+    // One read transaction: the dump, the manifest and the virtual-table
+    // guard describe one snapshot.
     source.exec("BEGIN");
     try {
+      for (const object of userObjects(source)) {
+        if (
+          object.type === "table" &&
+          findVirtualTables(object.sql).length > 0
+        ) {
+          throw new DumpError(
+            "virtual_table",
+            "cannot export virtual table " + object.name,
+            object.name,
+          );
+        }
+      }
       dump = dumpSql(source);
       manifest = buildManifest(source, at);
     } finally {
@@ -84,27 +90,38 @@ export function exportD1(opts) {
   }
 
   const suffix = process.pid + "-" + randomBytes(4).toString("hex");
-  const tmpDump = join(opts.outDir, "." + base + ".sql." + suffix + ".tmp");
-  const tmpManifest = join(
-    opts.outDir,
-    "." + base + ".manifest.json." + suffix + ".tmp",
-  );
+  const tmpDir = join(opts.outDir, "." + base + "." + suffix + ".tmp");
+  // Private from creation: the dump holds every tenant's data.
+  mkdirSync(tmpDir, { mode: 0o700 });
+  chmodSync(tmpDir, 0o700);
+  let published = false;
   try {
-    writeFileSync(tmpDump, dump, { flag: "wx" });
+    const tmpDump = join(tmpDir, base + ".sql");
+    const tmpManifest = join(tmpDir, base + ".manifest.json");
+    writeFileSync(tmpDump, dump, { flag: "wx", mode: 0o600 });
     writeFileSync(tmpManifest, JSON.stringify(manifest, null, 2) + "\n", {
       flag: "wx",
+      mode: 0o600,
     });
-    renameSync(tmpDump, dumpPath);
-    renameSync(tmpManifest, manifestPath);
-  } catch (error) {
-    for (const tmp of [tmpDump, tmpManifest]) {
-      try {
-        unlinkSync(tmp);
-      } catch {
-        // already renamed or never written
-      }
+    chmodSync(tmpDump, 0o600);
+    chmodSync(tmpManifest, 0o600);
+
+    if (existsSync(finalDir)) {
+      throw new Error("refusing to overwrite " + finalDir);
     }
-    throw error;
+    try {
+      // Atomic and exclusive for the pair: one directory rename.
+      renameSync(tmpDir, finalDir);
+    } catch (error) {
+      if (existsSync(finalDir)) {
+        throw new Error("refusing to overwrite " + finalDir);
+      }
+      throw error;
+    }
+    published = true;
+  } finally {
+    // Remove only this attempt's own temporary directory.
+    if (!published) rmSync(tmpDir, { recursive: true, force: true });
   }
   return { dumpPath, manifestPath, manifest };
 }
