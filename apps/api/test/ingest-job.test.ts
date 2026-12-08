@@ -11,6 +11,7 @@ import type { Clock } from "../src/clock";
 import { TIDE_INGEST_CRON } from "../src/ingest/cron";
 import { FixtureTideProvider } from "../src/ingest/fixture-provider";
 import {
+  ATTEMPT_TIMEOUT_MS,
   BACKOFF_MS,
   MAX_ATTEMPTS,
   RUN_BUDGET_MS,
@@ -19,6 +20,7 @@ import {
   tideWindowOf,
 } from "../src/ingest/job";
 import type { IngestDeps, IngestTarget } from "../src/ingest/job";
+import { CRON_WALL_BUDGET_MS } from "../src/plan";
 import type {
   ProviderResult,
   TideProvider,
@@ -145,6 +147,37 @@ function counting(context: RepositoryContext) {
   return { context: wrapped, state };
 }
 
+/**
+ * A repository whose failure writes take `ms` of the fake clock. D1 work is
+ * not counted by RUN_BUDGET_MS, which is exactly what the dispatch deadline
+ * has to cover.
+ */
+function slowFailureWrites(
+  context: RepositoryContext,
+  now: FakeClock,
+  ms: number,
+) {
+  const state = { failures: 0 };
+  const wrapped: RepositoryContext = {
+    ...context,
+    forDestination: (id) => {
+      const r = context.forDestination(id);
+      return {
+        ...r,
+        tideIngest: {
+          ...r.tideIngest,
+          recordFailure: (input) => {
+            state.failures += 1;
+            now.advance(ms);
+            return r.tideIngest.recordFailure(input);
+          },
+        },
+      };
+    },
+  };
+  return { context: wrapped, state };
+}
+
 let ctx: RepositoryContext;
 let stand: Awaited<ReturnType<typeof testBindings>>["stand"];
 let destination: Awaited<ReturnType<typeof seedDestination>>;
@@ -254,6 +287,79 @@ describe("runIngest", () => {
       kind: "skipped",
       reason: "unknown_provider",
     });
+  });
+});
+
+describe("dispatch wall deadline", () => {
+  const target = (): IngestTarget => ({
+    destinationSlug: "cotijuba",
+    stationId: STATION,
+    provider: "bad",
+  });
+
+  it("defers every target it can no longer fit, and starts none of them", async () => {
+    const now = fakeClock(T0);
+    const logs: { event: string; [k: string]: unknown }[] = [];
+    const { deps } = depsOf(now, { plan: "paid", log: (e) => logs.push(e) });
+    // Each station burns its whole run budget in a D1 failure write alone.
+    const slow = slowFailureWrites(ctx, now, RUN_BUDGET_MS);
+    const provider = new Scripted([failing]);
+    const out = await runIngest(
+      slow.context,
+      Array.from({ length: 12 }, target),
+      { bad: provider },
+      deps,
+      new Date(AT),
+    );
+    expect(out).toHaveLength(12);
+    const firstDeferred = out.findIndex((o) => o.kind === "deferred");
+    expect(firstDeferred).toBeGreaterThan(0);
+    // From the first deferral on, every target is deferred, never started.
+    expect(out.slice(firstDeferred).every((o) => o.kind === "deferred")).toBe(
+      true,
+    );
+    expect(out[firstDeferred]).toMatchObject({
+      kind: "deferred",
+      reason: "wall_budget",
+      target: target(),
+    });
+    expect(provider.calls).toBe(firstDeferred);
+    expect(slow.state.failures).toBe(firstDeferred);
+    // The decision the run made: the last started station fitted, the next
+    // one's worst case did not.
+    expect(
+      (firstDeferred - 1) * RUN_BUDGET_MS +
+        (RUN_BUDGET_MS + ATTEMPT_TIMEOUT_MS),
+    ).toBeLessThanOrEqual(CRON_WALL_BUDGET_MS);
+    expect(
+      firstDeferred * RUN_BUDGET_MS + (RUN_BUDGET_MS + ATTEMPT_TIMEOUT_MS),
+    ).toBeGreaterThan(CRON_WALL_BUDGET_MS);
+    // One event for the whole run, with a count and no target details.
+    expect(logs.filter((e) => e.event === "ingest_deferred")).toEqual([
+      {
+        event: "ingest_deferred",
+        reason: "wall_budget",
+        count: 12 - firstDeferred,
+      },
+    ]);
+  });
+
+  it("fast stations never trip it: the free path is unchanged", async () => {
+    const now = fakeClock(T0);
+    const { deps } = depsOf(now);
+    const out = await runIngest(
+      ctx,
+      Array.from({ length: 8 }, () => ({
+        destinationSlug: "cotijuba",
+        stationId: STATION,
+        provider: "fixture",
+      })),
+      { fixture: new FixtureTideProvider() },
+      deps,
+      new Date(AT),
+    );
+    expect(out).toHaveLength(8);
+    expect(out.some((o) => o.kind === "deferred")).toBe(false);
   });
 });
 

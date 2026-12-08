@@ -8,11 +8,13 @@ import {
   BACKOFF_MS,
   MAX_ATTEMPTS,
   MAX_TARGETS,
+  RUN_BUDGET_MS,
 } from "../src/ingest/job";
 import {
   CRON_WALL_BUDGET_MS,
   PLAN_LIMITS,
   QUERIES_PER_TARGET,
+  STATION_DISPATCH_BOUND_MS,
   STATION_WORST_MS,
   SUBREQUESTS_PER_TARGET,
   rateLimitEnabled,
@@ -62,6 +64,12 @@ describe("PLAN_LIMITS", () => {
 
   it("keeps a 60 s margin under the 15-minute Cron Trigger wall time", () => {
     expect(CRON_WALL_BUDGET_MS).toBe(15 * 60_000 - 60_000);
+  });
+
+  it("bounds a starting station by its run budget plus one attempt", () => {
+    // The station's own budget covers attempts and backoff; an attempt that
+    // starts just under it may still run its full deadline.
+    expect(STATION_DISPATCH_BOUND_MS).toBe(RUN_BUDGET_MS + ATTEMPT_TIMEOUT_MS);
   });
 
   it("sizes the ingest to 12 targets on paid: wall time is the smallest bound", () => {

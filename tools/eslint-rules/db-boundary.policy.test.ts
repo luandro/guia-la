@@ -351,6 +351,28 @@ describe("the plan bindings in the entry (07-14)", () => {
       "for (env.CF_PLAN of []) {}",
       "({ CF_PLAN: env.CF_PLAN } = {});",
       "[env.RATE_LIMITER] = [];",
+      '[env.CF_PLAN = "x"] = [];',
+    ]) {
+      flagged(entry(code), ENTRY);
+    }
+  });
+
+  it("a destructuring default is a read, not a write", () => {
+    for (const code of [
+      "let y = {}; ({ a = env.CF_PLAN } = y); return a;",
+      "let y = {}; ({ a = env.RATE_LIMITER } = y); return a;",
+      "function f(x = env.CF_PLAN) { return x; } return f();",
+    ]) {
+      expect(lint(entry(code), ENTRY)).toEqual([]);
+    }
+  });
+
+  it("flags a write through a member chain rooted at an allowed binding", () => {
+    for (const code of [
+      "env.RATE_LIMITER.limit = () => {};",
+      "env.RATE_LIMITER.limit++;",
+      'env.CF_PLAN["value"] = 1;',
+      "delete env.RATE_LIMITER.limit;",
     ]) {
       flagged(entry(code), ENTRY);
     }
