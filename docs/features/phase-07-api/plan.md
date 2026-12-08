@@ -1015,3 +1015,31 @@ Both defects are fixed; the round-1 wording they correct is superseded.
   saw 1108 `raw()` calls, all plain `SELECT` with explicit columns, and the
   meter-transparency parity case stayed green on workerd.
 - Test counts after the fixes: 155 files and 2658 tests pass on the stand-in.
+
+### Round-3 review (Opus: merge with nits; sol: changes)
+
+The two `raw()` guard defects are fixed, and the two nits gained tests.
+
+- **Wildcards are refused however written.** A leading `DISTINCT` or `ALL`
+  modifier is stripped before the projection is scanned, and a qualified
+  wildcard is any item whose last token is `*` after a dot: `t.*`, `t . *`,
+  `"t".*`. `SELECT DISTINCT * FROM t JOIN u` was the dangerous one: two
+  positional values with the same result name collapse to one object key, so
+  the width check passed and a column was silently lost.
+- **The projection ends at its first top-level clause** (`FROM`, `WHERE`,
+  `GROUP`, `HAVING`, `WINDOW`, `ORDER`, `LIMIT`; for `RETURNING`, the end of the
+  statement), so `SELECT 1 AS id ORDER BY 1, 1` has width 1 and is no longer
+  refused as a collision. Keywords inside quotes, identifiers or parentheses
+  never end it: the scan reuses the quoting and depth tracking of the
+  `findKeyword` helper.
+- **The clock's monotonicity has a flush-side test**: a dated read advances the
+  ledger clock to 12-10, then a flush collected on 12-08 records nothing and
+  starts no collection (mutation: assigning the clock unconditionally fails
+  that test).
+- **The API "delayed" test is true to its name**: its bucket (2026-12-06) is
+  now earlier than its collection instant (2026-12-08), with the same
+  assertions (a test-only clarity fix; it passed at red).
+- Mutation checks, each restored after failing: dropping the `DISTINCT`
+  strip fails the `SELECT DISTINCT *`/`SELECT ALL *` cases; limiting the
+  clause set to `FROM` fails the `ORDER BY`/quoted-keyword cases; assigning
+  `clockDay` unconditionally fails the new clock test.

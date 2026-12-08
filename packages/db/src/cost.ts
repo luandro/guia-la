@@ -281,15 +281,54 @@ function findKeyword(text: string, word: string, start: number): number {
   return -1;
 }
 
+/** Clause keywords that end a SELECT's projection list. */
+const PROJECTION_CLAUSES = [
+  "from",
+  "where",
+  "group",
+  "having",
+  "window",
+  "order",
+  "limit",
+];
+
+/** The index where a projection ends: its first top-level clause, or the end. */
+function projectionEnd(text: string, start: number): number {
+  let end = text.length;
+  for (const word of PROJECTION_CLAUSES) {
+    const at = findKeyword(text, word, start);
+    // findKeyword answers just past the word; the clause starts before it.
+    if (at >= 0 && at - word.length < end) end = at - word.length;
+  }
+  return end;
+}
+
+/** Drops a leading DISTINCT or ALL noise word from a SELECT projection. */
+function stripModifier(list: string): string {
+  return list.replace(/^\s*(?:distinct|all)\b/i, "");
+}
+
+/**
+ * Refuses a wildcard however it is written: `*`, `t.*`, `t . *`, `"t".*`.
+ * Its width is unknown, so the collapsed-object check could not see a loss.
+ */
+function refuseWildcard(item: string): void {
+  const t = item.trim();
+  const wildcard =
+    t === "*" || (t.endsWith("*") && t.slice(0, -1).trimEnd().endsWith("."));
+  if (wildcard) {
+    throw new Error("raw() guard does not support wildcard projections");
+  }
+}
+
 /** Counts a projection list; a wildcard's width is unknown, so it is refused. */
 function projectionItems(list: string): number {
   const items = splitTopLevel(list);
   for (const item of items) {
-    const t = item.trim();
-    if (t === "") throw new Error("raw() guard: empty projection item");
-    if (t === "*" || t.endsWith(".*")) {
-      throw new Error("raw() guard does not support wildcard projections");
+    if (item.trim() === "") {
+      throw new Error("raw() guard: empty projection item");
     }
+    refuseWildcard(item);
   }
   return items.length;
 }
@@ -313,10 +352,8 @@ function projectionWidth(sql: string): number {
         throw new Error("raw() guard does not support compound SELECT");
       }
     }
-    const from = findKeyword(text, "from", "select".length);
-    return projectionItems(
-      text.slice("select".length, from < 0 ? text.length : from),
-    );
+    const from = projectionEnd(text, "select".length);
+    return projectionItems(stripModifier(text.slice("select".length, from)));
   }
   if (lead === "insert" || lead === "update" || lead === "delete") {
     const returning = findKeyword(text, "returning", lead.length);
