@@ -1069,3 +1069,42 @@ clause wherever it appeared, but SQLite does not reserve it.
   number. At red (5312146) 9 cases disagreed, all `WINDOW` read as a clause,
   and the collapsing duplicate-name projections were not refused at runtime.
   Mutation: making `WINDOW` end the projection anywhere fails 7 corpus cases.
+
+### Round-5 review (sol: changes; Opus: merge with a minor)
+
+Both reviews found the same `raw()` guard defect: a named bind parameter was
+scanned as a bare word, so `:from` (also `@from`, `$from`) ended the projection
+at `from`. `SELECT 1 AS id, 0 + :from AS x, 3 AS id` projects three columns,
+two named `id`; a width of two let the collapsed `all()` row through with a
+value lost.
+
+- **The scanner is one tokenizer.** `projectionEnd`, `findKeyword`, the comma
+  counter, `stripModifier`, `refuseWildcard` and comment stripping all walk the
+  token list of a single `tokenize()` that mirrors SQLite's token classes
+  (`tokenize.c`): whitespace (form feed included; `\v` only continues a run),
+  `--` and `/* */` comments, `'...'` strings with `''` escapes, `"..."`,
+  `` `...` `` and `[...]` quoted identifiers, `X'...'` blobs,
+  decimal/hex/float/exponent numbers, bind parameters (`?`, `?NNN`, `:name`,
+  `@name`, `#name`, `$name`, including the TCL-style `$a::b(...)` whose commas
+  stay inside the token) and operators/punctuation. Keyword matching (clauses,
+  the `WINDOW <name> AS (` position rule, `DISTINCT`/`ALL`,
+  `UNION`/`INTERSECT`/`EXCEPT`, `RETURNING`) applies only to bare identifier
+  tokens; commas and parentheses count only as punctuation tokens. A run the
+  tokenizer cannot classify is refused by name.
+- **The corpus and a seeded fuzz cover every token class.** Every SQLite
+  keyword names a `:`/`@`/`$`/`#` parameter and a `$a::keyword(1,2)` one in
+  first, middle and last position and inside expressions, calls and
+  subqueries; `?`/`?NNN`, blobs, hex/float numbers, doubled-quote identifiers
+  and form feeds are in the corpus too. The fuzz composes 2000 statements from
+  the same classes with a fixed seed and checks each against `node:sqlite`,
+  skipping statements SQLite rejects.
+- **The oracle is the local `node:sqlite`, an assumption about D1's SQLite.**
+  The corpus and fuzz compare the guard with the SQLite build shipped by this
+  machine's Node (3.51.3 under Node v22, 3.50.4 under v24), not with the SQLite
+  inside D1. Token classes follow `tokenize.c` and are stable, but which
+  keywords are reserved can differ between SQLite versions; a statement one
+  accepts and the other rejects is outside what the test can prove.
+- At red (0d10e56) the corpus had 6096 statements and 90 disagreements, the
+  fuzz 144 of 2000 generated, and the named-parameter regression computed
+  width 2 where SQLite projects 3. Mutation: scanning `:`/`@`/`$`/`#` as
+  punctuation plus bare words again reproduces exactly those failures.
