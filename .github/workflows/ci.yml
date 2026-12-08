@@ -186,7 +186,7 @@ jobs:
           name: test-report-${{ github.sha }}-${{ github.run_attempt }}
           path: test-report
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 7
       - name: Link the report in the job summary
         if: ${{ !cancelled() && steps.report.outputs.artifact-url != '' }}
         env:
