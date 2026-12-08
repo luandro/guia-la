@@ -4,6 +4,27 @@ Items only the owner can do. Agents add rows here and keep working; they do not
 wait. Check a row off when done and note the date. Approvals must be a comment
 or review from the owner on the PR, or an entry in `planning/decisions.md`.
 
+## Owner closeout (decided 2026-12-08)
+
+Decisions taken in the 2026-12-08 closeout session. The decisions PR records
+them in `planning/decisions.md`; merging that PR is the recorded approval.
+The rows below are what is still left for the owner to do.
+
+- [ ] Merge the Phase 07 stack in order with `.state/owner/merge-phase07.sh`
+      (machine-local, not committed): #60 to #69, then #72, #74, #75, #78, #76, #77.
+- [ ] Make the Fast gate a required check; remove the stale CodeQL default setup.
+- [ ] Create a Cloudflare API token scoped to the one account (Workers, D1, R2
+      edit), kept as an environment variable or repository secret only.
+- [ ] Create the Cloudflare Access application for the admin API and set its
+      session duration to 8 h (this limits the accepted JWT-replay risk).
+- [ ] Create the staging D1 database and R2 bucket (R2 needs a payment method
+      on the account, even on the Free plan), then approve a `wrangler.toml`
+      that binds them. No deploy happens without a recorded yes.
+- [ ] Board task T297: rotate the legacy WorldTides and StormGlass keys.
+- [ ] `EXPO_TOKEN` repository secret and `eas init`.
+- [ ] Approve the governance PRs: CI gates, decisions, then #51 to #56 and #58
+      once their conflicts are fixed.
+
 ## Phase 05 PRs waiting on the owner
 
 - [ ] #51 — approve the 3 new visual baseline PNGs (root, list, detail pages).
