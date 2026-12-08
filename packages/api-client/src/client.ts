@@ -1,12 +1,27 @@
-// Typed client for the public guia.la API (07-4d). Types come from the zod
-// contracts; runtime paths/methods come from operations.gen.ts, which is
-// generated from the OpenAPI document. No HTTP library: the injected fetch
-// (global by default) is the only transport. Every body is validated against
-// a contract schema before it becomes a result.
+// Typed client for the guia.la API (07-4d, 07-6a): the public reads and the
+// editor writes. Types come from the zod contracts; runtime paths, methods
+// and whether a body is sent come from operations.gen.ts, which is generated
+// from the OpenAPI document. No HTTP library: the injected fetch (global by
+// default) is the only transport. Every body is validated against a contract
+// schema before it becomes a result. A write body is sent as JSON.
 import type { z } from "zod";
 import {
   OPERATIONS,
   errorEnvelopeSchema,
+  type adminCostParamsSchema,
+  type adminCostQuerySchema,
+  type adminCostResponseSchema,
+  type adminPlaceCreateBodySchema,
+  type adminPlaceListParamsSchema,
+  type adminPlaceListQuerySchema,
+  type adminPlaceListResponseSchema,
+  type adminPlaceParamsSchema,
+  type adminPlaceQuerySchema,
+  type adminPlaceResponseSchema,
+  type adminPlaceUpdateBodySchema,
+  type adminPlaceVersionBodySchema,
+  type adminMediaCreateBodySchema,
+  type adminMediaResponseSchema,
   type boatParamsSchema,
   type boatQuerySchema,
   type boatResponseSchema,
@@ -24,6 +39,9 @@ import {
   type tideParamsSchema,
   type tideQuerySchema,
   type tideResponseSchema,
+  type whoamiParamsSchema,
+  type whoamiQuerySchema,
+  type whoamiResponseSchema,
 } from "@guia-la/contracts";
 
 import { operations } from "./operations.gen";
@@ -36,10 +54,17 @@ export type ErrorEnvelope = z.infer<typeof errorEnvelopeSchema>;
 /** The inner error object; the wire envelope wraps it as { error }. */
 type ApiError = ErrorEnvelope["error"];
 
-/** Success keeps the envelope's data and meta; failure keeps the inner error. */
-export type ApiResult<T> =
-  | { ok: true; data: T; meta: Meta }
+/**
+ * Success keeps the envelope's data and meta, and whatever else the envelope
+ * of that operation carries (`Extra`, none for most); failure keeps the inner
+ * error.
+ */
+export type ApiResult<T, Extra extends object = object> =
+  | ({ ok: true; data: T; meta: Meta } & Extra)
   | { ok: false; status: number; error: ApiError };
+
+/** A paged answer: `next_cursor` names the page that follows, or is null on the last one. */
+export type ApiPageResult<T> = ApiResult<T, { next_cursor: string | null }>;
 
 export type GetMetaBuildData = z.infer<typeof buildResponseSchema>["data"];
 export type GetDestinationData = z.infer<
@@ -49,12 +74,53 @@ export type ListPlacesData = z.infer<typeof placeListResponseSchema>["data"];
 export type GetPlaceData = z.infer<typeof placeResponseSchema>["data"];
 export type GetNextBoatsData = z.infer<typeof boatResponseSchema>["data"];
 export type GetTidesData = z.infer<typeof tideResponseSchema>["data"];
+export type GetAdminWhoamiData = z.infer<typeof whoamiResponseSchema>["data"];
+export type ListAdminPlacesData = z.infer<
+  typeof adminPlaceListResponseSchema
+>["data"];
+export type CreateAdminPlaceData = z.infer<
+  typeof adminPlaceResponseSchema
+>["data"];
+export type GetAdminPlaceData = z.infer<
+  typeof adminPlaceResponseSchema
+>["data"];
+export type UpdateAdminPlaceData = z.infer<
+  typeof adminPlaceResponseSchema
+>["data"];
+export type PublishAdminPlaceData = z.infer<
+  typeof adminPlaceResponseSchema
+>["data"];
+export type UnpublishAdminPlaceData = z.infer<
+  typeof adminPlaceResponseSchema
+>["data"];
+export type RegisterAdminMediaData = z.infer<
+  typeof adminMediaResponseSchema
+>["data"];
+export type GetAdminCostData = z.infer<typeof adminCostResponseSchema>["data"];
 
 export type GetDestinationParams = z.input<typeof destinationParamsSchema>;
 export type ListPlacesParams = z.input<typeof listPlacesParamsSchema>;
 export type GetPlaceParams = z.input<typeof placeParamsSchema>;
 export type GetNextBoatsParams = z.input<typeof boatParamsSchema>;
 export type GetTidesParams = z.input<typeof tideParamsSchema>;
+export type GetAdminWhoamiParams = z.input<typeof whoamiParamsSchema>;
+export type ListAdminPlacesParams = z.input<typeof adminPlaceListParamsSchema>;
+export type CreateAdminPlaceParams = z.input<typeof adminPlaceListParamsSchema>;
+export type GetAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
+export type UpdateAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
+export type PublishAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
+export type UnpublishAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
+export type RegisterAdminMediaParams = z.input<typeof adminPlaceParamsSchema>;
+export type GetAdminCostParams = z.input<typeof adminCostParamsSchema>;
+
+/**
+ * A write body, as the registry declares it: z.input of the operation's body
+ * schema. A route that takes none has no body type.
+ */
+export type AdminPlaceCreateBody = z.input<typeof adminPlaceCreateBodySchema>;
+export type AdminPlaceUpdateBody = z.input<typeof adminPlaceUpdateBodySchema>;
+export type AdminPlaceVersionBody = z.input<typeof adminPlaceVersionBodySchema>;
+export type AdminMediaCreateBody = z.input<typeof adminMediaCreateBodySchema>;
 
 /**
  * A method takes a query argument exactly when the operation's registry entry
@@ -67,6 +133,15 @@ export type ListPlacesQuery = z.input<typeof placeListQuerySchema>;
 export type GetPlaceQuery = z.input<typeof placeQuerySchema>;
 export type GetNextBoatsQuery = z.input<typeof boatQuerySchema>;
 export type GetTidesQuery = z.input<typeof tideQuerySchema>;
+export type GetAdminWhoamiQuery = z.input<typeof whoamiQuerySchema>;
+export type ListAdminPlacesQuery = z.input<typeof adminPlaceListQuerySchema>;
+export type CreateAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
+export type GetAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
+export type UpdateAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
+export type PublishAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
+export type UnpublishAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
+export type RegisterAdminMediaQuery = z.input<typeof adminPlaceQuerySchema>;
+export type GetAdminCostQuery = z.input<typeof adminCostQuerySchema>;
 
 export type FetchLike = (
   input: string,
@@ -76,7 +151,11 @@ export type FetchLike = (
 export interface ClientOptions {
   /** Origin and optional prefix, e.g. https://api.guia.la. */
   baseUrl: string;
-  /** Test/Worker transport; defaults to the global fetch. */
+  /**
+   * Test/Worker transport; defaults to the global fetch. The client sends no
+   * credential itself: a caller of the admin operation wraps this to add the
+   * `Cf-Access-Jwt-Assertion` header.
+   */
   fetch?: FetchLike;
 }
 
@@ -102,6 +181,60 @@ export interface ApiClient {
     params: GetTidesParams,
     query?: GetTidesQuery,
   ): Promise<ApiResult<GetTidesData>>;
+  /** GET /v1/admin/destinations/:slug/whoami (07-5): 401 without a token, 403 without a role. */
+  getAdminWhoami(
+    params: GetAdminWhoamiParams,
+    query?: GetAdminWhoamiQuery,
+  ): Promise<ApiResult<GetAdminWhoamiData>>;
+  /**
+   * GET /v1/admin/destinations/:slug/places (07-6a): one page of the drafts of
+   * the destination in the path. Follow `next_cursor` with `query.cursor` until
+   * it is null; a page can be shorter than its limit, or empty, and not be the last.
+   */
+  listAdminPlaces(
+    params: ListAdminPlacesParams,
+    query?: ListAdminPlacesQuery,
+  ): Promise<ApiPageResult<ListAdminPlacesData>>;
+  /** POST /v1/admin/destinations/:slug/places: the new draft. A slug taken is 409, an unknown category 422. */
+  createAdminPlace(
+    params: CreateAdminPlaceParams,
+    body: AdminPlaceCreateBody,
+    query?: CreateAdminPlaceQuery,
+  ): Promise<ApiResult<CreateAdminPlaceData>>;
+  /** GET /v1/admin/destinations/:slug/places/:placeId: a place of the destination in the path, or 404. */
+  getAdminPlace(
+    params: GetAdminPlaceParams,
+    query?: GetAdminPlaceQuery,
+  ): Promise<ApiResult<GetAdminPlaceData>>;
+  /** PATCH /v1/admin/destinations/:slug/places/:placeId: the row after the patch. A stale version is 409. */
+  updateAdminPlace(
+    params: UpdateAdminPlaceParams,
+    body: AdminPlaceUpdateBody,
+    query?: UpdateAdminPlaceQuery,
+  ): Promise<ApiResult<UpdateAdminPlaceData>>;
+  /** POST .../places/:placeId/publish (07-6b): the published row. An editor may only publish their own. */
+  publishAdminPlace(
+    params: PublishAdminPlaceParams,
+    body: AdminPlaceVersionBody,
+    query?: PublishAdminPlaceQuery,
+  ): Promise<ApiResult<PublishAdminPlaceData>>;
+  /** POST .../places/:placeId/unpublish: the row back in draft, and gone from the public routes. */
+  unpublishAdminPlace(
+    params: UnpublishAdminPlaceParams,
+    body: AdminPlaceVersionBody,
+    query?: UnpublishAdminPlaceQuery,
+  ): Promise<ApiResult<UnpublishAdminPlaceData>>;
+  /** POST .../places/:placeId/media: the registered metadata, as a draft (no upload until 07-7). */
+  registerAdminMedia(
+    params: RegisterAdminMediaParams,
+    body: AdminMediaCreateBody,
+    query?: RegisterAdminMediaQuery,
+  ): Promise<ApiResult<RegisterAdminMediaData>>;
+  /** GET /v1/admin/destinations/:slug/cost (07-12): an admin's own destination cost report. */
+  getAdminCost(
+    params: GetAdminCostParams,
+    query?: GetAdminCostQuery,
+  ): Promise<ApiResult<GetAdminCostData>>;
 }
 
 const INVALID_BODY = "invalid response body";
@@ -156,11 +289,12 @@ export function createClient(options: ClientOptions): ApiClient {
   while (baseEnd > 0 && options.baseUrl[baseEnd - 1] === "/") baseEnd -= 1;
   const baseUrl = options.baseUrl.slice(0, baseEnd);
 
-  async function call<Data>(
+  async function call<Data, Extra extends object = object>(
     id: OperationId,
     params: Record<string, string>,
     query: Record<string, string | undefined>,
-  ): Promise<ApiResult<Data>> {
+    payload?: unknown,
+  ): Promise<ApiResult<Data, Extra>> {
     const operation = operations[id];
     const path = operation.path.replace(
       /\{([^}]+)\}/g,
@@ -172,11 +306,21 @@ export function createClient(options: ClientOptions): ApiClient {
     }
     const queryString = search.toString();
 
+    const init: RequestInit = {
+      method: operation.method,
+      headers: { accept: "application/json" },
+    };
+    // A write is JSON: the type the route requires, and the body as text.
+    if (operation.body) {
+      init.headers = { ...init.headers, "content-type": "application/json" };
+      init.body = JSON.stringify(payload);
+    }
+
     let response: Response;
     try {
       response = await fetchImpl(
         baseUrl + path + (queryString === "" ? "" : "?" + queryString),
-        { method: operation.method, headers: { accept: "application/json" } },
+        init,
       );
     } catch {
       return failure(0, NETWORK_ERROR);
@@ -198,8 +342,13 @@ export function createClient(options: ClientOptions): ApiClient {
 
     const result = (OPERATIONS[id].response as z.ZodType).safeParse(body);
     if (!result.success) return failure(response.status, INVALID_BODY);
-    const envelope = result.data as { data: Data; meta: Meta };
-    return { ok: true, data: envelope.data, meta: envelope.meta };
+    // What the envelope carries beside data and meta (a page's next_cursor)
+    // is kept under its own wire name.
+    const { data, meta, ...rest } = result.data as {
+      data: Data;
+      meta: Meta;
+    } & Extra;
+    return { ok: true, data, meta, ...rest };
   }
 
   return {
@@ -214,5 +363,27 @@ export function createClient(options: ClientOptions): ApiClient {
       call<GetNextBoatsData>("getNextBoats", params, query),
     getTides: (params, query = {}) =>
       call<GetTidesData>("getTides", params, query),
+    getAdminWhoami: (params, query = {}) =>
+      call<GetAdminWhoamiData>("getAdminWhoami", params, query),
+    listAdminPlaces: (params, query = {}) =>
+      call<ListAdminPlacesData, { next_cursor: string | null }>(
+        "listAdminPlaces",
+        params,
+        query,
+      ),
+    createAdminPlace: (params, body, query = {}) =>
+      call<CreateAdminPlaceData>("createAdminPlace", params, query, body),
+    getAdminPlace: (params, query = {}) =>
+      call<GetAdminPlaceData>("getAdminPlace", params, query),
+    updateAdminPlace: (params, body, query = {}) =>
+      call<UpdateAdminPlaceData>("updateAdminPlace", params, query, body),
+    publishAdminPlace: (params, body, query = {}) =>
+      call<PublishAdminPlaceData>("publishAdminPlace", params, query, body),
+    unpublishAdminPlace: (params, body, query = {}) =>
+      call<UnpublishAdminPlaceData>("unpublishAdminPlace", params, query, body),
+    registerAdminMedia: (params, body, query = {}) =>
+      call<RegisterAdminMediaData>("registerAdminMedia", params, query, body),
+    getAdminCost: (params, query = {}) =>
+      call<GetAdminCostData>("getAdminCost", params, query),
   };
 }

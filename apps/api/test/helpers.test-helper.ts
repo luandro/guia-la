@@ -1,4 +1,4 @@
-import { createRepositoryContext } from "@guia-la/db";
+import { createCostLedger, createRepositoryContext } from "@guia-la/db";
 import { applyMigrations } from "@guia-la/db/test-migrate";
 import { createTestD1 } from "@guia-la/testing/d1";
 
@@ -6,7 +6,14 @@ import { createTestD1 } from "@guia-la/testing/d1";
 export async function testBindings() {
   const stand = createTestD1();
   await applyMigrations(stand);
-  return { repo: createRepositoryContext({ DB: stand }), stand };
+  // One ledger per world: a test's cost rows never leak into the next.
+  const repo = createRepositoryContext(
+    { DB: stand },
+    {
+      ledger: createCostLedger(),
+    },
+  );
+  return { repo, stand };
 }
 
 export const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;

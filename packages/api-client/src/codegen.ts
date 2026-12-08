@@ -1,7 +1,8 @@
 // Deterministic renderer for operations.gen.ts (07-4d). The input is the
 // OpenAPI document as buildOpenApi() returns it in memory; the output depends
-// only on operation ids, methods, path templates and parameter names. No
-// filesystem or clock here, and the committed openapi.json is never read.
+// only on operation ids, methods, path templates, parameter names and whether
+// an operation takes a body (07-6a). No filesystem or clock here, and the
+// committed openapi.json is never read.
 
 interface OpenApiParameter {
   name: string;
@@ -11,6 +12,8 @@ interface OpenApiParameter {
 interface OpenApiOperation {
   operationId?: string;
   parameters?: OpenApiParameter[];
+  /** Present on a write only: the request body it documents. */
+  requestBody?: unknown;
 }
 
 interface RenderedOperation {
@@ -19,6 +22,7 @@ interface RenderedOperation {
   path: string;
   params: string[];
   query: string[];
+  body: boolean;
 }
 
 const HEADER =
@@ -48,6 +52,7 @@ export function renderOperations(openapiJson: unknown): string {
         path,
         params,
         query,
+        body: operation.requestBody !== undefined,
       });
     }
   }
@@ -56,7 +61,7 @@ export function renderOperations(openapiJson: unknown): string {
   const lines: string[] = [
     HEADER,
     "",
-    "/** Runtime operation metadata: HTTP method, OpenAPI path template, parameter names. */",
+    "/** Runtime operation metadata: HTTP method, OpenAPI path template, parameter names, whether a body is sent. */",
     "export const operations = {",
   ];
   for (const operation of rendered) {
@@ -69,6 +74,7 @@ export function renderOperations(openapiJson: unknown): string {
     lines.push(
       `    query: [${operation.query.map((name) => JSON.stringify(name)).join(", ")}],`,
     );
+    lines.push(`    body: ${operation.body},`);
     lines.push("  },");
   }
   lines.push(

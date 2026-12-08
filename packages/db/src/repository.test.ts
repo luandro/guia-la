@@ -1,8 +1,12 @@
 import { createTestD1 } from "@guia-la/testing/d1";
-import { beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { abIds, AB_NOW, seedAB } from "./ab-fixture.test-helper";
 import { createRepositoryContext } from "./context";
+import { RequestMeter, createCostLedger, flushMeter } from "./cost";
+import type { CostLedger } from "./cost";
 import { resolveDestination } from "./destination-id";
 import type { DestinationId } from "./destination-id";
 import * as api from "./index";
@@ -16,11 +20,12 @@ import {
   resolveEditorRole,
   resolveEditorRoleFor,
 } from "./repository";
-import type { Repository } from "./repository";
+import type { Repository, WriteActor } from "./repository";
 import { seedDestination, seedEditorRole, seedRows } from "./test-support";
 
 let d1: ReturnType<typeof createTestD1>;
 let ab: Record<"a" | "b", DestinationId>;
+let ledger: CostLedger;
 let repoA: Repository;
 let repoB: Repository;
 
@@ -28,11 +33,31 @@ beforeEach(async () => {
   d1 = createTestD1();
   await applyMigrations(d1);
   ab = await seedAB(d1);
-  repoA = forDestination(d1, ab.a);
-  repoB = forDestination(d1, ab.b);
+  // Both owners hold a row, each tagged in its route, so the A/B matrix can
+  // check that readCost answers the caller's rows only.
+  ledger = createCostLedger();
+  for (const [t, handle] of [
+    ["a", ab.a],
+    ["b", ab.b],
+  ] as const) {
+    const meter = new RequestMeter();
+    await forDestination(d1, handle, { meter, ledger }).places.list();
+    flushMeter(ledger, meter, "seed-" + t, new Date(AB_NOW), new Date(AB_NOW));
+  }
+  repoA = forDestination(d1, ab.a, { ledger });
+  repoB = forDestination(d1, ab.b, { ledger });
 });
 
 type Ids = ReturnType<typeof abIds>;
+/** The 07-6a write calls' actor: a role, a route pattern and an instant, never an identity. The transitions run as an admin so the seeded NULL owner does not matter here; ownership has its own tests. */
+const ACTOR: WriteActor = {
+  role: "admin",
+  actorId: "r1",
+  route: "PATCH /v1/admin/destinations/:slug/places/:placeId",
+  at: new Date(AB_NOW),
+};
+/** The same actor as an editor: only the seeded NULL-owner transitions need an admin. */
+const EDITOR: WriteActor = { ...ACTOR, role: "editor" };
 /** [call, id-keyed]: id-keyed methods must answer a foreign id exactly like a missing one. */
 const CASES: Record<
   string,
@@ -44,8 +69,109 @@ const CASES: Record<
   "places.list": [(r) => r.places.list(), false],
   "places.bySlug": [(r) => r.places.bySlug("praia"), false],
   "places.byId": [(r, i) => r.places.byId(i.place), true],
+  "places.create": [
+    // Written under the caller's destination with that destination's category.
+    (r, i) =>
+      r.places.create(
+        {
+          slug: "novo",
+          categoryId: i.category,
+          lat: 0,
+          lng: 0,
+          content: {
+            en: {
+              name: "seed-" + i.category.slice(-1),
+              summary: "s",
+              machineTranslated: false,
+            },
+          },
+          source: "s",
+          sourceUrl: "https://example.invalid/s",
+          checkedAt: new Date(AB_NOW),
+          license: "l",
+        },
+        EDITOR,
+      ),
+    false,
+  ],
+  "places.update": [
+    (r, i) => r.places.update(i.place, 1, { lat: 7 }, EDITOR),
+    true,
+  ],
+  // 07-6b: each transition is put in the state it needs first, so the case is
+  // independent of the order it runs in.
+  "places.publish": [
+    async (r, i) => {
+      const row = await r.places.byId(i.place);
+      if (row?.status === "published") {
+        await r.places.unpublish(i.place, row.version, ACTOR);
+      }
+      const now = await r.places.byId(i.place);
+      return r.places.publish(i.place, now?.version ?? 1, ACTOR);
+    },
+    true,
+  ],
+  "places.unpublish": [
+    async (r, i) => {
+      const row = await r.places.byId(i.place);
+      if (row?.status === "draft") {
+        await r.places.publish(i.place, row.version, ACTOR);
+      }
+      const now = await r.places.byId(i.place);
+      return r.places.unpublish(i.place, now?.version ?? 1, ACTOR);
+    },
+    true,
+  ],
+  "places.drafts": [
+    // The keyset draft page, with one draft of the destination to show.
+    async (r, i) => {
+      await r.places.create(
+        {
+          slug: "rascunho",
+          categoryId: i.category,
+          lat: 0,
+          lng: 0,
+          content: {
+            en: {
+              name: "seed-" + i.category.slice(-1),
+              summary: "s",
+              machineTranslated: false,
+            },
+          },
+          source: "s",
+          sourceUrl: "https://example.invalid/s",
+          checkedAt: new Date(AB_NOW),
+          license: "l",
+        },
+        EDITOR,
+      );
+      return r.places.drafts();
+    },
+    false,
+  ],
   "media.byId": [(r, i) => r.media.byId(i.media), true],
   "media.forPlace": [(r, i) => r.media.forPlace(i.place), true],
+  "media.create": [
+    (r, i) =>
+      r.media.create(
+        {
+          placeId: i.place,
+          storageKey: "media/new.jpg",
+          // Tagged with the destination so a cross row would be visible.
+          attribution: "seed-" + i.place.slice(-1),
+          rightsNote: "r",
+          alt: {
+            en: { text: "seed-" + i.place.slice(-1), machineTranslated: false },
+          },
+          source: "s",
+          sourceUrl: "https://example.invalid/m",
+          checkedAt: new Date(AB_NOW),
+          license: "l",
+        },
+        EDITOR,
+      ),
+    true,
+  ],
   "boatSchedules.list": [(r) => r.boatSchedules.list(), false],
   "boatSchedules.byId": [(r, i) => r.boatSchedules.byId(i.boat), true],
   "tideObservations.covering": [
@@ -106,6 +232,11 @@ const CASES: Record<
   "trails.list": [(r) => r.trails.list(), false],
   "trails.bySlug": [(r) => r.trails.bySlug("loop"), false],
   "trails.byId": [(r, i) => r.trails.byId(i.trail), true],
+  // 07-12: the ledger is filled for both owners, each under its own route.
+  "cost.read": [
+    (r) => r.cost.read({ from: "2026-12-06", to: "2026-12-06" }),
+    false,
+  ],
 };
 
 const methodNames = (r: Repository) =>
@@ -152,6 +283,70 @@ describe("A/B matrix: every method, same slugs in both destinations", () => {
   });
 });
 
+describe("the meter is transparent: every method answers the same", () => {
+  // The twin is a full migration + seed. Build it in the hook (its own 10 s
+  // budget), not in each test body (5 s): that setup was the timeout.
+  let twin: ReturnType<typeof createTestD1>;
+  let twinAb: Record<"a" | "b", DestinationId>;
+  beforeEach(async () => {
+    twin = createTestD1();
+    await applyMigrations(twin);
+    twinAb = await seedAB(twin);
+    // destinations.created_at is a SQLite unixepoch() default: the twin is
+    // seeded a moment after the counted database, so its one wall-clock value
+    // is copied over rather than normalized away in the comparison.
+    const [row] = (
+      await d1
+        .prepare("SELECT created_at FROM destinations WHERE id = 'd-a'")
+        .all()
+    ).results as { created_at: number }[];
+    await twin
+      .prepare("UPDATE destinations SET created_at = ? WHERE id = 'd-a'")
+      .bind(row!.created_at)
+      .run();
+  });
+  // A write generates its id. Give both sides the same sequence instead of
+  // normalizing every UUID in the answer, which would also hide a corrupted
+  // stable id.
+  const sameIds = () => {
+    let n = 0;
+    return vi
+      .spyOn(crypto, "randomUUID")
+      .mockImplementation(
+        () =>
+          `00000000-0000-4000-8000-${String(n++).padStart(12, "0")}` as ReturnType<
+            typeof crypto.randomUUID
+          >,
+      );
+  };
+  for (const [name, [call]] of Object.entries(CASES)) {
+    it(name + " is unchanged by the meter", async () => {
+      const counted = forDestination(d1, ab.a, {
+        meter: new RequestMeter(),
+        ledger: createCostLedger(),
+      });
+      const plain = forDestination(twin, twinAb.a, {
+        ledger: createCostLedger(),
+      });
+      const countedIds = sameIds();
+      let own;
+      try {
+        own = await call(counted, abIds("a"));
+      } finally {
+        countedIds.mockRestore();
+      }
+      const plainIds = sameIds();
+      let other;
+      try {
+        other = await call(plain, abIds("a"));
+      } finally {
+        plainIds.mockRestore();
+      }
+      expect(own).toEqual(other);
+    });
+  }
+});
+
 describe("resolveDestination", () => {
   it("resolves a slug to a handle usable with forDestination", async () => {
     const h = await resolveDestination(d1, "serra");
@@ -186,11 +381,13 @@ describe("DestinationId cannot be forged", () => {
   });
   it("index exports no unscoped query or minting function", () => {
     expect(Object.keys(api).sort()).toEqual([
+      "createCostLedger",
       "createRepositoryContext",
       "forDestination",
       "resolveDestination",
       "resolveEditorRole",
       "resolveEditorRoleFor",
+      "utcDay",
     ]);
   });
 });
@@ -243,6 +440,7 @@ describe("resolveEditorRoleFor, the lookup 07-5 uses", () => {
       "destinationId",
       "destinationSlug",
       "role",
+      "roleId",
     ]);
     const row = await forDestination(d1, role!.destinationId).destination.get();
     expect(row?.slug).toBe("serra");
@@ -349,6 +547,7 @@ describe("resolveEditorRole, the single audited exception", () => {
         "destinationId",
         "destinationSlug",
         "role",
+        "roleId",
       ]);
     }
     expect(JSON.stringify(roles)).not.toContain("seed-");
@@ -464,14 +663,50 @@ describe("destination write path validates what CHECK cannot judge", () => {
   });
 });
 
+describe("scoped queries never join without an explicit field object", () => {
+  // raw() is answered through all(), whose rows are objects: a join that
+  // selects whole tables can return two columns with one name, and the
+  // positional mapping would shift silently. Every join in these files must
+  // belong to a select with an explicit field object: the nearest .select(
+  // before it opens with `{`.
+  for (const file of [
+    "repository.ts",
+    "place-writes.ts",
+    "media-writes.ts",
+    "place-audit.ts",
+  ]) {
+    it(file, () => {
+      const source = readFileSync(join(import.meta.dirname, file), "utf8");
+      const joins = [
+        ...source.matchAll(/\.(?:inner|left|right|full)Join\s*\(/g),
+      ];
+      // repository.ts has the one known join (roleRows): the scan is not
+      // vacuous there.
+      if (file === "repository.ts") expect(joins.length).toBeGreaterThan(0);
+      for (const join of joins) {
+        const at = join.index ?? 0;
+        const select = source.slice(0, at).lastIndexOf(".select(");
+        expect(select, `${file}: a join before any select`).toBeGreaterThan(-1);
+        const next = source.slice(select + ".select(".length).trimStart();
+        expect(
+          next.startsWith("{"),
+          `${file}: the join at offset ${at} is not under an explicit field object`,
+        ).toBe(true);
+      }
+    });
+  }
+});
+
 describe("createRepositoryContext", () => {
   it("exposes the entry points, never the binding", async () => {
     const ctx = createRepositoryContext({ DB: d1 });
     expect(Object.keys(ctx).sort()).toEqual([
+      "flushMeter",
       "forDestination",
       "resolveDestination",
       "resolveEditorRole",
       "resolveEditorRoleFor",
+      "startMeter",
     ]);
     const h = await ctx.resolveDestination("cotijuba");
     expect((await ctx.forDestination(h!).destination.get())?.id).toBe("d-a");

@@ -203,4 +203,214 @@ describe("client result handling", () => {
     await api.getDestination({ slug: "a/b c" });
     expect(url).toBe("https://api.example.invalid/v1/destinations/a%2Fb%20c");
   });
+
+  it("sends the admin whoami request with the encoded slug and returns the principal", async () => {
+    const principal = {
+      email: "editor@example.org",
+      role: "editor",
+      destination_slug: "cotijuba",
+    } as const;
+    const meta = {
+      ...META,
+      destination: "cotijuba",
+      cache: "private-no-store",
+    } as const;
+    let url = "";
+    const api = client(async (input) => {
+      url = input;
+      return json({ data: principal, meta });
+    });
+    // Looked up by name: until the method exists this fails an assertion.
+    const method = (api as unknown as Record<string, unknown>).getAdminWhoami;
+    expect(method, "client.getAdminWhoami").toBeTypeOf("function");
+    const result = await (
+      method as (params: { slug: string }) => Promise<ApiResult<unknown>>
+    )({ slug: "a/b" });
+    expect(url).toBe(
+      "https://api.example.invalid/v1/admin/destinations/a%2Fb/whoami",
+    );
+    expect(result).toEqual({ ok: true, data: principal, meta });
+  });
+});
+
+const PLACE = {
+  id: "6f1c9d2e-3b4a-4c5d-8e9f-0a1b2c3d4e5f",
+  slug: "praia-do-sol",
+  category_id: "beach",
+  lat: -1.2,
+  lng: -48.6,
+  content: {
+    en: { name: "Praia do Sol", summary: "A beach.", machineTranslated: false },
+  },
+  source: "synthetic",
+  source_url: "https://example.invalid/praia-do-sol",
+  checked_at: "2026-11-01T00:00:00.000Z",
+  license: "CC-BY-4.0",
+  status: "draft",
+  version: 1,
+} as const;
+const CREATE = {
+  slug: PLACE.slug,
+  category_id: PLACE.category_id,
+  lat: PLACE.lat,
+  lng: PLACE.lng,
+  content: PLACE.content,
+  source: PLACE.source,
+  source_url: PLACE.source_url,
+  checked_at: PLACE.checked_at,
+  license: PLACE.license,
+} as const;
+const ADMIN_META = {
+  ...META,
+  destination: "cotijuba",
+  cache: "private-no-store",
+} as const;
+const CONFLICT = {
+  code: "conflict",
+  reason: "conflict",
+  message: "m",
+  requestId: "req-2",
+} as const;
+
+/** The client's method `name`: until it exists this fails an assertion. */
+function method(
+  api: ReturnType<typeof client>,
+  name: string,
+): (...args: unknown[]) => Promise<ApiResult<unknown>> {
+  const found = (api as unknown as Record<string, unknown>)[name];
+  expect(found, `client.${name}`).toBeTypeOf("function");
+  return found as (...args: unknown[]) => Promise<ApiResult<unknown>>;
+}
+
+describe("admin place writes (07-6a)", () => {
+  it("sends a create as JSON with POST and returns the created place", async () => {
+    let url = "";
+    let init: RequestInit | undefined;
+    const api = client(async (input, requestInit) => {
+      url = input;
+      init = requestInit;
+      return json({ data: PLACE, meta: ADMIN_META }, 201);
+    });
+    const result = await method(api, "createAdminPlace")(
+      { slug: "cotijuba" },
+      CREATE,
+    );
+    expect(url).toBe(
+      "https://api.example.invalid/v1/admin/destinations/cotijuba/places",
+    );
+    expect(init?.method).toBe("POST");
+    expect(init?.body).toBe(JSON.stringify(CREATE));
+    const headers = init?.headers as Record<string, string>;
+    expect(headers["content-type"]).toBe("application/json");
+    expect(headers.accept).toBe("application/json");
+    expect(result).toEqual({ ok: true, data: PLACE, meta: ADMIN_META });
+  });
+
+  it("sends a patch as JSON with PATCH, the place id encoded in the path", async () => {
+    let url = "";
+    let init: RequestInit | undefined;
+    const api = client(async (input, requestInit) => {
+      url = input;
+      init = requestInit;
+      return json({ data: { ...PLACE, lat: 5, version: 2 }, meta: ADMIN_META });
+    });
+    const result = await method(api, "updateAdminPlace")(
+      { slug: "a/b", placeId: PLACE.id },
+      { version: 1, lat: 5 },
+    );
+    expect(url).toBe(
+      "https://api.example.invalid/v1/admin/destinations/a%2Fb/places/" +
+        PLACE.id,
+    );
+    expect(init?.method).toBe("PATCH");
+    expect(init?.body).toBe(JSON.stringify({ version: 1, lat: 5 }));
+    expect((init?.headers as Record<string, string>)["content-type"]).toBe(
+      "application/json",
+    );
+    expect(result).toMatchObject({ ok: true, data: { lat: 5, version: 2 } });
+  });
+
+  it("sends no body and no content-type on the admin reads", async () => {
+    const sent: RequestInit[] = [];
+    const api = client(async (input, requestInit) => {
+      sent.push(requestInit as RequestInit);
+      // The list answers a page of places; the detail one place.
+      return json({
+        data: input.endsWith("/places") ? [PLACE] : PLACE,
+        meta: ADMIN_META,
+        // Only a page carries the cursor of the page that follows.
+        ...(input.endsWith("/places") ? { next_cursor: null } : {}),
+      });
+    });
+    const listed = await method(api, "listAdminPlaces")({ slug: "cotijuba" });
+    expect(listed).toEqual({
+      ok: true,
+      data: [PLACE],
+      meta: ADMIN_META,
+      next_cursor: null,
+    });
+    const read = await method(
+      api,
+      "getAdminPlace",
+    )({
+      slug: "cotijuba",
+      placeId: PLACE.id,
+    });
+    expect(read).toEqual({ ok: true, data: PLACE, meta: ADMIN_META });
+    expect(sent.map((s) => s.method)).toEqual(["GET", "GET"]);
+    for (const [index, s] of sent.entries()) {
+      expect(s.body, String(index)).toBeUndefined();
+      expect(
+        Object.keys(s.headers as object).map((h) => h.toLowerCase()),
+        String(index),
+      ).toEqual(["accept"]);
+    }
+  });
+
+  it("follows the pages of the admin draft list: sends the cursor back and hands next_cursor to the caller", async () => {
+    const urls: string[] = [];
+    const LAST = { ...PLACE, id: "6f1c9d2e-3b4a-4c5d-8e9f-0a1b2c3d4e60" };
+    const pages = [
+      { data: [PLACE], meta: ADMIN_META, next_cursor: "cGFnZS0y" },
+      { data: [LAST], meta: ADMIN_META, next_cursor: null },
+    ];
+    const api = client(async (input) => {
+      urls.push(input);
+      return json(pages[urls.length - 1]);
+    });
+    const list = method(api, "listAdminPlaces");
+    const first = await list({ slug: "cotijuba" }, { limit: "1" });
+    expect(first).toEqual({
+      ok: true,
+      data: [PLACE],
+      meta: ADMIN_META,
+      next_cursor: "cGFnZS0y",
+    });
+    // Read loosely: the result type gains the cursor with the contract.
+    const next = (first as { next_cursor?: unknown }).next_cursor;
+    expect(next, "the cursor of the next page").toBe("cGFnZS0y");
+    const second = await list(
+      { slug: "cotijuba" },
+      { limit: "1", cursor: String(next) },
+    );
+    expect(urls).toEqual([
+      "https://api.example.invalid/v1/admin/destinations/cotijuba/places?limit=1",
+      "https://api.example.invalid/v1/admin/destinations/cotijuba/places?limit=1&cursor=cGFnZS0y",
+    ]);
+    expect(second).toEqual({
+      ok: true,
+      data: [LAST],
+      meta: ADMIN_META,
+      next_cursor: null,
+    });
+  });
+
+  it("returns a conflict with its status and the error envelope's inner error", async () => {
+    const api = client(async () => json({ error: CONFLICT }, 409));
+    const result = expectFailure(
+      await method(api, "createAdminPlace")({ slug: "cotijuba" }, CREATE),
+    );
+    expect(result.status).toBe(409);
+    expect(result.error).toEqual(CONFLICT);
+  });
 });

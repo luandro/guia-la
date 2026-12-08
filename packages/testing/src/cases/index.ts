@@ -66,6 +66,149 @@ async function count(db: D1Like, table: string): Promise<number> {
   return row.n;
 }
 
+/**
+ * Applies drizzle/*.sql to a fresh database, like applyMigrations: each
+ * statement prepared on its own, one batch per file (a single D1 query).
+ */
+async function applyGeneratedMigrations(db: D1Like): Promise<void> {
+  const fs = await import("node:fs/promises");
+  const dir = new URL("../../../db/drizzle/", import.meta.url);
+  const files = (await fs.readdir(dir)).filter((f) => f.endsWith(".sql"));
+  files.sort();
+  for (const f of files) {
+    const text = await fs.readFile(new URL(f, dir), "utf8");
+    await db.batch(splitStatements(text).map((s) => db.prepare(s)));
+  }
+}
+
+/** True once the generated schema gives places a version column (0002). */
+async function hasVersion(db: D1Like): Promise<boolean> {
+  try {
+    await db.prepare("SELECT version FROM places WHERE 0").all();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const NO_VERSION =
+  "places has no version column: migration 0002 is not applied";
+
+/** One destination, a category and one place "p" at version 1, on the generated schema. */
+async function seedOnePlace(db: D1Like): Promise<void> {
+  await applyGeneratedMigrations(db);
+  const ins = (sql: string) => db.prepare(sql).run();
+  await ins(
+    "INSERT INTO destinations (id, slug, name, default_locale, locales, time_zone) VALUES ('a', 'a', 'A', 'pt-BR', '[\"pt-BR\"]', 'America/Belem')",
+  );
+  await ins(
+    "INSERT INTO categories (id, destination_id, label) VALUES ('beach', 'a', '{}')",
+  );
+  await ins(
+    "INSERT INTO places (id, destination_id, slug, category_id, lat, lng, content, source, source_url, checked_at, license) VALUES ('p', 'a', 'p', 'beach', 0, 0, '{}', 's', 'https://u.invalid', 1, 'CC0')",
+  );
+}
+
+/**
+ * The three statements of a place write (07-6a), as the repository sends them.
+ * The mutation is guarded by destination, id and version, and matches nothing
+ * when the row already holds the value; the audit row is selected from the row
+ * at its new version and only when the statement before it changed one row,
+ * and copies no value of the place (round 2: the marker and the write's
+ * instant); the guard then fails where the place is at its new version and no
+ * audit row names that version.
+ */
+const PLACE_UPDATE =
+  "UPDATE places SET source = ?, version = version + 1 WHERE destination_id = ? AND id = ? AND version = ? AND source IS NOT ? RETURNING id";
+const PLACE_AUDIT =
+  "INSERT INTO content_audit (id, destination_id, source, source_url, checked_at, editor, actor_role, entity_type, entity_id, action, occurred_at, route, before_summary, after_summary) SELECT null, p.destination_id, 'redacted', 'https://redacted.invalid', 1, 'redacted', ?, 'place', p.id, 'update', 1, ?, ?, ? FROM places p WHERE p.destination_id = ? AND p.id = ? AND p.version = ? AND changes() = 1";
+const PLACE_GUARD =
+  "SELECT json_extract('a place write carried no audit row', '$') FROM places WHERE (places.destination_id = ? AND places.id = ? AND places.version = ? AND NOT EXISTS (SELECT 1 FROM content_audit WHERE content_audit.destination_id = ? AND content_audit.entity_type = ? AND content_audit.entity_id = ? AND json_valid(content_audit.after_summary) AND json_extract(content_audit.after_summary, '$.version') = ?))";
+
+/** [mutation ... RETURNING, audit insert, guard]: `source` is set while the row is at `from`. */
+function placeWrite(db: D1Like, source: string, from: number, to: number) {
+  return [
+    db.prepare(PLACE_UPDATE).bind(source, "a", "p", from, source),
+    db
+      .prepare(PLACE_AUDIT)
+      .bind(
+        "editor",
+        "PATCH /v1/admin/places",
+        '{"version":' + from + "}",
+        '{"version":' + to + "}",
+        "a",
+        "p",
+        to,
+      ),
+    db.prepare(PLACE_GUARD).bind("a", "p", to, "a", "place", "p", to),
+  ];
+}
+
+/** What a batch reports for one statement. */
+type StatementResult = { results: unknown[]; meta: D1MetaLike };
+const versionOf = async (db: D1Like) =>
+  (await db
+    .prepare("SELECT version FROM places WHERE id = 'p'")
+    .first("version")) as unknown;
+
+/** The stored status of the one place. */
+const statusOf = async (db: D1Like) =>
+  (await db
+    .prepare("SELECT status FROM places WHERE id = 'p'")
+    .first("status")) as unknown;
+
+/** A trigger that makes every audit insert succeed while writing no row. */
+const SILENCE_AUDIT =
+  "CREATE TRIGGER silence_audit BEFORE INSERT ON content_audit BEGIN SELECT RAISE(IGNORE); END";
+
+/**
+ * The three statements of a publish transition (07-6b), as the repository
+ * sends them: the status change with the batch token, the audit row selected
+ * from the place at its new version only when the first statement changed a
+ * row, and the guard that fails where the token is on the place but not in
+ * the audit table.
+ */
+function publishWrite(db: D1Like, token: string) {
+  return [
+    db
+      .prepare(
+        "UPDATE places SET status = 'published', version = version + 1, write_token = ? WHERE destination_id = 'a' AND id = 'p' AND version = 1 AND status = 'draft' RETURNING id",
+      )
+      .bind(token),
+    db
+      .prepare(
+        "INSERT INTO content_audit (id, destination_id, source, source_url, checked_at, editor, actor_role, entity_type, entity_id, action, occurred_at, route, before_summary, after_summary, write_token) SELECT null, p.destination_id, 'redacted', 'https://redacted.invalid', 1, 'redacted', 'editor', 'place', p.id, 'publish', 1, 'POST /v1/admin/places', '{\"version\":1,\"status\":\"draft\"}', '{\"version\":2,\"status\":\"published\",\"changed\":[\"status\"]}', ? FROM places p WHERE p.destination_id = 'a' AND p.id = 'p' AND p.version = 2 AND changes() = 1",
+      )
+      .bind(token),
+    db
+      .prepare(
+        "SELECT json_extract('a place write carried no audit row', '$') FROM places WHERE places.destination_id = 'a' AND places.id = 'p' AND places.version = 2 AND places.write_token = ? AND NOT EXISTS (SELECT 1 FROM content_audit WHERE content_audit.write_token = ? AND content_audit.destination_id = 'a' AND content_audit.entity_type = 'place' AND content_audit.entity_id = 'p')",
+      )
+      .bind(token, token),
+  ];
+}
+
+/** The three statements of a media registration (07-6b), as the repository sends them. */
+function mediaWrite(db: D1Like, token: string, id: string) {
+  return [
+    db
+      .prepare(
+        "INSERT INTO media (id, destination_id, place_id, storage_key, attribution, rights_note, alt, source, source_url, checked_at, license, status) VALUES (?, 'a', 'p', 'k', 'attribution', 'rights', '{}', 's', 'https://u.invalid', 1, 'CC0', 'draft') RETURNING id",
+      )
+      .bind(id),
+    db
+      .prepare(
+        "INSERT INTO content_audit (id, destination_id, source, source_url, checked_at, editor, actor_role, entity_type, entity_id, action, occurred_at, route, before_summary, after_summary, write_token) SELECT null, m.destination_id, 'redacted', 'https://redacted.invalid', 1, 'redacted', 'editor', 'media', m.id, 'create', 1, 'POST /v1/admin/places', null, '{\"status\":\"draft\"}', ? FROM media m WHERE m.destination_id = 'a' AND m.id = ? AND changes() = 1",
+      )
+      .bind(token, id),
+    db
+      .prepare(
+        "SELECT json_extract('a media write carried no audit row', '$') FROM media WHERE media.destination_id = 'a' AND media.id = ? AND NOT EXISTS (SELECT 1 FROM content_audit WHERE content_audit.write_token = ? AND content_audit.entity_type = 'media' AND content_audit.entity_id = ?)",
+      )
+      .bind(id, token, id),
+  ];
+}
+
 /** Asserted by both runners, so a case cannot be dropped silently. */
 export const expectedD1CaseNames: string[] = [
   "a failing DDL batch leaves no tables",
@@ -78,6 +221,11 @@ export const expectedD1CaseNames: string[] = [
   "an empty batch is rejected",
   "exec creates every statement written on one line",
   "generated migrations enforce tenancy and provenance",
+  "changes() after UPDATE ... RETURNING inside a batch gates the audit insert",
+  "zero-row update writes no audit",
+  "failing audit insert rolls back the batch",
+  "a publish transition audits in its batch, and its guard rolls back",
+  "a media write audits in its batch, and its guard rolls back",
 ];
 
 export const d1Cases: D1Case[] = [
@@ -275,15 +423,7 @@ export const d1Cases: D1Case[] = [
     // function packages/db uses); one prepared statement each in a batch, because
     // workerd exec() rejects multi-line statements.
     async run(db) {
-      const fs = await import("node:fs/promises");
-      const dir = new URL("../../../db/drizzle/", import.meta.url);
-      const files = (await fs.readdir(dir)).filter((f) => f.endsWith(".sql"));
-      files.sort();
-      for (const f of files) {
-        const text = await fs.readFile(new URL(f, dir), "utf8");
-        // One batch per file, like applyMigrations: a single D1 query.
-        await db.batch(splitStatements(text).map((s) => db.prepare(s)));
-      }
+      await applyGeneratedMigrations(db);
       const ins = (sql: string) => db.prepare(sql).run();
       await ins(
         "INSERT INTO destinations (id, slug, name, default_locale, locales, time_zone) VALUES ('a', 'a', 'A', 'pt-BR', '[\"pt-BR\"]', 'America/Belem'), ('b', 'b', 'B', 'pt-BR', '[\"pt-BR\"]', 'America/Belem')",
@@ -322,6 +462,19 @@ export const d1Cases: D1Case[] = [
         "media pointing at another destination's place",
       );
       check((await count(db, "places")) === 2, "only the two valid places");
+      // 0002: every place has a version, 1 to begin with, and never below 1.
+      check(await hasVersion(db), NO_VERSION);
+      check(
+        (await db
+          .prepare("SELECT version FROM places WHERE id = 'p1'")
+          .first("version")) === 1,
+        "a place does not start at version 1",
+      );
+      await rejects(
+        () => db.prepare("UPDATE places SET version = 0 WHERE id = 'p1'").run(),
+        /CHECK/i,
+        "a version below 1",
+      );
       const prov = "'s', 'https://u.invalid', 1, 'CC0'";
       await rejects(
         () =>
@@ -348,6 +501,168 @@ export const d1Cases: D1Case[] = [
           prov +
           ")",
       );
+    },
+  },
+  {
+    // The 07-6a write path rests on this: inside one batch, the audit insert
+    // sees how many rows the UPDATE ... RETURNING before it changed.
+    name: "changes() after UPDATE ... RETURNING inside a batch gates the audit insert",
+    async run(db) {
+      await seedOnePlace(db);
+      check(await hasVersion(db), NO_VERSION);
+      const [updated, audit] = (await db.batch(
+        placeWrite(db, "new", 1, 2),
+      )) as [StatementResult, StatementResult];
+      check(
+        updated.results.length === 1,
+        "the update did not return the changed row",
+      );
+      check(
+        updated.meta.changes === 1,
+        "meta.changes after the update: " + updated.meta.changes,
+      );
+      check(
+        audit.meta.changes === 1,
+        "the audit insert did not see changes() = 1: " + audit.meta.changes,
+      );
+      check(
+        (await count(db, "content_audit")) === 1,
+        "no audit row was written for a changed row",
+      );
+      check((await versionOf(db)) === 2, "the version was not bumped");
+    },
+  },
+  {
+    name: "zero-row update writes no audit",
+    async run(db) {
+      await seedOnePlace(db);
+      check(await hasVersion(db), NO_VERSION);
+      // A real write first, so the last statement before the next batch changed a row.
+      await db.batch(placeWrite(db, "new", 1, 2));
+      // A stale version: the update matches nothing.
+      const [stale, staleAudit] = (await db.batch(
+        placeWrite(db, "newer", 1, 3),
+      )) as [StatementResult, StatementResult];
+      // An identical patch at the current version matches nothing either.
+      const [same, sameAudit] = (await db.batch(
+        placeWrite(db, "new", 2, 3),
+      )) as [StatementResult, StatementResult];
+      check(
+        stale.results.length === 0 && stale.meta.changes === 0,
+        "a stale update changed a row",
+      );
+      check(
+        same.results.length === 0 && same.meta.changes === 0,
+        "an identical patch changed a row",
+      );
+      check(
+        staleAudit.meta.changes === 0 && sameAudit.meta.changes === 0,
+        "an audit statement reported a write",
+      );
+      check(
+        (await count(db, "content_audit")) === 1,
+        "an audit row was written for an update that changed nothing",
+      );
+      check(
+        (await versionOf(db)) === 2,
+        "the version was bumped by a zero-row update",
+      );
+    },
+  },
+  {
+    name: "failing audit insert rolls back the batch",
+    async run(db) {
+      await seedOnePlace(db);
+      check(await hasVersion(db), NO_VERSION);
+      // One line: workerd's exec() splits its input on newlines.
+      await db.exec(
+        "CREATE TRIGGER refuse_audit BEFORE INSERT ON content_audit BEGIN SELECT RAISE(ABORT, 'audit refused'); END",
+      );
+      await rejects(
+        () => db.batch(placeWrite(db, "new", 1, 2)),
+        /audit refused/i,
+        "a batch whose audit insert aborts",
+      );
+      const source = (await db
+        .prepare("SELECT source FROM places WHERE id = 'p'")
+        .first("source")) as unknown;
+      check(source === "s", "the update outlived its failed audit");
+      check(
+        (await versionOf(db)) === 1,
+        "the version outlived its failed audit",
+      );
+      check(
+        (await count(db, "content_audit")) === 0,
+        "an audit row outlived its failed batch",
+      );
+      // Control: without the trigger the same batch commits both statements.
+      await db.exec("DROP TRIGGER refuse_audit");
+      await db.batch(placeWrite(db, "new", 1, 2));
+      check((await versionOf(db)) === 2, "control: the version was not bumped");
+      check(
+        (await count(db, "content_audit")) === 1,
+        "control: no audit row for the committed write",
+      );
+    },
+  },
+  {
+    name: "a publish transition audits in its batch, and its guard rolls back",
+    async run(db) {
+      await seedOnePlace(db);
+      check(await hasVersion(db), NO_VERSION);
+      // A suppressed audit row fails the batch: the guard reads JSON out of text.
+      await db.exec(SILENCE_AUDIT);
+      await rejects(
+        () => db.batch(publishWrite(db, "tok-pub")),
+        /malformed JSON/i,
+        "a publish whose audit insert is silenced",
+      );
+      check(
+        (await statusOf(db)) === "draft",
+        "the publish outlived its missing audit",
+      );
+      check(
+        (await versionOf(db)) === 1,
+        "the version outlived its missing audit",
+      );
+      check(
+        (await count(db, "content_audit")) === 0,
+        "an audit row was written",
+      );
+      // Control: without the trigger the same batch commits both.
+      await db.exec("DROP TRIGGER silence_audit");
+      await db.batch(publishWrite(db, "tok-pub"));
+      check((await statusOf(db)) === "published", "the publish did not land");
+      check((await versionOf(db)) === 2, "the version was not bumped");
+      const action = await db
+        .prepare("SELECT action FROM content_audit WHERE write_token = ?")
+        .bind("tok-pub")
+        .first("action");
+      check(action === "publish", "audit action: " + action);
+    },
+  },
+  {
+    name: "a media write audits in its batch, and its guard rolls back",
+    async run(db) {
+      await seedOnePlace(db);
+      await db.exec(SILENCE_AUDIT);
+      await rejects(
+        () => db.batch(mediaWrite(db, "tok-med", "m1")),
+        /malformed JSON/i,
+        "a media write whose audit insert is silenced",
+      );
+      check(
+        (await count(db, "media")) === 0,
+        "the media row outlived its missing audit",
+      );
+      await db.exec("DROP TRIGGER silence_audit");
+      await db.batch(mediaWrite(db, "tok-med", "m1"));
+      check((await count(db, "media")) === 1, "the media row was not written");
+      const action = await db
+        .prepare("SELECT action FROM content_audit WHERE write_token = ?")
+        .bind("tok-med")
+        .first("action");
+      check(action === "create", "audit action: " + action);
     },
   },
 ];

@@ -3,6 +3,9 @@ import type { Context } from "hono";
 
 import type { ApiEnv } from "./app";
 
+export { principalOf } from "./middleware/auth";
+export type { Principal } from "./middleware/auth";
+
 /** One destination's repository handle and its row. */
 export interface Scope {
   repo: Repository;

@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { createTestD1 } from "@guia-la/testing/d1";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -205,7 +208,87 @@ describe("migration application", () => {
   it("snapshot: the generated SQL, journal and snapshot are the reviewed ones", () => {
     // Intentional schema change: regenerate, review the SQL, update this hash.
     expect(hashMigrationDir(MIGRATIONS_DIR)).toBe(
-      "bb116416b1e7535655da7bb91b4bea48cdfed712e8b4e951f3ed9cc5b37947c3",
+      "7c88a12cacbf1d486a45b59f9b51a4cf75b11db787ede7f262580a68f29b370d",
+    );
+  });
+});
+
+describe("07-6a: place version and audit actor role", () => {
+  it("gives every place a version that starts at 1 and never goes below 1", async () => {
+    await place("v1", "d1", "v1");
+    expect(
+      (await db.prepare("SELECT version FROM places").all()).results,
+    ).toEqual([{ version: 1 }]);
+    await expect(
+      run("UPDATE places SET version = 0 WHERE id = 'v1'"),
+    ).rejects.toThrow(/CHECK/);
+    await expect(
+      run("UPDATE places SET version = NULL WHERE id = 'v1'"),
+    ).rejects.toThrow(/NOT NULL/);
+    await expect(
+      run(
+        "INSERT INTO places (id, destination_id, slug, category_id, lat, lng, content, source, source_url, checked_at, license, version) VALUES ('v0', 'd1', 'v0', 'beach', 0, 0, '{}', 's', 'https://x.invalid', ?, 'CC0', 0)",
+        NOW,
+      ),
+    ).rejects.toThrow(/CHECK/);
+    await run("UPDATE places SET version = 2 WHERE id = 'v1'");
+  });
+
+  it("places.created_by and content_audit.actor_role are nullable and unset by default", async () => {
+    await place("c1", "d1", "c1");
+    expect(
+      (await db.prepare("SELECT created_by FROM places").all()).results,
+    ).toEqual([{ created_by: null }]);
+    const audit = (role: string | null) =>
+      run(
+        "INSERT INTO content_audit (destination_id, source, source_url, checked_at, editor, actor_role, entity_type, entity_id, action, occurred_at) VALUES ('d1', 's', 'https://example.invalid', ?, 'redacted', ?, 'place', 'c1', 'create', ?)",
+        NOW,
+        role,
+        NOW,
+      );
+    await audit("editor");
+    await audit(null);
+    expect(
+      (await db.prepare("SELECT editor, actor_role FROM content_audit").all())
+        .results,
+    ).toEqual([
+      { editor: "redacted", actor_role: "editor" },
+      { editor: "redacted", actor_role: null },
+    ]);
+  });
+
+  it("content_audit.write_token is unique when set, and many rows may leave it NULL", async () => {
+    const audit = (token: string | null) =>
+      run(
+        "INSERT INTO content_audit (destination_id, source, source_url, checked_at, editor, entity_type, entity_id, action, occurred_at, write_token) VALUES ('d1', 's', 'https://example.invalid', ?, 'redacted', 'place', 'p1', 'create', ?, ?)",
+        NOW,
+        NOW,
+        token,
+      );
+    // Legacy rows carry no token, and SQLite's unique index allows many NULLs.
+    await audit(null);
+    await audit(null);
+    await audit(null);
+    await audit("token-1");
+    await expect(audit("token-1")).rejects.toThrow(/UNIQUE/);
+  });
+
+  it("0002 adds its columns in place: no table is rebuilt", () => {
+    // A rebuild needs PRAGMA foreign_keys=OFF, which D1 rejects, and would
+    // drop the composite keys media and local_services depend on.
+    const sql = readFileSync(
+      join(MIGRATIONS_DIR, "0002_place_version.sql"),
+      "utf8",
+    );
+    expect(sql).not.toMatch(/__new_|PRAGMA|CREATE TABLE/i);
+    // version, created_by, actor_role, and round 3's places.write_token and
+    // content_audit.write_token.
+    expect(sql.match(/ALTER TABLE/g)).toHaveLength(5);
+    // Round 4: the guard's subquery reads content_audit by write_token. One
+    // unique index; NULL tokens (legacy rows) stay allowed many times.
+    expect(sql.match(/CREATE UNIQUE INDEX/g)).toHaveLength(1);
+    expect(sql).toMatch(
+      /CREATE UNIQUE INDEX `content_audit_write_token_idx` ON `content_audit` \(`write_token`\);/,
     );
   });
 });

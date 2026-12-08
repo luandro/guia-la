@@ -9,7 +9,60 @@ export {
 } from "./envelope";
 export { OPERATIONS, listPlacesParamsSchema } from "./operations";
 export type { Operation } from "./operations";
+export {
+  adminCostDataSchema,
+  adminCostParamsSchema,
+  adminCostQuerySchema,
+  adminCostResponseSchema,
+  adminCostRowSchema,
+  adminCostTotalsSchema,
+  daySchema,
+} from "./admin-cost";
+export type { AdminCostData, AdminCostRow } from "./admin-cost";
 export { buildOpenApi, stableJson } from "./openapi";
+export { adminPlaceVersionBodySchema } from "./admin-publish";
+export {
+  adminMediaAltSchema,
+  adminMediaCreateBodySchema,
+  adminMediaDataSchema,
+  adminMediaParamsSchema,
+  adminMediaQuerySchema,
+  adminMediaResponseSchema,
+  mediaAltEntrySchema,
+} from "./admin-media";
+export type { AdminMediaCreateInput, AdminMediaData } from "./admin-media";
+export {
+  adminPlaceContentSchema,
+  adminPlaceCreateBody,
+  adminPlaceCreateBodySchema,
+  adminPlaceCursorSchema,
+  adminPlaceDataSchema,
+  adminPlaceListParamsSchema,
+  adminPlaceListQuerySchema,
+  adminPlaceListResponseSchema,
+  adminPlaceParamsSchema,
+  adminPlaceQuerySchema,
+  adminPlaceResponseSchema,
+  adminPlaceUpdateBody,
+  adminPlaceUpdateBodySchema,
+  checkedAtInputSchema,
+  httpsUrlSchema,
+  latitudeSchema,
+  longitudeSchema,
+  placeSlugSchema,
+} from "./admin-place";
+export type {
+  AdminPlaceCreateInput,
+  AdminPlaceData,
+  AdminPlaceUpdateInput,
+} from "./admin-place";
+export {
+  whoamiDataSchema,
+  whoamiParamsSchema,
+  whoamiQuerySchema,
+  whoamiResponseSchema,
+} from "./whoami";
+export type { WhoamiData } from "./whoami";
 export {
   destinationDataSchema,
   destinationParamsSchema,

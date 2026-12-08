@@ -1,6 +1,8 @@
 // Generated-surface guard (07-4d): the OpenAPI document is a pure function of
 // the contracts and OPERATIONS; the committed file must match it exactly.
 import { existsSync } from "node:fs";
+
+import { UI_LOCALES } from "@guia-la/core";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
 
@@ -22,6 +24,14 @@ interface Parameter {
 interface Operation {
   operationId: string;
   parameters?: Parameter[];
+  security?: unknown;
+  /** 07-6a: a write's JSON body. */
+  requestBody?: {
+    required?: boolean;
+    content?: Record<string, { schema?: { $ref?: string } }>;
+  };
+  /** 07-6a: by status code. */
+  responses?: Record<string, unknown>;
 }
 interface Document {
   openapi: string;
@@ -29,6 +39,7 @@ interface Document {
   paths: Record<string, Record<string, Operation>>;
   components: {
     schemas: Record<string, { properties?: { error?: ErrorCodeSchema } }>;
+    securitySchemes?: Record<string, unknown>;
   };
 }
 
@@ -180,9 +191,11 @@ describe("OpenAPI document", () => {
     );
   });
 
+  // Exhaustive over 11,110 strings: under a loaded full run it exceeds the
+  // 5 s default, so it gets its own timeout. The assertion is unchanged.
   it("keeps every query pattern exact over all digit strings of up to four digits", () => {
     expectAgreement(digitStrings(4), "digit strings");
-  });
+  }, 20_000);
 
   it("never puts numeric range keywords on a string parameter", () => {
     // JSON Schema ignores them on a string: a validator would accept ?limit=0.
@@ -229,6 +242,29 @@ describe("OpenAPI document", () => {
       bounded++;
     }
     expect(bounded, "bounded integer parameters").toBeGreaterThan(0);
+  });
+
+  it("documents the Access token header on the admin operation, and only there", () => {
+    const doc = parse();
+    expect(doc.components.securitySchemes).toEqual({
+      cfAccess: {
+        type: "apiKey",
+        in: "header",
+        name: "Cf-Access-Jwt-Assertion",
+      },
+    });
+    // Never document-wide: that would put every public read behind a token.
+    expect(doc).not.toHaveProperty("security");
+    expect(doc.paths).toHaveProperty("/v1/admin/destinations/{slug}/whoami");
+    for (const [path, item] of Object.entries(doc.paths)) {
+      for (const operation of Object.values(item)) {
+        const admin = path.startsWith("/v1/admin/");
+        expect("security" in operation, `${operation.operationId}`).toBe(admin);
+        if (admin) {
+          expect(operation.security, path).toEqual([{ cfAccess: [] }]);
+        }
+      }
+    }
   });
 
   it("moves a string's numeric range keywords into its description", () => {
@@ -295,5 +331,144 @@ describe("OpenAPI document", () => {
     expect(
       parametersOf(z.strictObject({ slug: z.string() }), "path")[0],
     ).toMatchObject({ name: "slug", in: "path", required: true });
+  });
+
+  it("documents a JSON body for a write operation, and only for those", () => {
+    const doc = parse();
+    const registry = OPERATIONS as Record<string, RegistryOperation>;
+    let bodies = 0;
+    for (const item of Object.values(doc.paths)) {
+      for (const operation of Object.values(item)) {
+        const declared = registry[operation.operationId]?.body;
+        expect("requestBody" in operation, operation.operationId).toBe(
+          declared !== undefined,
+        );
+        if (declared === undefined) continue;
+        bodies++;
+        expect(operation.requestBody?.required, operation.operationId).toBe(
+          true,
+        );
+        expect(
+          Object.keys(operation.requestBody?.content ?? {}),
+          operation.operationId,
+        ).toEqual(["application/json"]);
+        const ref =
+          operation.requestBody?.content?.["application/json"]?.schema?.$ref;
+        expect(ref, operation.operationId).toMatch(
+          /^#\/components\/schemas\/[A-Za-z]+$/,
+        );
+        // The component is the registry's own schema.
+        expect(
+          doc.components.schemas[ref!.split("/").pop()!],
+          operation.operationId,
+        ).toBeDefined();
+      }
+    }
+    // 07-6b: the two place writes, the publish pair and the media registration.
+    expect(bodies, "operations carrying a body").toBe(5);
+  });
+
+  it("answers 201 where an operation says so, and 200 everywhere else", () => {
+    const doc = parse();
+    for (const item of Object.values(doc.paths)) {
+      for (const operation of Object.values(item)) {
+        const declared = (OPERATIONS as Record<string, RegistryOperation>)[
+          operation.operationId
+        ]?.successStatus;
+        const status = String(declared ?? 200);
+        const statuses = Object.keys(operation.responses ?? {});
+        expect(statuses, operation.operationId).toContain(status);
+        expect(statuses, operation.operationId).not.toContain(
+          status === "200" ? "201" : "200",
+        );
+      }
+    }
+    const create =
+      doc.paths["/v1/admin/destinations/{slug}/places"]?.post?.responses ?? {};
+    expect(Object.keys(create).sort()).toEqual([
+      "201",
+      "400",
+      "401",
+      "403",
+      "409",
+      "422",
+      "500",
+    ]);
+  });
+
+  it("keeps the media rights length rule in the generated document", () => {
+    type Branch = { maxLength?: number; pattern?: string; type?: string };
+    type Rights = { anyOf?: Branch[] };
+    const schemas = parse().components.schemas as Record<
+      string,
+      { properties?: Record<string, Rights> }
+    >;
+    for (const name of ["attribution", "license"]) {
+      const rights = schemas.AdminMediaCreateBody?.properties?.[name];
+      expect(rights?.anyOf, name).toBeDefined();
+      const max = rights?.anyOf?.find(
+        (branch) => branch.maxLength !== undefined,
+      )?.maxLength;
+      expect(max, name).toBe(500);
+      const pattern = rights?.anyOf?.find(
+        (branch) => branch.pattern !== undefined,
+      )?.pattern;
+      expect(pattern, name).toBeTypeOf("string");
+      // The wire's own reading of the generated schema: an overlong value
+      // carrying text matches no branch (400), a blank one of any length
+      // matches the blank branch and reaches the route (422).
+      const admitted = (value: string) =>
+        value.length <= (max ?? 0) || new RegExp(pattern!).test(value);
+      expect(admitted("a".repeat(501)), name).toBe(false);
+      expect(admitted(" ".repeat(501)), name).toBe(true);
+    }
+  });
+
+  it("documents the place write bodies as closed objects", () => {
+    const schemas = parse().components.schemas;
+    type Field = {
+      additionalProperties?: boolean;
+      propertyNames?: { enum?: string[] };
+    };
+    type Body = {
+      required?: string[];
+      additionalProperties?: boolean;
+      propertyNames?: { enum?: string[] };
+      properties?: Record<string, Field>;
+    };
+    const create = schemas.AdminPlaceCreateBody as Body | undefined;
+    expect(create?.required?.sort()).toEqual([
+      "category_id",
+      "checked_at",
+      "content",
+      "lat",
+      "license",
+      "lng",
+      "slug",
+      "source",
+      "source_url",
+    ]);
+    expect(create?.additionalProperties).toBe(false);
+    // The locale map is its own component, closed and naming only the six locales.
+    expect(create?.properties?.content).toEqual({
+      $ref: "#/components/schemas/AdminPlaceContent",
+    });
+    const content = schemas.AdminPlaceContent as Body | undefined;
+    // Only the six locales may be keys (propertyNames), and an entry is closed.
+    expect(content?.propertyNames?.enum).toEqual([...UI_LOCALES]);
+    expect(
+      (
+        content?.additionalProperties as
+          { additionalProperties?: boolean } | undefined
+      )?.additionalProperties,
+    ).toBe(false);
+    const update = schemas.AdminPlaceUpdateBody as Body | undefined;
+    expect(update?.required).toEqual(["version"]);
+    expect(update?.additionalProperties).toBe(false);
+    // Every field a create takes, a patch may send - plus the version it
+    // guards and the locales it reviewed (07-6b).
+    expect(Object.keys(update?.properties ?? {}).sort()).toEqual(
+      [...(create?.required ?? []), "version", "reviewed"].sort(),
+    );
   });
 });
