@@ -37,10 +37,10 @@
 
 ## Privacy baseline (LGPD)
 
-- guia.la collects no visitor personal data in v1 (D-13a approved; D-13b, no visitor accounts at all, proposed).
+- guia.la collects no visitor personal data in v1 (D-13a approved; D-13b, no visitor accounts at all, approved 2026-12-08).
 - Visitor location stays on-device; it is never sent to analytics or logs. No IP, device id or precise location enters analytics.
 - Map tile requests reveal the visitor's IP to the tile host — disclose this in the privacy notice.
-- Editor personal data (Cloudflare Access email, audit logs) is kept minimal, with a stated retention period.
+- Editor personal data (Cloudflare Access email, audit logs) is kept minimal, with a stated retention period (D-17: audit rows 24 months).
 - Business contacts may be published only with `contactConsent` and `publishContact` flags, recorded by an editor. Natural-person contacts (for example moto-taxi drivers) additionally need consent provenance — `consentedAt`, `recordedBy`, scope — and a takedown path: unpublish, static rebuild, cache purge.
 
 ## Budget

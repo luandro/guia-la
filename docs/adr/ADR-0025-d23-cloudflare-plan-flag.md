@@ -20,7 +20,7 @@ The register records no alternatives.
 
 A Worker var `CF_PLAN` is `"free"` (the default; an unknown value falls back to free) or `"paid"`. Paid-only behavior turns on only when the flag is `"paid"` and the needed binding exists. v1 must work on the Free plan.
 
-Current sizing: ingest caps at `MAX_TARGETS = 8`, which the code comments as 8 targets x (2 reads + 4 attempts) = 48 <= 50 D1 queries per invocation ([job.ts:20-21](../../apps/api/src/ingest/job.ts#L20)).
+Current sizing: ingest caps at `MAX_TARGETS = 8`, which the code comments as 8 targets x (2 reads + 4 attempts) = 48 <= 50 D1 queries per invocation ([job.ts:20-21](https://github.com/luandro/guia-la/blob/e7e67c7a046a95a09aea2e9f894c538459633f56/apps/api/src/ingest/job.ts#L20)).
 
 ## Evidence
 

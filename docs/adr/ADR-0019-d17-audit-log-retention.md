@@ -10,17 +10,17 @@
 
 ## Context
 
-Every editor write produces a `content_audit` row in the same batch. The row must be useful for investigating a change without becoming a store of personal data. 07-6a writes a fixed `redacted` marker in `editor`.
+Every editor write produces a `content_audit` row in the same batch. The row must be useful for investigating a change without becoming a store of personal data. 07-6a writes a fixed `redacted` marker in `editor` ([place-audit.ts:17](https://github.com/luandro/guia-la/blob/e7e67c7a046a95a09aea2e9f894c538459633f56/packages/db/src/place-audit.ts#L17)).
 
 ## Options considered
 
-The register records no alternatives. The open choice was whether audit rows keep the editor identity and for how long.
+The register records no alternatives. The open choice was whether audit rows keep the editor identity; the retention period is 24 months.
 
 ## Decision
 
-Audit rows may keep the editor's identity, retained for 24 months. No visitor personal data is stored. As built, 07-6a writes the fixed marker `redacted`, so no identity is stored today; storing one is a follow-up unit. Open for the owner: the stored form, either the raw Access email or a keyed hash.
+Audit rows are retained for 24 months. The owner approved the retention only; the stored identity form is open (raw Access email or keyed hash) and its implementation is pending. No visitor personal data is stored. As built, 07-6a writes the fixed marker `redacted`, so no identity is stored today; storing one is a follow-up unit.
 
-What an audit row holds (`content_audit` in [packages/db/src/schema/admin.ts](../../packages/db/src/schema/admin.ts)): destination id; source and source URL; `checked_at` and `occurred_at` instants; `editor` and `actor_role`; entity type and id; action (`create`, `update`, `publish`, `unpublish`, `delete`); route; short before/after summaries; write token. The summaries hold versions and changed column names, never content text or an address (07-6a).
+What an audit row holds (`content_audit` in [packages/db/src/schema/admin.ts](https://github.com/luandro/guia-la/blob/e7e67c7a046a95a09aea2e9f894c538459633f56/packages/db/src/schema/admin.ts#L36)): destination id; source and source URL; `checked_at` and `occurred_at` instants; `editor` and `actor_role`; entity type and id; action (`create`, `update`, `publish`, `unpublish`, `delete`); route; short before/after summaries; write token. The summaries hold versions and changed column names, never content text or an address (07-6a).
 
 ## Evidence
 
@@ -28,4 +28,4 @@ Owner decision, 2026-12-08, recorded by this governance PR. The schema and the 0
 
 ## Consequences
 
-An editor's email is kept for 24 months, linkable to `editor_roles`. The pruning or archival job is not built; that is an open item. Approval-list item 13 still governs the telemetry side.
+Audit rows are kept for 24 months. No editor identity is stored today, so nothing in the audit row is linkable to `editor_roles`; if the owner later approves storing one, the 24-month retention applies to it too. The pruning or archival job is not built; that is an open item. Approval-list item 13 still governs the telemetry side.

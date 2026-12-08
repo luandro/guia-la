@@ -2,7 +2,7 @@
 
 - **Decision register:** D-13b
 - **Status:** approved — accepted by the owner on 2026-12-08; the recorded approval is the owner's comment, naming the approved head SHA, on the PR that adds this entry, posted before it merges
-- **Date:** 2026-12-08
+- **Date:** 2026-11-21 (proposed); accepted 2026-12-08
 - **Deciders:** owner
 - **Phase gate:** 07
 - **Reversal cost:** not stated in the register

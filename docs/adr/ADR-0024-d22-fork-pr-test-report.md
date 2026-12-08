@@ -18,7 +18,7 @@ The register records no alternatives.
 
 ## Decision
 
-The HTML test report artifact uploads on fork PRs too, retained 7 days. A `pull_request` run from a fork gets a read-only token and no secrets.
+The HTML test report artifact uploads on fork PRs too; 7 days is the approved retention target. #55's workflow currently sets `retention-days: 14` ([ci.yml:189](https://github.com/luandro/guia-la/blob/5bc11d8853fab5b620c26fdcd4bd923ae0c228b8/.github/workflows/ci.yml#L189) on `origin/e2e-reports`); its update is pending in #55. A `pull_request` run from a fork gets a read-only token and no secrets.
 
 ## Evidence
 
@@ -26,4 +26,4 @@ Owner decision, 2026-12-08, on #55.
 
 ## Consequences
 
-A fork PR's evidence is inspectable like a branch PR's, for 7 days. The run itself has a read-only token and no secrets.
+A fork PR's evidence is inspectable like a branch PR's, for 7 days once #55 applies the approved target (14 today). The run itself has a read-only token and no secrets.

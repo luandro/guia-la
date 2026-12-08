@@ -18,12 +18,12 @@ The register records no alternatives.
 
 ## Decision
 
-- **Head-SHA approval.** An owner comment on a governance PR that names the approved head SHA is a recorded approval, as done for #54. A label or a review is not the only form.
+- **Head-SHA approval.** An owner comment on a governance PR that names the approved head SHA is a recorded approval. A label or a review is not the only form. #54 is the first planned use of this procedure; its owner comment is pending.
 - **Credential lint.** Negation suppression was removed from the #53 string lint (commit `0e487a1`). A negated prompt such as "sign-in is not required" is still flagged: a false positive costs a reworded string, while a false negative would hide a real prompt. Justified exceptions go in `tools/no-credential-check/allowlist.json` with a reason (empty today).
 
 ## Evidence
 
-Commit `0e487a1` (drop negation suppression, allowlist exact phrases) and [docs/quality/security-gates.md](../quality/security-gates.md). The #54 approval comment is on the PR.
+Commit `0e487a1` (drop negation suppression, allowlist exact phrases) and [docs/quality/security-gates.md](../quality/security-gates.md). The #54 owner comment is pending.
 
 ## Consequences
 
