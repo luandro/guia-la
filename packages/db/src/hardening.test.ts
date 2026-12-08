@@ -354,17 +354,44 @@ describe("source_url host: bracketed content and non-ASCII-leading hosts", () =>
       url,
       NOW,
     );
-  const invalid = ["https://[]:443", "https://user@[]", "https://[]"];
+  const ws = (n: number) => String.fromCodePoint(n);
+  const invalid = [
+    "https://[]:443",
+    "https://user@[]",
+    "https://[]",
+    "https://[]]:443",
+    "https://[localhost]",
+    "https://[::1]x",
+    "https://[::1]:80a",
+    "https://" + ws(32) + ":443",
+    "https://user@" + ws(32),
+    "https://example" + ws(32) + ".org",
+    "https://" + ws(9) + "example.org",
+    "https://example.org" + ws(13),
+    "https://" + ws(10) + "example.org",
+    "https://" + ws(1) + "example.org",
+  ];
   const valid = [
     "https://" + String.fromCodePoint(0xe9) + "xample.org",
     "https://%65xample.org",
+    "https://[2001:db8::1]:443/x",
+    "https://[::ffff:1.2.3.4]",
+    "https://[2001:DB8::1]",
+    "https://[::FFFF:1.2.3.4]:443",
+    "https://example.org/a" + ws(32) + "b",
+    // Owner ruling 2026-12-08: stop tightening the DB URL CHECK. z.url()
+    // accepts spaces in userinfo and a trailing space, so the coarse DB guard
+    // does too; the API's z.url() stays the real gate.
+    "https://user" + ws(32) + "name@example.org",
+    "https://example.org" + ws(32),
+    "https://example.org" + ws(32) + "x@y.org",
   ];
-  it("rejects empty bracketed hosts", async () => {
+  it("rejects empty or non-IPv6 bracketed hosts and whitespace in the host", async () => {
     for (const url of invalid) {
       await expect(insertPlace(url), url).rejects.toThrow(/CHECK/);
     }
   });
-  it("accepts IDN and percent-encoded hosts", async () => {
+  it("accepts IDN, percent-encoded and IPv6 hosts", async () => {
     for (const url of valid) {
       await run("DELETE FROM places WHERE id = 'u'");
       await insertPlace(url);
