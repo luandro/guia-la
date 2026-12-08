@@ -180,9 +180,20 @@ describe("tideIngest.storeSeries", () => {
   it("a failing status statement rolls the series back", async () => {
     // The batch runs the real series statement, then a status statement the
     // ok_has_success CHECK rejects: the series must not survive.
+    const prepared: string[] = [];
     const failing: D1Like = {
-      prepare: (sql) => d1.prepare(sql),
+      prepare: (sql) => {
+        prepared.push(sql);
+        return d1.prepare(sql);
+      },
       batch: async (statements: never[]) => {
+        // One atomic batch, series first and its status second. A non-atomic
+        // two-batch implementation, or a swapped order, fails here before the
+        // status statement is swapped for the failing one.
+        expect(statements).toHaveLength(2);
+        expect(prepared).toHaveLength(2);
+        expect(prepared[0]).toContain("tide_observations");
+        expect(prepared[1]).toContain("tide_fetch_status");
         const [series] = statements;
         return d1.batch([
           series as never,
@@ -205,6 +216,7 @@ describe("tideIngest.storeSeries", () => {
       await repoRb.tideObservations.window(1, 8.64e15, 100),
     );
     const statusBefore = JSON.stringify(await repoRb.tideFetchStatus.list());
+    prepared.length = 0;
     await expect(repoRb.tideIngest.storeSeries(input())).rejects.toThrow();
     expect(
       JSON.stringify(await repoRb.tideObservations.window(1, 8.64e15, 100)),
@@ -222,6 +234,26 @@ describe("tideIngest status", () => {
       status: "ok",
       lastAttemptAt: new Date(T0 + 5_000),
       lastSuccessAt: new Date(T0 + 5_000),
+      failureReason: null,
+    });
+  });
+
+  it("a newer fetched_at on the same valid_from leaves status ok at that attempt", async () => {
+    await repo.tideIngest.storeSeries(input());
+    const T2 = T0 + 10_000;
+    expect(
+      await repo.tideIngest.storeSeries(
+        input({
+          fetchedAt: T2,
+          attemptedAt: T2,
+          points: [{ at: T2, height_m: 9 }],
+        }),
+      ),
+    ).toBe("stored");
+    expect(await repo.tideFetchStatus.bySource("prov")).toMatchObject({
+      status: "ok",
+      lastAttemptAt: new Date(T2),
+      lastSuccessAt: new Date(T2),
       failureReason: null,
     });
   });

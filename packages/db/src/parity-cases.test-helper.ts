@@ -26,6 +26,8 @@ export const parityCaseNames: string[] = [
   "repository: another destination's id is not found, like a missing id",
   "repository: a tide ingest write stays in its destination",
   "repository: a superseded tide write leaves both tables unchanged",
+  "repository: a same-key refresh clears a seeded failure",
+  "repository: an equal replay preserves a seeded failure",
 ];
 
 export const repositoryParityCases: {
@@ -126,6 +128,60 @@ export const repositoryParityCases: {
       check(
         JSON.stringify(await a.tideFetchStatus.list()) === statusBefore,
         "the superseded write changed tide_fetch_status",
+      );
+    },
+  },
+  {
+    // Same series key, newer fetch: the series DO UPDATE runs, so the status
+    // statement runs too and its newer attempt clears the seeded failure.
+    name: "repository: a same-key refresh clears a seeded failure",
+    async run(db) {
+      const { b } = await setup(db);
+      const refreshed = await b.tideIngest.storeSeries({
+        stationId: "st",
+        source: "prov",
+        fetchedAt: AB_NOW + 1,
+        attemptedAt: AB_NOW + 1,
+        validFrom: AB_NOW,
+        validUntil: AB_NOW + 86_400_000,
+        points: [{ at: AB_NOW + 1000, height_m: 1 }],
+      });
+      check(refreshed === "stored", "the same-key refresh was not stored");
+      const status = await b.tideFetchStatus.bySource("prov");
+      check(status !== null, "no status row after the refresh");
+      check(status.status === "ok", "the seeded failure was not cleared");
+      check(status.failureReason === null, "the failure reason survived");
+      check(
+        status.lastSuccessAt?.getTime() === AB_NOW + 1,
+        "last_success_at is not the refresh attempt",
+      );
+    },
+  },
+  {
+    // Equal fetched_at: the series statement changes nothing, so the status
+    // statement is gated off and the seeded failure stays.
+    name: "repository: an equal replay preserves a seeded failure",
+    async run(db) {
+      const { b } = await setup(db);
+      const replayed = await b.tideIngest.storeSeries({
+        stationId: "st",
+        source: "prov",
+        fetchedAt: AB_NOW,
+        attemptedAt: AB_NOW + 1,
+        validFrom: AB_NOW,
+        validUntil: AB_NOW + 86_400_000,
+        points: [{ at: AB_NOW + 1000, height_m: 1 }],
+      });
+      check(replayed === "superseded", "the equal replay was not superseded");
+      const status = await b.tideFetchStatus.bySource("prov");
+      check(status !== null, "the seeded status row disappeared");
+      check(
+        status.status === "failed" && status.failureReason === "seed-b",
+        "the equal replay changed the seeded failure",
+      );
+      check(
+        status.lastAttemptAt.getTime() === AB_NOW,
+        "the equal replay moved last_attempt_at",
       );
     },
   },
