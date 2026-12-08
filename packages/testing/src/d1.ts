@@ -12,6 +12,8 @@ import { DatabaseSync } from "node:sqlite";
 import { d1Error as fail, scan } from "./d1-sql";
 
 export interface D1Options {
+  /** Backing SQLite file. Default ":memory:". */
+  filename?: string;
   /** Default 100. */
   maxBoundParameters?: number;
   /** Per invocation (see resetInvocation). Default 50 (Free); Paid is 1000. */
@@ -98,7 +100,9 @@ interface Engine {
   exec(sql: string): { count: number; duration: number };
 }
 
-function createEngine(o: Required<D1Options>): Engine {
+function createEngine(
+  o: Required<Omit<D1Options, "filename">> & { filename: string },
+): Engine {
   const db = new DatabaseSync(":memory:", {
     enableForeignKeyConstraints: true,
   });
@@ -312,6 +316,7 @@ export class TestD1 {
 
   constructor(options: D1Options = {}) {
     this.#engine = createEngine({
+      filename: options.filename ?? ":memory:",
       maxBoundParameters: options.maxBoundParameters ?? 100,
       maxQueriesPerInvocation: options.maxQueriesPerInvocation ?? 50,
       maxStatementBytes: options.maxStatementBytes ?? 100_000,
