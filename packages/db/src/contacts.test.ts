@@ -13,6 +13,7 @@ import type { Repository } from "./repository";
 const CONTACT = {
   contactPhone: "+55 91 90000-0000",
   contactEmail: "boatman@example.org",
+  contactStatus: "published" as const,
 };
 
 describe("publicContact", () => {
@@ -41,6 +42,17 @@ describe("publicContact", () => {
       publicContact({
         ...CONTACT,
         contactConsent: false,
+        publishContact: true,
+      }),
+    ).toEqual({ phone: null, email: null });
+  });
+
+  it("hides it when the service is still a draft, even with both flags", () => {
+    expect(
+      publicContact({
+        ...CONTACT,
+        contactStatus: "draft",
+        contactConsent: true,
         publishContact: true,
       }),
     ).toEqual({ phone: null, email: null });
@@ -89,5 +101,35 @@ describe("the repository applies the guard", () => {
       .bind(abIds("a").service)
       .first();
     expect(stored).toEqual({ contact_phone: CONTACT.contactPhone });
+  });
+
+  it("hides it on every read once the service is a draft, the row keeps it", async () => {
+    await d1
+      .prepare("UPDATE local_services SET status = 'draft' WHERE id = ?")
+      .bind(abIds("a").service)
+      .run();
+    for (const row of [
+      await repo.localServices.bySlug("boatman"),
+      await repo.localServices.byId(abIds("a").service),
+      ...(await repo.localServices.list()),
+    ]) {
+      expect(row).toMatchObject({ contactPhone: null, contactEmail: null });
+    }
+    const stored = await d1
+      .prepare("SELECT contact_phone FROM local_services WHERE id = ?")
+      .bind(abIds("a").service)
+      .first();
+    expect(stored).toEqual({ contact_phone: CONTACT.contactPhone });
+  });
+
+  it("the table refuses publish_contact without consent (local_services_contact_consent)", async () => {
+    await expect(
+      d1
+        .prepare(
+          "UPDATE local_services SET contact_consent = 0, publish_contact = 1 WHERE id = ?",
+        )
+        .bind(abIds("a").service)
+        .run(),
+    ).rejects.toThrow(/local_services_contact_consent/);
   });
 });

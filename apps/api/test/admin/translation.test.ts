@@ -69,7 +69,6 @@ describe("translation review", () => {
     const id = await seedTranslated(w);
     const res = await adminPatch(w, "cotijuba", id, EDITORS.a, {
       version: 1,
-      content: { "pt-BR": { ...entry("REVIEWED"), machineTranslated: true } },
       reviewed: ["pt-BR"],
     });
     expect(res.status).toBe(200);
@@ -77,6 +76,19 @@ describe("translation review", () => {
     expect((await auditRows(w)).at(-1)).toMatchObject({
       after_summary: '{"version":2,"changed":["content"],"reviewed":["pt-BR"]}',
     });
+  });
+
+  it("a locale sent machine translated and reviewed at once is 400", async () => {
+    const w = await world();
+    const id = await seedTranslated(w);
+    const res = await adminPatch(w, "cotijuba", id, EDITORS.a, {
+      version: 1,
+      content: { "pt-BR": { ...entry("X"), machineTranslated: true } },
+      reviewed: ["pt-BR"],
+    });
+    expect(res.status).toBe(400);
+    expect(await flags(w, id)).toEqual({ en: false, "pt-BR": true });
+    expect(await auditRows(w)).toHaveLength(0);
   });
 
   it("editing the default locale leaves the translations flagged", async () => {

@@ -75,6 +75,10 @@ describe("POST .../places/:placeId/media", () => {
       ["no license", mediaBody({ license: undefined })],
       ["no attribution", mediaBody({ attribution: undefined })],
       ["a blank license", mediaBody({ license: "  " })],
+      ["a tab-only license", mediaBody({ license: "\t" })],
+      ["an NBSP attribution", mediaBody({ attribution: "\u00a0" })],
+      ["a blank rights note", mediaBody({ rights_note: "\t" })],
+      ["a blank source", mediaBody({ source: "\u00a0" })],
     ] as const) {
       const res = await adminMedia(
         w,
@@ -83,6 +87,31 @@ describe("POST .../places/:placeId/media", () => {
         EDITORS.a,
         data,
       );
+      expect(res.status, name).toBe(422);
+      expect(await code(res), name).toBe("unprocessable");
+    }
+    expect(await writeCounts(w)).toEqual(before);
+  });
+
+  it("is 422 unless the default locale's alt text is present, non-blank and not machine translated", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const before = await writeCounts(w);
+    for (const [name, alt] of [
+      [
+        "no default entry",
+        { "pt-BR": { text: "a praia", machineTranslated: false } },
+      ],
+      ["blank text", { en: { text: "  ", machineTranslated: false } }],
+      [
+        "machine translated",
+        { en: { text: "the beach", machineTranslated: true } },
+      ],
+    ] as const) {
+      const res = await adminMedia(w, "cotijuba", UUID.a.draft, EDITORS.a, {
+        ...mediaBody(),
+        alt,
+      });
       expect(res.status, name).toBe(422);
       expect(await code(res), name).toBe("unprocessable");
     }
@@ -131,6 +160,20 @@ describe("POST .../places/:placeId/media", () => {
       ],
       ["an empty storage key", mediaBody({ storage_key: "" })],
       ["an http source", mediaBody({ source_url: "http://example.invalid/x" })],
+      ["a storage key climbing out", mediaBody({ storage_key: "../x" })],
+      [
+        "a storage key with a dot dot",
+        mediaBody({ storage_key: "photos/../c.jpg" }),
+      ],
+      ["a storage key with a double slash", mediaBody({ storage_key: "a//b" })],
+      ["a storage key that is a URL", mediaBody({ storage_key: "https://x" })],
+      ["an upper-case storage key", mediaBody({ storage_key: "Upper.jpg" })],
+      [
+        "a 256-character storage key",
+        mediaBody({ storage_key: "a".repeat(256) }),
+      ],
+      ["a rights note that is not text", mediaBody({ rights_note: 7 })],
+      ["a source that is not text", mediaBody({ source: [] })],
     ] as const) {
       const res = await adminMedia(
         w,
@@ -142,6 +185,19 @@ describe("POST .../places/:placeId/media", () => {
       expect(res.status, name).toBe(400);
       expect(await code(res), name).toBe("bad_request");
     }
+    expect(await writeCounts(w)).toEqual(before);
+  });
+
+  it("a source_url the contract takes but the column CHECK refuses is 400, never 500", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const before = await writeCounts(w);
+    const res = await adminMedia(w, "cotijuba", UUID.a.draft, EDITORS.a, {
+      ...mediaBody(),
+      source_url: "https://-x.invalid",
+    });
+    expect(res.status).toBe(400);
+    expect(await code(res)).toBe("bad_request");
     expect(await writeCounts(w)).toEqual(before);
   });
 

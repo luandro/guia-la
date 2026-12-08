@@ -54,12 +54,28 @@ describe("media registration", () => {
       ["an http source", { source_url: "http://example.invalid/x" }],
       ["a checked_at before the epoch", { checked_at: "1969-12-31T00:00:00Z" }],
       ["an empty storage key", { storage_key: "" }],
+      ["a storage key climbing out", { storage_key: "../x" }],
+      ["a storage key with a dot dot", { storage_key: "photos/../c.jpg" }],
+      ["a storage key with a double slash", { storage_key: "a//b" }],
+      ["a storage key that is a URL", { storage_key: "https://x" }],
+      ["an upper-case storage key", { storage_key: "Upper.jpg" }],
+      ["a 256-character storage key", { storage_key: "a".repeat(256) }],
+      ["a rights note that is not text", { rights_note: 7 }],
+      ["a source that is not text", { source: [] }],
     ] as const) {
       expect(
         accepts(byName("adminMediaCreateBodySchema"), { ...MEDIA, ...over }),
         name,
       ).toBe(false);
     }
+    // A blank rights field is well formed: the route answers 422, not 400.
+    expect(
+      accepts(byName("adminMediaCreateBodySchema"), {
+        ...MEDIA,
+        rights_note: "\t",
+        source: "\u00a0",
+      }),
+    ).toBe(true);
   });
 
   it("serves a registered row: uuid ids, the metadata and a draft status", () => {

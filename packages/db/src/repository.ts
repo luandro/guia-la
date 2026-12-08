@@ -89,7 +89,9 @@ export type PlaceWriteFailure =
   | "slug_taken"
   | "unknown_category"
   /** The place is not in the state the write needs (already published, still a draft). */
-  | "wrong_status";
+  | "wrong_status"
+  /** An editor may change only a place they created; an admin any. */
+  | "not_owner";
 
 /** `changed` names the stored columns that differ after the write, by column name. */
 export type PlaceWriteResult =
@@ -342,7 +344,10 @@ export function forDestination(
    * phone and email become null otherwise.
    */
   const withContact = <R extends Row<typeof s.localServices>>(row: R): R => {
-    const contact = publicContact(row);
+    const contact = publicContact({
+      ...row,
+      contactStatus: row.status,
+    });
     return { ...row, contactPhone: contact.phone, contactEmail: contact.email };
   };
 

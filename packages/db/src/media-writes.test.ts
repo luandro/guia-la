@@ -126,14 +126,32 @@ describe("media.create", () => {
   it("refuses values the database would not store, before any query", async () => {
     for (const bad of [
       { attribution: " " },
+      { attribution: "\t" },
+      { rightsNote: "\u00a0" },
+      { source: "\t" },
+      { license: "\u00a0" },
       { sourceUrl: "ftp://example.invalid/x" },
       { checkedAt: new Date(0) },
       { alt: { xx: { text: "x", machineTranslated: false } } },
+      { storageKey: "../x" },
+      { storageKey: "photos/../c.jpg" },
+      { storageKey: "a//b" },
+      { storageKey: "https://x" },
+      { storageKey: "Upper.jpg" },
+      { storageKey: "a".repeat(256) },
     ]) {
       await expect(
         repoA.media.create(input(bad as never), ACTOR),
       ).rejects.toThrow(RangeError);
     }
+    expect(await media()).toHaveLength(0);
+    expect(await audit()).toHaveLength(0);
+  });
+
+  it("a missing place is unknown_place, inserted by no row", async () => {
+    await expect(
+      repoA.media.create(input({ placeId: "no-such-place" }), ACTOR),
+    ).resolves.toEqual({ ok: false, reason: "unknown_place" });
     expect(await media()).toHaveLength(0);
     expect(await audit()).toHaveLength(0);
   });

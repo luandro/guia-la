@@ -11,11 +11,15 @@ import type { Repository, WriteActor } from "./repository";
 
 const AT = new Date(AB_NOW);
 const ACTOR: WriteActor = {
-  role: "editor",
+  // An admin of the destination: the state transitions themselves are the
+  // subject here; the owner tests below use editor actors.
+  role: "admin",
   actorId: "r1",
   route: "POST /v1/admin/destinations/:slug/places/:placeId/publish",
   at: AT,
 };
+/** An editor grant: the place's created_by is the only thing that may let it write. */
+const ED: WriteActor = { ...ACTOR, role: "editor", actorId: "r1" };
 
 /** Test-only: every audit insert succeeds and writes no row. */
 const SILENCE =
@@ -65,7 +69,7 @@ describe("places.publish", () => {
     expect(await audit(abIds("a").place)).toMatchObject([
       {
         editor: "redacted",
-        actor_role: "editor",
+        actor_role: "admin",
         entity_type: "place",
         action: "publish",
         route: ACTOR.route,
@@ -87,14 +91,21 @@ describe("places.publish", () => {
     expect(await audit()).toHaveLength(0);
   });
 
-  it("a place that is already published is wrong_status", async () => {
+  it("a repeat at the current version is a no-op: the row unchanged, no audit row", async () => {
     await d1
       .prepare("UPDATE places SET status = 'published' WHERE id = ?")
       .bind(abIds("a").place)
       .run();
     await expect(
       repoA.places.publish(abIds("a").place, 1, ACTOR),
-    ).resolves.toEqual({ ok: false, reason: "wrong_status" });
+    ).resolves.toMatchObject({
+      ok: true,
+      row: { id: abIds("a").place, status: "published", version: 1 },
+      changed: [],
+    });
+    expect(await place()).toEqual([
+      { status: "published", version: 1, created_by: null },
+    ]);
     expect(await audit()).toHaveLength(0);
   });
 
@@ -138,14 +149,62 @@ describe("places.unpublish", () => {
     ]);
   });
 
-  it("a draft cannot be unpublished", async () => {
+  it("a repeat at the current version is a no-op: the row unchanged, no audit row", async () => {
     await d1
       .prepare("UPDATE places SET status = 'draft' WHERE id = ?")
       .bind(abIds("a").place)
       .run();
     await expect(
       repoA.places.unpublish(abIds("a").place, 1, ACTOR),
-    ).resolves.toEqual({ ok: false, reason: "wrong_status" });
+    ).resolves.toMatchObject({
+      ok: true,
+      row: { id: abIds("a").place, status: "draft", version: 1 },
+      changed: [],
+    });
+    expect(await place()).toEqual([
+      { status: "draft", version: 1, created_by: null },
+    ]);
     expect(await audit()).toHaveLength(0);
+  });
+});
+
+describe("who may change a place's state", () => {
+  it("an editor cannot publish a place they did not create (a NULL owner included)", async () => {
+    await expect(
+      repoA.places.publish(abIds("a").place, 1, ED),
+    ).resolves.toEqual({ ok: false, reason: "not_owner" });
+    await d1
+      .prepare("UPDATE places SET created_by = 'r3' WHERE id = ?")
+      .bind(abIds("a").place)
+      .run();
+    await expect(
+      repoA.places.publish(abIds("a").place, 1, ED),
+    ).resolves.toEqual({ ok: false, reason: "not_owner" });
+    expect(await place()).toEqual([
+      { status: "draft", version: 1, created_by: "r3" },
+    ]);
+    expect(await audit()).toHaveLength(0);
+  });
+
+  it("an editor may publish a place whose created_by is their grant", async () => {
+    await d1
+      .prepare("UPDATE places SET created_by = 'r1' WHERE id = ?")
+      .bind(abIds("a").place)
+      .run();
+    await expect(
+      repoA.places.publish(abIds("a").place, 1, ED),
+    ).resolves.toMatchObject({
+      ok: true,
+      row: { status: "published", version: 2 },
+    });
+  });
+
+  it("an admin may change any place's state, NULL owner or not", async () => {
+    await expect(
+      repoA.places.publish(abIds("a").place, 1, ACTOR),
+    ).resolves.toMatchObject({
+      ok: true,
+      row: { status: "published", version: 2, createdBy: null },
+    });
   });
 });

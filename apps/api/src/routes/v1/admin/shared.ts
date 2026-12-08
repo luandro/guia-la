@@ -122,6 +122,8 @@ export function refusedPlace(
   switch (reason) {
     case "not_found":
       return fail(c, 404, "not_found");
+    case "not_owner":
+      return fail(c, 403, "forbidden");
     case "stale":
     case "slug_taken":
     case "wrong_status":

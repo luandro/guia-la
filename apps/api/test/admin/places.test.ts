@@ -194,6 +194,21 @@ describe("POST /v1/admin/destinations/:slug/places", () => {
     expect(await counts(w)).toEqual(before);
   });
 
+  it("a source_url the contract takes but the column CHECK refuses is 400, never 500", async () => {
+    const w = await world();
+    const before = await counts(w);
+    const res = await adminPost(
+      w,
+      "cotijuba",
+      EDITORS.a,
+      placeBody({ source_url: "https://-x.invalid" }),
+    );
+    expect(res.status).toBe(400);
+    expect(await code(res)).toBe("bad_request");
+    expect(await auditRows(w)).toHaveLength(0);
+    expect(await counts(w)).toEqual(before);
+  });
+
   it("the default-locale rule follows the destination: Serra's is pt-BR", async () => {
     const w = await world();
     const translated = { ...entry("N"), machineTranslated: true };

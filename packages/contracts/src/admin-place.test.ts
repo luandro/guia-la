@@ -510,26 +510,36 @@ describe("the admin place response", () => {
   // is cleared by the server, never claimed by a client that did not review.
   const parse = (body: unknown) =>
     accepts(byName("adminPlaceUpdateBodySchema"), body);
-  it("accepts reviewed locales that the update body also sends", () => {
-    const content = {
-      en: ENTRY,
-      "pt-BR": { ...ENTRY, machineTranslated: true },
-    };
-    expect(parse({ version: 1, content, reviewed: ["pt-BR"] })).toBe(true);
-    expect(parse({ version: 1, content, reviewed: ["en", "pt-BR"] })).toBe(
-      true,
-    );
+  it("accepts reviewed locales, sent or not, but never one sent machine translated", () => {
+    expect(
+      parse({ version: 1, content: { en: ENTRY }, reviewed: ["en"] }),
+    ).toBe(true);
+    // reviewed may name a locale the patch does not send: it clears that flag.
+    expect(parse({ version: 1, reviewed: ["pt-BR"] })).toBe(true);
+    expect(
+      parse({
+        version: 1,
+        content: { en: ENTRY, "pt-BR": { ...ENTRY, machineTranslated: true } },
+        reviewed: ["pt-BR"],
+      }),
+    ).toBe(false);
   });
 
-  it("refuses a reviewed locale the body does not send, a duplicate, or an unknown one", () => {
+  it("refuses a reviewed locale sent machine translated, a duplicate, or an unknown one", () => {
     const content = {
       en: ENTRY,
       "pt-BR": { ...ENTRY, machineTranslated: true },
     };
     for (const [name, body] of [
-      ["no content", { version: 1, reviewed: ["pt-BR"] }],
-      ["not sent", { version: 1, content, reviewed: ["es"] }],
-      ["duplicate", { version: 1, content, reviewed: ["pt-BR", "pt-BR"] }],
+      [
+        "sent machine translated",
+        {
+          version: 1,
+          content: { "pt-BR": { ...ENTRY, machineTranslated: true } },
+          reviewed: ["pt-BR"],
+        },
+      ],
+      ["duplicate", { version: 1, content, reviewed: ["en", "en"] }],
       ["unknown", { version: 1, content, reviewed: ["xx"] }],
     ] as const) {
       expect(parse(body), name).toBe(false);

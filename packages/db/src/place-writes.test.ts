@@ -667,27 +667,57 @@ describe("translation review (07-6b)", () => {
     });
   });
 
-  it("refuses a reviewed locale the patch does not send, and never raises a flag again", async () => {
+  it("stores a sent locale's explicit flag: false clears it and true raises it", async () => {
     const id = await seed();
-    await expect(
-      repoA.places.update(id, 1, { lat: 1 }, ACTOR, ["pt-BR"]),
-    ).rejects.toThrow(RangeError);
     await repoA.places.update(
       id,
       1,
-      { content: { "pt-BR": translated } },
-      ACTOR,
-      ["pt-BR"],
-    );
-    await repoA.places.update(
-      id,
-      2,
-      { content: { "pt-BR": { ...translated, machineTranslated: true } } },
+      { content: { "pt-BR": { ...translated, machineTranslated: false } } },
       ACTOR,
     );
     expect(await contentOf(id)).toMatchObject({
+      en: { machineTranslated: false },
       "pt-BR": { machineTranslated: false },
     });
+    await repoA.places.update(
+      id,
+      2,
+      { content: { "pt-BR": translated } },
+      ACTOR,
+    );
+    expect(await contentOf(id)).toMatchObject({
+      en: { machineTranslated: false },
+      "pt-BR": { machineTranslated: true },
+    });
+  });
+
+  it("reviewed clears a locale the patch does not send, and the audit keeps codes only", async () => {
+    const id = await seed();
+    await expect(
+      repoA.places.update(id, 1, { lat: 1 }, ACTOR, ["pt-BR"]),
+    ).resolves.toMatchObject({ ok: true });
+    expect(await contentOf(id)).toMatchObject({
+      en: { machineTranslated: false },
+      "pt-BR": { machineTranslated: false },
+    });
+    const row = (await audit(id)).at(-1);
+    expect(row).toMatchObject({
+      after_summary: '{"version":2,"changed":["content"],"reviewed":["pt-BR"]}',
+    });
+    expect(JSON.stringify(row)).not.toContain("TRANS");
+  });
+
+  it("refuses a locale both sent machine translated and reviewed", async () => {
+    const id = await seed();
+    await expect(
+      repoA.places.update(id, 1, { content: { "pt-BR": translated } }, ACTOR, [
+        "pt-BR",
+      ]),
+    ).rejects.toThrow(RangeError);
+    expect(await contentOf(id)).toMatchObject({
+      "pt-BR": { machineTranslated: true },
+    });
+    expect(await audit(id)).toHaveLength(0);
   });
 });
 

@@ -4,7 +4,7 @@
 import { seedRows } from "@guia-la/db/test-support";
 import { describe, expect, it } from "vitest";
 
-import { EDITORS, world } from "../seed.test-helper";
+import { EDITORS, FIXED_NOW, world } from "../seed.test-helper";
 import type { World } from "../seed.test-helper";
 import {
   adminPost,
@@ -39,6 +39,37 @@ async function seedTranslatedOnly(w: World): Promise<string> {
     },
   ]);
   return id;
+}
+
+/** A draft of A with the given stored fields (a valid row unless overridden). */
+async function seedDraft(
+  w: World,
+  over: Record<string, unknown> = {},
+): Promise<string> {
+  const id = crypto.randomUUID();
+  await seedRows(w.stand, w.a, "places", [
+    {
+      id,
+      slug: "rascunho-" + id.slice(-4),
+      categoryId: "beach",
+      lat: 0,
+      lng: 0,
+      content: { en: entry("SEED-A DRAFT") },
+      source: "seed-A",
+      sourceUrl: "https://example.invalid/a",
+      checkedAt: new Date("2026-11-01T00:00:00.000Z"),
+      license: "CC-BY-4.0",
+      status: "draft",
+      ...over,
+    },
+  ]);
+  return id;
+}
+
+/** The row is untouched and no audit row was written. */
+async function expectUnchanged(w: World, id: string): Promise<void> {
+  expect(await placeState(w, id)).toEqual({ status: "draft", version: 1 });
+  expect(await auditRows(w)).toHaveLength(0);
 }
 
 describe("POST .../places/:placeId/publish and .../unpublish", () => {
@@ -111,6 +142,61 @@ describe("POST .../places/:placeId/publish and .../unpublish", () => {
     expect(await auditRows(w)).toHaveLength(0);
   });
 
+  it("publish of a blank default-locale name is 422", async () => {
+    const w = await world();
+    const id = await seedDraft(w, {
+      content: { en: { ...entry(""), name: "   " } },
+    });
+    const res = await adminPublish(w, "cotijuba", id, EDITORS.adminA);
+    expect(res.status).toBe(422);
+    expect(await code(res)).toBe("unprocessable");
+    await expectUnchanged(w, id);
+  });
+
+  it("publish of an empty default-locale summary is 422, not 404", async () => {
+    const w = await world();
+    const id = await seedDraft(w, {
+      content: { en: { ...entry("SEED-A"), summary: "" } },
+    });
+    const res = await adminPublish(w, "cotijuba", id, EDITORS.adminA);
+    expect(res.status).toBe(422);
+    expect(await code(res)).toBe("unprocessable");
+    await expectUnchanged(w, id);
+  });
+
+  it("publish of a machine-translated default locale is 422", async () => {
+    const w = await world();
+    const id = await seedDraft(w, {
+      content: { en: { ...entry("SEED-A MT"), machineTranslated: true } },
+    });
+    const res = await adminPublish(w, "cotijuba", id, EDITORS.adminA);
+    expect(res.status).toBe(422);
+    expect(await code(res)).toBe("unprocessable");
+    await expectUnchanged(w, id);
+  });
+
+  it("publish with a blank source or license is 422", async () => {
+    const w = await world();
+    for (const over of [{ source: "\t" }, { license: "\u00a0" }]) {
+      const id = await seedDraft(w, over);
+      const res = await adminPublish(w, "cotijuba", id, EDITORS.adminA);
+      expect(res.status, JSON.stringify(over)).toBe(422);
+      expect(await code(res), JSON.stringify(over)).toBe("unprocessable");
+      await expectUnchanged(w, id);
+    }
+  });
+
+  it("publish with a checked_at after the injected clock is 422", async () => {
+    const w = await world();
+    const id = await seedDraft(w, {
+      checkedAt: new Date(FIXED_NOW.getTime() + 1000),
+    });
+    const res = await adminPublish(w, "cotijuba", id, EDITORS.adminA);
+    expect(res.status).toBe(422);
+    expect(await code(res)).toBe("unprocessable");
+    await expectUnchanged(w, id);
+  });
+
   it("a stale version is 409, a place of another destination is 404", async () => {
     const w = await world();
     await seedAdminPlaces(w);
@@ -134,19 +220,34 @@ describe("POST .../places/:placeId/publish and .../unpublish", () => {
     });
   });
 
-  it("refuses the wrong state: publish twice, or unpublish a draft", async () => {
+  it("a repeat at the current version is a 200 no-op: no version bump, no audit row", async () => {
     const w = await world();
     await seedAdminPlaces(w);
+    const publish = { version: 1 };
     expect(
-      (await adminPublish(w, "cotijuba", UUID.a.draft, EDITORS.adminA)).status,
+      (await adminPublish(w, "cotijuba", UUID.a.draft, EDITORS.adminA, publish))
+        .status,
     ).toBe(200);
-    expect(
-      (
-        await adminPublish(w, "cotijuba", UUID.a.draft, EDITORS.adminA, {
-          version: 2,
-        })
-      ).status,
-    ).toBe(409);
+    const audits = (await auditRows(w)).length;
+    const again = await adminPublish(
+      w,
+      "cotijuba",
+      UUID.a.draft,
+      EDITORS.adminA,
+      { version: 2 },
+    );
+    expect(again.status).toBe(200);
+    expect((await body(again)).data).toMatchObject({
+      id: UUID.a.draft,
+      status: "published",
+      version: 2,
+    });
+    expect(await placeState(w, UUID.a.draft)).toEqual({
+      status: "published",
+      version: 2,
+    });
+    expect((await auditRows(w)).length).toBe(audits);
+
     expect(
       (
         await adminUnpublish(w, "cotijuba", UUID.a.draft, EDITORS.adminA, {
@@ -154,13 +255,24 @@ describe("POST .../places/:placeId/publish and .../unpublish", () => {
         })
       ).status,
     ).toBe(200);
-    expect(
-      (
-        await adminUnpublish(w, "cotijuba", UUID.a.draft, EDITORS.adminA, {
-          version: 3,
-        })
-      ).status,
-    ).toBe(409);
+    const afterUnpublish = (await auditRows(w)).length;
+    const unpublishAgain = await adminUnpublish(
+      w,
+      "cotijuba",
+      UUID.a.draft,
+      EDITORS.adminA,
+      { version: 3 },
+    );
+    expect(unpublishAgain.status).toBe(200);
+    expect((await body(unpublishAgain)).data).toMatchObject({
+      status: "draft",
+      version: 3,
+    });
+    expect(await placeState(w, UUID.a.draft)).toEqual({
+      status: "draft",
+      version: 3,
+    });
+    expect((await auditRows(w)).length).toBe(afterUnpublish);
   });
 
   it("guards: anonymous 401, cross-site 403, non-JSON 400, an unknown body key 400", async () => {

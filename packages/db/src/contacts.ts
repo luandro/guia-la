@@ -15,6 +15,7 @@ export interface ContactedRow {
   contactEmail: string | null;
   contactConsent: boolean;
   publishContact: boolean;
+  contactStatus: "draft" | "published";
 }
 
 /**

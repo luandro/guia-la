@@ -577,11 +577,11 @@ const PROBES: Record<string, Probe[]> = {
       as: EDITORS.a,
     },
     {
-      // A draft cannot be unpublished.
+      // No row is at version 9.
       status: 409,
       path: UNPUBLISH,
       method: "POST",
-      body: { version: 1 },
+      body: { version: 9 },
       as: EDITORS.adminA,
     },
     {
@@ -756,6 +756,10 @@ describe("operations", () => {
     expect(new Set(ids).size).toBe(ids.length);
     const rawKeys = Object.values(OPERATIONS).map(key);
     expect(new Set(rawKeys).size).toBe(rawKeys.length);
+  });
+
+  it("names the media registration registerAdminMedia", () => {
+    expect(Object.keys(OPERATIONS)).toContain("registerAdminMedia");
   });
 
   it("uses the OPERATIONS params and query schemas, not local copies", () => {
