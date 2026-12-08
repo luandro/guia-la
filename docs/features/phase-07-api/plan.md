@@ -712,10 +712,13 @@ Round-4 evidence note (07-6a): in red commit e9872b6 the test "matches this writ
 - **Publish.** A transition is the audited batch of an update with the
   expected status in the WHERE. An editor may change the state of their own
   place only (its `created_by` equals their `editor_roles.id`); an admin of the
-  destination may change any. A missing, foreign or unservable row is 404;
-  another version or the other status is 409; publish is 422 unless the
-  default-locale entry exists and provenance is non-empty. Unpublish makes the
-  place 404 on the public route at once.
+  destination may change any. The route checks the body's version first (409),
+  then, for publish only, eligibility (422 unless the default-locale entry
+  exists, is complete and human, and provenance is non-empty and not
+  future-dated), then presentability (404 for a row the response contract
+  cannot serve, as on GET). A repeat at the current version is a 200 no-op, or
+  the same 404 when the row cannot be presented: no write, no audit row, no
+  version bump. Unpublish makes the place 404 on the public route at once.
 - **Media.** Metadata only: no upload, presign or R2 until 07-7, so
   `storage_key` is stored and nothing else. Absent or blank license/attribution
   is 422 (the contract leaves both optional for that reason). A place id of
@@ -724,10 +727,13 @@ Round-4 evidence note (07-6a): in red commit e9872b6 the test "matches this writ
   (`entity_type` media) is in the same batch. Media has no `write_token`
   column, so its guard reads the inserted row and the batch's audit token.
 - **Translation review.** The update body gains `reviewed`: locales whose
-  translation the editor checked, each unique and also sent in `content`. The
-  stored flag is monotonic: reviewed clears it, a patch never raises it again,
-  and an edit without reviewed keeps it. Editing the default locale touches no
-  other locale. Audit after summaries name reviewed locale codes only.
+  translation the editor checked, each unique, supported, stored or sent, and
+  none sent machine translated. A sent locale stores its own explicit flag
+  (true raises it, false clears it); a reviewed locale the patch does not send
+  is cleared; every unmentioned locale keeps its flag. Editing the default
+  locale touches no other locale. The audit after summary keeps the
+  field-level `changed` list and adds the changed locale codes (`locales`) and
+  the reviewed ones (`reviewed`), never their text.
 - **created_by.** A create stores the principal's `editor_roles.id`
   (pseudonymous, linkable); `EditorRole` and `Principal` carry `roleId`. The
   audit row still holds no identity: the `redacted` marker plus the role.
@@ -754,12 +760,19 @@ Round-4 evidence note (07-6a): in red commit e9872b6 the test "matches this writ
 **07-6b round 1 (2026-12-07, after two senior reviews).** Decisions and accepted deviations:
 
 - **Media insert.** `INSERT ... SELECT ... FROM places WHERE destination_id = ? AND id = ?` (as the plan said) plus the composite FK: an absent or foreign place writes zero rows and answers 404 without relying on the key; the FK stays as the backstop and its direct-insert test stays.
-- **Translation flags.** The `reviewed` array is kept beside the explicit per-entry `machineTranslated` flag (the owner item about a per-field flag is already listed): a sent entry stores its flag (true raises, false clears), `reviewed` clears a locale the patch does not send, a locale both sent true and reviewed is 400, unmentioned locales are unchanged, and the audit summary keeps locale codes only (changed and reviewed), never text.
-- **Repeat transitions.** A repeat at the current version is a 200 no-op: the current row, no version bump, no audit row, no guard row.
+- **Translation flags.** The `reviewed` array is kept beside the explicit per-entry `machineTranslated` flag (the owner item about a per-field flag is already listed): a sent entry stores its flag (true raises, false clears), `reviewed` clears a locale the patch does not send, a locale both sent true and reviewed is 400, unmentioned locales are unchanged, and the audit summary keeps locale codes only (changed fields, changed locales and reviewed), never text.
+- **Repeat transitions.** A repeat at the current version is a 200 no-op: the current row, no version bump, no audit row, no guard row. A row the answer cannot present is the same 404 as on GET instead.
 - **Operation names.** The media operation is `registerAdminMedia`; unpublish has no 422.
-- **Atomicity.** Ownership and the version are in the UPDATE's WHERE; the publish preconditions run on the row read at the body's version, and the same version guard pins the checked content. Zero updated rows classify in order: 404 (missing or other tenant), 403 (not admin and not creator), 409 (version differs), 200 no-op (already in the requested state), then 422 for a failed publish precondition.
+- **Atomicity.** Ownership and the version are in the UPDATE's WHERE; the publish preconditions run on the row read at the body's version, and the same version guard pins the checked content. The route answers first: 409 (version differs), then 422 (publish eligibility), then 404 (unpresentable). Zero updated rows are classified by the repository in one destination-scoped reread: 404 (missing or other tenant), 403 (not admin and not creator), 409 (version differs), 200 no-op (already in the requested state), then 409 `wrong_status`.
 - **Contact.** Phone and email are served only when the service itself is published, as well as consented and published by the editor.
-- **Media input.** `storage_key` matches `^[a-z0-9][a-z0-9._/-]{0,254}$` with no `..`, `//` or `:`, in the contract and the data layer. The route requires the default locale's alt text: present, non-blank after trim, machineTranslated false (422).
+- **Media input.** `storage_key` matches `^[a-z0-9][a-z0-9._/-]{0,254}$` (the grammar excludes `:`) with no `..`, `//`, trailing `/` or `.` segment, in the contract and the data layer. The route requires the default locale's alt text: present, non-blank after trim, machineTranslated false (422). The request schema admits an empty alt map, empty alt text and blank rights values of any length so those blank checks answer 422; a non-blank rights value keeps the 500-character cap, and the stored and response schemas stay strict.
 - **Blank text.** One `isBlank` in `@guia-la/core` (all Unicode whitespace, tab and NBSP included) is the API's rule; the media route answers 422 for a blank rights field while a wrong type or shape is 400, and the data layer applies the same rule before a query.
 - **source_url.** A URL the contract takes but the column CHECK refuses (`https://-x.invalid`) is 400, never 500: both write paths map that CHECK's refusal. The SQL CHECK and migrations are unchanged.
 - **Forced test updates.** The repeat transition test moved to the no-op contract; the green-only "never raises a flag again" test was replaced by the new rule's tests; the reviewed contract tests, the duplicate-reviewed route test and the "clears only the locale" repository test follow the new reviewed semantics; the publish and A/B repository tests run as an admin because the seeded places have no `created_by`.
+
+**07-6b round 2 (2026-12-07, after the second senior reviews).**
+
+- **Unpresentable transitions.** The no-op path and every non-publish path answer 404 for a row the response contract cannot serve, never the 500 the no-op answer used to throw; a repository no-op after a zero-row UPDATE is handled the same way. Publish keeps 422 before that 404, so an incomplete draft is 422, and a stale version is still 409 before eligibility.
+- **Translation audit.** The repository rejects a reviewed locale outside the six UI locales, and the after summary adds the locale codes whose entries changed (the field-level `changed` list is kept, text never). The route refuses a reviewed locale neither stored nor sent with 400.
+- **Media input.** A trailing `/` and any `.` segment are refused in a storage key. The request schema admits an empty alt map, empty alt text and blank rights values of any length so the route's blank checks answer 422; the stored and response schemas stay strict.
+- **Fixture.** The A/B repository actor is an editor again for create, PATCH, the draft fixture and media registration; the admin actor stays only for the seeded NULL-owner transitions.

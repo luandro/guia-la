@@ -66,4 +66,4 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [ ] 07-6b: confirm media stays `draft` until 07-7 has an upload path; the registration route stores metadata only (`storage_key` included) and no public route serves media.
 - [ ] 07-6b: spec requirement 4 says the API clears `machineTranslated` per field; the stored shape has one flag per locale entry, so a review clears the entry (name and summary). Decide the wording or a schema change.
 - [ ] 07-6b: re-run `pnpm test:parity` on Node 24.13.0 before merge (30 passed on Node v22.22.3).
-- [ ] Decide whether editors may PATCH a published place directly (today they can, and the change is live at once) or only drafts, with published edits going through a separate review step (07-6a).
+- [ ] Decide whether editors may PATCH a published place directly (today they can, and the change is live at once) or only drafts, with published edits going through a separate review step (07-6a), and whether PATCH re-applies the publish preconditions (today it does not: a published place can be patched into a state publish would refuse, e.g. a whitespace-only summary or a future `checked_at`).
