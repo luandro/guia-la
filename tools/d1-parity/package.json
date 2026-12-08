@@ -6,11 +6,13 @@
   "description": "Runs the shared D1 case set against real workerd D1 (miniflare), offline.",
   "scripts": {
     "test:parity": "node --import ./ts-resolve.mjs --test --test-reporter=spec parity.run.ts",
+    "test:workerd": "node --import ./ts-resolve.mjs --test --test-reporter=spec workerd-http.run.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "miniflare": "4.20260730.0",
     "@types/node": "^26.6.6",
+    "esbuild": "0.28.2",
+    "miniflare": "4.20260730.0",
     "typescript": "~6.0.3"
   }
 }

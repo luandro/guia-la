@@ -15,6 +15,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "test:parity": "pnpm --filter @guia-la/d1-parity test:parity",
+    "test:workerd": "pnpm --filter @guia-la/d1-parity test:workerd",
     "api:generate": "API_GENERATE=1 vitest run --update=all packages/contracts/src/openapi.test.ts packages/api-client/src/codegen.test.ts",
     "doctor": "cd apps/app && APP_ENV=development APP_VARIANT=flagship pnpm dlx expo-doctor",
     "deps:check": "APP_ENV=development APP_VARIANT=flagship pnpm --dir apps/app exec expo install --check",

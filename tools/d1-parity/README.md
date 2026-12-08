@@ -21,6 +21,21 @@ It also runs the runtime cases (Belem timezone) inside the workerd isolate,
 and checks the workerd column of the recorded divergences.
 Differences: [DIFFERENCES.md](DIFFERENCES.md).
 
+## HTTP smoke of the real Worker entry
+
+    pnpm test:workerd
+
+Bundles `apps/api/src/index.ts` with esbuild (exact pin 0.28.2, already in the
+lockfile through Vite; workerd cannot load TypeScript or extensionless
+workspace imports), serves it in workerd with a local D1 (the repo migrations
+plus a Cotijuba seed) and dummy Access bindings, then asserts over HTTP: every
+public GET route in the route table answers 200 with its envelope and cache
+class, an unknown destination is the 404 envelope, every admin route is 401
+without a token and with garbage, writes without a token write nothing, and a
+token that would need the certs endpoint fails closed with 401 (outbound fetch
+is intercepted, never sent). Offline, plain `node --test`, about half a
+minute.
+
 Install note: `workerd` is declined in `allowBuilds` (pnpm-workspace.yaml).
 Its install.js can download a binary from the npm registry when the platform
 package is missing; the platform optional dependency already ships the binary
