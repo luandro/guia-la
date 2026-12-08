@@ -111,4 +111,19 @@ describe("middleware classification is per app and route entry", () => {
     expect(res.status).toBe(405);
     expect(res.headers.get("allow")).toBe("GET, HEAD");
   });
+
+  it("exact-path use() through nested basePath() does not turn 405 into 404", async () => {
+    const app = createApp();
+    app
+      .basePath("/v1")
+      .basePath("/meta")
+      .use("/build", mw as never);
+    const res = await app.request(
+      "/v1/meta/build",
+      { method: "POST" },
+      await testBindings(),
+    );
+    expect(res.status).toBe(405);
+    expect(res.headers.get("allow")).toBe("GET, HEAD");
+  });
 });
