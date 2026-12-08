@@ -185,20 +185,38 @@ describe("the metered handle", () => {
     ).rejects.toThrow(/lost a column/);
   });
 
-  it("compares output names exactly, as object keys collide", async () => {
-    // JS object keys are case-sensitive, so id and ID are two columns.
-    const sqlite = new DatabaseSync(":memory:");
-    expect(columnNames(sqlite, 'SELECT 1 AS "id", 2 AS "ID"')).toEqual([
-      "id",
-      "ID",
-    ]);
-    expect(projectionWidth('SELECT "id", "ID" FROM t')).toBe(2);
-    expect(
-      await stmt(
-        metered(rowD1([{ id: 1, ID: 2 }]), "d-a", new RequestMeter()),
-        'SELECT "id", "ID" FROM t',
-      ).raw(),
-    ).toEqual([[1, 2]]);
+  it("refuses case-variant output names before the statement runs", async () => {
+    await stmt(db, 'CREATE TABLE "t" ("id" INTEGER, "x" INTEGER)').run();
+    await stmt(db, 'INSERT INTO "t" VALUES (1, 1)').run();
+    // SQLite names an unaliased column by its declared name, whatever the
+    // case of the quoted reference: both of these are one key, id.
+    await expect(stmt(db, 'SELECT "id", "ID" FROM "t"').raw()).rejects.toThrow(
+      /duplicate output name/,
+    );
+    await expect(
+      stmt(db, 'UPDATE "t" SET "x" = 99 RETURNING "id", "ID"').raw(),
+    ).rejects.toThrow(/duplicate output name/);
+    // The update was refused before it ran, not after it committed.
+    expect(await stmt(db, 'SELECT "id", "x" FROM "t"').raw()).toEqual([[1, 1]]);
+  });
+
+  it("refuses array-index output names that Object.values would reorder", () => {
+    // JS enumerates integer-like keys first, in numeric order, whatever the
+    // projection order: SELECT "name" AS "b", "id" AS "1" would come back as
+    // [id, name].
+    expect(() =>
+      projectionWidth('SELECT "name" AS "b", "id" AS "1" FROM t'),
+    ).toThrow(/array index/);
+    expect(() =>
+      projectionWidth('SELECT "x" AS "1", "id" AS "0" FROM t'),
+    ).toThrow(/array index/);
+    // The canonical-index rule, at its edges: leading zeroes and 2^32-1 are
+    // ordinary names, 2^32-2 is the largest index.
+    expect(projectionWidth('SELECT "a" AS "01" FROM t')).toBe(1);
+    expect(projectionWidth('SELECT "a" AS "4294967295" FROM t')).toBe(1);
+    expect(() => projectionWidth('SELECT "a" AS "4294967294" FROM t')).toThrow(
+      /array index/,
+    );
   });
 
   it("refuses comments in the projection, not after it", async () => {
@@ -212,6 +230,16 @@ describe("the metered handle", () => {
     await stmt(db, "INSERT INTO ct VALUES (1)").run();
     // After FROM the statement is free text: a comment there is no column.
     expect(await stmt(db, 'SELECT "id" FROM ct /* , */').raw()).toEqual([[1]]);
+  });
+
+  it("refuses a NUL byte before tokenizing, so a hidden RETURNING cannot run", async () => {
+    await stmt(db, 'CREATE TABLE "t" ("id" INTEGER, "x" INTEGER)').run();
+    await stmt(db, 'INSERT INTO "t" VALUES (1, 1)').run();
+    // SQLite stops reading at the NUL: it sees only the UPDATE and runs it,
+    // while a tokenizer that reads past the NUL still finds the RETURNING.
+    const sql = 'UPDATE "t" SET "x" = 99 /* \u0000 */ RETURNING "id"';
+    await expect(stmt(db, sql).raw()).rejects.toThrow(/NUL/);
+    expect(await stmt(db, 'SELECT "x" FROM "t"').raw()).toEqual([[1]]);
   });
 
   it("refuses an unsupported projection form by name", async () => {
@@ -899,10 +927,13 @@ describe("the raw() projection scanner against SQLite", () => {
   });
 
   it("reads window as a name, so a duplicate behind it is refused", async () => {
-    // `window` is an alias, not the WINDOW clause: two columns are named id,
-    // and all() would collapse them.
+    await stmt(db, 'CREATE TABLE t ("id" INTEGER, "x" INTEGER)').run();
+    await stmt(db, "INSERT INTO t VALUES (1, 2)").run();
+    // `window` is an alias, not the WINDOW clause: the last id is a third
+    // column. If the scan dropped it, the names would be id, window and the
+    // duplicate would go unseen.
     await expect(
-      stmt(db, 'SELECT "id", "window" AS "id", "id" FROM t').raw(),
+      stmt(db, 'SELECT "id", "x" AS "window", "id" FROM t').raw(),
     ).rejects.toThrow(/duplicate/);
   });
 
