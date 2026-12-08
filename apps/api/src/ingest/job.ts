@@ -116,11 +116,19 @@ export async function ingestStation(
   // Frozen before the first provider await and shared by every retry: a
   // delayed or retried run still orders by when it started.
   const fetchedAt = start;
+  // The last failed attempt's reason, reported when a dispatch is refused.
+  // With no attempt behind it (the clock jumped the whole budget), the run
+  // failed like any other provider attempt.
+  let lastReason: ProviderFailure = "provider_error";
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    // The deadline never outlives the run budget, even after a long sleep:
-    // the post-sleep check below is what guarantees a positive budget here.
-    const budget = remaining();
+    // One sample per dispatch: the budget and the attempt timestamp describe
+    // the same instant, and a spent budget refuses the dispatch instead of
+    // arming the attempt with a zero or negative deadline.
     const attemptAt = deps.now().getTime();
+    const budget = RUN_BUDGET_MS - (attemptAt - start);
+    if (budget <= 0) {
+      return { kind: "failed", attempts: attempt - 1, reason: lastReason };
+    }
     const result = await attemptOnce(
       provider,
       stationId,
@@ -163,6 +171,7 @@ export async function ingestStation(
       return { kind, attempts: attempt, fetchedAt };
     }
     // Persist the attempt before sleeping, so a crash keeps the evidence.
+    lastReason = result.reason;
     await repo.tideIngest.recordFailure({
       source,
       attemptAt,
