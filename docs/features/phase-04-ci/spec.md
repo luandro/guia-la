@@ -12,9 +12,13 @@
    pnpm cache, cancellation, Storybook and snapshot slots
    ([phase-04.md:72](../../../planning/src/phases/phase-04.md#L72)). Current
    `ci.yml` runs `pnpm check` (format, lint, typecheck, i18n, brand colors,
-   tests), `pnpm s1` (includes `export:web`), `deps:check`, production high+
-   audit, full-history trufflehog, frozen install, Node pin, pnpm cache and
-   concurrency. It has no CodeQL step. Storybook builds only in the separate
+   tests), `pnpm s1` (includes `export:web`), `pnpm credentials:check` on that
+   export, `pnpm deps:check` only when a `package.json` or `pnpm-lock.yaml`
+   changed, `pnpm test:parity` on every push to main and on a PR only when D1
+   paths, SQL, the lockfile or a workerd-pinning `package.json` changed,
+   production high+ audit, full-history trufflehog, frozen install, Node pin,
+   pnpm cache and concurrency. `scheduled.yml` runs parity and the backup
+   drill weekly and the pin check daily. It has no CodeQL step. Storybook builds only in the separate
    non-required a11y job. Its comments identify only secret scan and docs checks
    as required; workspace is not identified as required. Verify actual branch
    protection and add missing coverage, including required-gate enforcement

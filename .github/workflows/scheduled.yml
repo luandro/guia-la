@@ -1,0 +1,62 @@
+name: Scheduled
+
+# The checks that must not run on every PR for cost or flakiness reasons:
+# - weekly: real-workerd D1 parity and the backup restore drill;
+# - daily: the Expo dependency pin check, because a new Expo patch release
+#   can break `expo install --check` on every branch at once.
+# ci.yml still runs the path-filtered copies on a PR that can affect them.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Monday, weekly
+    - cron: "0 6 * * *" # every day
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  weekly:
+    name: D1 parity and backup drill (weekly)
+    # One job per cron entry; a manual dispatch runs both.
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 6 * * 1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: D1 parity on workerd
+        # .nvmrc is Node 24; tools/d1-parity/README.md needs Node 22.18+
+        # (plain `node --test` with type stripping).
+        run: pnpm test:parity
+      - name: Backup restore drill
+        # pnpm backup:drill:demo arrives with PR #77 (branch p07-10). This
+        # workflow must not merge before that PR does.
+        run: pnpm backup:drill:demo
+
+  daily:
+    name: Expo dependency pins (daily)
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 6 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Expo dependency pin check
+        run: pnpm deps:check

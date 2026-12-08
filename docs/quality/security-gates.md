@@ -48,11 +48,14 @@ required).
   login or account. D-13a (approved) promises no account to read public
   information; D-13b (proposed, no visitor accounts in v1) is served too, so
   the owner should confirm the wider claim.
-- **Where it runs:** only by hand today: `pnpm export:web && pnpm credentials:check`
-  (optional dir argument, default `apps/app/dist`). It is **not** part of
-  `pnpm lint`, `pnpm test` or `pnpm check`; those run only its unit tests on
-  HTML fixtures. CI wiring is part of PR 05-7b. Exit 0 clean, 1 finding, 2
-  nothing to check. Symlinks in the export are skipped.
+- **Where it runs:** in CI, in the `ci.yml` workspace job right after the web
+  export: `pnpm s1` exports to `apps/app/dist`, then `pnpm credentials:check`
+  scans it. It needs the export: with no `apps/app/dist` (or no HTML page) it
+  exits 2, which fails the job. Locally:
+  `pnpm export:web && pnpm credentials:check` (optional dir argument, default
+  `apps/app/dist`). It is **not** part of `pnpm lint`, `pnpm test` or
+  `pnpm check`; those run only its unit tests on HTML fixtures. Exit 0 clean,
+  1 finding, 2 nothing to check. Symlinks in the export are skipped.
 - **Rules:** `password-input`; `credential-autocomplete` (`current-password`,
   `new-password`, `one-time-code`); `credential-form` (a form holding a
   credential field, any method) and `credential-field` (the same field outside

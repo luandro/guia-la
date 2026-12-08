@@ -69,7 +69,7 @@ Credentials and tools needed (names only, values never in repo): `EXPO_TOKEN`, G
 
 | # | Task (bounded) | Owner | PR unit | Depends on |
 | --- | --- | --- | --- | --- |
-| 1 | Fast gate workflow: typecheck, lint, unit tests, `pnpm export:web`, trufflehog full-history scan, i18n key completeness (D-14), dependency audit (osv-scanner or npm audit) and CodeQL (free on public repos) on every PR (D-15; Storybook build and snapshot slots are added when Phase 03 lands); pnpm store caching; concurrency cancel on new push | Agent | PR 04-1 | Phase 02 |
+| 1 | Fast gate workflow: typecheck, lint, unit tests, `pnpm export:web`, trufflehog full-history scan, i18n key completeness (D-14), dependency audit (osv-scanner or npm audit) and CodeQL (free on public repos) on every PR (D-15; Storybook build and snapshot slots are added when Phase 03 lands); pnpm store caching; concurrency cancel on new push. Path-filtered by owner decision: `pnpm test:parity` on every push to main and on a PR only when D1 paths, SQL, the lockfile or a workerd-pinning package.json change; `pnpm deps:check` on a PR only when a package.json or the lockfile changes, daily on main; `pnpm credentials:check` on the exported pages; `scheduled.yml` runs parity, the backup drill and the pin check on a schedule | Agent | PR 04-1 | Phase 02 |
 | 2 | Web preview deploy per PR; verify the chosen mechanism actually serves the export; record the URL pattern | Agent | PR 04-2 | 1 |
 | 3 | PR comment automation listing preview URL, artifact links, commit SHA; update on re-push | Agent | PR 04-3 | 2 |
 | 4 | Provenance: artifact names embed commit SHA and profile; sha256 checksums recorded; deploy step writes a live-commit record (file plus workflow summary) | Agent | PR 04-4 | 2 |

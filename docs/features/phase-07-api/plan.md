@@ -97,7 +97,7 @@ Dependency changes are their own commit with the lockfile diff.
 | PR | Depends on | Files | Tests that prove it | Risk | Review tier |
 | --- | --- | --- | --- | --- | --- |
 | 07-0a | Phase 05 (testing package, Vitest) | `packages/testing/src/d1.ts` and tests (about 300 lines); `drizzle-orm` exact pin (`drizzle-kit` is pinned in 07-1a, where migrations first need it) | Stand-in unit tests, red first: bound-parameter, query-count and size limits reject; `BEGIN`/`COMMIT`/`SAVEPOINT` and `transaction()` rejected; batch rollback atomic; `meta.changes`, `rows_read`, `rows_written` filled; foreign keys on | A stand-in looser than D1 gives false green | HARD (decides what "tested" means); senior decision 1 reviewed first |
-| 07-0b | 07-0a | `packages/testing/src/cases/` (plain-function case set), `tools/d1-parity/`, root script `test:parity` (about 300 lines) | The same cases run under Vitest 5 on the stand-in and under the parity package; red: a deliberately loosened stand-in rule is caught by a case; passing `pnpm test:parity` output recorded; parity is a manual required-evidence gate, not run in CI (a workflow needs owner approval) | Peer conflict or alpha miniflare in the parity package; the two runners drifting | HARD |
+| 07-0b | 07-0a | `packages/testing/src/cases/` (plain-function case set), `tools/d1-parity/`, root script `test:parity` (about 300 lines) | The same cases run under Vitest 5 on the stand-in and under the parity package; red: a deliberately loosened stand-in rule is caught by a case; passing `pnpm test:parity` output recorded; parity was a manual required-evidence gate at 07-0b; the owner later approved path-filtered and weekly CI runs (2026-12-08) | Peer conflict or alpha miniflare in the parity package; the two runners drifting | HARD |
 | 07-1a | 07-0b | `packages/db/package.json`, `src/schema/` for `destinations`, `places`, categories, `media`, `editor_roles`, `content_audit`, `migrations_log`; `drizzle.config.ts`; `drizzle-kit` exact pin (newest version that installs without a release-age exclusion); `tools/migration-guard/` and `pnpm check:migrations`; fixture destination `timeZone`; `drizzle/*.sql` generated in a separate commit | Red: insert a place without `source`, `checked_at` or `license` is rejected; destination without timezone rejected; `UNIQUE(destination_id, slug)`; media referencing a place of another destination fails the composite FK; the guard fails on `CREATE VIRTUAL TABLE` in varied case, whitespace and after a comment, naming file and line; SQL snapshot hash; parity output | Provenance nullable; composite keys forgotten; a guard that arrives after the first migration | HARD |
 | 07-1b | 07-1a | `src/schema/` for `boat_schedules`, `tide_observations`, `tide_fetch_status`, `local_services`, `guides`, `trails` (about 300 lines); generated SQL separate | Red: each table has `destination_id` and the composite keys; `local_services` rejects a published contact without both consent flags; validity window rejects `validUntil` before `validFrom`; parity output | Schema growth toward the legacy 23 tables | HARD |
 | 07-2 | 07-1b | `packages/db/src/{repository,destination-id,context}.ts`; `tools/eslint-rules/db-boundary.mjs` and tests; `eslint.config.js`; `lint:db-boundary`; rename the fixture-key type to `FixtureDestinationKey` | Red: A/B seed and zero cross rows from every method; get-by-id across destinations is not found; same slug in both destinations resolves per destination; `resolveEditorRole(db, email)` is the single audited exception to `forDestination`, with its own test that it returns roles only and no content; rule tests for a planted `drizzle-orm/d1` import, `env.DB`, `env["DB"]`, `const { DB } = env`, passing `env` to a helper, a re-export, a dynamic import, a package subpath import and a `D1Database` type, all outside `packages/db` (fail) and inside (pass); a type test that `DestinationId` cannot be built from a string; **the destination write path calls `destinationRowSchema` (`packages/db/src/validators.ts`) and rejects a locales array the CHECK cannot judge, such as an unknown or duplicate element**; parity output | A method that forgets a filter; the rule evaded by an indirect path; the binding handoff (below) | HARD |
@@ -199,12 +199,14 @@ through the same function.
 
 The phase page names `.github/workflows/api-tests.yml`
 ([phase-07.md:160](../../../planning/src/phases/phase-07.md#L160)). Any new or edited workflow needs a recorded
-owner approval. The plan avoids a new workflow: the units run under the existing
-`pnpm test` and `pnpm lint` in the Fast gate, and the parity run is manual
-required evidence, never scheduled. Merging migrations, isolation or write-path
-changes needs a recorded passing `pnpm test:parity`; reviewers check the
-quoted output. A scheduled parity or restore-drill workflow is deferred for
-owner approval.
+owner approval. The units run under the existing `pnpm test` and `pnpm lint`
+in the Fast gate. The owner approved the CI gates on 2026-12-08: `pnpm
+test:parity` is now a path-filtered step in `ci.yml` (every push to main; on a
+PR only when D1 paths, SQL, the lockfile or a workerd-pinning `package.json`
+change), and `scheduled.yml` runs it weekly on main together with `pnpm
+backup:drill:demo` (which arrives with PR #77) and runs `pnpm deps:check`
+daily. Merging migrations, isolation or write-path changes still needs a
+recorded passing `pnpm test:parity`; reviewers check the quoted output.
 
 ## Human items
 
