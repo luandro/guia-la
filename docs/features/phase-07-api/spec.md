@@ -257,8 +257,11 @@
     which is not built here. The counts live in a bounded in-memory ledger per
     isolate (`packages/db/src/cost.ts`), so the answer says
     `scope: "isolate"` with `collecting_since`, which is that destination's own
-    first recorded instant and is never derived from another's traffic; a
-    durable store is an owner item and no table was added for it. A request
+    first recorded instant on the collection clock and is never derived from
+    another's traffic; a row's day is the bucket's day (a cron event's
+    scheduled time), so a delayed run can report a row for a day earlier than
+    `collecting_since`, and retention runs on the collection clock, never the
+    bucket. A durable store is an owner item and no table was added for it. A request
     whose final answer is a refusal (401 or 403) or an unmatched path counts
     nothing, even when scoped reads ran to produce the refusal; the cost route
     itself is not counted (a HEAD of it is the GET route's work), and the slug

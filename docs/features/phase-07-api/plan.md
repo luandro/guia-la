@@ -950,9 +950,10 @@ overruled are superseded as follows.
 - **Collection start is per destination.** `collecting_since` comes from
   `Repository.cost.read(range, at)` (`{ since, rows }`), not from a
   context-wide `costSince()` (that deviation is withdrawn): the ledger keeps
-  one `since` per owner, set at that owner's first recorded flush, and
-  eviction never moves it. An idle destination reports `rows: []` and
-  `collecting_since: null` however much traffic another one had.
+  one `since` per owner, set from the collection instant of that owner's
+  first recorded flush, and eviction never moves it. An idle destination
+  reports `rows: []` and `collecting_since: null` however much traffic
+  another one had.
 - **Refusals count nothing.** The flush is skipped when the final answer is
   401 or 403 (an ownership-denied publish reads the destination and place
   first, then refuses) and for an unmatched path, not only for the routes
@@ -987,3 +988,30 @@ overruled are superseded as follows.
   snapshotted by content before every denied request (401 probes included)
   and compared right after; the foreign-id 404 runs in both directions.
 - Test counts after the fixes: 155 files and 2651 tests pass on the stand-in.
+
+### Round-2 review (Opus: merge with nits; sol: changes)
+
+Both defects are fixed; the round-1 wording they correct is superseded.
+
+- **The collection clock is not the bucket day.** `flushMeter` takes the
+  bucket instant and the collection instant separately: a cron event's
+  `scheduledTime` decides the row's day, `deps.now()` is when the isolate
+  collected it, and HTTP passes the request instant for both. Retention's
+  high-water mark and the per-owner `collecting_since` run on the collection
+  clock, so an idle isolate's first flush of an aged-out bucket records
+  nothing and leaves `collecting_since` null, while a delayed in-window
+  bucket is filed under its own day with `collecting_since` at collection
+  time, never the scheduled time. `collecting_since` is when this isolate
+  first recorded work for the destination; a row's day can be earlier (a
+  delayed cron bucket).
+- **The `raw()` projection guard never guesses.** It strips `--` and block
+  comments outside quoted runs, reads a plain `SELECT` and
+  `INSERT`/`UPDATE`/`DELETE ... RETURNING` (the forms the repository issues
+  through `raw()`; every `.returning()` today runs through `batch()`, which
+  does not call `raw()`), and refuses by name, instead of skipping, a `WITH`,
+  a bracket-quoted identifier, a wildcard or a compound `SELECT`. Its error is
+  a plain `Error`, not a `RangeError` (superseding the round-1 note): the
+  routes map `RangeError` to 400/422. A full-suite survey before the change
+  saw 1108 `raw()` calls, all plain `SELECT` with explicit columns, and the
+  meter-transparency parity case stayed green on workerd.
+- Test counts after the fixes: 155 files and 2658 tests pass on the stand-in.
