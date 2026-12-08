@@ -137,3 +137,11 @@ Nothing here is `approved` except D-01, D-03, D-05, D-06, D-08, D-09 and D-11, D
 - **Secrets:** the owner creates every token (`EXPO_TOKEN`, a Cloudflare API token if Workers are used) and adds it to the GitHub Actions secrets. Agents reference names only, never values, and stop and ask when a PR first needs one.
 - **Standing approval for Phase 04 workflow PRs:** an agent may merge a Phase 04 PR that changes `.github/workflows/` when both seniors (Opus 5.5 and codex gpt-6.2-sol) say MERGE with high confidence, their verdicts are recorded on the PR, and CI is green. This does not cover secrets, deploys, branch protection, account linkage or a paid plan; each of those still needs an owner yes.
 - **Reversal cost:** low; each choice is a workflow or config edit.
+
+## D-17 — Auto-merge policy
+- **Status:** proposed — the owner records approval on the PR that adds this entry; the policy in AGENTS.md is effective only once this line reads `approved` (and D-17 is added to the approved list above).
+- **Decision:** an agent may merge a `main`-based PR and clean it up when it passes the AGENTS.md auto-merge bar: no governance/architecture or approval-list path (item 7 excepted as granted here), ≤250 changed lines (≤120 outside tests), ≤6 files in one workspace package, no dependency/env/migration/shared-type change, a test with a quoted red run, two seniors from different model families READY at the head, zero unresolved threads, green CI, at least one proof artifact (UI checked by the `vision_checker` role), ≤3 auto-merges a day and 2 in a row per feature slug, and no `NEEDS-HUMAN` veto.
+- **Record:** the merge-comment format in REVIEW.md; the agent never posts an approval on the owner's behalf.
+- **Scope:** PRs opened after approval only; the earlier stacked PRs stay owner-merged.
+- **Precedent:** the Phase 04 standing approval for workflow PRs (D-16).
+- **Reversal cost:** low; revert the policy text and the standing exception.
