@@ -62,8 +62,7 @@
             "type": "string"
           },
           "storage_key": {
-            "maxLength": 1000,
-            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9._/-]{0,254}$",
             "type": "string"
           }
         },
@@ -1631,7 +1630,7 @@
     },
     "/v1/admin/destinations/{slug}/places/{placeId}/media": {
       "post": {
-        "operationId": "createAdminMedia",
+        "operationId": "registerAdminMedia",
         "parameters": [
           {
             "in": "path",
