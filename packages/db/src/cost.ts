@@ -254,7 +254,42 @@ function refuseBrackets(text: string): void {
   }
 }
 
-/** The index just past the first top-level `word` at or after `start`, or -1. */
+/**
+ * SQLite's unquoted identifier characters (tokenize.c): a name starts with a
+ * letter, `_` or a non-ASCII byte, and continues with digits, `_` and `$` too.
+ */
+const isIdentStart = (ch: string): boolean => /[A-Za-z_\u0080-\uFFFF]/.test(ch);
+const isIdentPart = (ch: string): boolean =>
+  /[A-Za-z0-9_$\u0080-\uFFFF]/.test(ch);
+
+/** Skips whitespace; comments were already stripped when this runs. */
+function skipSpace(text: string, i: number): number {
+  while (i < text.length && /\s/.test(text[i]!)) i++;
+  return i;
+}
+
+/**
+ * The index just past the name at `i` (a bare word or a quoted identifier,
+ * single quotes included: SQLite bends 'name' into an identifier where one is
+ * required), or -1 when no name starts there.
+ */
+function nameEnd(text: string, i: number): number {
+  const ch = text[i];
+  if (ch === undefined) return -1;
+  if (ch === "'" || ch === '"' || ch === "`") return skipQuoted(text, i) + 1;
+  if (!isIdentStart(ch)) return -1;
+  let end = i + 1;
+  while (end < text.length && isIdentPart(text[end]!)) end++;
+  return end;
+}
+
+/**
+ * The index just past the first top-level `word` at or after `start`, or -1.
+ * Only for words SQLite reserves everywhere (UNION, INTERSECT, EXCEPT,
+ * RETURNING: checked against the installed SQLite, none is accepted as an
+ * alias or column name unquoted). A word that can also be a name needs
+ * clause-position lookahead, as WINDOW does in projectionEnd.
+ */
 function findKeyword(text: string, word: string, start: number): number {
   let depth = 0;
   for (let i = start; i < text.length; i++) {
@@ -264,43 +299,86 @@ function findKeyword(text: string, word: string, start: number): number {
     else if (ch === ")") depth--;
     else if (
       depth === 0 &&
-      /[A-Za-z_]/.test(ch) &&
-      (i === 0 || !/[A-Za-z0-9_]/.test(text[i - 1]!))
+      isIdentStart(ch) &&
+      (i === 0 || !isIdentPart(text[i - 1]!))
     ) {
-      const end = i + word.length;
+      let end = i + 1;
+      while (end < text.length && isIdentPart(text[end]!)) end++;
       if (
-        text.slice(i, end).toLowerCase() === word &&
-        !/[A-Za-z0-9_]/.test(text[end] ?? "")
+        end - i === word.length &&
+        text.slice(i, end).toLowerCase() === word
       ) {
         return end;
       }
-      // Not the word: skip the rest of this identifier in one go.
-      while (i + 1 < text.length && /[A-Za-z0-9_]/.test(text[i + 1]!)) i++;
+      // Not the word: continue after this identifier.
+      i = end - 1;
     }
   }
   return -1;
 }
 
-/** Clause keywords that end a SELECT's projection list. */
-const PROJECTION_CLAUSES = [
+/**
+ * Clause words that end a SELECT's projection wherever they appear at top
+ * level. SQLite reserves each: it accepts none as an alias or column name
+ * unquoted (checked against the installed SQLite), so at top level it is
+ * always the clause.
+ */
+const PROJECTION_CLAUSES = new Set([
   "from",
   "where",
   "group",
   "having",
-  "window",
   "order",
   "limit",
-];
+]);
 
-/** The index where a projection ends: its first top-level clause, or the end. */
+/**
+ * True when the WINDOW ending at `end` is the clause, not a name. The clause
+ * is `WINDOW <name> AS (`. SQLite does not reserve WINDOW, so `SELECT 1 AS
+ * window, 2` and `SELECT window FROM t` use it as a name.
+ */
+function startsWindowClause(text: string, end: number): boolean {
+  const name = skipSpace(text, end);
+  const afterName = nameEnd(text, name);
+  if (afterName < 0) return false;
+  const as = skipSpace(text, afterName);
+  if (text.slice(as, as + 2).toLowerCase() !== "as") return false;
+  if (isIdentPart(text[as + 2] ?? "")) return false;
+  return text[skipSpace(text, as + 2)] === "(";
+}
+
+/**
+ * The index where a projection ends: its first top-level clause, or the end.
+ * Reserved clause words end it anywhere; WINDOW only in clause position,
+ * because SQLite accepts it as a name everywhere else.
+ */
 function projectionEnd(text: string, start: number): number {
-  let end = text.length;
-  for (const word of PROJECTION_CLAUSES) {
-    const at = findKeyword(text, word, start);
-    // findKeyword answers just past the word; the clause starts before it.
-    if (at >= 0 && at - word.length < end) end = at - word.length;
+  let depth = 0;
+  for (let i = start; i < text.length;) {
+    const ch = text[i]!;
+    if (ch === "'" || ch === '"' || ch === "`") {
+      i = skipQuoted(text, i) + 1;
+    } else if (ch === "(") {
+      depth++;
+      i++;
+    } else if (ch === ")") {
+      depth--;
+      i++;
+    } else if (depth > 0) {
+      i++;
+    } else {
+      const end = nameEnd(text, i);
+      if (end < 0) {
+        i++;
+        continue;
+      }
+      const word = text.slice(i, end).toLowerCase();
+      if (PROJECTION_CLAUSES.has(word)) return i;
+      if (word === "window" && startsWindowClause(text, end)) return i;
+      i = end;
+    }
   }
-  return end;
+  return text.length;
 }
 
 /** Drops a leading DISTINCT or ALL noise word from a SELECT projection. */

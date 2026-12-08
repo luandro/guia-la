@@ -1043,3 +1043,29 @@ The two `raw()` guard defects are fixed, and the two nits gained tests.
   strip fails the `SELECT DISTINCT *`/`SELECT ALL *` cases; limiting the
   clause set to `FROM` fails the `ORDER BY`/quoted-keyword cases; assigning
   `clockDay` unconditionally fails the new clock test.
+
+### Round-4 review (Opus: merge with a nit; sol: changes)
+
+Both reviews found the same `raw()` guard defect: `WINDOW` was read as a
+clause wherever it appeared, but SQLite does not reserve it.
+
+- **Only reserved clause words end the projection anywhere.** `projectionEnd`
+  now walks the top level word by word: `FROM`, `WHERE`, `GROUP`, `HAVING`,
+  `ORDER` and `LIMIT` end it anywhere, because SQLite accepts none of them as
+  an unquoted alias or column name (checked against the installed SQLite);
+  `WINDOW` ends it only in clause position, `WINDOW <name> AS (` (the name may
+  be bare or quoted). Otherwise `WINDOW` is a name: `SELECT 1 AS id, 2 AS
+  window, 3 AS id` now has width 3 and is refused as a duplicate-column
+  collapse, where the old scan cut at `window`, computed width 2 and let a
+  value be lost. A name that merely starts with a keyword (`windowé`,
+  `window$w`, `x$union`) is one identifier, not a keyword.
+- **A differential test compares the scanner with SQLite itself.** A
+  931-statement corpus (every SQLite keyword as a bare and an AS alias in
+  first, middle and last position where SQLite accepts it, comments, string
+  literals, quoted identifiers, nested subqueries, function calls,
+  `DISTINCT`/`ALL`, qualified columns, every shape the earlier reviews raised,
+  and `RETURNING` projections) must either compute exactly the real column
+  count from `node:sqlite` or refuse by name; it never computes another
+  number. At red (5312146) 9 cases disagreed, all `WINDOW` read as a clause,
+  and the collapsing duplicate-name projections were not refused at runtime.
+  Mutation: making `WINDOW` end the projection anywhere fails 7 corpus cases.
