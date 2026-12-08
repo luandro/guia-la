@@ -452,39 +452,55 @@ retargeted from `packages/core`; guard active). Decisions:
 
 Round 4 (07-4d): the client type guard compares the full `Parameters<ApiClient[K]>` tuple with the params-then-query tuple derived from `OPERATIONS` (arity, optionality and extra elements are caught; three drift tests prove it). The db-boundary rule reads `TSImportType.source` before the deprecated `argument`.
 
-**07-10 as built (2026-12-06).** Local backup export and restore drill; no
+**07-10 as built (2026-12-06, round 1 on 2026-12-07).** Local backup export and restore drill; no
 Cloudflare resource, no migration, no `packages/db` change.
 - `scripts/lib/d1-dump.mjs`: the dump is the `wrangler d1 export` shape
   (`PRAGMA defer_foreign_keys=TRUE`, tables with their rows in column order,
   `sqlite_sequence` reset and refilled, then indexes, triggers and views).
   Values are written by JS with their storage class: integers read as bigint,
-  an integral REAL keeps `.0`, text doubles `'`, blobs are `X'hex'`; text with a
-  NUL byte and non-finite numbers are `DumpError`s. A virtual table in the
-  source is refused (`DumpError("virtual_table")`, import from the existing
-  migration guard), mirroring `d1 export`. The manifest digests sorted
-  type-tagged row lines under the column names, plus a sha256 of every schema
-  object's SQL, so CHECK/FK/UNIQUE/index/trigger drift is caught too.
-- `scripts/export-d1.mjs`: opens the source `readOnly`, reads the dump and the
-  manifest inside one `BEGIN … COMMIT` (verified to work on a read-only
-  `node:sqlite` handle), writes both to temp names and renames only after both
-  are complete; refuses to overwrite. File stamp `backup-<UTC>.sql`.
+  an integral REAL keeps `.0`, `-0` keeps its sign in both the literal and the
+  digest tag, text doubles `'`, blobs are `X'hex'`. Text with a NUL byte is
+  found in SQL (`instr(col, char(0))`, per text column) before node:sqlite can
+  truncate it at the NUL, and refused as `DumpError("nul_in_text")` naming the
+  table; non-finite numbers are `DumpError`s. A virtual table in the source is
+  refused (`DumpError("virtual_table")`, import from the existing migration
+  guard), mirroring `d1 export`. The manifest digests sorted type-tagged row
+  lines under the column names, plus a sha256 of every schema object's SQL, so
+  CHECK/FK/UNIQUE/index/trigger drift is caught too. Manifest maps have a null
+  prototype: a table named `__proto__` is an own key, not a prototype write.
+- `scripts/export-d1.mjs`: opens the source `readOnly`, runs the virtual-table
+  guard, the dump and the manifest inside one `BEGIN … COMMIT` (one snapshot),
+  then writes both files `0600` into a `0700` temporary directory in `outDir`
+  and publishes the pair with ONE directory rename to `backup-<UTC>/`. An
+  existing stamp refuses (exit 2) instead of overwriting, and a failed attempt
+  removes only its own temporary directory, never a published artifact.
 - `scripts/restore-drill.mjs`: `--target scratch` only (anything else is an
-  input failure, exit 2). It loads the dump with foreign keys OFF in one
-  transaction, closes, reopens with foreign keys ON, requires
-  `integrity_check = ok` and an empty `foreign_key_check`, compares table sets,
-  counts, content digests and schema digests, then reads every repository
-  table per destination through `createRepositoryContext` on
-  `createTestD1({ filename })`. Cross rows, missing keys and over-100 tide
-  series are failures. Shared place slug, tide station and fetch source get
-  positive (own row) and negative (the other tenant's id is never found)
-  checks. Exit 0 pass, 1 verification failure, 2 input.
-- `packages/testing/src/d1.ts`: `D1Options.filename` (default `:memory:`);
-  PRAGMA stays banned and foreign keys stay on.
+  input failure, exit 2), `--dump` or `--backup <published dir>` (exactly one
+  `.sql`). It loads the dump with foreign keys OFF in one transaction, closes,
+  reopens with foreign keys ON, scans only the restored schema for virtual
+  tables (row text is not schema), requires `integrity_check = ok` and an empty
+  `foreign_key_check`, compares table sets, counts, content digests and schema
+  digests, then reads every repository table per destination through
+  `createRepositoryContext` on `createTestD1({ filename })`, closing the probe
+  handle before the scratch file is removed. `resetInvocation()` runs before
+  every call group (each table page, each `media.forPlace`, each shared-key
+  lookup), so a tenant with more than 50 places passes the stand-in's Free-plan
+  budget. Cross rows, missing keys, over-100 tide series and any table with a
+  `destination_id` column that is neither probed nor explicitly checksum-only
+  (`content_audit`, `editor_roles`) are failures. Shared place slug, tide
+  station and fetch source get positive (own row) and negative (the other
+  tenant's id is never found) checks from the restored rows; with the A/B
+  fixture option they are also checked against the seed's expected ids and
+  failure reasons, so a matching dump that silently lost tenant B fails.
+  Exit 0 pass, 1 verification failure, 2 input.
+- `packages/testing/src/d1.ts`: `D1Options.filename` (default `:memory:`) and a
+  test-only `close()`; PRAGMA stays banned and foreign keys stay on.
 - `scripts/backup-drill-demo.mjs` plus root `backup:export`, `backup:drill`,
   `backup:drill:demo`. `.pre-commit-config.yaml` runs `pnpm check:migrations`
   on `packages/db/drizzle/` and `tools/migration-guard/` changes.
 - Runbook: [backup-restore.md](../../runbooks/backup-restore.md) with the demo
-  evidence.
+  evidence; the documented root commands carry no `--` separator (a CLI smoke
+  test runs them as documented).
 
 Deviations from this plan, and why:
 - The red test helper `exportSrc` used one out dir and a fixed clock, and one

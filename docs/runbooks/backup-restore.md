@@ -22,12 +22,23 @@ Build the A/B fixture, export it and drill it in one run:
 
 Export any local SQLite file (a test database, or a local `.wrangler` D1 file):
 
-    pnpm backup:export -- --db /path/to/source.sqlite --out /path/to/backup-dir
+    pnpm backup:export --db /path/to/source.sqlite --out /path/to/backup-dir
+
+`--out` gets one `backup-<UTC>/` directory holding
+`backup-<UTC>.sql` and `backup-<UTC>.manifest.json`. The directory is `0700`
+and both files are `0600` (they hold every tenant's data, editor and audit
+included). The pair is published with a single directory rename, so a reader
+never sees half a backup; an export whose stamp already exists refuses
+(exit 2) instead of overwriting.
 
 Restore and verify a dump:
 
-    pnpm backup:drill -- --dump /path/to/backup-dir/backup-20261206T120000Z.sql \
+    pnpm backup:drill --dump /path/to/backup-dir/backup-20261206T120000Z/backup-20261206T120000Z.sql \
       [--manifest /path/to/manifest.json] [--keep]
+
+Or point at a published backup directory (exactly one `.sql` in it):
+
+    pnpm backup:drill --backup /path/to/backup-dir/backup-20261206T120000Z [--keep]
 
 `--manifest` defaults to the dump path with `.sql` replaced by
 `.manifest.json`. `--keep` leaves the scratch directory for inspection.
@@ -38,7 +49,7 @@ Exit codes:
 | --- | --- |
 | 0 | every check passed |
 | 1 | a verification failure: restore, integrity_check, foreign_key_check, table set, rows, checksum, schema or tenancy |
-| 2 | an input problem: target other than `scratch`, a missing file, an invalid manifest, or a virtual table in the dump |
+| 2 | an input problem: target other than `scratch`, a missing file, an invalid manifest, a virtual table in the dump, or an export that refuses to overwrite |
 
 Failures go to stderr as `restore-drill: FAIL <check> <table>: <detail>`,
 followed by `restore-drill: FAILED (<n>)`. Success prints
@@ -53,14 +64,21 @@ Sample output (2026-12-06, node v22.22.3, SQLite 3.51.3):
 ## What the drill proves and does not prove
 
 For this dump it proves: every stored value round-trips with its storage class
-(the digest is type-tagged), the schema (columns, CHECKs, foreign keys, unique
-indexes, triggers) is identical, `PRAGMA integrity_check` is `ok`,
-`PRAGMA foreign_key_check` returns no rows, and both destinations read only
-their own rows through `createRepositoryContext`. Every table the repository
-exposes is compared with the raw restored rows, and shared natural keys (the
-same place slug, tide station and source in two tenants) resolve to the owning
-tenant, never to the other one. An empty repository read cannot pass: the
-expected keys come from the restored database.
+(the digest is type-tagged, `-0` keeps its sign), the schema (columns, CHECKs,
+foreign keys, unique indexes, triggers) is identical, `PRAGMA integrity_check`
+is `ok`, `PRAGMA foreign_key_check` returns no rows, and both destinations
+read only their own rows through `createRepositoryContext`. Every table the
+repository exposes is compared with the raw restored rows, and shared
+natural keys (the same place slug, tide station and source in two tenants)
+resolve to the owning tenant and to the expected row id, never to the other
+one. Every table with a `destination_id` column must be read by the probe or
+listed as checksum-only (`content_audit`, `editor_roles`), so a new scoped
+table cannot slip through. An empty repository read cannot pass: the
+expected keys come from the restored database, and the A/B fixture
+expectations come from the seed.
+
+The export refuses text with an embedded NUL (node:sqlite would silently
+truncate it at the NUL), a virtual table, and an existing backup stamp.
 
 It does not prove: that a real `wrangler d1 export --remote` file restores (the
 source here is `node:sqlite`, not D1/workerd); R2 retention, the nightly
@@ -90,7 +108,7 @@ Each step needs a recorded owner yes
 
 ## Latest evidence
 
-- 2026-12-06, worktree `p07-10`, green commit `2f109b0`, node v22.22.3, SQLite
+- 2026-12-07, worktree `p07-10`, green commit `45846ed`, node v22.22.3, SQLite
   3.51.3:
 
       $ pnpm backup:drill:demo
