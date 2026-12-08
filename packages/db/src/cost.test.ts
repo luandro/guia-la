@@ -98,7 +98,7 @@ describe("the metered handle", () => {
   it("answers raw() through all(), keeping column order", async () => {
     await stmt(db, "CREATE TABLE t (a TEXT, b INTEGER)").run();
     await stmt(db, "INSERT INTO t VALUES ('x', 7)").run();
-    const rows = await stmt(db, "SELECT b, a FROM t").raw();
+    const rows = await stmt(db, 'SELECT "b", "a" FROM t').raw();
     // Positional, in the select's order, not the table's.
     expect(rows).toEqual([[7, "x"]]);
     const [row] = flushed().rows;
@@ -141,26 +141,77 @@ describe("the metered handle", () => {
     ).rejects.toThrow(TypeError);
   });
 
-  it("refuses a raw() row that lost a duplicate column", async () => {
-    await stmt(db, "CREATE TABLE a (id INTEGER)").run();
-    await stmt(db, "CREATE TABLE b (id INTEGER)").run();
-    await stmt(db, "INSERT INTO a VALUES (1)").run();
-    await stmt(db, "INSERT INTO b VALUES (2)").run();
+  it("refuses duplicate output names before the statement runs", async () => {
+    let ran = 0;
+    const stub = {
+      prepare: () => ({
+        bind() {
+          return this;
+        },
+        all: async () => {
+          ran++;
+          return { results: [{ id: 1 }], meta: {} };
+        },
+        run: async () => ({ results: [] }),
+        raw: async () => [],
+        first: async () => null,
+      }),
+      batch: async () => [],
+    } as unknown as D1Like;
     // all() rows are objects: two id columns collapse to one key, so the
-    // positional mapping would answer [2] where raw() answers [1, 2].
-    await expect(stmt(db, "SELECT a.id, b.id FROM a, b").raw()).rejects.toThrow(
-      /duplicate/,
-    );
-    // Distinct names map fine, in select order.
-    expect(
-      await stmt(db, "SELECT b.id AS bid, a.id AS aid FROM a, b").raw(),
-    ).toEqual([[2, 1]]);
+    // positional mapping would answer one value where raw() answers two.
+    await expect(
+      stmt(
+        metered(stub, "d-a", new RequestMeter()),
+        'SELECT "t"."id", "u"."id" FROM t, u',
+      ).raw(),
+    ).rejects.toThrow(/duplicate/);
+    expect(ran).toBe(0); // refused statically: the statement never ran
+    // RETURNING has the same projection rule.
+    await expect(
+      stmt(
+        metered(stub, "d-a", new RequestMeter()),
+        'INSERT INTO t ("id") VALUES (1) RETURNING "id", "id"',
+      ).raw(),
+    ).rejects.toThrow(/duplicate/);
+    expect(ran).toBe(0);
   });
 
-  it("ignores commas inside SQL comments", async () => {
-    // A comment is not part of the projection: `/* , */` adds no column.
-    expect(await stmt(db, "SELECT 1 AS id /* , */").raw()).toEqual([[1]]);
-    expect(await stmt(db, "SELECT 1 AS id -- ,\n").raw()).toEqual([[1]]);
+  it("still refuses a row that lost a column at runtime, as a second line", async () => {
+    // The static names are distinct, but this D1 answered a collapsed row.
+    const collapsed = metered(rowD1([{ x: 1 }]), "d-a", new RequestMeter());
+    await expect(
+      stmt(collapsed, 'SELECT "a" AS "x", "b" AS "y" FROM t').raw(),
+    ).rejects.toThrow(/lost a column/);
+  });
+
+  it("compares output names exactly, as object keys collide", async () => {
+    // JS object keys are case-sensitive, so id and ID are two columns.
+    const sqlite = new DatabaseSync(":memory:");
+    expect(columnNames(sqlite, 'SELECT 1 AS "id", 2 AS "ID"')).toEqual([
+      "id",
+      "ID",
+    ]);
+    expect(projectionWidth('SELECT "id", "ID" FROM t')).toBe(2);
+    expect(
+      await stmt(
+        metered(rowD1([{ id: 1, ID: 2 }]), "d-a", new RequestMeter()),
+        'SELECT "id", "ID" FROM t',
+      ).raw(),
+    ).toEqual([[1, 2]]);
+  });
+
+  it("refuses comments in the projection, not after it", async () => {
+    await expect(stmt(db, 'SELECT "id" /* , */ FROM t').raw()).rejects.toThrow(
+      /comment/,
+    );
+    await expect(stmt(db, 'SELECT "id" -- ,\nFROM t').raw()).rejects.toThrow(
+      /comment/,
+    );
+    await stmt(db, "CREATE TABLE ct (id INTEGER)").run();
+    await stmt(db, "INSERT INTO ct VALUES (1)").run();
+    // After FROM the statement is free text: a comment there is no column.
+    expect(await stmt(db, 'SELECT "id" FROM ct /* , */').raw()).toEqual([[1]]);
   });
 
   it("refuses an unsupported projection form by name", async () => {
@@ -170,12 +221,14 @@ describe("the metered handle", () => {
     await expect(
       stmt(db, "SELECT [id] FROM (SELECT 1 AS id)").raw(),
     ).rejects.toThrow(/bracket/);
+    await expect(stmt(db, "SELECT `id` FROM t").raw()).rejects.toThrow(
+      /backtick/,
+    );
   });
 
   it.each([
     "SELECT * FROM w",
     "SELECT DISTINCT * FROM w JOIN u",
-    "SELECT ALL * FROM w",
     "SELECT w.* FROM w",
     "SELECT w . * FROM w",
     'SELECT "w".* FROM w',
@@ -185,54 +238,116 @@ describe("the metered handle", () => {
     await expect(stmt(db, sql).raw()).rejects.toThrow(/wildcard/);
   });
 
-  it("ends the projection at the first top-level clause", async () => {
-    // ORDER BY's list is not a projection: two sort keys, one column.
-    await expect(
-      stmt(db, "SELECT 1 AS id ORDER BY 1, 1").raw(),
-    ).resolves.toEqual([[1]]);
-    await expect(stmt(db, "SELECT 1 AS id WHERE 0").raw()).resolves.toEqual([]);
-    await expect(stmt(db, "SELECT 1 AS id GROUP BY 1").raw()).resolves.toEqual([
-      [1],
-    ]);
-    await expect(
-      stmt(db, "SELECT count(*) AS n HAVING 1").raw(),
-    ).resolves.toEqual([[1]]);
-    await expect(stmt(db, "SELECT 1 AS id LIMIT 1").raw()).resolves.toEqual([
-      [1],
-    ]);
-    await expect(
-      stmt(db, "SELECT 1 AS id WINDOW w AS (ORDER BY 1)").raw(),
-    ).resolves.toEqual([[1]]);
+  it("refuses ALL: only DISTINCT is in the grammar", async () => {
+    await expect(stmt(db, "SELECT ALL * FROM w").raw()).rejects.toThrow(
+      /bare word/,
+    );
   });
 
-  it("does not end the projection at a keyword inside quotes, identifiers or parentheses", async () => {
-    await expect(
-      stmt(db, "SELECT 'from, where' AS x ORDER BY 1, 1").raw(),
-    ).resolves.toEqual([["from, where"]]);
-    await expect(
-      stmt(db, "SELECT 1 AS ordered ORDER BY 1").raw(),
-    ).resolves.toEqual([[1]]);
-    await expect(
-      stmt(db, "SELECT count(*) AS n ORDER BY 1, 1").raw(),
-    ).resolves.toEqual([[1]]);
-    await expect(
-      stmt(db, "SELECT (SELECT 1 FROM (SELECT 2)) AS x ORDER BY 1, 1").raw(),
-    ).resolves.toEqual([[1]]);
-  });
-
-  it("refuses a duplicate column in RETURNING", async () => {
-    await stmt(db, "CREATE TABLE r (id INTEGER)").run();
-    // RETURNING projects like SELECT: two columns named id collapse to one.
-    await expect(
-      stmt(db, "INSERT INTO r (id) VALUES (1) RETURNING id, id").raw(),
-    ).rejects.toThrow(/duplicate/);
-    // Distinct aliases map fine, in projection order.
+  it("reads every form of the closed grammar", () => {
+    expect(projectionWidth('SELECT "a" FROM t')).toBe(1);
+    expect(projectionWidth('SELECT "a", "b" FROM t')).toBe(2);
+    expect(projectionWidth('SELECT "t"."a" FROM t')).toBe(1);
+    expect(projectionWidth('SELECT "t"."a" AS "x" FROM t')).toBe(1);
+    expect(projectionWidth('SELECT "a" AS "x" FROM t')).toBe(1);
+    expect(projectionWidth('SELECT ("a" + 1) AS "x" FROM t')).toBe(1);
     expect(
-      await stmt(
-        db,
-        "INSERT INTO r (id) VALUES (2) RETURNING id AS new_id",
-      ).raw(),
-    ).toEqual([[2]]);
+      projectionWidth('SELECT (coalesce(NULL, 1)) AS "x", "a" FROM t'),
+    ).toBe(2);
+    expect(projectionWidth('SELECT (0 + :from) AS "x" FROM t')).toBe(1);
+    expect(projectionWidth('SELECT DISTINCT "a" FROM t')).toBe(1);
+    expect(
+      projectionWidth('INSERT INTO t ("a") VALUES (1) RETURNING "a"'),
+    ).toBe(1);
+    expect(
+      projectionWidth('INSERT INTO t ("a") VALUES (1) RETURNING "a", "b";'),
+    ).toBe(2);
+    expect(projectionWidth('UPDATE t SET "a" = 1 RETURNING "a" AS "x"')).toBe(
+      1,
+    );
+    expect(projectionWidth('DELETE FROM t RETURNING "a"')).toBe(1);
+  });
+
+  it("does not read the statement after FROM", () => {
+    expect(
+      projectionWidth(
+        'SELECT "a" FROM t WHERE "x" IN (SELECT "y" FROM u ORDER BY 1) GROUP BY 1 HAVING 1 WINDOW w AS (ORDER BY 1) LIMIT 1 OFFSET 1',
+      ),
+    ).toBe(1);
+    expect(projectionWidth('SELECT "a" FROM t;')).toBe(1);
+    expect(projectionWidth('SELECT "a" FROM t /* anything ) */')).toBe(1);
+  });
+
+  it("refuses IS [NOT] DISTINCT FROM in every projection position", () => {
+    for (const form of [
+      "1 IS DISTINCT FROM 2",
+      "1 IS NOT DISTINCT FROM 2",
+      '"a" IS DISTINCT FROM "b"',
+      '"a" IS NOT DISTINCT FROM "b"',
+    ]) {
+      for (const sql of [
+        `SELECT ${form}`,
+        `SELECT ${form}, "x" FROM t`,
+        `SELECT "x", ${form} FROM t`,
+        `SELECT "x", ${form} AS "y" FROM t`,
+        `SELECT "x" AS "id", ${form} AS "x", "y" AS "id" FROM t`,
+      ]) {
+        expect(() => projectionWidth(sql)).toThrow(/^raw\(\)/);
+      }
+      // After FROM it is the statement, not the projection.
+      expect(projectionWidth(`SELECT "x" FROM t WHERE ${form}`)).toBe(1);
+    }
+  });
+
+  it("refuses a wildcard in RETURNING with or without ';'", () => {
+    for (const tail of [
+      "*",
+      "*;",
+      '"id", *',
+      '"id", *;',
+      '"id" AS "x", *;',
+      '"t".*;',
+    ]) {
+      expect(() =>
+        projectionWidth(`INSERT INTO t ("id") VALUES (1) RETURNING ${tail}`),
+      ).toThrow(/wildcard/);
+    }
+  });
+
+  it.each([
+    ["a literal", "SELECT 1 FROM t", /literal/],
+    ["a bare word", "SELECT id FROM t", /bare word/],
+    ["a bind parameter", "SELECT :x FROM t", /bind parameter/],
+    ["an operator outside parentheses", 'SELECT "a" + 1 FROM t', /operator/],
+    ["a wildcard", 'SELECT "a", * FROM t', /wildcard/],
+    ["an implicit alias", 'SELECT "a" "x" FROM t', /bare word/],
+    ["a non-quoted alias", 'SELECT "a" AS x FROM t', /alias/],
+    ["a parenthesized item without an alias", "SELECT (1) FROM t", /parenthes/],
+    ["no FROM", 'SELECT "a"', /FROM/],
+    ["an empty item", 'SELECT "a", FROM t', /empty/],
+    [
+      "a compound SELECT",
+      'SELECT "a" FROM t UNION SELECT "b" FROM u',
+      /compound/,
+    ],
+    ["a WITH query", 'WITH x AS (SELECT 1) SELECT "a" FROM x', /WITH/],
+    ["a bracket identifier", "SELECT [a] FROM t", /bracket/],
+    ["a backtick identifier", "SELECT `a` FROM t", /backtick/],
+    ["a comment in the projection", 'SELECT "a" /* x */ FROM t', /comment/],
+    ["INSERT without RETURNING", "INSERT INTO t VALUES (1)", /RETURNING/],
+    [
+      "tokens after RETURNING items",
+      'INSERT INTO t VALUES (1) RETURNING "a" FROM x',
+      /RETURNING/,
+    ],
+    [
+      "a second semicolon",
+      'INSERT INTO t VALUES (1) RETURNING "a";;',
+      /RETURNING/,
+    ],
+  ])("refuses %s by name", (_name, sql, why) => {
+    expect(() => projectionWidth(sql)).toThrow(/^raw\(\)/);
+    expect(() => projectionWidth(sql)).toThrow(why);
   });
 
   it("the projection guard's error is not a RangeError", async () => {
@@ -240,7 +355,7 @@ describe("the metered handle", () => {
     await stmt(db, "CREATE TABLE c2 (id INTEGER)").run();
     await stmt(db, "INSERT INTO c1 VALUES (1)").run();
     await stmt(db, "INSERT INTO c2 VALUES (2)").run();
-    const duplicate = await stmt(db, "SELECT c1.id, c2.id FROM c1, c2")
+    const duplicate = await stmt(db, 'SELECT "c1"."id", "c2"."id" FROM c1, c2')
       .raw()
       .catch((error: unknown) => error);
     expect(duplicate).toBeInstanceOf(Error);
@@ -313,11 +428,11 @@ UNIQUE UPDATE USING VACUUM VALUES VIEW VIRTUAL WHEN WHERE WINDOW WITH WITHOUT
 
 /** Projections whose duplicate result names collapse an all() row. */
 const COLLAPSING = [
-  "SELECT 1 AS id, 2 AS id",
-  "SELECT 1 AS window, 2 AS window",
-  "SELECT 1 AS id, 2 AS window, 3 AS id",
-  "SELECT 1 AS x, 2 AS x, 3 AS x",
-  "SELECT t.id, u.id FROM t, u",
+  'SELECT "id", "id" FROM t',
+  'SELECT "window", "window" FROM t',
+  'SELECT "id", "window" AS "id", "x" AS "x" FROM t',
+  'SELECT "x", "x", "x" FROM t',
+  'SELECT "t"."id", "u"."id" FROM t, u',
 ];
 
 /** The corpus tables, for the real SQLite and the stand-in D1 alike. */
@@ -537,6 +652,36 @@ function projectionCorpus(sqlite: DatabaseSync): string[] {
   must("UPDATE d SET id = (SELECT max(id) FROM u) RETURNING id AS updated");
   must("DELETE FROM d WHERE id = 999 RETURNING id AS gone");
 
+  // Round 6: the closed grammar's own forms, quoted as drizzle writes them.
+  must('SELECT "id" FROM t');
+  must('SELECT "id", "window" FROM t');
+  must('SELECT "t"."id" FROM t');
+  must('SELECT "t"."id" AS "tid" FROM t');
+  must('SELECT "id" AS "x" FROM t');
+  must('SELECT ("id" + 1) AS "x" FROM t');
+  must('SELECT DISTINCT "id", "window" FROM t');
+  must('SELECT "id" FROM t WHERE id IN (SELECT "id" FROM u) ORDER BY 1');
+  must('INSERT INTO d ("id") VALUES (16) RETURNING "id"');
+  must('INSERT INTO d ("id") VALUES (17) RETURNING "id";');
+  must('INSERT INTO d ("id") VALUES (18) RETURNING "id", "window"');
+
+  // Round 6, Opus's first scenario: IS [NOT] DISTINCT FROM is not a FROM
+  // clause, in any position; a parenthesized one is one column.
+  must("SELECT 1 AS id, 5 IS NOT DISTINCT FROM 6 AS x, 3 AS id");
+  must("SELECT 1 AS id, 5 IS DISTINCT FROM 6 AS x, 3 AS id");
+  must("SELECT 1 IS DISTINCT FROM 2 AS x, 3");
+  must("SELECT 1 AS id, (1 IS NOT DISTINCT FROM 2) AS x");
+  must("SELECT 1 AS id FROM t WHERE id IS DISTINCT FROM 2");
+  must("SELECT 1 AS id FROM t WHERE id IS NOT DISTINCT FROM 2");
+
+  // Round 6, Opus's second scenario: a wildcard in RETURNING, with and
+  // without ';', alone and after an item.
+  must("INSERT INTO d (id) VALUES (19) RETURNING id, *;");
+  must("INSERT INTO d (id) VALUES (20) RETURNING *;");
+  must("INSERT INTO d (id) VALUES (21) RETURNING *");
+  must("UPDATE d SET id = 3 RETURNING id, *;");
+  must("DELETE FROM d WHERE id = 998 RETURNING *;");
+
   for (const sql of COLLAPSING) must(sql);
   return corpus;
 }
@@ -598,6 +743,9 @@ const FUZZ_ATOMS = [
   "json_object('a', 1, 'b', 2)",
   "(SELECT 1 FROM t)",
   "CASE WHEN 1 THEN 2 ELSE 3 END",
+  // IS [NOT] DISTINCT FROM carries a FROM that is not the clause.
+  "1 IS DISTINCT FROM 2",
+  "1 IS NOT DISTINCT FROM 2",
 ];
 
 const FUZZ_ALIASES = [
@@ -646,6 +794,27 @@ function fuzzStatement(next: () => number): string {
   let sql = `SELECT ${modifier}${list}${pick(FUZZ_TAILS, next)}`;
   if (next() < 0.1) sql += ";";
   return sql;
+}
+
+/** One random RETURNING statement: the projection after the real RETURNING. */
+function fuzzReturning(next: () => number): string {
+  const count = 1 + Math.floor(next() * 3);
+  const items: string[] = [];
+  for (let i = 0; i < count; i++) {
+    items.push(pick(FUZZ_ATOMS, next) + pick(FUZZ_ALIASES, next));
+  }
+  const lead = pick(
+    [
+      "INSERT INTO d (id) VALUES (1)",
+      "INSERT INTO d (id) SELECT id FROM d WHERE 0",
+      "UPDATE d SET id = 1",
+      "UPDATE d SET window = (SELECT max(window) FROM d)",
+      "DELETE FROM d",
+    ],
+    next,
+  );
+  const sql = `${lead} RETURNING ${items.join("," + pick(FUZZ_SEPARATORS, next))}`;
+  return next() < 0.5 ? sql + ";" : sql;
 }
 
 describe("the raw() projection scanner against SQLite", () => {
@@ -698,7 +867,29 @@ describe("the raw() projection scanner against SQLite", () => {
     expect(checked).toBeGreaterThan(1000);
   });
 
-  it("refuses the collapsing duplicate-name projections at runtime", async () => {
+  it("agrees with SQLite on a seeded random RETURNING fuzz", () => {
+    const sqlite = new DatabaseSync(":memory:");
+    sqlite.exec(CORPUS_SCHEMA.join(";\n"));
+    const next = seeded(0x6e7);
+    const disagreements: string[] = [];
+    let checked = 0;
+    for (let n = 0; n < 1000; n++) {
+      const sql = fuzzReturning(next);
+      let names: string[];
+      try {
+        names = columnNames(sqlite, sql);
+      } catch {
+        continue; // the generator can produce invalid SQL: not a case
+      }
+      checked++;
+      const why = guardDisagreement(sql, names.length);
+      if (why !== null) disagreements.push(`${sql}\n  ${why}`);
+    }
+    expect(disagreements).toEqual([]);
+    expect(checked).toBeGreaterThan(300);
+  });
+
+  it("refuses the collapsing duplicate-name projections", async () => {
     for (const sql of CORPUS_SCHEMA) {
       await stmt(db, sql).run();
     }
@@ -707,32 +898,29 @@ describe("the raw() projection scanner against SQLite", () => {
     }
   });
 
-  it("refuses a window alias that hides a duplicate column", async () => {
-    // SQLite returns three columns: `window` is an alias, not the WINDOW
-    // clause. Two columns are named id, so all() collapses them; a scanner
-    // that stops at `window` computes width two and lets the loss through.
+  it("reads window as a name, so a duplicate behind it is refused", async () => {
+    // `window` is an alias, not the WINDOW clause: two columns are named id,
+    // and all() would collapse them.
     await expect(
-      stmt(db, "SELECT 1 AS id, 2 AS window, 3 AS id").raw(),
+      stmt(db, 'SELECT "id", "window" AS "id", "id" FROM t').raw(),
     ).rejects.toThrow(/duplicate/);
   });
 
-  it("refuses a duplicate hidden behind a named bind parameter", async () => {
+  it("refuses a duplicate hidden behind a parenthesized bind parameter", async () => {
     const sqlite = new DatabaseSync(":memory:");
+    sqlite.exec("CREATE TABLE t (id INTEGER, x INTEGER, other_id INTEGER)");
     for (const param of [":from", "@from", "$from"]) {
-      const sql = `SELECT 1 AS id, 0 + ${param} AS x, 3 AS id`;
+      const sql = `SELECT "id", (0 + ${param}) AS "x", "id" FROM t`;
       // SQLite projects three columns, two named id: an all() row keeps two
-      // keys, so a width of two would let the lost value through.
+      // keys, and the static check sees the same collision.
       expect(columnNames(sqlite, sql)).toEqual(["id", "x", "id"]);
-      expect(projectionWidth(sql)).toBe(3);
-      const row = sqlite.prepare(sql).get() as Record<string, unknown>;
-      expect(Object.keys(row)).toHaveLength(2);
-      await expect(
-        stmt(metered(rowD1([row]), "d-a", meter), sql).raw(),
-      ).rejects.toThrow(/duplicate/);
+      expect(() => projectionWidth(sql)).toThrow(/duplicate/);
     }
     // Distinct names keep three keys and run.
-    const sql = "SELECT 1 AS id, 0 + :from AS x, 3 AS other_id";
-    const row = sqlite.prepare(sql).get() as Record<string, unknown>;
+    const sql = 'SELECT "id", (0 + :from) AS "x", "other_id" FROM t';
+    const row = sqlite
+      .prepare("SELECT 1 AS id, 0 + :from AS x, 3 AS other_id")
+      .get() as Record<string, unknown>;
     expect(Object.keys(row)).toHaveLength(3);
     await expect(
       stmt(metered(rowD1([row]), "d-a", meter), sql).raw(),
