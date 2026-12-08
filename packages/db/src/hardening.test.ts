@@ -372,6 +372,8 @@ describe("source_url host: bracketed content and non-ASCII-leading hosts", () =>
     "https://%65xample.org",
     "https://[2001:db8::1]:443/x",
     "https://[::ffff:1.2.3.4]",
+    "https://[2001:DB8::1]",
+    "https://[::FFFF:1.2.3.4]:443",
     "https://example.org/a" + ws(32) + "b",
   ];
   it("rejects empty or non-IPv6 bracketed hosts and whitespace in the authority", async () => {
