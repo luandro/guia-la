@@ -53,7 +53,8 @@ export const D1_ALLOWANCE_MS = 10_000;
 /**
  * The wall time one station may take: its worst case plus the D1 allowance.
  * The target cap and runIngest's admission check both use this one bound, so
- * the cap cannot admit targets the deadline then defers.
+ * while every station stays within it the deadline defers nothing the cap
+ * admitted. D1 work past the allowance can still defer the tail.
  */
 export const STATION_BOUND_MS = STATION_WORST_MS + D1_ALLOWANCE_MS;
 

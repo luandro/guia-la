@@ -1445,7 +1445,9 @@ Decisions:
   not count. `runIngest` samples the run start once from `deps.now()` and,
   before starting a target, refuses it when
   `elapsed + STATION_BOUND_MS > CRON_WALL_BUDGET_MS`. It uses the same bound
-  as the cap, so the cap cannot admit a target the deadline then defers. The
+  as the cap, so while every station stays within it the deadline defers
+  nothing the cap admitted; D1 work past the allowance can still defer the
+  tail. The
   refused target and every later one are reported as
   `{ kind: "deferred", reason: "wall_budget" }` without resolving, fetching
   or writing anything, and one `ingest_deferred` log event carries the count

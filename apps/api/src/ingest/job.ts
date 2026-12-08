@@ -262,7 +262,9 @@ export async function runIngest(
       // A station that starts now may still run for STATION_BOUND_MS: its
       // worst case (every attempt to its deadline, every backoff) plus an
       // allowance for its D1 reads and writes, see plan.ts. The count cap
-      // uses the same bound, so it cannot admit a target this refuses.
+      // uses the same bound, so while every station stays within it the
+      // deadline defers nothing the cap admitted; D1 work past the allowance
+      // can still defer the tail.
       // Once one target no longer fits, no later one starts.
       wallBudgetSpent =
         deps.now().getTime() - start + STATION_BOUND_MS > CRON_WALL_BUDGET_MS;
