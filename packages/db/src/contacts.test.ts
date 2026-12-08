@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { abIds, seedAB } from "./ab-fixture.test-helper";
 import { publicContact } from "./contacts";
+import { applyMigrations } from "./migrate";
 import { forDestination } from "./repository";
 import type { Repository } from "./repository";
 
@@ -52,6 +53,7 @@ describe("the repository applies the guard", () => {
 
   beforeEach(async () => {
     d1 = createTestD1();
+    await applyMigrations(d1);
     const ab = await seedAB(d1);
     repo = forDestination(d1, ab.a);
     // The fixture's service row has no contact; give it one, with both flags.

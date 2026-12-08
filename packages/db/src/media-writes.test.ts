@@ -5,6 +5,7 @@ import { createTestD1 } from "@guia-la/testing/d1";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { abIds, AB_NOW, seedAB } from "./ab-fixture.test-helper";
+import { applyMigrations } from "./migrate";
 import { forDestination } from "./repository";
 import type { MediaCreateInput, Repository, WriteActor } from "./repository";
 
@@ -53,6 +54,7 @@ const audit = () =>
 
 beforeEach(async () => {
   d1 = createTestD1();
+  await applyMigrations(d1);
   handle = await seedAB(d1);
   repoA = forDestination(d1, handle.a);
   repoB = forDestination(d1, handle.b);

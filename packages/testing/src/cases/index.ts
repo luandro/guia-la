@@ -151,6 +151,64 @@ const versionOf = async (db: D1Like) =>
     .prepare("SELECT version FROM places WHERE id = 'p'")
     .first("version")) as unknown;
 
+/** The stored status of the one place. */
+const statusOf = async (db: D1Like) =>
+  (await db
+    .prepare("SELECT status FROM places WHERE id = 'p'")
+    .first("status")) as unknown;
+
+/** A trigger that makes every audit insert succeed while writing no row. */
+const SILENCE_AUDIT =
+  "CREATE TRIGGER silence_audit BEFORE INSERT ON content_audit BEGIN SELECT RAISE(IGNORE); END";
+
+/**
+ * The three statements of a publish transition (07-6b), as the repository
+ * sends them: the status change with the batch token, the audit row selected
+ * from the place at its new version only when the first statement changed a
+ * row, and the guard that fails where the token is on the place but not in
+ * the audit table.
+ */
+function publishWrite(db: D1Like, token: string) {
+  return [
+    db
+      .prepare(
+        "UPDATE places SET status = 'published', version = version + 1, write_token = ? WHERE destination_id = 'a' AND id = 'p' AND version = 1 AND status = 'draft' RETURNING id",
+      )
+      .bind(token),
+    db
+      .prepare(
+        "INSERT INTO content_audit (id, destination_id, source, source_url, checked_at, editor, actor_role, entity_type, entity_id, action, occurred_at, route, before_summary, after_summary, write_token) SELECT null, p.destination_id, 'redacted', 'https://redacted.invalid', 1, 'redacted', 'editor', 'place', p.id, 'publish', 1, 'POST /v1/admin/places', '{\"version\":1,\"status\":\"draft\"}', '{\"version\":2,\"status\":\"published\",\"changed\":[\"status\"]}', ? FROM places p WHERE p.destination_id = 'a' AND p.id = 'p' AND p.version = 2 AND changes() = 1",
+      )
+      .bind(token),
+    db
+      .prepare(
+        "SELECT json_extract('a place write carried no audit row', '$') FROM places WHERE places.destination_id = 'a' AND places.id = 'p' AND places.version = 2 AND places.write_token = ? AND NOT EXISTS (SELECT 1 FROM content_audit WHERE content_audit.write_token = ? AND content_audit.destination_id = 'a' AND content_audit.entity_type = 'place' AND content_audit.entity_id = 'p')",
+      )
+      .bind(token, token),
+  ];
+}
+
+/** The three statements of a media registration (07-6b), as the repository sends them. */
+function mediaWrite(db: D1Like, token: string, id: string) {
+  return [
+    db
+      .prepare(
+        "INSERT INTO media (id, destination_id, place_id, storage_key, attribution, rights_note, alt, source, source_url, checked_at, license, status) VALUES (?, 'a', 'p', 'k', 'attribution', 'rights', '{}', 's', 'https://u.invalid', 1, 'CC0', 'draft') RETURNING id",
+      )
+      .bind(id),
+    db
+      .prepare(
+        "INSERT INTO content_audit (id, destination_id, source, source_url, checked_at, editor, actor_role, entity_type, entity_id, action, occurred_at, route, before_summary, after_summary, write_token) SELECT null, m.destination_id, 'redacted', 'https://redacted.invalid', 1, 'redacted', 'editor', 'media', m.id, 'create', 1, 'POST /v1/admin/places', null, '{\"status\":\"draft\"}', ? FROM media m WHERE m.destination_id = 'a' AND m.id = ? AND changes() = 1",
+      )
+      .bind(token, id),
+    db
+      .prepare(
+        "SELECT json_extract('a media write carried no audit row', '$') FROM media WHERE media.destination_id = 'a' AND media.id = ? AND NOT EXISTS (SELECT 1 FROM content_audit WHERE content_audit.write_token = ? AND content_audit.entity_type = 'media' AND content_audit.entity_id = ?)",
+      )
+      .bind(id, token, id),
+  ];
+}
+
 /** Asserted by both runners, so a case cannot be dropped silently. */
 export const expectedD1CaseNames: string[] = [
   "a failing DDL batch leaves no tables",
@@ -166,6 +224,8 @@ export const expectedD1CaseNames: string[] = [
   "changes() after UPDATE ... RETURNING inside a batch gates the audit insert",
   "zero-row update writes no audit",
   "failing audit insert rolls back the batch",
+  "a publish transition audits in its batch, and its guard rolls back",
+  "a media write audits in its batch, and its guard rolls back",
 ];
 
 export const d1Cases: D1Case[] = [
@@ -543,6 +603,66 @@ export const d1Cases: D1Case[] = [
         (await count(db, "content_audit")) === 1,
         "control: no audit row for the committed write",
       );
+    },
+  },
+  {
+    name: "a publish transition audits in its batch, and its guard rolls back",
+    async run(db) {
+      await seedOnePlace(db);
+      check(await hasVersion(db), NO_VERSION);
+      // A suppressed audit row fails the batch: the guard reads JSON out of text.
+      await db.exec(SILENCE_AUDIT);
+      await rejects(
+        () => db.batch(publishWrite(db, "tok-pub")),
+        /malformed JSON/i,
+        "a publish whose audit insert is silenced",
+      );
+      check(
+        (await statusOf(db)) === "draft",
+        "the publish outlived its missing audit",
+      );
+      check(
+        (await versionOf(db)) === 1,
+        "the version outlived its missing audit",
+      );
+      check(
+        (await count(db, "content_audit")) === 0,
+        "an audit row was written",
+      );
+      // Control: without the trigger the same batch commits both.
+      await db.exec("DROP TRIGGER silence_audit");
+      await db.batch(publishWrite(db, "tok-pub"));
+      check((await statusOf(db)) === "published", "the publish did not land");
+      check((await versionOf(db)) === 2, "the version was not bumped");
+      const action = await db
+        .prepare("SELECT action FROM content_audit WHERE write_token = ?")
+        .bind("tok-pub")
+        .first("action");
+      check(action === "publish", "audit action: " + action);
+    },
+  },
+  {
+    name: "a media write audits in its batch, and its guard rolls back",
+    async run(db) {
+      await seedOnePlace(db);
+      await db.exec(SILENCE_AUDIT);
+      await rejects(
+        () => db.batch(mediaWrite(db, "tok-med", "m1")),
+        /malformed JSON/i,
+        "a media write whose audit insert is silenced",
+      );
+      check(
+        (await count(db, "media")) === 0,
+        "the media row outlived its missing audit",
+      );
+      await db.exec("DROP TRIGGER silence_audit");
+      await db.batch(mediaWrite(db, "tok-med", "m1"));
+      check((await count(db, "media")) === 1, "the media row was not written");
+      const action = await db
+        .prepare("SELECT action FROM content_audit WHERE write_token = ?")
+        .bind("tok-med")
+        .first("action");
+      check(action === "create", "audit action: " + action);
     },
   },
 ];

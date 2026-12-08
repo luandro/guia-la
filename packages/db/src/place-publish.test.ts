@@ -5,6 +5,7 @@ import { createTestD1 } from "@guia-la/testing/d1";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { abIds, AB_NOW, seedAB } from "./ab-fixture.test-helper";
+import { applyMigrations } from "./migrate";
 import { forDestination } from "./repository";
 import type { Repository, WriteActor } from "./repository";
 
@@ -41,6 +42,7 @@ const audit = (id?: string) =>
 
 beforeEach(async () => {
   d1 = createTestD1();
+  await applyMigrations(d1);
   handle = await seedAB(d1);
   // seedAB seeds published places; the transition tests need a draft.
   await d1
@@ -119,6 +121,10 @@ describe("places.publish", () => {
 
 describe("places.unpublish", () => {
   it("takes a published place back to draft, with one unpublish audit row", async () => {
+    await d1
+      .prepare("UPDATE places SET status = 'published' WHERE id = ?")
+      .bind(abIds("a").place)
+      .run();
     const result = await repoA.places.unpublish(abIds("a").place, 1, ACTOR);
     expect(result).toMatchObject({
       ok: true,

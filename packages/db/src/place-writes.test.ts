@@ -599,6 +599,98 @@ describe("a write whose audit row is not written", () => {
   });
 });
 
+describe("translation review (07-6b)", () => {
+  const translated = {
+    name: "TRANS",
+    summary: "TRANS summary",
+    machineTranslated: true,
+  };
+  const contentOf = async (id: string) =>
+    JSON.parse(
+      String(
+        (await rows("SELECT content FROM places WHERE id = ?", id))[0]!.content,
+      ),
+    ) as Record<string, { machineTranslated: boolean; name: string }>;
+  const seed = async () => {
+    const created = await repoA.places.create(
+      input({ content: { en: entry("BASE"), "pt-BR": translated } }),
+      ACTOR,
+    );
+    if (!created.ok) throw new Error("seed failed");
+    return created.row.id;
+  };
+
+  it("keeps the flag when the patch edits a translation without reviewing it", async () => {
+    const id = await seed();
+    await expect(
+      repoA.places.update(
+        id,
+        1,
+        { content: { "pt-BR": { ...translated, name: "EDITED" } } },
+        ACTOR,
+      ),
+    ).resolves.toMatchObject({ ok: true });
+    expect(await contentOf(id)).toMatchObject({
+      "pt-BR": { name: "EDITED", machineTranslated: true },
+    });
+  });
+
+  it("clears only the locale the request reviewed", async () => {
+    const id = await seed();
+    await expect(
+      repoA.places.update(
+        id,
+        1,
+        { content: { "pt-BR": { ...translated, name: "REVIEWED" } } },
+        ACTOR,
+        ["pt-BR"],
+      ),
+    ).resolves.toMatchObject({ ok: true });
+    expect(await contentOf(id)).toMatchObject({
+      en: { machineTranslated: false },
+      "pt-BR": { name: "REVIEWED", machineTranslated: false },
+    });
+    // The audit says which locale was reviewed, and keeps no identity.
+    expect((await audit(id)).at(-1)).toMatchObject({
+      after_summary: '{"version":2,"changed":["content"],"reviewed":["pt-BR"]}',
+    });
+  });
+
+  it("editing the default locale leaves other locales flagged", async () => {
+    const id = await seed();
+    await expect(
+      repoA.places.update(id, 1, { content: { en: entry("NEW BASE") } }, ACTOR),
+    ).resolves.toMatchObject({ ok: true });
+    expect(await contentOf(id)).toMatchObject({
+      en: { name: "NEW BASE" },
+      "pt-BR": { machineTranslated: true },
+    });
+  });
+
+  it("refuses a reviewed locale the patch does not send, and never raises a flag again", async () => {
+    const id = await seed();
+    await expect(
+      repoA.places.update(id, 1, { lat: 1 }, ACTOR, ["pt-BR"]),
+    ).rejects.toThrow(RangeError);
+    await repoA.places.update(
+      id,
+      1,
+      { content: { "pt-BR": translated } },
+      ACTOR,
+      ["pt-BR"],
+    );
+    await repoA.places.update(
+      id,
+      2,
+      { content: { "pt-BR": { ...translated, machineTranslated: true } } },
+      ACTOR,
+    );
+    expect(await contentOf(id)).toMatchObject({
+      "pt-BR": { machineTranslated: false },
+    });
+  });
+});
+
 describe("the batch guard", () => {
   /** The rows the guard reads for this place, version and token. */
   const guarded = async (token: string) => {

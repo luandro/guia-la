@@ -23,7 +23,8 @@ export interface ContactedRow {
  * (local_services_contact_consent); this guard is the serving-side half.
  */
 export function publicContact(row: ContactedRow): BusinessContact {
-  // RED STUB (07-6b): hides everything until the guard is implemented.
-  void row;
-  return { phone: null, email: null };
+  if (!row.contactConsent || !row.publishContact) {
+    return { phone: null, email: null };
+  }
+  return { phone: row.contactPhone, email: row.contactEmail };
 }

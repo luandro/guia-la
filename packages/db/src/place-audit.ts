@@ -1,14 +1,16 @@
-// The audit row of a place write (07-6a). It is the second statement of the
-// write's batch and cannot exist without the first: it is selected from the
-// place at its NEW version and only when the statement before it changed one
+// The audit row of an editor write (07-6a, 07-6b). It is the second statement
+// of the write's batch and cannot exist without the first: it is selected from
+// the row at its NEW version and only when the statement before it changed one
 // row. The row holds no editor identity until the owner approves storing one
 // (approval-list item 13): a fixed marker, the principal's role, the route
 // pattern, the instant, and versions and column names, never content text and
-// never a value of the place (07-6a round 2). The third statement of the
-// batch fails when the first changed a row and the second wrote none.
+// never a value of the row (07-6a round 2). The third statement of the batch
+// fails when the first changed a row and the second wrote none.
 import { and, eq, sql } from "drizzle-orm";
 
+import { str } from "./d1";
 import type { Orm } from "./d1";
+import type { WriteActor } from "./repository";
 import * as s from "./schema";
 
 /** What the `editor` column keeps of the editor for now. */
@@ -39,6 +41,39 @@ export interface StatementReport {
   meta: { changes: number };
 }
 
+/** The action a write audits; content_audit's CHECK stores exactly these. */
+export type WriteAction =
+  "create" | "update" | "publish" | "unpublish" | "delete";
+
+/**
+ * The resolved actor of a write: all the audit row is given about who, where
+ * and when. The grant id is validated here too, though only the place's
+ * created_by stores it, so a malformed actor can never reach a query.
+ */
+export function auditActor(actor: WriteActor): WriteAudit {
+  if (actor.role !== "editor" && actor.role !== "admin") {
+    throw new RangeError("invalid role");
+  }
+  str(actor.actorId, "actorId");
+  return {
+    role: actor.role,
+    route: str(actor.route, "route"),
+    at: instantOf(actor.at, "at"),
+  };
+}
+
+/** A Date after the epoch: the column stores a positive integer of milliseconds. */
+export function instantOf(value: unknown, what: string): number {
+  if (
+    !(value instanceof Date) ||
+    !Number.isSafeInteger(value.getTime()) ||
+    value.getTime() <= 0
+  ) {
+    throw new RangeError("invalid " + what);
+  }
+  return value.getTime();
+}
+
 /**
  * The audit insert that follows a place mutation in the same batch. It copies
  * no value of the place (round 2): the provenance columns hold the marker and
@@ -60,7 +95,7 @@ export function placeAudit(
   owner: string,
   id: string,
   version: number,
-  action: "create" | "update",
+  action: WriteAction,
   who: WriteAudit,
   before: string | null,
   after: string,
