@@ -53,9 +53,11 @@ describe("D1 stand-in limits", () => {
     await expect(d1.prepare(pad(room + 1)).all()).rejects.toThrow(
       /100000 bytes/,
     );
-    const tiny = createTestD1({ maxStatementBytes: 12 });
+    // "SELECT 'é' AS v" is 15 UTF-16 units but 16 UTF-8 bytes.
+    const tiny = createTestD1({ maxStatementBytes: 15 });
+    await expect(tiny.prepare("SELECT 'e' AS v").all()).resolves.toBeDefined();
     await expect(tiny.prepare("SELECT 'é' AS v").all()).rejects.toThrow(
-      /12 bytes/,
+      /15 bytes/,
     );
   });
 

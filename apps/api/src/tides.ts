@@ -163,6 +163,8 @@ export function resolveTideDay(input: {
   malformed?: number;
   /** The newest covering row was read and is malformed: series_invalid. */
   newestMalformed?: boolean;
+  /** Sources of the malformed rows: their statuses still count in the fallback. */
+  malformedSources?: string[];
 }): TideDay {
   const { at, zone, statuses } = input;
   const localDate = localParts(at, zone).date;
@@ -171,11 +173,12 @@ export function resolveTideDay(input: {
   const eligible = input.series.filter(
     (s) => s.fetchedAt.getTime() <= at.getTime(),
   );
-  const sources = new Set(eligible.map((s) => s.source));
+  const sources = new Set([
+    ...eligible.map((s) => s.source),
+    ...(input.malformedSources ?? []),
+  ]);
   const scoped =
-    eligible.length > 0
-      ? statuses.filter((s) => sources.has(s.source))
-      : statuses;
+    sources.size > 0 ? statuses.filter((s) => sources.has(s.source)) : statuses;
   const statusLastGood = latest(scoped.map((s) => s.lastSuccessAt));
   const unavailable = (
     reason: UnavailableReason,

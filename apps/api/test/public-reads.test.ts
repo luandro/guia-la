@@ -448,7 +448,51 @@ describe("07-4a review round", () => {
     await expectError(await get("vazio"), 404, "not_found");
     const logged = JSON.stringify(spy.mock.calls);
     expect(logged).toContain("contract_violation");
-    expect(logged).not.toMatch(/http:\/\/%|ruim|vazio/);
+    expect(logged).not.toMatch(/http:\/\/%|http:\/\/a(?: |%20|\+)b|ruim|vazio/);
+    spy.mockRestore();
+  });
+});
+
+describe("07-4a senior round", () => {
+  const VALID = JSON.stringify({
+    en: { name: "n", summary: "s", machineTranslated: false },
+  });
+  const insert = (
+    id: string,
+    slug: string,
+    checkedAt: number,
+    content = "{}",
+  ) =>
+    w.stand
+      .prepare(
+        "INSERT INTO places (id, destination_id, slug, category_id, lat, lng, content, source, source_url, checked_at, license, status) VALUES (?, 'd-a', ?, 'beach', 0, 0, ?, 's', 'https://x.invalid', ?, 'CC0', 'published')",
+      )
+      .bind(id, slug, content, checkedAt)
+      .run();
+
+  it("limit=1 still finds the first eligible row behind many ineligible ones", async () => {
+    for (let i = 0; i < 25; i++) {
+      await insert("px-" + i, "a" + String(i).padStart(2, "0"), 1);
+    }
+    const res = await w.get("/v1/destinations/cotijuba/places?limit=1");
+    expect(res.status).toBe(200);
+    const slugs = ((await res.json()) as { data: { slug: string }[] }).data.map(
+      (p) => p.slug,
+    );
+    expect(slugs).toEqual(["cafe"]);
+  });
+
+  it("a timestamp outside the Date range drops that row, not the list", async () => {
+    await insert("px-far", "far", 9e15, VALID);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await w.get("/v1/destinations/cotijuba/places?limit=100");
+    expect(res.status).toBe(200);
+    const slugs = ((await res.json()) as { data: { slug: string }[] }).data.map(
+      (p) => p.slug,
+    );
+    expect(slugs).toEqual(["cafe", "fonte", "mista", "praia"]);
+    const one = await w.get("/v1/destinations/cotijuba/places/far");
+    expect(one.status).toBe(404);
     spy.mockRestore();
   });
 });

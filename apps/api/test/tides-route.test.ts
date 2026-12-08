@@ -547,6 +547,39 @@ describe("tides: honest unavailable states", () => {
     noPoints(body);
   });
 
+  it("a malformed non-covering row keeps its failed source status in the fallback", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // A's row overlaps the day without covering it and is malformed; B's row
+    // is valid and ended before the day. A's failed status must still count.
+    const { body } = await custom({
+      series: [
+        {
+          id: "bad",
+          source: "a-src",
+          validFrom: "2026-12-05T03:00:00Z",
+          validUntil: "2026-12-06T12:00:00Z",
+          points: [{ at: "x", height_m: 1 }],
+        },
+        {
+          id: "old",
+          source: "src",
+          validFrom: "2026-12-01T03:00:00Z",
+          validUntil: "2026-12-04T03:00:00Z",
+        },
+      ],
+      statuses: [
+        {
+          source: "a-src",
+          status: "failed",
+          lastSuccessAt: "2026-12-04T12:00:00Z",
+        },
+        { source: "src", status: "ok" },
+      ],
+    });
+    expect(body.data.reason).toBe("provider_failed");
+    expect(body.data.last_good_fetch_at).toBe("2026-12-05T12:00:00.000Z");
+  });
+
   it("only malformed series: series_invalid, logged, last good fetch kept", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { body } = await custom({

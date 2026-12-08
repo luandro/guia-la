@@ -69,9 +69,18 @@ function toSql(value: unknown): SqlValue {
     return value;
   }
   if (typeof value === "boolean") return value ? 1 : 0;
-  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (value instanceof ArrayBuffer) return new Uint8Array(value.slice(0));
   if (ArrayBuffer.isView(value)) {
-    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    return new Uint8Array(
+      value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength),
+    );
+  }
+  // The Worker binding also takes a plain byte array as a BLOB.
+  if (
+    Array.isArray(value) &&
+    value.every((b) => Number.isInteger(b) && b >= 0 && b <= 255)
+  ) {
+    return new Uint8Array(value as number[]);
   }
   throw fail(`Unsupported bind value of type ${typeof value}`);
 }
@@ -100,7 +109,12 @@ function createEngine(o: Required<D1Options>): Engine {
   const probe = db.prepare(
     "SELECT changes() AS ch, total_changes() AS c, last_insert_rowid() AS r",
   );
-  const snapshot = () => probe.get() as { ch: number; c: number; r: number };
+  // Read as bigint: a row id above 2^53 would otherwise make every later probe throw.
+  probe.setReadBigInts(true);
+  const snapshot = () => {
+    const p = probe.get() as { ch: bigint; c: bigint; r: bigint };
+    return { ch: Number(p.ch), c: Number(p.c), r: Number(p.r) };
+  };
   const fkProbe = db.prepare("PRAGMA foreign_keys");
   const tooLong = () =>
     fail(`SQL statement too long: over ${o.maxStatementBytes} bytes`);
@@ -256,7 +270,16 @@ export class D1PreparedStatement {
     const { engine, sql } = internals.get(this) as NonNullable<
       ReturnType<typeof internals.get>
     >;
-    return new D1PreparedStatement(engine, sql, values);
+    // Snapshot byte inputs now, as the Worker binding does, so later edits to
+    // the caller's buffer do not change the bound value.
+    const snap = values.map((v) =>
+      v instanceof ArrayBuffer || ArrayBuffer.isView(v)
+        ? toSql(v)
+        : Array.isArray(v)
+          ? [...v]
+          : v,
+    );
+    return new D1PreparedStatement(engine, sql, snap);
   }
 
   async first<T = Row>(column?: string): Promise<T | null> {
@@ -289,10 +312,9 @@ export class TestD1 {
 
   constructor(options: D1Options = {}) {
     this.#engine = createEngine({
-      maxBoundParameters: 100,
-      maxQueriesPerInvocation: 50,
-      maxStatementBytes: 100_000,
-      ...options,
+      maxBoundParameters: options.maxBoundParameters ?? 100,
+      maxQueriesPerInvocation: options.maxQueriesPerInvocation ?? 50,
+      maxStatementBytes: options.maxStatementBytes ?? 100_000,
     });
   }
 

@@ -114,7 +114,7 @@ export const tideObservations = sqliteTable(
     check("tide_observations_window", sql`${t.validUntil} >= ${t.validFrom}`),
     check(
       "tide_observations_points",
-      sql`${isJsonArray(t.points)} AND json_array_length(${t.points}) > 0 AND json_type(json_extract(${t.points}, '$[0]')) = 'object'`,
+      sql`${isJsonArray(t.points)} AND json_array_length(${t.points}) > 0 AND json_type(${t.points}, '$[0]') IS 'object'`,
     ),
   ],
 );

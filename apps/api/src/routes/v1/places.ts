@@ -32,6 +32,14 @@ function present(
   const name = localize(row.content, "name", locale, defaultLocale);
   const summary = localize(row.content, "summary", locale, defaultLocale);
   if (!name || !summary) return null;
+  // D1 allows positive integers beyond the Date range; toISOString would throw.
+  if (Number.isNaN(row.checkedAt.getTime())) {
+    console.error("response row dropped", {
+      category: "contract_violation",
+      kind: "place",
+    });
+    return null;
+  }
   const item = {
     id: row.id,
     slug: row.slug,
@@ -81,7 +89,12 @@ function resolveLocale(
 
 const anyFallback = (p: PlaceData) => p.name.fallback || p.summary.fallback;
 
-/** Eligibility is applied before the limit: at most this many pages are read to fill it. */
+/**
+ * Eligibility is applied before the limit. Rows are read in pages of the
+ * largest size, at most MAX_PAGES of them, so the scan bound does not shrink
+ * with a small ?limit=.
+ */
+const PAGE_SIZE = 100;
 const MAX_PAGES = 10;
 
 export function placeRoutes() {
@@ -107,15 +120,15 @@ export function placeRoutes() {
     for (let page = 0; page < MAX_PAGES && places.length < limit; page++) {
       const rows = await scope.repo.places.list({
         status: "published",
-        limit,
-        offset: page * limit,
+        limit: PAGE_SIZE,
+        offset: page * PAGE_SIZE,
         categoryId: query.data.category,
       });
       for (const row of rows) {
         const item = present(row, locale, def);
         if (item !== null && places.length < limit) places.push(item);
       }
-      if (rows.length < limit) break;
+      if (rows.length < PAGE_SIZE) break;
     }
     return ok(c, places, {
       destination: scope.destination.slug,

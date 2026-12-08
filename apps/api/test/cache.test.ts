@@ -88,6 +88,26 @@ describe("cache classes", () => {
     }
   });
 
+  it("keeps a Vary the route already set and adds the credential headers", async () => {
+    const app = appWithClasses();
+    app.get("/v1/t/vary", cache("public-short"), (c) => {
+      c.header("Vary", "Accept-Language");
+      return ok(c, { x: 1 });
+    });
+    const res = await app.request("/v1/t/vary", {}, await testBindings());
+    const vary = (res.headers.get("vary") ?? "")
+      .split(",")
+      .map((v) => v.trim().toLowerCase());
+    expect(vary).toEqual(
+      expect.arrayContaining([
+        "accept-language",
+        "authorization",
+        "cookie",
+        "cf-access-jwt-assertion",
+      ]),
+    );
+  });
+
   it("each response carries its own request id", async () => {
     const app = appWithClasses();
     const ids: string[] = [];
@@ -101,5 +121,43 @@ describe("cache classes", () => {
       ids.push(res.headers.get("x-request-id") ?? "");
     }
     expect(ids).toEqual(["caller-one", "caller-two"]);
+  });
+});
+
+describe("Vary handling", () => {
+  const varyOf = async (set: string[]) => {
+    const app = createApp();
+    app.get("/v1/t/v", cache("public-short"), (c) => {
+      for (const v of set) c.header("Vary", v, { append: true });
+      return ok(c, { x: 1 });
+    });
+    const res = await app.request("/v1/t/v", {}, await testBindings());
+    return res.headers.get("vary");
+  };
+
+  it("keeps a standalone Vary: * unchanged", async () => {
+    expect(await varyOf(["*"])).toBe("*");
+  });
+
+  it("keeps * when mixed with other values", async () => {
+    expect(await varyOf(["Accept-Language, *"])).toBe("Accept-Language, *");
+  });
+
+  it("matches existing credential values case-insensitively without duplicates", async () => {
+    const vary =
+      (await varyOf(["authorization, COOKIE, Accept-Language"])) ?? "";
+    const parts = vary.split(",").map((v) => v.trim().toLowerCase());
+    expect(parts.sort()).toEqual([
+      "accept-language",
+      "authorization",
+      "cf-access-jwt-assertion",
+      "cookie",
+    ]);
+  });
+
+  it("collapses duplicate values the route set", async () => {
+    const vary = (await varyOf(["Accept-Language, accept-language"])) ?? "";
+    const parts = vary.split(",").map((v) => v.trim().toLowerCase());
+    expect(parts.filter((p) => p === "accept-language")).toHaveLength(1);
   });
 });
