@@ -103,7 +103,7 @@ interface Engine {
 function createEngine(
   o: Required<Omit<D1Options, "filename">> & { filename: string },
 ): Engine {
-  const db = new DatabaseSync(":memory:", {
+  const db = new DatabaseSync(o.filename, {
     enableForeignKeyConstraints: true,
   });
   db.exec("PRAGMA foreign_keys = ON");
