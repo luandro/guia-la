@@ -685,6 +685,38 @@ describe("ingestStation", () => {
   });
 });
 
+describe("plan-sized ingest", () => {
+  // Unknown slugs skip after one read each: cheap stand-ins for real targets.
+  const targets = (n: number): IngestTarget[] =>
+    Array.from({ length: n }, (_, i) => ({
+      destinationSlug: "nowhere",
+      stationId: "st-" + i,
+      provider: "fixture",
+    }));
+
+  it("the free plan stops at 8 targets", async () => {
+    const { deps } = depsOf(fakeClock(T0));
+    const eight = await runIngest(ctx, targets(8), {}, deps, new Date(AT));
+    expect(eight).toHaveLength(8);
+    await expect(
+      runIngest(ctx, targets(9), {}, deps, new Date(AT)),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it("the paid plan runs more than 8", async () => {
+    const { deps } = depsOf(fakeClock(T0), { plan: "paid" });
+    const nine = await runIngest(ctx, targets(9), {}, deps, new Date(AT));
+    expect(nine).toHaveLength(9);
+  });
+
+  it("an unknown plan value reads free", async () => {
+    const { deps } = depsOf(fakeClock(T0), { plan: "pro" as never });
+    await expect(
+      runIngest(ctx, targets(9), {}, deps, new Date(AT)),
+    ).rejects.toThrow(RangeError);
+  });
+});
+
 describe("handleScheduled", () => {
   it("uses the scheduled day, not now(), for the window", async () => {
     const scheduledTime = AT;

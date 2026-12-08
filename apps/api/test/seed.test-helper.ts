@@ -9,6 +9,7 @@ import {
 
 import { createApp } from "../src/app";
 import { staticKeySource } from "../src/auth/jwks";
+import type { CfPlan } from "../src/plan";
 import { accessConfig, accessKeys } from "./auth/keys.test-helper";
 import { testBindings } from "./helpers.test-helper";
 
@@ -59,6 +60,10 @@ export interface WorldOptions {
   tides?: boolean;
   /** Called after each boat-schedule page is read, to model slow reads. */
   onBoatRead?: () => void;
+  /** The Cloudflare plan the app runs under (default free, 07-14). */
+  plan?: CfPlan;
+  /** The RATE_LIMITER binding, when the deployment has one (07-14). */
+  rateLimiter?: unknown;
 }
 
 export async function world(opts: WorldOptions = {}) {
@@ -306,6 +311,8 @@ export async function world(opts: WorldOptions = {}) {
     repo: reading,
     now: opts.now ?? (() => FIXED_NOW),
     auth,
+    plan: opts.plan,
+    rateLimiter: opts.rateLimiter,
   });
   return {
     app,
