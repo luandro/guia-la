@@ -340,6 +340,22 @@ describe("the plan bindings in the entry (07-14)", () => {
     ).toEqual([]);
   });
 
+  it("allows reads only: assignment, update and deletion are flagged", () => {
+    for (const code of [
+      'env.CF_PLAN = "paid";',
+      'env.CF_PLAN += "-x";',
+      "env.CF_PLAN++;",
+      "--env.RATE_LIMITER;",
+      "delete env.CF_PLAN;",
+      "delete env.RATE_LIMITER;",
+      "for (env.CF_PLAN of []) {}",
+      "({ CF_PLAN: env.CF_PLAN } = {});",
+      "[env.RATE_LIMITER] = [];",
+    ]) {
+      flagged(entry(code), ENTRY);
+    }
+  });
+
   it("flags the fixed reads in any other app file", () => {
     flagged(entry("return env.CF_PLAN;"), APP);
     flagged(entry("return env.RATE_LIMITER;"), "apps/api/src/routes/v1/x.ts");

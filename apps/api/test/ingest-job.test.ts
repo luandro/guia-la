@@ -703,10 +703,16 @@ describe("plan-sized ingest", () => {
     ).rejects.toThrow(RangeError);
   });
 
-  it("the paid plan runs more than 8", async () => {
+  it("the paid plan admits 9 to 12 targets and refuses 13", async () => {
     const { deps } = depsOf(fakeClock(T0), { plan: "paid" });
-    const nine = await runIngest(ctx, targets(9), {}, deps, new Date(AT));
-    expect(nine).toHaveLength(9);
+    for (const n of [9, 12]) {
+      expect(
+        await runIngest(ctx, targets(n), {}, deps, new Date(AT)),
+      ).toHaveLength(n);
+    }
+    await expect(
+      runIngest(ctx, targets(13), {}, deps, new Date(AT)),
+    ).rejects.toThrow(RangeError);
   });
 
   it("an unknown plan value reads free", async () => {
@@ -715,9 +721,68 @@ describe("plan-sized ingest", () => {
       runIngest(ctx, targets(9), {}, deps, new Date(AT)),
     ).rejects.toThrow(RangeError);
   });
+
+  it("caps real seeded targets under a controlled clock", async () => {
+    const { deps } = depsOf(fakeClock(T0), { plan: "paid" });
+    const real = Array.from({ length: 12 }, () => ({
+      destinationSlug: "cotijuba",
+      stationId: STATION,
+      provider: "fixture",
+    }));
+    const out = await runIngest(
+      ctx,
+      real,
+      { fixture: new FixtureTideProvider() },
+      deps,
+      new Date(AT),
+    );
+    expect(out).toHaveLength(12);
+    expect(
+      out.every((o) => o.kind === "stored" || o.kind === "superseded"),
+    ).toBe(true);
+    // The 13th is refused before any provider call or write.
+    stand.resetInvocation();
+    await expect(
+      runIngest(
+        ctx,
+        [...real, real[0]!],
+        { fixture: new FixtureTideProvider() },
+        deps,
+        new Date(AT),
+      ),
+    ).rejects.toThrow(RangeError);
+  });
 });
 
 describe("handleScheduled", () => {
+  const event = { cron: TIDE_INGEST_CRON, scheduledTime: AT };
+  const targets = (n: number): IngestTarget[] =>
+    Array.from({ length: n }, (_, i) => ({
+      destinationSlug: "nowhere",
+      stationId: "st-" + i,
+      provider: "fixture",
+    }));
+
+  it("hands the plan to runIngest: paid admits 9 and 12, free refuses 9", async () => {
+    const paid = depsOf(fakeClock(T0), { plan: "paid" }).deps;
+    for (const n of [9, 12]) {
+      const out = await handleScheduled(event, ctx, {
+        deps: paid,
+        targets: targets(n),
+        providers: {},
+      });
+      expect(out).toHaveLength(n);
+    }
+    const free = depsOf(fakeClock(T0)).deps;
+    await expect(
+      handleScheduled(event, ctx, {
+        deps: free,
+        targets: targets(9),
+        providers: {},
+      }),
+    ).rejects.toThrow(RangeError);
+  });
+
   it("uses the scheduled day, not now(), for the window", async () => {
     const scheduledTime = AT;
     // now() is the next day: a window taken from it would ingest the wrong day.

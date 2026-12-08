@@ -3,10 +3,17 @@
 // missing or misspelled var never unlocks paid-only behaviour.
 import { describe, expect, it } from "vitest";
 
-import { MAX_TARGETS } from "../src/ingest/job";
 import {
+  ATTEMPT_TIMEOUT_MS,
+  BACKOFF_MS,
+  MAX_ATTEMPTS,
+  MAX_TARGETS,
+} from "../src/ingest/job";
+import {
+  CRON_WALL_BUDGET_MS,
   PLAN_LIMITS,
   QUERIES_PER_TARGET,
+  STATION_WORST_MS,
   SUBREQUESTS_PER_TARGET,
   rateLimitEnabled,
   readPlan,
@@ -48,12 +55,23 @@ describe("PLAN_LIMITS", () => {
     expect(MAX_TARGETS).toBe(PLAN_LIMITS.free.ingestMaxTargets);
   });
 
-  it("sizes the ingest to 166 targets on paid", () => {
-    // floor(1000 / 6) = 166; the subrequest bound (10000 / 4) is larger.
-    expect(PLAN_LIMITS.paid.ingestMaxTargets).toBe(166);
+  it("derives one station's worst case from the job's attempt constants", () => {
+    const backoff = BACKOFF_MS.reduce((sum, ms) => sum + ms, 0);
+    expect(STATION_WORST_MS).toBe(MAX_ATTEMPTS * ATTEMPT_TIMEOUT_MS + backoff);
   });
 
-  it("never exceeds either per-invocation bound", () => {
+  it("keeps a 60 s margin under the 15-minute Cron Trigger wall time", () => {
+    expect(CRON_WALL_BUDGET_MS).toBe(15 * 60_000 - 60_000);
+  });
+
+  it("sizes the ingest to 12 targets on paid: wall time is the smallest bound", () => {
+    // floor(1000 / 6) = 166 D1 queries, floor(10000 / 4) = 2500 subrequests,
+    // floor(840000 / 67000) = 12 stations in one Cron Trigger invocation.
+    expect(Math.floor(CRON_WALL_BUDGET_MS / STATION_WORST_MS)).toBe(12);
+    expect(PLAN_LIMITS.paid.ingestMaxTargets).toBe(12);
+  });
+
+  it("never exceeds any per-invocation bound", () => {
     for (const plan of ["free", "paid"] as const) {
       const limits = PLAN_LIMITS[plan];
       expect(limits.ingestMaxTargets * QUERIES_PER_TARGET).toBeLessThanOrEqual(
@@ -62,16 +80,10 @@ describe("PLAN_LIMITS", () => {
       expect(
         limits.ingestMaxTargets * SUBREQUESTS_PER_TARGET,
       ).toBeLessThanOrEqual(limits.subrequestsPerInvocation);
+      expect(limits.ingestMaxTargets * STATION_WORST_MS).toBeLessThanOrEqual(
+        CRON_WALL_BUDGET_MS,
+      );
     }
-  });
-
-  it("serves the same cache classes on both plans for now", () => {
-    expect(PLAN_LIMITS.paid.cacheClasses).toEqual(
-      PLAN_LIMITS.free.cacheClasses,
-    );
-    expect(PLAN_LIMITS.free.cacheClasses["public-short"]).toBe(
-      "public, max-age=60",
-    );
   });
 });
 

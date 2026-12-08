@@ -2,7 +2,7 @@ import { errorEnvelopeSchema } from "@guia-la/contracts";
 import { seedDestination } from "@guia-la/db/test-support";
 import { describe, expect, it } from "vitest";
 
-import worker from "../src/index";
+import worker, { dispatchScheduled } from "../src/index";
 import { TIDE_INGEST_CRON } from "../src/ingest/cron";
 import { testBindings } from "./helpers.test-helper";
 
@@ -72,6 +72,20 @@ describe("worker scheduled entry", () => {
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).not.toMatch(/binding/i);
+  });
+
+  it("an explicit undefined dep never replaces the real clock, timers or log", async () => {
+    const { stand, repo } = await testBindings();
+    await seedCotijuba(stand);
+    // A caller that passes the keys as undefined (an optional object spread)
+    // must still get the real defaults, not a crash on deps.now().
+    const out = await dispatchScheduled(event(TIDE_INGEST_CRON), repo, {
+      now: undefined,
+      sleep: undefined,
+      timeout: undefined,
+      log: undefined,
+    });
+    expect(out).toHaveLength(1);
   });
 
   it("an unknown cron does no work", async () => {
