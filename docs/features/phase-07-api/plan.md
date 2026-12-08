@@ -1403,13 +1403,15 @@ Limits (primary docs, fetched 2026-12-08):
 Files:
 - `apps/api/src/plan.ts` (new): `CfPlan`, `readPlan`, `PLAN_LIMITS`,
   `QUERIES_PER_TARGET` (6), `SUBREQUESTS_PER_TARGET` (4),
-  `STATION_WORST_MS`, `CRON_WALL_BUDGET_MS`, `rateLimitEnabled`.
+  `STATION_WORST_MS`, `STATION_DISPATCH_BOUND_MS`, `CRON_WALL_BUDGET_MS`,
+  `rateLimitEnabled`.
 - `apps/api/src/ingest/budget.ts` (new): the attempt and run-budget constants,
   shared by `job.ts` and `plan.ts` so the cap can be derived without an import
   cycle (`job.ts` re-exports them unchanged).
 - `apps/api/src/middleware/rate-limit.ts` (new): the admin write limit.
 - `apps/api/src/{index,app}.ts`, `src/ingest/job.ts`,
-  `src/routes/v1/admin/whoami.ts`: the wiring.
+  `src/routes/v1/admin/whoami.ts`: the wiring, including `runIngest`'s
+  dispatch-wide wall deadline and its `deferred` outcome.
 - `tools/eslint-rules/db-boundary.mjs`: the entry exception.
 - Tests: `apps/api/test/plan.test.ts`, `rate-limit.test.ts` and
   `scheduled-plan.test.ts` (new), a `plan-sized ingest` block in
@@ -1432,6 +1434,18 @@ Decisions:
   after another. `STATION_WORST_MS = MAX_ATTEMPTS * ATTEMPT_TIMEOUT_MS + sum(BACKOFF_MS)`
   = 67 s, derived from the job constants; `CRON_WALL_BUDGET_MS` is 15 min
   minus a 60 s margin for setup, destination reads and the meter flush.
+- The count cap is not the whole wall-time story: a station also awaits D1
+  reads and writes (the failure write included), which `RUN_BUDGET_MS` does
+  not count. `runIngest` therefore samples the run start once from
+  `deps.now()` and, before starting a target, refuses it when
+  `elapsed + STATION_DISPATCH_BOUND_MS > CRON_WALL_BUDGET_MS`.
+  `STATION_DISPATCH_BOUND_MS = RUN_BUDGET_MS + ATTEMPT_TIMEOUT_MS` (135 s):
+  the run budget covers attempts and backoff, and an attempt that starts
+  just under it may still run its full deadline. The refused target and
+  every later one are reported as `{ kind: "deferred", reason: "wall_budget" }`
+  without resolving, fetching or writing anything, and one
+  `ingest_deferred` log event carries the count only (no destination or
+  station). Fast stations never trip it, so the free path is unchanged.
 - The cache classes stay plan-independent: `middleware/cache.ts` keeps its
   own `CACHE_CONTROL` table and there is no `plan` request variable. A Worker
   runs before any CDN cache and has no Cache API here, so `max-age` only
@@ -1469,6 +1483,11 @@ Tests and evidence:
   scheduled plan pass-through and the `??` defaults each had a failing test
   first. Green: `./scripts/check.sh` OK (2754 tests, 159 files);
   `pnpm test:workerd` 5/5.
+- Second review fix round (red saved to `.state/closeout/fix14b-red.txt`,
+  4 failing of 118 in the three touched suites): the dispatch deadline
+  deferred nothing, the destructuring default was flagged, the nested member
+  write was not, and `STATION_DISPATCH_BOUND_MS` was undefined. Green:
+  `./scripts/check.sh` OK (2759 tests, 159 files); `pnpm test:workerd` 5/5.
 
 Human items ([docs/human-todo.md](../../human-todo.md)): set
 `CF_PLAN = "paid"` and add the `RATE_LIMITER` binding only after the account

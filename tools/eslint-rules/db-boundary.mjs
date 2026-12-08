@@ -463,7 +463,16 @@ const rule = {
           case "ForInStatement":
             return p.left === child;
           case "AssignmentPattern":
-            return true;
+            // `left = right`: only the left side is a write target. A
+            // destructuring default such as `({ a = env.CF_PLAN } = y)`
+            // reads the right side.
+            return p.left === child;
+          case "MemberExpression":
+            // A member chain rooted at the checked expression is still the
+            // same target: `env.RATE_LIMITER.limit = x` writes through the
+            // allowed member, so keep walking to whatever consumes it.
+            if (p.object === child) continue;
+            return false;
           case "Property":
             // A property inside a destructuring target is still a write.
             if (p.parent.type === "ObjectPattern") continue;

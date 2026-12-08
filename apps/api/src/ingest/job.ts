@@ -6,7 +6,12 @@ import type { Repository, RepositoryContext } from "@guia-la/db";
 
 import { endOfLocalDay, startOfLocalDay } from "../boats";
 import type { Clock } from "../clock";
-import { PLAN_LIMITS, readPlan } from "../plan";
+import {
+  CRON_WALL_BUDGET_MS,
+  PLAN_LIMITS,
+  STATION_DISPATCH_BOUND_MS,
+  readPlan,
+} from "../plan";
 import type { CfPlan } from "../plan";
 import {
   ATTEMPT_TIMEOUT_MS,
@@ -63,6 +68,8 @@ export type TargetOutcome =
       kind: "skipped";
       reason: "unknown_destination" | "unknown_provider";
     }
+  // Not looked at: the dispatch-wide wall budget has no room for it.
+  | { target: IngestTarget; kind: "deferred"; reason: "wall_budget" }
   | { target: IngestTarget; kind: "error" };
 
 /** The local day of `at` in `zone`, as the half-open epoch-ms window. */
@@ -222,8 +229,28 @@ export async function runIngest(
   if (targets.length > PLAN_LIMITS[readPlan(deps.plan)].ingestMaxTargets) {
     throw new RangeError("too many ingest targets");
   }
+  // One sample for the whole dispatch: the wall-time check measures from
+  // when the run started, not from when the next target did.
+  const start = deps.now().getTime();
   const out: TargetOutcome[] = [];
+  let deferred = 0;
+  let wallBudgetSpent = false;
   for (const target of targets) {
+    if (!wallBudgetSpent) {
+      // A station that starts now may still run for
+      // STATION_DISPATCH_BOUND_MS (its run budget plus one in-flight attempt,
+      // see plan.ts). D1 reads and writes sit outside RUN_BUDGET_MS, so the
+      // count cap alone cannot keep the dispatch inside the Cron Trigger's
+      // wall time. Once one target no longer fits, no later one starts.
+      wallBudgetSpent =
+        deps.now().getTime() - start + STATION_DISPATCH_BOUND_MS >
+        CRON_WALL_BUDGET_MS;
+    }
+    if (wallBudgetSpent) {
+      out.push({ target, kind: "deferred", reason: "wall_budget" });
+      deferred += 1;
+      continue;
+    }
     const destinationId = await ctx.resolveDestination(target.destinationSlug);
     if (destinationId === null) {
       deps.log?.({
@@ -260,6 +287,15 @@ export async function runIngest(
       deps.log?.({ event: "ingest_error", slug: target.destinationSlug });
       out.push({ target, kind: "error" });
     }
+  }
+  if (deferred > 0) {
+    // One event for the run: how many targets were left for the next
+    // dispatch, never which destination or station they belong to.
+    deps.log?.({
+      event: "ingest_deferred",
+      reason: "wall_budget",
+      count: deferred,
+    });
   }
   return out;
 }

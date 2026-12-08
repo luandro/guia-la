@@ -16,7 +16,12 @@
 // - Rate Limiting binding
 //   https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/ :
 //   Free-plan availability is not stated, so it is treated as paid-only.
-import { ATTEMPT_TIMEOUT_MS, BACKOFF_MS, MAX_ATTEMPTS } from "./ingest/budget";
+import {
+  ATTEMPT_TIMEOUT_MS,
+  BACKOFF_MS,
+  MAX_ATTEMPTS,
+  RUN_BUDGET_MS,
+} from "./ingest/budget";
 
 export type CfPlan = "free" | "paid";
 
@@ -49,6 +54,17 @@ export const STATION_WORST_MS =
  * destination reads, the meter flush), so the ingest itself plans to 14 min.
  */
 export const CRON_WALL_BUDGET_MS = 15 * 60_000 - 60_000;
+
+/**
+ * What one station may still burn after a dispatch decides to start it. The
+ * station's own RUN_BUDGET_MS bounds its provider attempts and backoff, but
+ * the last attempt may start just under that budget and then run its full
+ * ATTEMPT_TIMEOUT_MS, so the budget plus one attempt is the widest bound the
+ * job's constants can promise. D1 reads and writes are not counted by
+ * RUN_BUDGET_MS at all; they are the reason runIngest needs a separate
+ * dispatch-wide check instead of trusting the target cap alone.
+ */
+export const STATION_DISPATCH_BOUND_MS = RUN_BUDGET_MS + ATTEMPT_TIMEOUT_MS;
 
 export interface PlanLimits {
   /** D1 queries one Worker invocation may run. */
