@@ -128,6 +128,47 @@ describe("POST .../places/:placeId/media", () => {
     expect(await writeCounts(w)).toEqual(before);
   });
 
+  it("is 422 for a blank non-default alt entry, never a repository fault", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const before = await writeCounts(w);
+    const alt = {
+      en: { text: "the beach", machineTranslated: false },
+      "pt-BR": { text: "", machineTranslated: true },
+    };
+    const res = await adminMedia(w, "cotijuba", UUID.a.draft, EDITORS.a, {
+      ...mediaBody(),
+      alt,
+    });
+    expect(res.status).toBe(422);
+    expect(await code(res)).toBe("unprocessable");
+    expect(await writeCounts(w)).toEqual(before);
+  });
+
+  it("refuses an overlong non-blank rights value at the wire: 400, nothing written", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const before = await writeCounts(w);
+    for (const [name, data] of [
+      [
+        "an attribution past the cap",
+        mediaBody({ attribution: "a".repeat(501) }),
+      ],
+      ["a license past the cap", mediaBody({ license: "a".repeat(501) })],
+    ] as const) {
+      const res = await adminMedia(
+        w,
+        "cotijuba",
+        UUID.a.draft,
+        EDITORS.a,
+        data,
+      );
+      expect(res.status, name).toBe(400);
+      expect(await code(res), name).toBe("bad_request");
+    }
+    expect(await writeCounts(w)).toEqual(before);
+  });
+
   it("refuses another destination's place id, by route and by the composite key", async () => {
     const w = await world();
     await seedAdminPlaces(w);

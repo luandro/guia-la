@@ -107,6 +107,23 @@ describe("translation review", () => {
     expect(await auditRows(w)).toHaveLength(0);
   });
 
+  it("a stale version is 409 before the reviewed-locale check", async () => {
+    const w = await world();
+    const id = await seedTranslated(w);
+    const bumped = await adminPatch(w, "cotijuba", id, EDITORS.a, {
+      version: 1,
+      lat: 1,
+    });
+    expect(bumped.status).toBe(200);
+    const res = await adminPatch(w, "cotijuba", id, EDITORS.a, {
+      version: 1,
+      reviewed: ["es"],
+    });
+    expect(res.status).toBe(409);
+    expect(await flags(w, id)).toEqual({ en: false, "pt-BR": true });
+    expect(await auditRows(w)).toHaveLength(1);
+  });
+
   it("a locale sent machine translated and reviewed at once is 400", async () => {
     const w = await world();
     const id = await seedTranslated(w);

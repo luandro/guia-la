@@ -16,7 +16,12 @@ import {
   seedAdminPlaces,
   UUID,
 } from "./places.test-helper";
-import { adminPublish, adminUnpublish, placeState } from "./writes.test-helper";
+import {
+  adminPublish,
+  adminUnpublish,
+  placeState,
+  writeCounts,
+} from "./writes.test-helper";
 
 const PUBLIC = "/v1/destinations/cotijuba/places";
 
@@ -236,6 +241,38 @@ describe("POST .../places/:placeId/publish and .../unpublish", () => {
     expect(await code(publish)).toBe("unprocessable");
     expect(await placeState(w, id)).toEqual({ status: "draft", version: 1 });
     expect(await auditRows(w)).toHaveLength(0);
+  });
+
+  it("unpublish of an unpresentable draft is 404 before a stale version", async () => {
+    const w = await world();
+    const id = await seedDraft(w, {
+      version: 2,
+      content: { en: { ...entry("SEED-A"), summary: "" } },
+    });
+    const before = await writeCounts(w);
+    const res = await adminUnpublish(w, "cotijuba", id, EDITORS.adminA, {
+      version: 1,
+    });
+    expect(res.status).toBe(404);
+    expect(await code(res)).toBe("not_found");
+    expect(await placeState(w, id)).toEqual({ status: "draft", version: 2 });
+    expect(await writeCounts(w)).toEqual(before);
+  });
+
+  it("unpublish of an unpresentable draft is 404 before ownership", async () => {
+    const w = await world();
+    const id = await seedDraft(w, {
+      content: { en: { ...entry("SEED-A"), summary: "" } },
+    });
+    const before = await writeCounts(w);
+    // The seeded row has no created_by, so editor A does not own it.
+    const res = await adminUnpublish(w, "cotijuba", id, EDITORS.a, {
+      version: 1,
+    });
+    expect(res.status).toBe(404);
+    expect(await code(res)).toBe("not_found");
+    expect(await placeState(w, id)).toEqual({ status: "draft", version: 1 });
+    expect(await writeCounts(w)).toEqual(before);
   });
 
   it("a stale version wins over an incomplete draft: 409", async () => {

@@ -113,6 +113,21 @@ describe("media registration", () => {
     ).toBe(false);
   });
 
+  it("admits a blank non-default alt entry for the route, and the stored shape refuses it", () => {
+    const alt = {
+      en: { text: "the beach", machineTranslated: false },
+      "pt-BR": { text: "", machineTranslated: true },
+    };
+    // Structurally valid: the route owns the blank check and answers 422.
+    expect(
+      accepts(byName("adminMediaCreateBodySchema"), { ...MEDIA, alt }),
+    ).toBe(true);
+    // The stored shape is strict: a blank entry can never be committed.
+    expect(accepts(byName("adminMediaDataSchema"), { ...ROW, alt })).toBe(
+      false,
+    );
+  });
+
   it("serves a registered row: uuid ids, the metadata and a draft status", () => {
     expect(accepts(byName("adminMediaDataSchema"), ROW)).toBe(true);
     expect(

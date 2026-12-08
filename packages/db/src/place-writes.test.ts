@@ -719,6 +719,36 @@ describe("translation review (07-6b)", () => {
     expect(JSON.stringify(row)).not.toContain("TRANS");
   });
 
+  it("a scalar patch and a review name every changed field and the reviewed locale", async () => {
+    const id = await seed();
+    await expect(
+      repoA.places.update(id, 1, { lat: 1 }, ACTOR, ["pt-BR"]),
+    ).resolves.toMatchObject({ ok: true });
+    expect(
+      (await rows("SELECT lat FROM places WHERE id = ?", id))[0],
+    ).toMatchObject({ lat: 1 });
+    expect(await contentOf(id)).toMatchObject({
+      "pt-BR": { machineTranslated: false },
+    });
+    expect((await audit(id)).at(-1)).toMatchObject({
+      after_summary:
+        '{"version":2,"changed":["lat","content"],"locales":["pt-BR"],"reviewed":["pt-BR"]}',
+    });
+  });
+
+  it("refuses a reviewed locale neither stored nor sent", async () => {
+    const id = await seed();
+    const before = (await audit(id)).length;
+    await expect(repoA.places.update(id, 1, {}, ACTOR, ["es"])).rejects.toThrow(
+      RangeError,
+    );
+    expect(await contentOf(id)).toMatchObject({
+      en: { machineTranslated: false },
+      "pt-BR": { machineTranslated: true },
+    });
+    expect(await audit(id)).toHaveLength(before);
+  });
+
   it("the audit names the locale codes a patch changed, never their text", async () => {
     const id = await seed();
     await expect(

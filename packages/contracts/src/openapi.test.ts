@@ -394,6 +394,34 @@ describe("OpenAPI document", () => {
     ]);
   });
 
+  it("keeps the media rights length rule in the generated document", () => {
+    type Branch = { maxLength?: number; pattern?: string; type?: string };
+    type Rights = { anyOf?: Branch[] };
+    const schemas = parse().components.schemas as Record<
+      string,
+      { properties?: Record<string, Rights> }
+    >;
+    for (const name of ["attribution", "license"]) {
+      const rights = schemas.AdminMediaCreateBody?.properties?.[name];
+      expect(rights?.anyOf, name).toBeDefined();
+      const max = rights?.anyOf?.find(
+        (branch) => branch.maxLength !== undefined,
+      )?.maxLength;
+      expect(max, name).toBe(500);
+      const pattern = rights?.anyOf?.find(
+        (branch) => branch.pattern !== undefined,
+      )?.pattern;
+      expect(pattern, name).toBeTypeOf("string");
+      // The wire's own reading of the generated schema: an overlong value
+      // carrying text matches no branch (400), a blank one of any length
+      // matches the blank branch and reaches the route (422).
+      const admitted = (value: string) =>
+        value.length <= (max ?? 0) || new RegExp(pattern!).test(value);
+      expect(admitted("a".repeat(501)), name).toBe(false);
+      expect(admitted(" ".repeat(501)), name).toBe(true);
+    }
+  });
+
   it("documents the place write bodies as closed objects", () => {
     const schemas = parse().components.schemas;
     type Field = {
