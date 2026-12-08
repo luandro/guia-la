@@ -22,12 +22,12 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 | D-13b | No visitor accounts at all in v1 | approved (owner accepted, 2026-12-08) | 07 |
 | D-14 | i18n from day one: UI in en, pt-BR, es, fr, nl, de; localized content with marked fallback | approved — owner, 2026-11-22; i18n library is chosen by a Phase 02 spike | 02 |
 | D-15 | Guardrails first, TDD, AI-native SDLC artifacts (intent/spec/plan, REVIEW.md, verifier, evals) | approved — owner, 2026-11-22 | 00 |
-| D-17 | Audit log retention and identity: rows are kept 24 months; the editor-identity form is open (Access email or keyed hash) and not implemented (as built: `redacted`); no visitor personal data | approved (owner, 2026-12-08) | 07 |
+| D-17 | Audit log retention and identity: 24-month retention policy (pruning not built); the editor-identity form is open (Access email or keyed hash) and not implemented (as built: `redacted`); no visitor personal data | approved (owner, 2026-12-08) | 07 |
 | D-18 | Accepted Access auth risks: JWT replay until `exp` + 60 s clock skew; JWKS 5 min cache, 1 h stale grace; 8 h session intended (owner to-do, not set yet) | approved (owner, 2026-12-08) | 07 |
 | D-19 | Test gate: `node:sqlite` per PR; workerd parity per PR by path and weekly with the backup drill; expo `deps:check` daily | approved (owner, 2026-12-08) | 05/07 |
 | D-20 | Governance records: a head-SHA owner comment is approval; the credential lint has no negation suppression | approved (owner, 2026-12-08) | 00 |
 | D-21 | Serra demo destination: `America/Sao_Paulo`; synthetic mountain fixture, no boats or tides by design | approved (owner, 2026-12-08) | 07 |
-| D-22 | Fork-PR test report: the HTML report uploads on fork PRs too; 7-day retention is the approved target (#55 sets 14 until updated) | approved (owner, 2026-12-08) | 05 |
+| D-22 | Fork-PR test report: approved (pending #55) that the HTML report uploads on fork PRs too; 7-day retention is the approved target (#55 sets 14 until updated) | approved (owner, 2026-12-08) | 05 |
 | D-23 | Cloudflare plan flag: `CF_PLAN` is `free` (default) or `paid`; paid behavior only when paid and the binding exists; v1 on Free | approved (owner, 2026-12-08) | 07 |
 
 ---
@@ -149,7 +149,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 
 ## D-17 — Audit log identity and retention
 - **Status:** approved — by the owner on 2026-12-08; the recorded approval is the owner's comment, naming the approved head SHA, on the PR that adds this entry, posted before it merges
-- **Decision:** audit rows are retained for 24 months. The owner approved the retention only; no editor-identity form is approved. No visitor personal data is stored.
+- **Decision:** the retention policy for audit rows is 24 months (enforcement pending: no pruning job yet). The owner approved the retention only; no editor-identity form is approved. No visitor personal data is stored.
 - **What an audit row holds** (`content_audit` in [packages/db/src/schema/admin.ts](https://github.com/luandro/guia-la/blob/e7e67c7a046a95a09aea2e9f894c538459633f56/packages/db/src/schema/admin.ts#L36)): destination id; source and source URL; `checked_at` and `occurred_at` instants; `editor` and `actor_role`; entity type and id; action (`create`, `update`, `publish`, `unpublish`, `delete`); route; short before/after summaries; write token. The summaries hold versions and changed column names, never content text or an address (07-6a).
 - **As built:** 07-6a writes the fixed marker `redacted` in `editor` ([place-audit.ts:17](https://github.com/luandro/guia-la/blob/e7e67c7a046a95a09aea2e9f894c538459633f56/packages/db/src/place-audit.ts#L17)), so no identity is stored today; 07-6b stores `places.created_by` as the pseudonymous `editor_roles.id`. Storing an identity in audit rows is an open follow-up, not an approved change.
 - **Open (owner):** whether to store an identity at all, and if so its form: the raw Access email or a keyed hash (the 07-6a spec names both). The implementation is pending.
@@ -175,9 +175,9 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 
 ## D-22 — Fork-PR test report artifact
 - **Status:** approved — by the owner on 2026-12-08; the recorded approval is the owner's comment, naming the approved head SHA, on the PR that adds this entry, posted before it merges
-- **Decision:** the HTML test report artifact uploads on fork PRs too; 7 days is the approved retention target. #55's workflow currently sets `retention-days: 14` ([ci.yml:189](https://github.com/luandro/guia-la/blob/5bc11d8853fab5b620c26fdcd4bd923ae0c228b8/.github/workflows/ci.yml#L189) on `origin/e2e-reports`); its update is pending in #55. A `pull_request` run from a fork gets a read-only token and no secrets.
+- **Decision:** the HTML test report artifact is to upload on fork PRs too (pending #55, which adds the upload; the artifact link goes in the job summary); 7 days is the approved retention target. #55's workflow currently sets `retention-days: 14` ([ci.yml:189](https://github.com/luandro/guia-la/blob/5bc11d8853fab5b620c26fdcd4bd923ae0c228b8/.github/workflows/ci.yml#L189) on `origin/e2e-reports`); its update is pending in #55. A `pull_request` run from a fork gets a read-only token and no secrets.
 
 ## D-23 — Cloudflare plan flag
 - **Status:** approved — by the owner on 2026-12-08; the recorded approval is the owner's comment, naming the approved head SHA, on the PR that adds this entry, posted before it merges
-- **Decision:** a Worker var `CF_PLAN` is `"free"` (the default; an unknown value falls back to free) or `"paid"`. Paid-only behavior turns on only when the flag is `"paid"` and the needed binding exists. v1 must work on the Free plan.
+- **Decision (implementation pending in 07-14, branch `p07-14`):** a Worker var `CF_PLAN` is `"free"` (the default; an unknown value falls back to free) or `"paid"`. Paid-only behavior turns on only when the flag is `"paid"` and the needed binding exists. v1 must work on the Free plan.
 - **Current sizing:** ingest caps at `MAX_TARGETS = 8`, which the code comments as 8 targets x (2 reads + 4 attempts) = 48 <= 50 D1 queries per invocation ([job.ts:20-21](https://github.com/luandro/guia-la/blob/e7e67c7a046a95a09aea2e9f894c538459633f56/apps/api/src/ingest/job.ts#L20)).
