@@ -49,7 +49,12 @@ describe("scanner follows the SQLite tokenizer", () => {
     const wrong = chars
       .filter((c) => c !== ";")
       .filter((c) => {
-        const sqliteWs = execs(`SELECT 1 AS x${c}FROM sqlite_master`);
+        // Probe inside an identifier and at a token boundary: U+FEFF is
+        // whitespace only at a token start.
+        const sqliteWs =
+          execs(`SELECT 1 AS x${c}FROM sqlite_master`) ||
+          (c === String.fromCodePoint(0xfeff) &&
+            execs(`SELECT 1 AS x ${c}FROM sqlite_master`));
         const scannerWs = /interactive transactions/.test(
           scanError(`${c}BEGIN`),
         );
