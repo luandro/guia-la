@@ -49,4 +49,12 @@ describe("file-backed TestD1", () => {
       d1.prepare("INSERT INTO child (id, pid) VALUES (1, 99)").run(),
     ).rejects.toThrow(/FOREIGN KEY/);
   });
+
+  it("closes the file handle", async () => {
+    const d1 = createTestD1({ filename: file });
+    await d1.exec("CREATE TABLE t (x INTEGER);");
+    expect(typeof d1.close).toBe("function");
+    d1.close();
+    await expect(d1.prepare("SELECT 1 AS x").all()).rejects.toThrow();
+  });
 });

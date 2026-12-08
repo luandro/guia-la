@@ -3,22 +3,29 @@ import { createHash } from "node:crypto";
 import {
   closeSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   openSync,
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
-import { seedAB } from "../packages/db/src/ab-fixture.test-helper.ts";
+import { abIds, seedAB } from "../packages/db/src/ab-fixture.test-helper.ts";
 import { createRepositoryContext } from "../packages/db/src/index.ts";
+import type {
+  Repository,
+  RepositoryContext,
+} from "../packages/db/src/index.ts";
 import { applyMigrations } from "../packages/db/src/migrate.ts";
+import { seedRows } from "../packages/db/src/test-support.ts";
 import { createTestD1 } from "../packages/testing/src/d1.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -89,6 +96,57 @@ const runCli = (args: string[]) =>
     encoding: "utf8",
   });
 
+/** Every .sql under dir, at any depth (the backup is one directory). */
+const findSql = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return findSql(path);
+    return entry.name.endsWith(".sql") ? [path] : [];
+  });
+
+/** The A/B seed's shared keys and the row each tenant owns. */
+const abFixture = () => ({
+  placeSlug: "praia",
+  tideStation: "st",
+  source: "prov",
+  destinations: Object.fromEntries(
+    (["a", "b"] as const).map((tag) => [
+      "d-" + tag,
+      {
+        placeId: abIds(tag).place,
+        tideId: abIds(tag).tide,
+        failureReason: "seed-" + tag,
+      },
+    ]),
+  ),
+});
+
+type WrapRepository = (
+  repo: Repository,
+  real: RepositoryContext,
+) => Partial<Repository>;
+
+const repositoryWith =
+  (wrap: WrapRepository) =>
+  (db: unknown): RepositoryContext => {
+    const real = createRepositoryContext({ DB: db as never });
+    return {
+      ...real,
+      forDestination: (id) => {
+        const repo = real.forDestination(id);
+        return { ...repo, ...wrap(repo, real) };
+      },
+    };
+  };
+
+const drillAB = (wrap?: WrapRepository) =>
+  cleanDrill({
+    fixture: abFixture(),
+    ...(wrap ? { repositoryFor: repositoryWith(wrap) } : {}),
+  } as Partial<DrillOptions>);
+
+const fileMode = (path: string) => statSync(path).mode & 0o777;
+
 describe("export-d1", () => {
   it("refuses a source containing a virtual table", () => {
     const raw = rawSrc();
@@ -139,6 +197,107 @@ describe("export-d1", () => {
     for (const digest of Object.values(manifest.tables)) {
       expect(digest.sha256).toMatch(/^[0-9a-f]{64}$/);
     }
+  });
+
+  it("refuses embedded NUL text from SQL, names the table and publishes nothing", () => {
+    const raw = rawSrc();
+    raw.exec("CREATE TABLE nul_probe (x TEXT)");
+    raw.exec("INSERT INTO nul_probe (x) VALUES ('a' || char(0) || 'b')");
+    raw.close();
+
+    const outDir = join(dir, "out-nul");
+    let error: unknown;
+    try {
+      exportD1({ db: src, outDir, now: fixedNow });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(DumpError);
+    expect((error as DumpError).code).toBe("nul_in_text");
+    expect((error as DumpError).table).toBe("nul_probe");
+    expect(readdirSync(outDir)).toEqual([]);
+
+    const cli = runCli([exportCli, "--db", src, "--out", outDir]);
+    expect(cli.status).toBe(2);
+    expect(cli.stderr).toMatch(/nul_probe/);
+    expect(readdirSync(outDir)).toEqual([]);
+  });
+
+  it("publishes one directory and refuses a second export with the same stamp", () => {
+    const outDir = join(dir, "out-atomic");
+    const first = exportD1({ db: src, outDir, now: fixedNow });
+    const dump = readFileSync(first.dumpPath, "utf8");
+    const manifest = readFileSync(first.manifestPath, "utf8");
+
+    expect(() => exportD1({ db: src, outDir, now: fixedNow })).toThrow(
+      /refusing to overwrite/,
+    );
+
+    expect(readFileSync(first.dumpPath, "utf8")).toBe(dump);
+    expect(readFileSync(first.manifestPath, "utf8")).toBe(manifest);
+    expect(readdirSync(outDir)).toEqual([basename(dirname(first.dumpPath))]);
+
+    const outCli = join(dir, "out-atomic-cli");
+    const args = [exportCli, "--db", src, "--out", outCli];
+    expect(runCli(args).status).toBe(0);
+    const entries = readdirSync(outCli);
+    const second = runCli(args);
+    expect(second.status).toBe(2);
+    expect(second.stderr).toMatch(/refusing to overwrite/);
+    expect(readdirSync(outCli)).toEqual(entries);
+  });
+
+  it("a failed publication leaves no partial final artifacts", () => {
+    const learn = exportD1({
+      db: src,
+      outDir: join(dir, "out-learn"),
+      now: fixedNow,
+    });
+    const base = basename(dirname(learn.dumpPath));
+    const outDir = join(dir, "out-fail");
+    const finalDir = join(outDir, base);
+    mkdirSync(finalDir, { recursive: true });
+    writeFileSync(join(finalDir, "sentinel"), "keep");
+
+    expect(() => exportD1({ db: src, outDir, now: fixedNow })).toThrow(
+      /refusing to overwrite/,
+    );
+
+    expect(readdirSync(finalDir)).toEqual(["sentinel"]);
+    expect(readdirSync(outDir)).toEqual([base]);
+  });
+
+  it("writes the backup directory 0700 and both files 0600", () => {
+    const { dumpPath, manifestPath } = exportD1({
+      db: src,
+      outDir: join(dir, "out-mode"),
+      now: fixedNow,
+    });
+    expect(fileMode(dirname(dumpPath))).toBe(0o700);
+    expect(fileMode(dumpPath)).toBe(0o600);
+    expect(fileMode(manifestPath)).toBe(0o600);
+  });
+
+  it("keeps a table named __proto__ and catches a same-count content change", async () => {
+    const raw = rawSrc();
+    raw.exec('CREATE TABLE "__proto__" (x TEXT)');
+    raw.exec(`INSERT INTO "__proto__" (x) VALUES ('a')`);
+    raw.close();
+
+    const { dumpPath, manifest } = exportSrc();
+    expect(Object.keys(manifest.tables)).toContain("__proto__");
+
+    editDump(dumpPath, (text) =>
+      text.replace(
+        `INSERT INTO "__proto__" ("x") VALUES('a');`,
+        `INSERT INTO "__proto__" ("x") VALUES('b');`,
+      ),
+    );
+    const report = await runDrill({ dump: dumpPath, target: "scratch" });
+    expect(report.exitCode).toBe(1);
+    expect(report.failures).toContainEqual(
+      expect.objectContaining({ check: "checksum", table: "__proto__" }),
+    );
   });
 });
 
@@ -338,6 +497,215 @@ describe("restore drill", () => {
       force: true,
     });
   });
+
+  it("restores a tenant with more than 50 places", async () => {
+    const d1 = createTestD1({
+      filename: src,
+      maxQueriesPerInvocation: 10_000,
+    });
+    const context = createRepositoryContext({ DB: d1 as never });
+    const a = await context.resolveDestination("cotijuba");
+    expect(a).not.toBeNull();
+    await seedRows(
+      d1,
+      a as never,
+      "places",
+      Array.from({ length: 51 }, (_, i) => ({
+        id: "p-extra-" + i,
+        slug: "extra-" + i,
+        categoryId: "beach-a",
+        lat: 0,
+        lng: 0,
+        content: {
+          en: { name: "extra", summary: "s", machineTranslated: false },
+        },
+        source: "seed-a",
+        sourceUrl: "https://example.invalid/s",
+        checkedAt: new Date(NOW),
+        license: "CC-BY-4.0",
+        status: "published" as const,
+      })),
+    );
+
+    const report = await cleanDrill();
+    expect(report.failures).toEqual([]);
+    expect(report.ok).toBe(true);
+    expect(report.tenancy.rowsRead).toBeGreaterThan(50);
+  });
+
+  it("fails when a scoped table is neither probed nor checksum-only", async () => {
+    const report = await cleanDrill({
+      afterRestore: (scratch) => {
+        const db = new DatabaseSync(scratch);
+        try {
+          db.exec(
+            'CREATE TABLE "events" (id TEXT PRIMARY KEY, destination_id TEXT NOT NULL)',
+          );
+        } finally {
+          db.close();
+        }
+      },
+    });
+    expect(report.exitCode).toBe(1);
+    expect(report.failures).toContainEqual(
+      expect.objectContaining({
+        check: "tenancy_missing",
+        table: "events",
+      }),
+    );
+  });
+
+  it("an extra restored table exits 1 naming it", async () => {
+    const report = await cleanDrill({
+      afterRestore: (scratch) => {
+        const db = new DatabaseSync(scratch);
+        try {
+          db.exec('CREATE TABLE "stray" (x TEXT)');
+        } finally {
+          db.close();
+        }
+      },
+    });
+    expect(report.exitCode).toBe(1);
+    expect(report.failures).toContainEqual(
+      expect.objectContaining({ check: "extra_table", table: "stray" }),
+    );
+  });
+
+  it("row text that looks like a virtual table round-trips", async () => {
+    const raw = rawSrc();
+    raw.exec(
+      `UPDATE places SET content = json_set(content, '$.en.summary', 'CREATE VIRTUAL TABLE v USING fts5(x)')`,
+    );
+    raw.close();
+
+    const report = await cleanDrill();
+    expect(report.failures).toEqual([]);
+    expect(report.ok).toBe(true);
+  });
+
+  it("preserves the sign of a negative zero REAL", async () => {
+    const raw = rawSrc();
+    // No affinity: REAL affinity normalizes -0.0 to +0 at storage time, so an
+    // untyped column is where a REAL negative zero actually survives.
+    raw.exec("CREATE TABLE neg_zero (x)");
+    raw.exec("INSERT INTO neg_zero (x) VALUES (-0.0)");
+    raw.close();
+
+    const { dumpPath } = exportSrc();
+    expect(readFileSync(dumpPath, "utf8")).toContain("VALUES(-0.0)");
+    const report = await runDrill({
+      dump: dumpPath,
+      target: "scratch",
+      afterRestore: (scratch) => {
+        const db = new DatabaseSync(scratch);
+        try {
+          const row = db.prepare("SELECT x FROM neg_zero").get() as {
+            x: number;
+          };
+          expect(Object.is(row.x, -0)).toBe(true);
+        } finally {
+          db.close();
+        }
+      },
+    });
+    expect(report.ok).toBe(true);
+  });
+});
+
+describe("restore drill A/B fixture expectations", () => {
+  it("passes on a clean A/B restore", async () => {
+    const report = await drillAB();
+    expect(report.failures).toEqual([]);
+    expect(report.ok).toBe(true);
+  });
+
+  it("fails when byId returns another tenant's place", async () => {
+    const report = await drillAB((repo, real) => ({
+      places: {
+        ...repo.places,
+        byId: async () => {
+          const other = await real.resolveDestination("serra");
+          return real.forDestination(other as never).places.bySlug("praia");
+        },
+      },
+    }));
+    expect(report.exitCode).toBe(1);
+    expect(report.failures).toContainEqual(
+      expect.objectContaining({ check: "tenancy_cross", table: "places" }),
+    );
+  });
+
+  it("fails when bySlug returns null", async () => {
+    const report = await drillAB((repo) => ({
+      places: { ...repo.places, bySlug: async () => null },
+    }));
+    expect(report.exitCode).toBe(1);
+    expect(report.failures).toContainEqual(
+      expect.objectContaining({ check: "tenancy_missing", table: "places" }),
+    );
+  });
+
+  it("fails when latest returns another row of the right destination", async () => {
+    const report = await drillAB((repo) => ({
+      tideObservations: {
+        ...repo.tideObservations,
+        latest: async (station) => {
+          const row = await repo.tideObservations.latest(station);
+          return row ? { ...row, id: "t-other" } : row;
+        },
+      },
+    }));
+    expect(report.exitCode).toBe(1);
+    expect(report.failures).toContainEqual(
+      expect.objectContaining({
+        check: "tenancy_missing",
+        table: "tide_observations",
+      }),
+    );
+  });
+
+  it("fails when bySource returns the wrong failure reason", async () => {
+    const report = await drillAB((repo) => ({
+      tideFetchStatus: {
+        ...repo.tideFetchStatus,
+        bySource: async (source) => {
+          const row = await repo.tideFetchStatus.bySource(source);
+          return row ? { ...row, failureReason: "wrong" } : row;
+        },
+      },
+    }));
+    expect(report.exitCode).toBe(1);
+    expect(report.failures).toContainEqual(
+      expect.objectContaining({
+        check: "tenancy_missing",
+        table: "tide_fetch_status",
+      }),
+    );
+  });
+
+  it("fails when an expected row is gone from the restored database", async () => {
+    const report = await runDrill({
+      dump: exportSrc().dumpPath,
+      target: "scratch",
+      fixture: abFixture(),
+      afterRestore: (scratch) => {
+        const db = new DatabaseSync(scratch);
+        try {
+          db.exec("DELETE FROM tide_observations WHERE id = 't-b'");
+        } finally {
+          db.close();
+        }
+      },
+    } as DrillOptions);
+    expect(report.exitCode).toBe(1);
+    expect(report.failures).toContainEqual(
+      expect.objectContaining({
+        check: "tenancy_missing",
+        table: "tide_observations",
+      }),
+    );
+  });
 });
 
 describe("restore drill CLI", () => {
@@ -389,5 +757,38 @@ describe("restore drill CLI", () => {
       badManifest,
     ]);
     expect(invalid.status).toBe(2);
+  });
+
+  it("--backup accepts the published backup directory", () => {
+    const { dumpPath } = exportSrc();
+    const r = runCli([
+      drillCli,
+      "--target",
+      "scratch",
+      "--backup",
+      dirname(dumpPath),
+    ]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("restore-drill: OK");
+  });
+
+  it("the documented root commands run without a -- separator", () => {
+    const outDir = join(dir, "cli-root-export");
+    const exported = spawnSync(
+      "pnpm",
+      ["backup:export", "--db", src, "--out", outDir],
+      { encoding: "utf8" },
+    );
+    expect(exported.status, exported.stderr).toBe(0);
+    const dumps = findSql(outDir);
+    expect(dumps).toHaveLength(1);
+
+    const drilled = spawnSync(
+      "pnpm",
+      ["backup:drill", "--dump", dumps[0] as string],
+      { encoding: "utf8" },
+    );
+    expect(drilled.status, drilled.stderr).toBe(0);
+    expect(drilled.stdout).toContain("restore-drill: OK");
   });
 });
