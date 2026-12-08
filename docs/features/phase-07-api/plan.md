@@ -1309,7 +1309,7 @@ and draft places, a boat schedule, a tide series and status, one editor role).
 fetch from the isolate is intercepted and answered 503, so a keyset refresh
 fails closed instead of reaching the network or hanging.
 
-Tests that prove it (`pnpm test:workerd`, 5 tests, about 10-30 s):
+Tests that prove it (`pnpm test:workerd`, 5 tests, a few seconds):
 - every public GET route in `ROUTE_TABLE` answers 200 for the seeded
   destination with the shared meta contract; `meta.cache` is the row's class,
   and `Cache-Control` is the exact class header (boats/tides are capped at
@@ -1317,8 +1317,11 @@ Tests that prove it (`pnpm test:workerd`, 5 tests, about 10-30 s):
 - an unknown destination is the 404 `not_found` envelope, `no-store`.
 - every protected route in the table answers 401 `unauthorized` with no token
   and with a garbage token; an unknown `/v1/admin` path is 401, not 404.
-- POST and PATCH of a place without a token answer 401 and the `places` row
-  count is unchanged.
+- valid place writes: a create body (the shape `apps/api/test/admin/places.test-helper.ts`
+  `placeBody` builds) and a versioned PATCH of a seeded UUID row, each without a
+  token and with a garbage one, answer 401 `unauthorized`; the proposed new slug
+  row is absent, and the target row and the destination's `content_audit` rows
+  are deep-equal to their snapshot.
 - a well-formed token (RS256 header, real issuer/audience) makes the keyset
   fetch; it is intercepted, and the answer is still 401 `unauthorized`.
 
@@ -1327,20 +1330,26 @@ D-13b (`apps/api/test/security/route-gates.test.ts`, 5 tests, all in
 `mountedRoutes(createApp())`, never a hand list. (a) every non-GET route is an
 admin route, 401 without a token (accessAuth) and 403 for a valid token with no
 role (a 500 there would mean requireRole ran without accessAuth, so the 403
-proves both and their order). (b) no path outside `/v1/admin` matches
-`login|logout|signup|register|session|account|password|oauth|callback`, and a
-planted-route self-test proves the check bites. (c) only `/v1/admin` treats
-`cf-access-jwt-assertion` as a credential: with a valid Access token an admin
-route is never 401, the same token in `Authorization` is 401, and a public
-route's `data` does not change.
+proves both and their order). (b) no path outside `/v1/admin` has a segment
+named `login|logout|signup|register|session|account|password|oauth|callback|me|profile`
+- a guard on path names, a heuristic, not a proof that no visitor account route
+exists; the admin prefix is matched on a segment boundary
+(`/v1/administer/login` is not under `/v1/admin`), and a planted-route self-test
+proves the check bites. (c) only `/v1/admin` treats `cf-access-jwt-assertion` as
+a credential: with a token of the role the table classifies (editor, or admin
+for the cost route) every admin GET answers 200 with the success envelope, a
+verified token with no role answers 403 with the forbidden body, and a public
+GET answers 200 with no token and with a garbage one, bodies equal except the
+mandated `meta.cache` downgrade.
 
 Mutation evidence (each change restored exactly; the tree is clean):
 - dropping `requireRole` from `POST /v1/admin/destinations/:slug/places`:
   `(a) every non-GET route is behind accessAuth and requireRole` failed with
   `AssertionError: /v1/admin/destinations/:slug/places: expected 400 to be 403`.
 - adding `app.get("/login", ...)` to `app.ts`:
-  `(b) no visitor account route outside /v1/admin` failed with
-  `a visitor account route would need a recorded D-13b change: expected [ '/login' ] to deeply equal []`.
+  `(b) no visitor account path outside /v1/admin (a path-name guard)` failed
+  with
+  `AssertionError: a visitor account route would need a recorded D-13b change: expected [ '/login' ] to deeply equal []`.
 - changing `CACHE_CONTROL["public-short"]` to `public, max-age=61`:
   `serves every public GET route of the route table with its cache class`
   failed with
@@ -1349,6 +1358,16 @@ Mutation evidence (each change restored exactly; the tree is clean):
   `answers every admin route 401 without the Access token, and with garbage`
   failed with `actual: 500, expected: 401`, and so did the writes and
   fail-closed tests.
+- round 2 (the review findings):
+  - dropping `requireRole` from `PATCH /v1/admin/destinations/:slug/places/:placeId`:
+    `(a) every non-GET route is behind accessAuth and requireRole` failed with
+    `AssertionError: /v1/admin/destinations/:slug/places/:placeId: expected 400 to be 403`.
+  - deleting the `whoami` GET registration:
+    `(c) only /v1/admin reads the Access token header as a credential` failed
+    with `AssertionError: /v1/admin/destinations/:slug/whoami: expected false to be true`.
+  - mounting an unauthenticated `POST /v1/x` in `app.ts`:
+    `(a) every non-GET route is behind accessAuth and requireRole` failed with
+    `AssertionError: /v1/x: expected '/v1/x' to match /^\/v1\/admin\//`.
 
 Risks: the smoke runs the real clock (the entry injects none), so boats/tides
 max-age is asserted as a public value within the class, not an exact one; it
