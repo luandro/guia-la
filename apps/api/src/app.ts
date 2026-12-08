@@ -3,6 +3,7 @@ import type { RepositoryContext } from "@guia-la/db";
 
 import { ApiHono } from "./hono";
 import { injectedBuildInfo, parseBuildInfo } from "./build-info";
+import { routeKey, UNMETERED_ROUTES } from "./cost-route";
 import { defaultNoStore } from "./middleware/cache";
 import { installErrorHandlers, normalizeThrown } from "./middleware/error";
 import { requestId } from "./middleware/request-id";
@@ -51,8 +52,32 @@ export function createApp(opts: AppOptions = {}) {
   app.use("*", defaultNoStore());
   app.use("*", async (c, next) => {
     c.set("now", now);
-    if (opts.repo !== undefined) c.set("repo", opts.repo);
-    await next();
+    if (opts.repo === undefined) return next();
+    const repo = opts.repo;
+    // One meter per request: the context is shared between requests in
+    // tests, the meter is not. Only this request's handles carry it.
+    const meter = repo.startMeter();
+    c.set("repo", {
+      ...repo,
+      forDestination: (id) => repo.forDestination(id, meter),
+    });
+    try {
+      await next();
+    } finally {
+      // The report is a side effect: a failure to record it never changes
+      // the response the request already produced.
+      try {
+        const route = routeKey(c);
+        if (!UNMETERED_ROUTES.has(route)) {
+          repo.flushMeter(meter, route, now());
+        }
+      } catch {
+        console.error("cost meter flush failed", {
+          category: "cost_meter",
+          requestId: c.get("requestId"),
+        });
+      }
+    }
   });
   app.route(
     "/v1/meta",

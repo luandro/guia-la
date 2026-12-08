@@ -4,6 +4,8 @@ import type { SQL } from "drizzle-orm";
 import { int, orm, str } from "./d1";
 import type { D1Like, Orm } from "./d1";
 import { publicContact } from "./contacts";
+import { ISOLATE_LEDGER, metered, readCost } from "./cost";
+import type { CostDay, CostLedger, CostRange, RequestMeter } from "./cost";
 import { mintDestinationId, unwrapDestinationId } from "./destination-id";
 import type { DestinationId } from "./destination-id";
 import { mediaWrites } from "./media-writes";
@@ -276,6 +278,13 @@ export interface Repository {
   localServices: Slugged<Row<typeof s.localServices>>;
   guides: Slugged<Row<typeof s.guides>>;
   trails: Slugged<Row<typeof s.trails>>;
+  /**
+   * What this destination's own requests cost, from the isolate's ledger
+   * (07-12): only rows recorded under this destination's owner.
+   */
+  cost: {
+    days(range: CostRange): Promise<CostDay[]>;
+  };
 }
 
 /** Most points one tide series may carry (the read path's cap, apps/api tides.ts). */
@@ -353,9 +362,12 @@ function slugged<T extends SluggedTable>(
 export function forDestination(
   db: D1Like,
   destinationId: DestinationId,
+  cost?: { meter?: RequestMeter; ledger?: CostLedger },
 ): Repository {
   const owner = unwrapDestinationId(destinationId, db);
-  const o = orm(db);
+  // The meter wraps the handle every scoped statement goes through; owner is
+  // the one the caller's handle names, never one a query returns.
+  const o = orm(cost?.meter ? metered(db, owner, cost.meter) : db);
   const first = async <R>(rows: Promise<R[]>) => (await rows)[0] ?? null;
 
   const cat = s.categories;
@@ -735,6 +747,11 @@ export function forDestination(
     },
     guides: slugged(o, s.guides, owner),
     trails: slugged(o, s.trails, owner),
+    cost: {
+      // No query: the ledger is in memory, and only this owner's rows leave.
+      days: async (range) =>
+        readCost(cost?.ledger ?? ISOLATE_LEDGER, owner, range),
+    },
   };
 }
 

@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { abIds, AB_NOW, seedAB } from "./ab-fixture.test-helper";
 import { createRepositoryContext } from "./context";
+import { RequestMeter, createCostLedger, flushMeter } from "./cost";
+import type { CostLedger } from "./cost";
 import { resolveDestination } from "./destination-id";
 import type { DestinationId } from "./destination-id";
 import * as api from "./index";
@@ -21,6 +23,7 @@ import { seedDestination, seedEditorRole, seedRows } from "./test-support";
 
 let d1: ReturnType<typeof createTestD1>;
 let ab: Record<"a" | "b", DestinationId>;
+let ledger: CostLedger;
 let repoA: Repository;
 let repoB: Repository;
 
@@ -28,8 +31,19 @@ beforeEach(async () => {
   d1 = createTestD1();
   await applyMigrations(d1);
   ab = await seedAB(d1);
-  repoA = forDestination(d1, ab.a);
-  repoB = forDestination(d1, ab.b);
+  // Both owners hold a row, each tagged in its route, so the A/B matrix can
+  // check that readCost answers the caller's rows only.
+  ledger = createCostLedger();
+  for (const [t, handle] of [
+    ["a", ab.a],
+    ["b", ab.b],
+  ] as const) {
+    const meter = new RequestMeter();
+    await forDestination(d1, handle, { meter, ledger }).places.list();
+    flushMeter(ledger, meter, "seed-" + t, new Date(AB_NOW));
+  }
+  repoA = forDestination(d1, ab.a, { ledger });
+  repoB = forDestination(d1, ab.b, { ledger });
 });
 
 type Ids = ReturnType<typeof abIds>;
@@ -216,6 +230,11 @@ const CASES: Record<
   "trails.list": [(r) => r.trails.list(), false],
   "trails.bySlug": [(r) => r.trails.bySlug("loop"), false],
   "trails.byId": [(r, i) => r.trails.byId(i.trail), true],
+  // 07-12: the ledger is filled for both owners, each under its own route.
+  "cost.days": [
+    (r) => r.cost.days({ from: "2026-12-06", to: "2026-12-06" }),
+    false,
+  ],
 };
 
 const methodNames = (r: Repository) =>
@@ -262,6 +281,31 @@ describe("A/B matrix: every method, same slugs in both destinations", () => {
   });
 });
 
+describe("the meter is transparent: every method answers the same", () => {
+  // A write generates its id: the only difference a meter may not change.
+  const UUID_RE =
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+  const normalized = (value: unknown) =>
+    JSON.stringify(value).replace(UUID_RE, "<uuid>");
+  for (const [name, [call]] of Object.entries(CASES)) {
+    it(name + " is unchanged by the meter", async () => {
+      const twin = createTestD1();
+      await applyMigrations(twin);
+      const twinAb = await seedAB(twin);
+      const counted = forDestination(d1, ab.a, {
+        meter: new RequestMeter(),
+        ledger: createCostLedger(),
+      });
+      const plain = forDestination(twin, twinAb.a, {
+        ledger: createCostLedger(),
+      });
+      expect(normalized(await call(counted, abIds("a")))).toBe(
+        normalized(await call(plain, abIds("a"))),
+      );
+    });
+  }
+});
+
 describe("resolveDestination", () => {
   it("resolves a slug to a handle usable with forDestination", async () => {
     const h = await resolveDestination(d1, "serra");
@@ -296,11 +340,13 @@ describe("DestinationId cannot be forged", () => {
   });
   it("index exports no unscoped query or minting function", () => {
     expect(Object.keys(api).sort()).toEqual([
+      "createCostLedger",
       "createRepositoryContext",
       "forDestination",
       "resolveDestination",
       "resolveEditorRole",
       "resolveEditorRoleFor",
+      "utcDay",
     ]);
   });
 });
@@ -580,10 +626,13 @@ describe("createRepositoryContext", () => {
   it("exposes the entry points, never the binding", async () => {
     const ctx = createRepositoryContext({ DB: d1 });
     expect(Object.keys(ctx).sort()).toEqual([
+      "costSince",
+      "flushMeter",
       "forDestination",
       "resolveDestination",
       "resolveEditorRole",
       "resolveEditorRoleFor",
+      "startMeter",
     ]);
     const h = await ctx.resolveDestination("cotijuba");
     expect((await ctx.forDestination(h!).destination.get())?.id).toBe("d-a");

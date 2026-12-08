@@ -5,6 +5,7 @@ import type { AccessEnv } from "./auth/access-config";
 import { readAccessConfig } from "./auth/access-config";
 import { createJwksKeySource } from "./auth/jwks";
 import { systemClock } from "./clock";
+import { TIDE_INGEST_CRON } from "./ingest/cron";
 import { internalErrorResponse } from "./middleware/error";
 import { handleScheduled, jsonLog, realTimers } from "./scheduled";
 import type { ScheduledEventLike } from "./scheduled";
@@ -57,8 +58,25 @@ export default {
     env: Parameters<typeof createRepositoryContext>[0],
   ) {
     const repo = createRepositoryContext(env);
-    await handleScheduled(event, repo, {
-      deps: { now: systemClock, ...realTimers, log: jsonLog },
-    });
+    // One meter for the whole dispatch: every destination the run writes for
+    // is counted under the cron's route, never a requested path.
+    const meter = repo.startMeter();
+    try {
+      await handleScheduled(
+        event,
+        { ...repo, forDestination: (id) => repo.forDestination(id, meter) },
+        { deps: { now: systemClock, ...realTimers, log: jsonLog } },
+      );
+    } finally {
+      // A failed run still counts what it did; its error is not swallowed.
+      // An unreadable scheduledTime had no work to count.
+      if (Number.isFinite(event.scheduledTime)) {
+        repo.flushMeter(
+          meter,
+          "SCHEDULED " + TIDE_INGEST_CRON,
+          new Date(event.scheduledTime),
+        );
+      }
+    }
   },
 };

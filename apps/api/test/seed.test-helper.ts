@@ -286,8 +286,8 @@ export async function world(opts: WorldOptions = {}) {
       ? repo
       : {
           ...repo,
-          forDestination: (id) => {
-            const r = repo.forDestination(id);
+          forDestination: (id, meter) => {
+            const r = repo.forDestination(id, meter);
             return {
               ...r,
               boatSchedules: {

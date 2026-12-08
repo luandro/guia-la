@@ -3,6 +3,8 @@
 // B (serra) and asserts A never sees B, a foreign id is 404, a draft is invisible.
 import { expect } from "vitest";
 
+import { seedEditorRole } from "@guia-la/db/test-support";
+
 import {
   adminGet,
   adminList,
@@ -219,6 +221,7 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
     expect(
       (await adminPost(w, "cotijuba", undefined, placeBody())).status,
     ).toBe(401);
+    const before = await counts(w);
     // A stranger, or the other destination's editor, is 403 and learns nothing.
     for (const [slug, email] of [
       ["cotijuba", EDITORS.stranger],
@@ -230,7 +233,8 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       expect(denied.status, `${email} on ${slug}`).toBe(403);
       expect(await text(denied)).not.toMatch(/SEED-|@|cotijuba|serra/);
     }
-    const before = await counts(w);
+    // A denied write leaves both destinations' places and audit rows alone.
+    expect(await counts(w)).toEqual(before);
     // The body never names the destination: the path's is the only one.
     const smuggled = await adminPost(w, "cotijuba", EDITORS.a, {
       ...placeBody(),
@@ -371,6 +375,7 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
         401,
       );
     }
+    const before = await counts(w);
     for (const [slug, id, email] of [
       ["cotijuba", UUID.a.draft, EDITORS.b],
       ["serra", UUID.b.draft, EDITORS.a],
@@ -385,6 +390,8 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
     expect(
       (await adminPublish(w, "cotijuba", UUID.b.draft, EDITORS.a)).status,
     ).toBe(404);
+    // Every denied transition left both destinations' places and audit rows alone.
+    expect(await counts(w)).toEqual(before);
     // An admin publishes A's draft: A changes, B does not.
     expect(
       (await adminPublish(w, "cotijuba", UUID.a.draft, EDITORS.adminA)).status,
@@ -409,6 +416,7 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
         401,
       );
     }
+    const before = await counts(w);
     for (const [slug, id, email] of [
       ["cotijuba", UUID.a.draft, EDITORS.b],
       ["serra", UUID.b.draft, EDITORS.a],
@@ -422,6 +430,8 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
     expect(
       (await adminUnpublish(w, "cotijuba", UUID.b.draft, EDITORS.a)).status,
     ).toBe(404);
+    // Every denied transition left both destinations' places and audit rows alone.
+    expect(await counts(w)).toEqual(before);
     // Publish then unpublish A's draft; B's stays a draft at version 1.
     expect(
       (await adminPublish(w, "cotijuba", UUID.a.draft, EDITORS.adminA)).status,
@@ -451,6 +461,7 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
     ] as const) {
       expect((await adminMedia(w, slug, id, undefined)).status, slug).toBe(401);
     }
+    const before = await writeCounts(w);
     for (const [slug, id, email] of [
       ["cotijuba", UUID.a.draft, EDITORS.b],
       ["serra", UUID.b.draft, EDITORS.a],
@@ -464,8 +475,9 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
     expect(
       (await adminMedia(w, "cotijuba", UUID.b.draft, EDITORS.a)).status,
     ).toBe(404);
+    // Every denied write left both destinations' media and audit rows alone.
+    expect(await writeCounts(w)).toEqual(before);
     // A registration lands in A only: one media row and one audit row.
-    const before = await writeCounts(w);
     expect(
       (await adminMedia(w, "cotijuba", UUID.a.draft, EDITORS.a)).status,
     ).toBe(201);
@@ -474,5 +486,87 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       mediaA: before.mediaA + 1,
       auditA: before.auditA + 1,
     });
+  },
+
+  // 07-12: the cost report. Both partitions are verified positively: an admin
+  // of A reads A's row, an admin of B reads B's, each blind to the other.
+  "GET /v1/admin/destinations/:slug/cost": async (w) => {
+    const adminB = "admin-b@example.org";
+    await seedEditorRole(w.stand, w.b, {
+      id: "role-b-admin",
+      email: adminB,
+      role: "admin",
+    });
+    const cost = async (
+      slug: string,
+      email?: string,
+      extra: Record<string, string> = {},
+    ) =>
+      w.get(`/v1/admin/destinations/${slug}/cost`, {
+        headers: {
+          ...(email === undefined ? {} : { [TOKEN]: await w.token(email) }),
+          ...extra,
+        },
+      });
+    // Anonymous is 401 on both, before any destination is read.
+    for (const slug of ["cotijuba", "serra"]) {
+      expect((await cost(slug)).status, slug).toBe(401);
+    }
+    // An editor is not an admin, an admin of one destination has nothing in
+    // the other, and a stranger has no role at all.
+    for (const [slug, email] of [
+      ["cotijuba", EDITORS.a],
+      ["serra", EDITORS.b],
+      ["cotijuba", EDITORS.stranger],
+      ["serra", EDITORS.adminA],
+      ["cotijuba", adminB],
+    ] as const) {
+      expect((await cost(slug, email)).status, `${email} on ${slug}`).toBe(403);
+    }
+    // Traffic: one scoped read of A and two of B.
+    await w.get("/v1/destinations/cotijuba/places");
+    await w.get("/v1/destinations/serra/places");
+    await w.get("/v1/destinations/serra/places");
+    const PLACES = "GET /v1/destinations/:slug/places";
+    const a = await cost("cotijuba", EDITORS.adminA);
+    expect(a.status).toBe(200);
+    const ta = await text(a);
+    expect(ta).toContain(PLACES);
+    const rowsA = JSON.parse(ta).data.rows as {
+      route: string;
+      requests: number;
+    }[];
+    expect(rowsA.find((r) => r.route === PLACES)?.requests).toBe(1);
+    expect(ta).not.toMatch(/serra|d-b/);
+    const b = await cost("serra", adminB);
+    expect(b.status).toBe(200);
+    const tb = await text(b);
+    const rowsB = JSON.parse(tb).data.rows as {
+      route: string;
+      requests: number;
+    }[];
+    expect(rowsB.find((r) => r.route === PLACES)?.requests).toBe(2);
+    expect(tb).not.toContain("cotijuba");
+    // Reading the report never adds to it: A's row is still one request.
+    const again = await cost("cotijuba", EDITORS.adminA);
+    const rowsAgain = JSON.parse(await text(again)).data.rows as {
+      route: string;
+      requests: number;
+    }[];
+    expect(rowsAgain.find((r) => r.route === PLACES)?.requests).toBe(1);
+    // A query or a header naming another destination never widens the grant.
+    const widened = await cost("cotijuba", EDITORS.adminA, {
+      "x-destination": "serra",
+    });
+    expect(widened.status).toBe(200);
+    expect(await text(widened)).not.toMatch(/serra|d-b/);
+    const query = "/v1/admin/destinations/cotijuba/cost?destination=serra";
+    expect(
+      (
+        await w.get(query, {
+          headers: { [TOKEN]: await w.token(EDITORS.adminA) },
+        })
+      ).status,
+    ).toBe(400);
   },
 };

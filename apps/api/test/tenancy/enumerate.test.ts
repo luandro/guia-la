@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 
 import { createApp } from "../../src/app";
+import worker from "../../src/index";
 import { CACHE_CONTROL } from "../../src/middleware/cache";
 import {
   MIDDLEWARE_PATHS,
@@ -13,8 +14,9 @@ import {
   findDuplicates,
   mountedRoutes as mounted,
 } from "../../src/route-table";
+import { TOKEN } from "../auth/route.test-helper";
 import { testBindings } from "../helpers.test-helper";
-import { world } from "../seed.test-helper";
+import { EDITORS, world } from "../seed.test-helper";
 import { AB_CASES } from "./ab-cases.test-helper";
 
 describe("route table", () => {
@@ -114,9 +116,30 @@ describe("tenant A/B rows", () => {
         .filter((k) => !scoped.includes(k))
         .sort(),
     ).toEqual([]);
-    // Five public reads, whoami, the four admin place routes (07-6a) and the
-    // three 07-6b writes.
-    expect(scoped.length).toBe(13);
+    // Five public reads, whoami, the four admin place routes (07-6a), the
+    // three 07-6b writes and the 07-12 cost report.
+    expect(scoped.length).toBe(14);
+  });
+
+  it("an editor-role token is 403 on every admin-only row", async () => {
+    const w = await world();
+    const admins = ROUTE_TABLE.filter((r) => r.auth === "admin");
+    // A new admin route must bring its own denial case here.
+    expect(admins.length).toBeGreaterThan(0);
+    for (const row of admins) {
+      const path = row.path.replace(":slug", "cotijuba");
+      expect(path, row.path).not.toContain(":");
+      const res = await w.get(path, {
+        headers: { [TOKEN]: await w.token(EDITORS.a) },
+      });
+      // An editor of the destination, yet not an admin: forbidden.
+      expect(res.status, row.path).toBe(403);
+    }
+  });
+
+  it("Worker entry points are pinned", () => {
+    // A queue or email handler cannot ship without updating this list.
+    expect(Object.keys(worker).sort()).toEqual(["fetch", "scheduled"]);
   });
 
   it("every listed middleware path is a registered ALL route, and only those are", () => {

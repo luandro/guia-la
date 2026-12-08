@@ -103,6 +103,7 @@ const DETAIL = `${ADMIN}/cotijuba/places/${UUID.a.draft}`;
 const PUBLISH = `${DETAIL}/publish`;
 const UNPUBLISH = `${DETAIL}/unpublish`;
 const MEDIA = `${DETAIL}/media`;
+const COST = `${ADMIN}/cotijuba/cost`;
 /** A draft of A with only a pt-BR entry: publishable is false for an en destination. */
 const TRANSLATED_ONLY = "3c2d4e6f-8a0b-4c1d-9e2f-3a4b5c6d7e8f";
 
@@ -669,6 +670,50 @@ const PROBES: Record<string, Probe[]> = {
       app: "database down",
     },
   ],
+  // 07-12. Token, then path, then the admin role, then the query and range.
+  getAdminCost: [
+    { status: 401, path: COST },
+    {
+      status: 400,
+      path: `${ADMIN}/Not_A_Slug/cost`,
+      as: EDITORS.adminA,
+    },
+    {
+      status: 400,
+      path: `${COST}?__unknown=1`,
+      as: EDITORS.adminA,
+    },
+    {
+      status: 400,
+      path: `${COST}?from=2026-02-30`,
+      as: EDITORS.adminA,
+    },
+    {
+      status: 400,
+      path: `${COST}?from=2026-12-07&to=2026-12-06`,
+      as: EDITORS.adminA,
+    },
+    {
+      status: 400,
+      path: `${COST}?from=2026-01-01&to=2026-12-31`,
+      as: EDITORS.adminA,
+    },
+    // An editor of the destination is not an admin; an admin of A has no
+    // role for B (an unknown destination is the same 403, never a 404).
+    { status: 403, path: COST, as: EDITORS.a },
+    {
+      status: 403,
+      path: `${ADMIN}/serra/cost`,
+      as: EDITORS.adminA,
+    },
+    { status: 403, path: `${ADMIN}/nowhere/cost`, as: EDITORS.adminA },
+    {
+      status: 500,
+      path: COST,
+      as: EDITORS.adminA,
+      app: "database down",
+    },
+  ],
 };
 
 /**
@@ -791,6 +836,7 @@ describe("operations", () => {
       ],
       ["admin/publish.ts", ["publishAdminPlace", "unpublishAdminPlace"]],
       ["admin/media.ts", ["registerAdminMedia"]],
+      ["admin/cost.ts", ["getAdminCost"]],
     ];
     for (const [file, ids] of routes) {
       const text = readRoute(file);
@@ -919,7 +965,13 @@ async function successOf(w: World, row: RouteRow): Promise<Response> {
     });
   }
   const auth =
-    row.auth === "public" ? {} : { [TOKEN]: await w.token(EDITORS.a) };
+    row.auth === "public"
+      ? {}
+      : {
+          [TOKEN]: await w.token(
+            row.auth === "admin" ? EDITORS.adminA : EDITORS.a,
+          ),
+        };
   if (row.method === "GET") return w.get(path, { headers: auth });
   const body =
     row.method === "POST"

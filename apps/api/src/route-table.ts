@@ -39,6 +39,14 @@ export const ROUTE_TABLE: RouteRow[] = [
     tenancy: "scoped",
     cacheClass: "private-no-store",
   },
+  // 07-12: the cost report is for an admin of the path's destination.
+  {
+    method: "GET",
+    path: "/v1/admin/destinations/:slug/cost",
+    auth: "admin",
+    tenancy: "scoped",
+    cacheClass: "private-no-store",
+  },
   // 07-6a: the drafts of the path's destination, and the writes on a place.
   ...(
     [

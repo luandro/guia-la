@@ -8,6 +8,9 @@ import type { z } from "zod";
 import {
   OPERATIONS,
   errorEnvelopeSchema,
+  type adminCostParamsSchema,
+  type adminCostQuerySchema,
+  type adminCostResponseSchema,
   type adminPlaceCreateBodySchema,
   type adminPlaceListParamsSchema,
   type adminPlaceListQuerySchema,
@@ -93,6 +96,7 @@ export type UnpublishAdminPlaceData = z.infer<
 export type RegisterAdminMediaData = z.infer<
   typeof adminMediaResponseSchema
 >["data"];
+export type GetAdminCostData = z.infer<typeof adminCostResponseSchema>["data"];
 
 export type GetDestinationParams = z.input<typeof destinationParamsSchema>;
 export type ListPlacesParams = z.input<typeof listPlacesParamsSchema>;
@@ -107,6 +111,7 @@ export type UpdateAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
 export type PublishAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
 export type UnpublishAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
 export type RegisterAdminMediaParams = z.input<typeof adminPlaceParamsSchema>;
+export type GetAdminCostParams = z.input<typeof adminCostParamsSchema>;
 
 /**
  * A write body, as the registry declares it: z.input of the operation's body
@@ -136,6 +141,7 @@ export type UpdateAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
 export type PublishAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
 export type UnpublishAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
 export type RegisterAdminMediaQuery = z.input<typeof adminPlaceQuerySchema>;
+export type GetAdminCostQuery = z.input<typeof adminCostQuerySchema>;
 
 export type FetchLike = (
   input: string,
@@ -224,6 +230,11 @@ export interface ApiClient {
     body: AdminMediaCreateBody,
     query?: RegisterAdminMediaQuery,
   ): Promise<ApiResult<RegisterAdminMediaData>>;
+  /** GET /v1/admin/destinations/:slug/cost (07-12): an admin's own destination cost report. */
+  getAdminCost(
+    params: GetAdminCostParams,
+    query?: GetAdminCostQuery,
+  ): Promise<ApiResult<GetAdminCostData>>;
 }
 
 const INVALID_BODY = "invalid response body";
@@ -372,5 +383,7 @@ export function createClient(options: ClientOptions): ApiClient {
       call<UnpublishAdminPlaceData>("unpublishAdminPlace", params, query, body),
     registerAdminMedia: (params, body, query = {}) =>
       call<RegisterAdminMediaData>("registerAdminMedia", params, query, body),
+    getAdminCost: (params, query = {}) =>
+      call<GetAdminCostData>("getAdminCost", params, query),
   };
 }

@@ -2,6 +2,7 @@
 // D1-shaped handle: on the node:sqlite stand-in under Vitest and on workerd
 // through tools/d1-parity. Each takes a fresh, empty database.
 import { abIds, AB_NOW, seedAB } from "./ab-fixture.test-helper";
+import { RequestMeter, createCostLedger, flushMeter, readCost } from "./cost";
 import { orm } from "./d1";
 import { resolveDestination, unwrapDestinationId } from "./destination-id";
 import { applyMigrations } from "./migrate";
@@ -94,6 +95,7 @@ export const parityCaseNames: string[] = [
   "repository: a superseded tide write leaves both tables unchanged",
   "repository: a same-key refresh clears a seeded failure",
   "repository: an equal replay preserves a seeded failure",
+  "repository: the cost meter counts a mapped read and a batch write",
 ];
 
 export const repositoryParityCases: {
@@ -644,6 +646,43 @@ export const repositoryParityCases: {
       check(
         status.lastAttemptAt.getTime() === AB_NOW,
         "the equal replay moved last_attempt_at",
+      );
+    },
+  },
+  {
+    // 07-12. On workerd this proves the meter's raw() -> all() mapping (a
+    // mapped select) and its batch accounting (an audited write), which the
+    // stand-in cannot show exactly.
+    name: "repository: the cost meter counts a mapped read and a batch write",
+    async run(db) {
+      const { ab } = await setup(db);
+      const ledger = createCostLedger();
+      const meter = new RequestMeter();
+      const a = forDestination(db, ab.a, { meter, ledger });
+      await a.places.list();
+      const created = await a.places.create(INPUT, ACTOR);
+      check(created.ok, "the metered create was refused");
+      flushMeter(
+        ledger,
+        meter,
+        "GET /v1/destinations/:slug/places",
+        new Date(AB_NOW),
+      );
+      const rows = readCost(ledger, "d-a", {
+        from: "2026-12-06",
+        to: "2026-12-06",
+      });
+      check(rows.length === 1, "expected one ledger row, got " + rows.length);
+      const row = rows[0]!;
+      check(row.requests === 1, "expected one request, got " + row.requests);
+      check(
+        row.queries >= 2,
+        "expected at least two queries, got " + row.queries,
+      );
+      check(row.rowsRead >= 1, "expected a row read, got " + row.rowsRead);
+      check(
+        row.rowsWritten >= 2,
+        "expected the place and its audit row, got " + row.rowsWritten,
       );
     },
   },
