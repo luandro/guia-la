@@ -3,7 +3,7 @@
 // bound on the stand-in, so only queries and requests are exact.
 import { OPERATIONS } from "@guia-la/contracts";
 import type { AdminCostData } from "@guia-la/contracts";
-import { createRepositoryContext } from "@guia-la/db";
+import { createCostLedger, createRepositoryContext } from "@guia-la/db";
 import { describe, expect, it, vi } from "vitest";
 
 import worker, { dispatchScheduled } from "../../src/index";
@@ -206,6 +206,31 @@ describe("GET /v1/admin/destinations/:slug/cost", () => {
     expect(added[0]!.rowsWritten).toBeGreaterThanOrEqual(1);
     // No other destination was charged for the run.
     expect(await rowsOf("serra")).toEqual([]);
+  });
+
+  it("a delayed scheduled run keys the day by the event and starts collection at now", async () => {
+    const w = await world();
+    // A fresh ledger: no earlier flush primes either clock.
+    const ledger = createCostLedger();
+    const ctx = createRepositoryContext({ DB: w.stand }, { ledger });
+    const scheduledTime = Date.parse("2026-12-31T03:00:00Z");
+    const collected = new Date("2026-12-08T12:00:00.000Z");
+    await dispatchScheduled({ cron: TIDE_INGEST_CRON, scheduledTime }, ctx, {
+      now: () => collected,
+      sleep: async () => {},
+      timeout: async () => {},
+      log: () => {},
+    });
+    const destination = (await ctx.resolveDestination("cotijuba"))!;
+    const report = await ctx.forDestination(destination).cost.read({
+      from: "2026-12-31",
+      to: "2026-12-31",
+    });
+    expect(report.rows.map((r) => [r.day, r.route])).toEqual([
+      ["2026-12-31", "SCHEDULED " + TIDE_INGEST_CRON],
+    ]);
+    // The bucket day is not the collection clock.
+    expect(report.since).toEqual(collected);
   });
 
   it("a failing meter flush never changes the response", async () => {

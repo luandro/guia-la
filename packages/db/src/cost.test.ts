@@ -124,12 +124,59 @@ describe("the metered handle", () => {
     // all() rows are objects: two id columns collapse to one key, so the
     // positional mapping would answer [2] where raw() answers [1, 2].
     await expect(stmt(db, "SELECT a.id, b.id FROM a, b").raw()).rejects.toThrow(
-      RangeError,
+      /duplicate/,
     );
     // Distinct names map fine, in select order.
     expect(
       await stmt(db, "SELECT b.id AS bid, a.id AS aid FROM a, b").raw(),
     ).toEqual([[2, 1]]);
+  });
+
+  it("ignores commas inside SQL comments", async () => {
+    // A comment is not part of the projection: `/* , */` adds no column.
+    expect(await stmt(db, "SELECT 1 AS id /* , */").raw()).toEqual([[1]]);
+    expect(await stmt(db, "SELECT 1 AS id -- ,\n").raw()).toEqual([[1]]);
+  });
+
+  it("refuses an unsupported projection form by name", async () => {
+    await expect(
+      stmt(db, "WITH x AS (SELECT 1 AS id) SELECT id FROM x").raw(),
+    ).rejects.toThrow(/WITH/);
+    await expect(
+      stmt(db, "SELECT [id] FROM (SELECT 1 AS id)").raw(),
+    ).rejects.toThrow(/bracket/);
+  });
+
+  it("refuses a duplicate column in RETURNING", async () => {
+    await stmt(db, "CREATE TABLE r (id INTEGER)").run();
+    // RETURNING projects like SELECT: two columns named id collapse to one.
+    await expect(
+      stmt(db, "INSERT INTO r (id) VALUES (1) RETURNING id, id").raw(),
+    ).rejects.toThrow(/duplicate/);
+    // Distinct aliases map fine, in projection order.
+    expect(
+      await stmt(
+        db,
+        "INSERT INTO r (id) VALUES (2) RETURNING id AS new_id",
+      ).raw(),
+    ).toEqual([[2]]);
+  });
+
+  it("the projection guard's error is not a RangeError", async () => {
+    await stmt(db, "CREATE TABLE c1 (id INTEGER)").run();
+    await stmt(db, "CREATE TABLE c2 (id INTEGER)").run();
+    await stmt(db, "INSERT INTO c1 VALUES (1)").run();
+    await stmt(db, "INSERT INTO c2 VALUES (2)").run();
+    const duplicate = await stmt(db, "SELECT c1.id, c2.id FROM c1, c2")
+      .raw()
+      .catch((error: unknown) => error);
+    expect(duplicate).toBeInstanceOf(Error);
+    expect(duplicate).not.toBeInstanceOf(RangeError);
+    const unsupported = await stmt(db, "WITH x AS (SELECT 1) SELECT 1")
+      .raw()
+      .catch((error: unknown) => error);
+    expect(unsupported).toBeInstanceOf(Error);
+    expect(unsupported).not.toBeInstanceOf(RangeError);
   });
 
   it("first() counts and answers the column", async () => {
@@ -303,6 +350,43 @@ describe("the ledger", () => {
     expect(
       readCost(ledger, "d-a", { from: "2026-12-06", to: "2026-12-06" }),
     ).toEqual([]);
+  });
+
+  it("a first flush whose bucket day is outside retention records nothing", async () => {
+    // A delayed cron bucket from before the window, on a fresh ledger: the
+    // collection instant decides retention, never the bucket.
+    const ledger = createCostLedger({ keepDays: 2 });
+    await run("d-a", meter);
+    flushMeter(
+      ledger,
+      meter,
+      "SCHEDULED 0 3 * * *",
+      new Date("2026-12-01T03:00:00.000Z"),
+      new Date("2026-12-08T12:00:00.000Z"),
+    );
+    expect(
+      readCost(ledger, "d-a", { from: "2026-12-01", to: "2026-12-08" }),
+    ).toEqual([]);
+    expect(readCostSince(ledger, "d-a")).toBeNull();
+  });
+
+  it("a delayed in-window first flush keys the row by bucket and starts collection at the collection instant", async () => {
+    const ledger = createCostLedger();
+    await run("d-a", meter);
+    const collected = new Date("2026-12-08T12:00:00.000Z");
+    flushMeter(
+      ledger,
+      meter,
+      "SCHEDULED 0 3 * * *",
+      new Date("2026-12-06T03:00:00.000Z"),
+      collected,
+    );
+    expect(
+      readCost(ledger, "d-a", { from: "2026-12-06", to: "2026-12-06" }).map(
+        (r) => [r.day, r.route],
+      ),
+    ).toEqual([["2026-12-06", "SCHEDULED 0 3 * * *"]]);
+    expect(readCostSince(ledger, "d-a")).toEqual(collected);
   });
 
   it("expired data is not served by a read", async () => {

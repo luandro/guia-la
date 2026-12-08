@@ -352,11 +352,15 @@ export function flushMeter(
   ledger: CostLedger,
   meter: RequestMeter,
   route: string,
-  at: Date,
+  bucket: Date,
+  collected: Date = bucket,
 ): void {
+  // RED stub: the bucket is still the collection clock. The green fix uses
+  // `collected` for retention and collection start, `bucket` only as the day key.
+  void collected;
   // Validated before the flush flag: a bad route is refused every time.
   const key = str(route, "route", 200);
-  const day = utcDay(at);
+  const day = utcDay(bucket);
   const recorded = meterState(meter);
   if (recorded.flushed) return;
   recorded.flushed = true;
@@ -386,7 +390,7 @@ export function flushMeter(
       row.rowsRead += totals.rowsRead;
       row.rowsWritten += totals.rowsWritten;
     }
-    if (!state.since.has(owner)) state.since.set(owner, at);
+    if (!state.since.has(owner)) state.since.set(owner, bucket);
   }
 }
 
