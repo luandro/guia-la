@@ -1108,3 +1108,57 @@ value lost.
   fuzz 144 of 2000 generated, and the named-parameter regression computed
   width 2 where SQLite projects 3. Mutation: scanning `:`/`@`/`$`/`#` as
   punctuation plus bare words again reproduces exactly those failures.
+
+### Round-6 review (Opus: changes; sol: merge)
+
+Six rounds of holes in a general SQL scanner ended the attempt to understand
+all SQL. The tokenizer stays; the guard is now a closed whitelist grammar that
+accepts only what this repository issues through `raw()` and refuses
+everything else by name (`raw() ...`):
+
+```
+statement := SELECT [DISTINCT] items FROM <anything>
+           | (INSERT|UPDATE|DELETE) <anything without a top-level
+             RETURNING before the real one> RETURNING items [';']
+items     := item (',' item)*
+item      := qident ['.' qident] [AS qident]
+           | '(' <balanced tokens> ')' AS qident
+qident    := a double-quoted identifier ("..." with "" escapes)
+```
+
+- **Why closed.** d1-sqlite-output is only ever as wide as the projection, so
+  the grammar reads the projection and nothing else: after FROM the statement
+  is free text (a top-level compound SELECT is still refused, since UNION,
+  INTERSECT and EXCEPT are reserved everywhere). An item is a quoted
+  identifier, optionally qualified and aliased, or one balanced parenthesized
+  run with an explicit quoted alias, which is one column however much SQL it
+  holds. Wildcards, bare words, literals, bind parameters, operators outside
+  parentheses, comments, bracket/backtick quoting, implicit aliases, a SELECT
+  without FROM, WITH, and anything after RETURNING items except one `;` are
+  all refused by name. Width is the item count; two equal output names are
+  refused statically before execution (object keys are case-sensitive, so
+  names are compared exactly), with the runtime fewer-keys check kept as a
+  second line.
+- **Every production `raw()` SQL fits the grammar.** A temporary logger in the
+  meter (outside the commit) collected every statement the metered paths send
+  through `raw()` in the packages and api suites: all are drizzle
+  `select "col", ... from "table" where ... order by ... limit ? offset ?`,
+  `select "id" from "destinations" where ...`, or
+  `select "editor_roles"."id", ... from "editor_roles" inner join ...`.
+  The `select ? as "id" ...` upsert shapes run inside `batch()`, which never
+  calls `raw()`. The meter-transparency suite over every CASES method stays
+  green, so no production path is refused.
+- **The differential corpus and fuzz keep the same oracle** (`node:sqlite`:
+  exact width or a named refusal), now mostly refusals, with
+  `IS [NOT] DISTINCT FROM` atoms, a RETURNING fuzz, Opus's two scenarios and
+  the grammar's own positive forms added. The oracle remains an assumption
+  about D1's SQLite, as in round 5: token classes follow `tokenize.c`, but
+  which keywords are reserved can differ between SQLite versions.
+- At red (caa9c80) 22 of 74 cost tests failed (the old scanner accepted bare
+  words, literals, comments, bind parameters, implicit aliases and trailing
+  tokens, and both SQLite differential tests disagreed); green is 74/74 and
+  the whole suite 155 files / 2694 tests. Mutations, each restored after
+  failing a test: accepting a bare word item fails the bare-word and ALL
+  refusals; dropping the static duplicate check fails the static-duplicate,
+  window-alias and bind-parameter tests; dropping the trailing `;` rule fails
+  the grammar-forms test.
