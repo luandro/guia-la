@@ -36,10 +36,36 @@
         "additionalProperties": false,
         "properties": {
           "alt": {
-            "$ref": "#/components/schemas/AdminMediaAlt"
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "machineTranslated": {
+                  "type": "boolean"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "machineTranslated"
+              ],
+              "type": "object"
+            },
+            "propertyNames": {
+              "enum": [
+                "en",
+                "pt-BR",
+                "es",
+                "fr",
+                "nl",
+                "de"
+              ],
+              "type": "string"
+            },
+            "type": "object"
           },
           "attribution": {
-            "maxLength": 500,
             "type": "string"
           },
           "checked_at": {
@@ -48,7 +74,6 @@
             "type": "string"
           },
           "license": {
-            "maxLength": 500,
             "type": "string"
           },
           "rights_note": {
