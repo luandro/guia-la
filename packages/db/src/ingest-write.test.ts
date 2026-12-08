@@ -181,19 +181,19 @@ describe("tideIngest.storeSeries", () => {
     // The batch runs the real series statement, then a status statement the
     // ok_has_success CHECK rejects: the series must not survive.
     const prepared: string[] = [];
+    // Recorded by the fake batch and asserted after the await: an expect()
+    // inside it would reject with its own error, which the outer
+    // rejects.toThrow() would accept as the expected failure.
+    let batchCount = 0;
+    let batchSql: string[] = [];
     const failing: D1Like = {
       prepare: (sql) => {
         prepared.push(sql);
         return d1.prepare(sql);
       },
       batch: async (statements: never[]) => {
-        // One atomic batch, series first and its status second. A non-atomic
-        // two-batch implementation, or a swapped order, fails here before the
-        // status statement is swapped for the failing one.
-        expect(statements).toHaveLength(2);
-        expect(prepared).toHaveLength(2);
-        expect(prepared[0]).toContain("tide_observations");
-        expect(prepared[1]).toContain("tide_fetch_status");
+        batchCount = statements.length;
+        batchSql = [...prepared];
         const [series] = statements;
         return d1.batch([
           series as never,
@@ -217,7 +217,13 @@ describe("tideIngest.storeSeries", () => {
     );
     const statusBefore = JSON.stringify(await repoRb.tideFetchStatus.list());
     prepared.length = 0;
-    await expect(repoRb.tideIngest.storeSeries(input())).rejects.toThrow();
+    await expect(repoRb.tideIngest.storeSeries(input())).rejects.toThrow(
+      /CHECK constraint failed: tide_fetch_status_ok_has_success/,
+    );
+    // One atomic batch, series first and its status second: a non-atomic
+    // two-batch implementation, or a swapped order, fails here.
+    expect(batchCount).toBe(2);
+    expect(batchSql[1]).toContain("tide_fetch_status");
     expect(
       JSON.stringify(await repoRb.tideObservations.window(1, 8.64e15, 100)),
     ).toBe(seriesBefore);
