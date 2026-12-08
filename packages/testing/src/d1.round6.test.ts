@@ -82,3 +82,32 @@ describe("scanner follows the SQLite tokenizer", () => {
     },
   );
 });
+
+describe("U+FEFF at a token boundary is whitespace (SQLite CC_BOM)", () => {
+  const B = String.fromCodePoint(0xfeff);
+  const trig = "TRIGGER t AFTER INSERT ON x BEGIN SELECT 1; END";
+
+  it("rejects BEGIN after a leading or mid-statement BOM", () => {
+    for (const sql of [`${B}BEGIN`, `SELECT 1; ${B}BEGIN`, `  ${B}BEGIN`]) {
+      expect(scanError(sql), sql).toMatch(/interactive transactions/);
+    }
+  });
+
+  it("keeps a BOM-prefixed CREATE TRIGGER body as one statement", () => {
+    db.exec("CREATE TABLE IF NOT EXISTS x(a)");
+    for (const sql of [
+      `${B}CREATE ${trig}`,
+      `${B}CREATE TEMP ${B}${trig}`,
+      `CREATE ${B}${trig}`,
+    ]) {
+      expect(prepares(sql), sql).toBe(true);
+      const r = scan(sql);
+      expect(r.statements.length, sql).toBe(1);
+    }
+  });
+
+  it("still treats a BOM inside an identifier as an identifier char", () => {
+    expect(scanError(`SELECT 1 AS a${B}b`)).toBe("");
+    expect(scanError(`a${B}BEGIN`)).toBe("");
+  });
+});
