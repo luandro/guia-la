@@ -168,13 +168,13 @@ describe("the metered handle", () => {
       ).raw(),
     ).rejects.toThrow(/duplicate/);
     expect(ran).toBe(0); // refused statically: the statement never ran
-    // RETURNING has the same projection rule.
+    // A write is refused by name before its projection is even read.
     await expect(
       stmt(
         metered(stub, "d-a", new RequestMeter()),
         'INSERT INTO t ("id") VALUES (1) RETURNING "id", "id"',
       ).raw(),
-    ).rejects.toThrow(/duplicate/);
+    ).rejects.toThrow(/writes go through batch/);
     expect(ran).toBe(0);
   });
 
@@ -196,7 +196,7 @@ describe("the metered handle", () => {
     );
     await expect(
       stmt(db, 'UPDATE "t" SET "x" = 99 RETURNING "id", "ID"').raw(),
-    ).rejects.toThrow(/duplicate output name/);
+    ).rejects.toThrow(/writes go through batch/);
     // The update was refused before it ran, not after it committed.
     expect(await stmt(db, 'SELECT "id", "x" FROM "t"').raw()).toEqual([[1, 1]]);
   });
@@ -222,7 +222,7 @@ describe("the metered handle", () => {
     // A write with RETURNING is refused before it runs: the row is unchanged.
     await expect(
       stmt(db, `UPDATE "t" SET "x" = 'Y' RETURNING "rowid", "id"`).raw(),
-    ).rejects.toThrow(/rowid/);
+    ).rejects.toThrow(/writes go through batch/);
     expect(await stmt(db, 'SELECT "x" FROM "t"').raw()).toEqual([["X"]]);
     // An explicit alias is the output name, so these are accepted and return
     // the right row: the alias hides the resolved rowid name.
@@ -268,6 +268,22 @@ describe("the metered handle", () => {
     expect(() => projectionWidth('SELECT "a" AS "4294967294" FROM t')).toThrow(
       /array index/,
     );
+  });
+
+  it("refuses an output name that begins with a double quote", () => {
+    // D1 keeps SQLite's double-quoted-string fallback (DQS): a double-quoted
+    // name that matches no column is a string literal whose output name is
+    // the text as written, quotes included. A quoted-looking alias, or a
+    // column declared with quotes in its name, can then collapse with it
+    // after the statement ran. Any output name that begins with " is refused.
+    expect(() =>
+      projectionWidth('SELECT "nosuch", "id" AS """nosuch""" FROM t'),
+    ).toThrow(/double quote/);
+    expect(() => projectionWidth('SELECT """q""", "q" FROM t')).toThrow(
+      /double quote/,
+    );
+    // An escaped quote inside a name is fine: the name does not begin with one.
+    expect(projectionWidth('SELECT "id" AS "say ""hi""" FROM t')).toBe(1);
   });
 
   it("refuses comments in the projection, not after it", async () => {
@@ -349,16 +365,34 @@ describe("the metered handle", () => {
     ).toBe(2);
     expect(projectionWidth('SELECT (0 + :from) AS "x" FROM t')).toBe(1);
     expect(projectionWidth('SELECT DISTINCT "a" FROM t')).toBe(1);
-    expect(
-      projectionWidth('INSERT INTO t ("a") VALUES (1) RETURNING "a"'),
-    ).toBe(1);
-    expect(
-      projectionWidth('INSERT INTO t ("a") VALUES (1) RETURNING "a", "b";'),
-    ).toBe(2);
-    expect(projectionWidth('UPDATE t SET "a" = 1 RETURNING "a" AS "x"')).toBe(
-      1,
-    );
-    expect(projectionWidth('DELETE FROM t RETURNING "a"')).toBe(1);
+  });
+
+  it("refuses every write statement by name, before it runs", async () => {
+    await stmt(db, 'CREATE TABLE "w" ("id" INTEGER, "x" TEXT)').run();
+    await stmt(db, `INSERT INTO "w" VALUES (1, 'X')`).run();
+    // raw() is a read path: every write goes through batch(), the one atomic
+    // path that keeps D1's own statement results. A write is refused by name
+    // before its projection is read or its SQL runs, so no guard mistake can
+    // let a write commit first.
+    for (const sql of [
+      'INSERT INTO "w" ("id") VALUES (2)',
+      'INSERT INTO "w" ("id") VALUES (2) RETURNING "id"',
+      'INSERT OR REPLACE INTO "w" ("id") VALUES (1)',
+      `UPDATE "w" SET "x" = 'Y'`,
+      `UPDATE "w" SET "x" = 'Y' RETURNING "id", *`,
+      'DELETE FROM "w"',
+      'DELETE FROM "w" RETURNING "id";',
+      'REPLACE INTO "w" ("id") VALUES (1)',
+      'REPLACE INTO "w" ("id") VALUES (3) RETURNING "id"',
+    ]) {
+      await expect(stmt(db, sql).raw()).rejects.toThrow(
+        /writes go through batch/,
+      );
+    }
+    // None of them ran: the table is exactly the row inserted above.
+    expect(await stmt(db, 'SELECT "id", "x" FROM "w"').raw()).toEqual([
+      [1, "X"],
+    ]);
   });
 
   it("does not read the statement after FROM", () => {
@@ -403,7 +437,7 @@ describe("the metered handle", () => {
     ]) {
       expect(() =>
         projectionWidth(`INSERT INTO t ("id") VALUES (1) RETURNING ${tail}`),
-      ).toThrow(/wildcard/);
+      ).toThrow(/writes go through batch/);
     }
   });
 
@@ -427,17 +461,6 @@ describe("the metered handle", () => {
     ["a bracket identifier", "SELECT [a] FROM t", /bracket/],
     ["a backtick identifier", "SELECT `a` FROM t", /backtick/],
     ["a comment in the projection", 'SELECT "a" /* x */ FROM t', /comment/],
-    ["INSERT without RETURNING", "INSERT INTO t VALUES (1)", /RETURNING/],
-    [
-      "tokens after RETURNING items",
-      'INSERT INTO t VALUES (1) RETURNING "a" FROM x',
-      /RETURNING/,
-    ],
-    [
-      "a second semicolon",
-      'INSERT INTO t VALUES (1) RETURNING "a";;',
-      /RETURNING/,
-    ],
   ])("refuses %s by name", (_name, sql, why) => {
     expect(() => projectionWidth(sql)).toThrow(/^raw\(\)/);
     expect(() => projectionWidth(sql)).toThrow(why);
@@ -1032,26 +1055,27 @@ describe("the raw() projection scanner against SQLite", () => {
     expect(checked).toBeGreaterThan(1000);
   });
 
-  it("agrees with SQLite on a seeded random RETURNING fuzz", () => {
-    const sqlite = new DatabaseSync(":memory:");
-    sqlite.exec(CORPUS_SCHEMA.join(";\n"));
+  it("refuses every generated RETURNING statement as a write", () => {
     const next = seeded(0x6e7);
-    const disagreements: string[] = [];
-    let checked = 0;
+    // A lone surrogate is refused before tokenizing, so it never reaches the
+    // write rule; the UTF-16 test covers that refusal.
+    const loneSurrogate = /\p{Cs}/u;
+    const accepted: string[] = [];
     for (let n = 0; n < 1000; n++) {
       const sql = fuzzReturning(next);
-      let names: string[];
+      if (loneSurrogate.test(sql)) continue;
       try {
-        names = columnNames(sqlite, sql);
-      } catch {
-        continue; // the generator can produce invalid SQL: not a case
+        projectionNames(sql);
+        accepted.push(sql);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        // The reason must be the write rule, never an accidental parse.
+        if (!/writes go through batch/.test(message)) {
+          throw new Error(`${sql}\n  refused for another reason: ${message}`);
+        }
       }
-      checked++;
-      const why = guardDisagreement(sql, names);
-      if (why !== null) disagreements.push(`${sql}\n  ${why}`);
     }
-    expect(disagreements).toEqual([]);
-    expect(checked).toBeGreaterThan(300);
+    expect(accepted).toEqual([]);
   });
 
   it("refuses the collapsing duplicate-name projections", async () => {

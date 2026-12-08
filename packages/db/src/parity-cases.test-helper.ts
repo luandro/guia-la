@@ -2,7 +2,13 @@
 // D1-shaped handle: on the node:sqlite stand-in under Vitest and on workerd
 // through tools/d1-parity. Each takes a fresh, empty database.
 import { abIds, AB_NOW, seedAB } from "./ab-fixture.test-helper";
-import { RequestMeter, createCostLedger, flushMeter, readCost } from "./cost";
+import {
+  RequestMeter,
+  createCostLedger,
+  flushMeter,
+  metered,
+  readCost,
+} from "./cost";
 import { orm } from "./d1";
 import { resolveDestination, unwrapDestinationId } from "./destination-id";
 import { applyMigrations } from "./migrate";
@@ -96,6 +102,7 @@ export const parityCaseNames: string[] = [
   "repository: a same-key refresh clears a seeded failure",
   "repository: an equal replay preserves a seeded failure",
   "repository: the cost meter counts a mapped read and a batch write",
+  "repository: raw() refuses a write and a quoted output name before D1 runs them",
 ];
 
 export const repositoryParityCases: {
@@ -684,6 +691,62 @@ export const repositoryParityCases: {
       check(
         row.rowsWritten >= 2,
         "expected the place and its audit row, got " + row.rowsWritten,
+      );
+    },
+  },
+  {
+    // 07-12 round 9. D1 keeps SQLite's double-quoted-string fallback (DQS):
+    // a double-quoted name that matches no column is a string literal named
+    // with its quotes, so a quoted-looking alias can collapse with it after a
+    // write committed. raw() refuses every write by name and every output
+    // name that begins with a double quote, on workerd and on the stand-in.
+    name: "repository: raw() refuses a write and a quoted output name before D1 runs them",
+    async run(db) {
+      const { ab } = await setup(db);
+      await reads(db)
+        .prepare('CREATE TABLE "dqs" ("id" INTEGER PRIMARY KEY, "x" TEXT)')
+        .bind()
+        .run();
+      await reads(db).prepare(`INSERT INTO "dqs" VALUES (5, 'X')`).bind().run();
+      const handle = metered(
+        db,
+        unwrapDestinationId(ab.a, db),
+        new RequestMeter(),
+      );
+      const raw = (sql: string) =>
+        (
+          handle.prepare(sql) as unknown as {
+            raw(): Promise<unknown[]>;
+          }
+        ).raw();
+      const refused = async (sql: string, why: RegExp) => {
+        let error: unknown = null;
+        try {
+          await raw(sql);
+        } catch (e) {
+          error = e;
+        }
+        check(error !== null, "not refused: " + sql);
+        check(
+          why.test(textOf(error)),
+          "refused for another reason: " + textOf(error),
+        );
+      };
+      // The form from the review: at HEAD the guard accepted it, D1 committed
+      // the update, and only then did the runtime check refuse the row.
+      await refused(
+        `UPDATE "dqs" SET "x" = 'Y' RETURNING "nosuch", "id" AS """nosuch"""`,
+        /writes go through batch/,
+      );
+      const row = await reads(db)
+        .prepare('SELECT "x" FROM "dqs" WHERE "id" = 5')
+        .bind()
+        .first<{ x: string }>();
+      check(row?.x === "X", "the refused update committed: " + row?.x);
+      // The same quoted-name collision without a write.
+      await refused(
+        `SELECT "nosuch", "id" AS """nosuch""" FROM "dqs"`,
+        /double quote/,
       );
     },
   },
