@@ -207,7 +207,7 @@ describe("POST .../places/:placeId/publish and .../unpublish", () => {
     // The URL passes the column CHECK but the response contract refuses it.
     const id = await seedDraft(w, {
       status: "published",
-      sourceUrl: "http://a b",
+      sourceUrl: "http://%20",
     });
     const res = await adminPublish(w, "cotijuba", id, EDITORS.adminA, {
       version: 1,
