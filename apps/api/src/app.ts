@@ -92,7 +92,10 @@ export function createApp(opts: AppOptions = {}) {
             status !== 401 &&
             status !== 403
           ) {
-            repo.flushMeter(started, route, now());
+            // HTTP has one clock: the request instant keys the day and is
+            // also the collection instant (retention, collecting_since).
+            const at = now();
+            repo.flushMeter(started, route, at, at);
           }
         } catch {
           // The report is a side effect: a failure to record it never changes

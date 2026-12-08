@@ -44,7 +44,7 @@ beforeEach(() => {
 /** Flushes into a fresh ledger and reads the one day back for d-a. */
 function flushed(route = "GET /v1/x", at = AT, owner = "d-a") {
   const ledger = createCostLedger();
-  flushMeter(ledger, meter, route, at);
+  flushMeter(ledger, meter, route, at, at);
   return {
     ledger,
     rows: readCost(ledger, owner, { from: utcDay(at), to: utcDay(at) }),
@@ -224,7 +224,7 @@ describe("the ledger", () => {
     for (const route of ["GET /b", "GET /a", "GET /b"]) {
       const m = new RequestMeter();
       await run("d-a", m);
-      flushMeter(ledger, m, route, AT);
+      flushMeter(ledger, m, route, AT, AT);
     }
     const rows = readCost(ledger, "d-a", {
       from: "2026-12-06",
@@ -240,7 +240,7 @@ describe("the ledger", () => {
     const ledger = createCostLedger();
     await run("d-a", meter);
     await run("d-b", meter);
-    flushMeter(ledger, meter, "GET /x", AT);
+    flushMeter(ledger, meter, "GET /x", AT, AT);
     expect(
       readCost(ledger, "d-a", { from: "2026-12-06", to: "2026-12-06" })[0],
     ).toMatchObject({ requests: 1 });
@@ -252,8 +252,8 @@ describe("the ledger", () => {
   it("a second flush of the same meter does nothing", async () => {
     const ledger = createCostLedger();
     await run("d-a", meter);
-    flushMeter(ledger, meter, "GET /x", AT);
-    flushMeter(ledger, meter, "GET /x", AT);
+    flushMeter(ledger, meter, "GET /x", AT, AT);
+    flushMeter(ledger, meter, "GET /x", AT, AT);
     expect(
       readCost(ledger, "d-a", { from: "2026-12-06", to: "2026-12-06" })[0]!
         .requests,
@@ -263,7 +263,7 @@ describe("the ledger", () => {
   it("an untouched owner gets no row and does not start collection", async () => {
     const ledger = createCostLedger();
     metered(d1, "d-a", meter); // built, but no statement ran
-    flushMeter(ledger, meter, "GET /x", AT);
+    flushMeter(ledger, meter, "GET /x", AT, AT);
     expect(
       readCost(ledger, "d-a", { from: "2026-12-06", to: "2026-12-06" }),
     ).toEqual([]);
@@ -272,10 +272,10 @@ describe("the ledger", () => {
 
   it("starts collection at the first flush that recorded something", async () => {
     const ledger = createCostLedger();
-    flushMeter(ledger, new RequestMeter(), "GET /x", AT);
+    flushMeter(ledger, new RequestMeter(), "GET /x", AT, AT);
     expect(readCostSince(ledger, "d-a")).toBeNull();
     await run("d-a", meter);
-    flushMeter(ledger, meter, "GET /x", AT);
+    flushMeter(ledger, meter, "GET /x", AT, AT);
     expect(readCostSince(ledger, "d-a")).toEqual(AT);
   });
 
@@ -285,19 +285,31 @@ describe("the ledger", () => {
     // B-only traffic: A's report is exactly unchanged, since included.
     const b = new RequestMeter();
     await run("d-b", b);
-    flushMeter(ledger, b, "GET /x", AT);
+    flushMeter(ledger, b, "GET /x", AT, AT);
     expect(readCost(ledger, "d-a", range)).toEqual([]);
     expect(readCostSince(ledger, "d-a")).toBeNull();
     expect(readCostSince(ledger, "d-b")).toEqual(AT);
     // A starts later; B's traffic and B's eviction never move it.
     const a = new RequestMeter();
     await run("d-a", a);
-    flushMeter(ledger, a, "GET /x", new Date("2026-12-07T08:00:00.000Z"));
+    flushMeter(
+      ledger,
+      a,
+      "GET /x",
+      new Date("2026-12-07T08:00:00.000Z"),
+      new Date("2026-12-07T08:00:00.000Z"),
+    );
     const sinceA = readCostSince(ledger, "d-a");
     expect(sinceA).toEqual(new Date("2026-12-07T08:00:00.000Z"));
     const b2 = new RequestMeter();
     await run("d-b", b2);
-    flushMeter(ledger, b2, "GET /y", new Date("2026-12-08T08:00:00.000Z"));
+    flushMeter(
+      ledger,
+      b2,
+      "GET /y",
+      new Date("2026-12-08T08:00:00.000Z"),
+      new Date("2026-12-08T08:00:00.000Z"),
+    );
     expect(readCostSince(ledger, "d-a")).toEqual(sinceA);
   });
 
@@ -305,10 +317,22 @@ describe("the ledger", () => {
     const ledger = createCostLedger();
     const late = new RequestMeter();
     await run("d-a", late);
-    flushMeter(ledger, late, "GET /x", new Date("2026-12-06T23:59:59.999Z"));
+    flushMeter(
+      ledger,
+      late,
+      "GET /x",
+      new Date("2026-12-06T23:59:59.999Z"),
+      new Date("2026-12-06T23:59:59.999Z"),
+    );
     const early = new RequestMeter();
     await run("d-a", early);
-    flushMeter(ledger, early, "GET /x", new Date("2026-12-07T00:00:00.000Z"));
+    flushMeter(
+      ledger,
+      early,
+      "GET /x",
+      new Date("2026-12-07T00:00:00.000Z"),
+      new Date("2026-12-07T00:00:00.000Z"),
+    );
     expect(
       readCost(ledger, "d-a", { from: "2026-12-06", to: "2026-12-07" }).map(
         (r) => r.day,
@@ -321,7 +345,13 @@ describe("the ledger", () => {
     for (const day of ["2026-12-05", "2026-12-06", "2026-12-07"]) {
       const m = new RequestMeter();
       await run("d-a", m);
-      flushMeter(ledger, m, "GET /x", new Date(day + "T12:00:00.000Z"));
+      flushMeter(
+        ledger,
+        m,
+        "GET /x",
+        new Date(day + "T12:00:00.000Z"),
+        new Date(day + "T12:00:00.000Z"),
+      );
     }
     expect(
       readCost(ledger, "d-a", { from: "2026-12-05", to: "2026-12-07" }).map(
@@ -337,7 +367,13 @@ describe("the ledger", () => {
     for (const day of ["2026-12-06", "2026-12-07", "2026-12-08"]) {
       const m = new RequestMeter();
       await run("d-a", m);
-      flushMeter(ledger, m, "GET /x", new Date(day + "T12:00:00.000Z"));
+      flushMeter(
+        ledger,
+        m,
+        "GET /x",
+        new Date(day + "T12:00:00.000Z"),
+        new Date(day + "T12:00:00.000Z"),
+      );
     }
     const late = new RequestMeter();
     await run("d-a", late);
@@ -346,6 +382,7 @@ describe("the ledger", () => {
       late,
       "SCHEDULED 0 3 * * *",
       new Date("2026-12-06T12:00:00.000Z"),
+      new Date("2026-12-08T12:00:00.000Z"),
     );
     expect(
       readCost(ledger, "d-a", { from: "2026-12-06", to: "2026-12-06" }),
@@ -394,7 +431,13 @@ describe("the ledger", () => {
     for (const day of ["2026-12-06", "2026-12-07"]) {
       const m = new RequestMeter();
       await run("d-a", m);
-      flushMeter(ledger, m, "GET /x", new Date(day + "T12:00:00.000Z"));
+      flushMeter(
+        ledger,
+        m,
+        "GET /x",
+        new Date(day + "T12:00:00.000Z"),
+        new Date(day + "T12:00:00.000Z"),
+      );
     }
     const range = { from: "2026-12-06", to: "2026-12-07" };
     expect(readCost(ledger, "d-a", range)).toHaveLength(2);
@@ -410,7 +453,13 @@ describe("the ledger", () => {
     for (const day of ["2026-12-06", "2026-12-07"]) {
       const m = new RequestMeter();
       await run("d-a", m);
-      flushMeter(ledger, m, "GET /x", new Date(day + "T12:00:00.000Z"));
+      flushMeter(
+        ledger,
+        m,
+        "GET /x",
+        new Date(day + "T12:00:00.000Z"),
+        new Date(day + "T12:00:00.000Z"),
+      );
     }
     expect(
       readCost(ledger, "d-a", { from: "2026-12-06", to: "2026-12-07" }).map(
@@ -424,11 +473,17 @@ describe("the ledger", () => {
     // A's one row is on an older day: a global eviction would take it first.
     const a = new RequestMeter();
     await run("d-a", a);
-    flushMeter(ledger, a, "GET /a", new Date("2026-12-05T12:00:00.000Z"));
+    flushMeter(
+      ledger,
+      a,
+      "GET /a",
+      new Date("2026-12-05T12:00:00.000Z"),
+      new Date("2026-12-05T12:00:00.000Z"),
+    );
     for (const route of ["GET /b1", "GET /b2", "GET /b3"]) {
       const m = new RequestMeter();
       await run("d-b", m);
-      flushMeter(ledger, m, route, AT); // 2026-12-06: the current day
+      flushMeter(ledger, m, route, AT, AT); // 2026-12-06: the current day
     }
     const range = { from: "2026-12-05", to: "2026-12-06" };
     expect(readCost(ledger, "d-a", range).map((r) => r.route)).toEqual([
@@ -445,7 +500,7 @@ describe("the ledger", () => {
     for (const route of ["GET /1", "GET /2", "GET /3"]) {
       const m = new RequestMeter();
       await run("d-a", m);
-      flushMeter(ledger, m, route, AT);
+      flushMeter(ledger, m, route, AT, AT);
     }
     const day = { from: "2026-12-06", to: "2026-12-06" };
     // The third route key is refused; the kept ones still count.
@@ -455,7 +510,7 @@ describe("the ledger", () => {
     ]);
     const again = new RequestMeter();
     await run("d-a", again);
-    flushMeter(ledger, again, "GET /1", AT);
+    flushMeter(ledger, again, "GET /1", AT, AT);
     expect(
       readCost(ledger, "d-a", day).find((r) => r.route === "GET /1")?.requests,
     ).toBe(2);
@@ -464,18 +519,18 @@ describe("the ledger", () => {
   it("refuses a route longer than 200 characters", async () => {
     const ledger = createCostLedger();
     await run("d-a", meter);
-    expect(() => flushMeter(ledger, meter, "x".repeat(201), AT)).toThrow(
+    expect(() => flushMeter(ledger, meter, "x".repeat(201), AT, AT)).toThrow(
       RangeError,
     );
-    expect(() => flushMeter(ledger, meter, "", AT)).toThrow(RangeError);
+    expect(() => flushMeter(ledger, meter, "", AT, AT)).toThrow(RangeError);
   });
 
   it("refuses a non-instant", async () => {
     const ledger = createCostLedger();
     await run("d-a", meter);
-    expect(() => flushMeter(ledger, meter, "GET /x", new Date(NaN))).toThrow(
-      RangeError,
-    );
+    expect(() =>
+      flushMeter(ledger, meter, "GET /x", new Date(NaN), new Date(NaN)),
+    ).toThrow(RangeError);
   });
 });
 
@@ -486,7 +541,7 @@ describe("reading the ledger", () => {
       const m = new RequestMeter();
       const db_ = metered(d1, owner, m);
       await stmt(db_, "SELECT 1 AS n").all();
-      flushMeter(ledger, m, "GET /" + owner, AT);
+      flushMeter(ledger, m, "GET /" + owner, AT, AT);
     }
     return ledger;
   };

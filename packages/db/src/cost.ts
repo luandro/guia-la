@@ -38,7 +38,11 @@ interface Entry extends CostDay {
 
 interface LedgerState {
   entries: Map<string, Entry>;
-  /** Per owner: the first instant something was recorded for it. */
+  /**
+   * Per owner: when this isolate first recorded work for it. It is the
+   * collection instant of that flush, never a bucket day: a delayed cron run
+   * can file a row for an earlier day.
+   */
   since: Map<string, Date>;
   /**
    * The newest UTC day any flush or dated read has seen. Retention is
@@ -210,17 +214,49 @@ function splitTopLevel(text: string): string[] {
 }
 
 /**
- * How many values a plain SELECT projects, or null when that cannot be told
- * (not a SELECT, or a wildcard whose width is unknown). all() rows are
- * objects keyed by column name: two projected columns that share a name
- * collapse into one key, and the positional raw() mapping would be short.
+ * The SQL text without -- and block comments. Quoted runs are copied whole: a
+ * comment marker inside a string or identifier is data, not a comment.
  */
-function projectionWidth(sql: string): number | null {
-  const text = sql.trim();
-  if (!/^select\b/i.test(text)) return null;
-  const start = "select".length;
+function stripComments(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === "'" || ch === '"' || ch === "`") {
+      const end = skipQuoted(text, i);
+      out += text.slice(i, end + 1);
+      i = end;
+    } else if (ch === "-" && text[i + 1] === "-") {
+      const end = text.indexOf("\n", i);
+      if (end < 0) break;
+      // The newline itself is dropped: one space keeps the tokens apart.
+      out += " ";
+      i = end;
+    } else if (ch === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      if (end < 0) throw new Error("raw() guard: unterminated /* comment");
+      out += " ";
+      i = end + 1;
+    } else out += ch;
+  }
+  return out;
+}
+
+/** Bracket-quoted identifiers are not read by this scanner: refuse them. */
+function refuseBrackets(text: string): void {
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === "'" || ch === '"' || ch === "`") i = skipQuoted(text, i);
+    else if (ch === "[") {
+      throw new Error(
+        "raw() guard does not support bracket-quoted identifiers",
+      );
+    }
+  }
+}
+
+/** The index just past the first top-level `word` at or after `start`, or -1. */
+function findKeyword(text: string, word: string, start: number): number {
   let depth = 0;
-  let end = text.length;
   for (let i = start; i < text.length; i++) {
     const ch = text[i]!;
     if (ch === "'" || ch === '"' || ch === "`") i = skipQuoted(text, i);
@@ -228,19 +264,77 @@ function projectionWidth(sql: string): number | null {
     else if (ch === ")") depth--;
     else if (
       depth === 0 &&
-      /\s/.test(ch) &&
-      /^\s*from\b/i.test(text.slice(i))
+      /[A-Za-z_]/.test(ch) &&
+      (i === 0 || !/[A-Za-z0-9_]/.test(text[i - 1]!))
     ) {
-      end = i;
-      break;
+      const end = i + word.length;
+      if (
+        text.slice(i, end).toLowerCase() === word &&
+        !/[A-Za-z0-9_]/.test(text[end] ?? "")
+      ) {
+        return end;
+      }
+      // Not the word: skip the rest of this identifier in one go.
+      while (i + 1 < text.length && /[A-Za-z0-9_]/.test(text[i + 1]!)) i++;
     }
   }
-  const items = splitTopLevel(text.slice(start, end));
+  return -1;
+}
+
+/** Counts a projection list; a wildcard's width is unknown, so it is refused. */
+function projectionItems(list: string): number {
+  const items = splitTopLevel(list);
   for (const item of items) {
     const t = item.trim();
-    if (t === "*" || t.endsWith(".*")) return null;
+    if (t === "") throw new Error("raw() guard: empty projection item");
+    if (t === "*" || t.endsWith(".*")) {
+      throw new Error("raw() guard does not support wildcard projections");
+    }
   }
   return items.length;
+}
+
+/**
+ * How many values a statement projects, or a loud refusal for a form this
+ * scanner does not read. all() rows are objects keyed by column name: two
+ * projected columns that share a name collapse into one key, and the
+ * positional raw() mapping would be short. Supported: a plain SELECT, and
+ * INSERT/UPDATE/DELETE ... RETURNING (the forms this repository issues
+ * through raw()). WITH, bracket-quoted identifiers, wildcards and compound
+ * selects are refused by name instead of silently skipping the check.
+ */
+function projectionWidth(sql: string): number {
+  const text = stripComments(sql).trim();
+  refuseBrackets(text);
+  const lead = /^[A-Za-z_]+/.exec(text)?.[0]?.toLowerCase();
+  if (lead === "select") {
+    for (const compound of ["union", "intersect", "except"]) {
+      if (findKeyword(text, compound, 0) >= 0) {
+        throw new Error("raw() guard does not support compound SELECT");
+      }
+    }
+    const from = findKeyword(text, "from", "select".length);
+    return projectionItems(
+      text.slice("select".length, from < 0 ? text.length : from),
+    );
+  }
+  if (lead === "insert" || lead === "update" || lead === "delete") {
+    const returning = findKeyword(text, "returning", lead.length);
+    if (returning < 0) {
+      throw new Error(
+        `raw() guard does not support ${lead.toUpperCase()} without RETURNING`,
+      );
+    }
+    return projectionItems(text.slice(returning));
+  }
+  if (lead === "with") {
+    throw new Error("raw() guard does not support WITH queries");
+  }
+  throw new Error(
+    `raw() guard does not support ${
+      lead === undefined ? "this statement" : lead.toUpperCase() + " statements"
+    }`,
+  );
 }
 
 /**
@@ -286,16 +380,18 @@ export function metered(
         if (opts?.columnNames) {
           throw new RangeError("raw({ columnNames }) is not metered");
         }
+        // Parsed before the statement runs: an unsupported form is refused
+        // without executing it.
+        const width = projectionWidth(sql);
         const result = await inner.all();
         add(result?.meta, 1);
-        const width = projectionWidth(sql);
         const first = result.results[0];
         if (
-          width !== null &&
           first !== undefined &&
           Object.keys(first as object).length < width
         ) {
-          throw new RangeError(
+          // A plain Error, not a RangeError: routes map RangeError to 4xx.
+          throw new Error(
             "raw() lost a column: duplicate result names need explicit aliases",
           );
         }
@@ -347,27 +443,33 @@ export function metered(
  * Records one request's meter into the ledger under `route`: one request per
  * owner the meter ran a statement for, plus its counts. A second flush of the
  * same meter does nothing; a meter that ran nothing records nothing.
+ *
+ * `bucket` is the instant the work is filed under and decides the row's day
+ * (a cron event's scheduled time, so a delayed run still counts its day).
+ * `collected` is when this isolate recorded it: retention and the owner's
+ * collection start run on that clock, never on the bucket, so an old bucket
+ * cannot bring an aged-out day back or move collection backwards.
  */
 export function flushMeter(
   ledger: CostLedger,
   meter: RequestMeter,
   route: string,
   bucket: Date,
-  collected: Date = bucket,
+  collected: Date,
 ): void {
-  // RED stub: the bucket is still the collection clock. The green fix uses
-  // `collected` for retention and collection start, `bucket` only as the day key.
-  void collected;
-  // Validated before the flush flag: a bad route is refused every time.
+  // Validated before the flush flag: a bad route or instant is refused every time.
   const key = str(route, "route", 200);
   const day = utcDay(bucket);
+  const nowDay = utcDay(collected);
   const recorded = meterState(meter);
   if (recorded.flushed) return;
   recorded.flushed = true;
   const state = ledgerState(ledger);
   // The collection clock only moves forward, and retention runs before the
   // write: a delayed flush of an aged-out day records nothing.
-  if (state.clockDay === null || day > state.clockDay) state.clockDay = day;
+  if (state.clockDay === null || nowDay > state.clockDay) {
+    state.clockDay = nowDay;
+  }
   retain(state);
   if (day < cutoffOf(state)) return;
   for (const [owner, totals] of recorded.owners) {
@@ -390,7 +492,7 @@ export function flushMeter(
       row.rowsRead += totals.rowsRead;
       row.rowsWritten += totals.rowsWritten;
     }
-    if (!state.since.has(owner)) state.since.set(owner, bucket);
+    if (!state.since.has(owner)) state.since.set(owner, collected);
   }
 }
 

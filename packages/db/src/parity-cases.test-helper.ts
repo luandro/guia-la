@@ -667,6 +667,7 @@ export const repositoryParityCases: {
         meter,
         "GET /v1/destinations/:slug/places",
         new Date(AB_NOW),
+        new Date(AB_NOW),
       );
       const rows = readCost(ledger, "d-a", {
         from: "2026-12-06",

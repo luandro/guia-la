@@ -93,10 +93,13 @@ export async function dispatchScheduled(
   } finally {
     if (started !== undefined && Number.isFinite(event.scheduledTime)) {
       try {
+        // The event time keys the day (a delayed run still counts its day);
+        // now is when this isolate collected it.
         repo.flushMeter(
           started,
           "SCHEDULED " + TIDE_INGEST_CRON,
           new Date(event.scheduledTime),
+          deps.now(),
         );
       } catch {
         // A failed run still counted what it could; its own error is the one

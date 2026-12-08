@@ -27,8 +27,12 @@ export interface RepositoryContext {
   ): Promise<EditorRole | null>;
   /** A fresh meter for one request (or one scheduled run). */
   startMeter(): RequestMeter;
-  /** Records a meter under a route pattern; a second call does nothing. */
-  flushMeter(meter: RequestMeter, route: string, at: Date): void;
+  /**
+   * Records a meter under a route pattern; a second call does nothing.
+   * `bucket` decides the row's day, `at` is the collection instant (retention
+   * and collection start): a scheduled run passes the event time and now.
+   */
+  flushMeter(meter: RequestMeter, route: string, bucket: Date, at: Date): void;
 }
 
 /**
@@ -54,6 +58,7 @@ export function createRepositoryContext(
     resolveEditorRoleFor: (email, slug) =>
       resolveEditorRoleFor(db, email, slug),
     startMeter: () => new RequestMeter(),
-    flushMeter: (meter, route, at) => flushMeter(ledger, meter, route, at),
+    flushMeter: (meter, route, bucket, at) =>
+      flushMeter(ledger, meter, route, bucket, at),
   };
 }

@@ -42,7 +42,7 @@ beforeEach(async () => {
   ] as const) {
     const meter = new RequestMeter();
     await forDestination(d1, handle, { meter, ledger }).places.list();
-    flushMeter(ledger, meter, "seed-" + t, new Date(AB_NOW));
+    flushMeter(ledger, meter, "seed-" + t, new Date(AB_NOW), new Date(AB_NOW));
   }
   repoA = forDestination(d1, ab.a, { ledger });
   repoB = forDestination(d1, ab.b, { ledger });
