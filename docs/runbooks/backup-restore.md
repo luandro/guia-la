@@ -16,7 +16,8 @@ constraint, not only a changed count.
 
 ## Local drill
 
-Build the A/B fixture, export it and drill it in one run:
+Build the A/B fixture, export it and drill it in one run (the drill's A/B
+expectations come from the seed, not from the restored database):
 
     pnpm backup:drill:demo
 
@@ -71,14 +72,17 @@ read only their own rows through `createRepositoryContext`. Every table the
 repository exposes is compared with the raw restored rows, and shared
 natural keys (the same place slug, tide station and source in two tenants)
 resolve to the owning tenant and to the expected row id, never to the other
-one. Every table with a `destination_id` column must be read by the probe or
-listed as checksum-only (`content_audit`, `editor_roles`), so a new scoped
-table cannot slip through. An empty repository read cannot pass: the
-expected keys come from the restored database, and the A/B fixture
-expectations come from the seed.
+one. Every table with a `destination_id` column (matched case-insensitively,
+generated columns included) must be read by the probe or listed as
+checksum-only (`content_audit`, `editor_roles`), so a new scoped table cannot
+slip through. An empty repository read cannot pass: the expected keys come
+from the restored database, and the demo passes the A/B fixture expectations
+from the seed.
 
 The export refuses text with an embedded NUL (node:sqlite would silently
-truncate it at the NUL), a virtual table, and an existing backup stamp.
+truncate it at the NUL), a virtual table, and an existing backup stamp. The
+drill refuses a virtual table in the dump before it loads anything, whether or
+not the SQLite build has the module.
 
 It does not prove: that a real `wrangler d1 export --remote` file restores (the
 source here is `node:sqlite`, not D1/workerd); R2 retention, the nightly
@@ -108,7 +112,7 @@ Each step needs a recorded owner yes
 
 ## Latest evidence
 
-- 2026-12-07, worktree `p07-10`, green commit `45846ed`, node v22.22.3, SQLite
+- 2026-12-08, worktree `p07-10`, green commit `dadd780`, node v22.22.3, SQLite
   3.51.3:
 
       $ pnpm backup:drill:demo

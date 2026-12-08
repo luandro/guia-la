@@ -502,6 +502,33 @@ Cloudflare resource, no migration, no `packages/db` change.
   evidence; the documented root commands carry no `--` separator (a CLI smoke
   test runs them as documented).
 
+**07-10 round 2 as built (2026-12-08).** Review follow-up; supersedes the
+round-1 details where they differ:
+- The production shared-key path (no fixture) is tested on its own: the byId
+  leak, null and same-tenant wrong-id bySlug, wrong latest row and wrong
+  bySource reason tests assert the scratch-derived diagnostic exactly, and
+  the fixture variants assert the fixture diagnostic. A test can no longer
+  pass because the other block raised the same check and table.
+- The tide check compares `latest.id` with the raw row having the greatest
+  `valid_from` for that destination and station (`ORDER BY valid_from DESC
+  LIMIT 1`, the repository's order; the series unique index leaves no tie),
+  on the default path as well.
+- `scripts/backup-drill-demo.mjs` passes the A/B fixture built from
+  `seedAB`/`abIds` (place, tide and failure reason), so the documented demo
+  exercises the seed expectations; the runbook says so.
+- The drill scans the dump for `CREATE VIRTUAL TABLE` before loading it and
+  exits 2 without touching scratch, whether the module is compiled in (fts5)
+  or not; the post-load schema scan is gone. `findVirtualTables` blanks
+  literals, so row text (a literal newline before the words included) cannot
+  trigger it.
+- Scoped tables are found with `PRAGMA table_xinfo` and a case-insensitive
+  column-name compare, so `Destination_ID` and generated `destination_id`
+  columns are probed like ordinary ones.
+- Publication tests are deterministic: the CLI reads a test-only
+  `EXPORT_D1_NOW` clock, and a `beforePublish` seam creates the final
+  directory after the pre-check to exercise the rename-failure branch; the
+  test asserts the sentinel survives and no `.backup-*.tmp` entry remains.
+
 Deviations from this plan, and why:
 - The red test helper `exportSrc` used one out dir and a fixed clock, and one
   test exports twice; the second export hit the documented overwrite refusal.
@@ -511,6 +538,10 @@ Deviations from this plan, and why:
 - The report's `tables` entry keeps the declared `expected: TableDigest`: an
   extra restored table is a `extra_table` failure but has no entry (the type
   has no null expected).
+- Round 2: the row-text virtual-table test first wrote the words into a JSON
+  column; JSON escapes the newline, so a naive `\bCREATE` scan still passed.
+  It now writes a plain TEXT column (`media.attribution`) where the newline is
+  literal, and the naive-scan mutation fails it.
 
 Owner items: see [human-todo.md](../../human-todo.md), Phase 07 (R2 bucket and
 lifecycle, nightly Workflow, scheduled drill approval, first remote export and
