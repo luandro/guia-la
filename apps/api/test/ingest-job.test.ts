@@ -43,6 +43,24 @@ function fakeClock(start: number): FakeClock {
   return clock;
 }
 
+/**
+ * A clock that advances by `step` on every read, so each later sample is more
+ * pessimistic; sleeps advance the same timeline.
+ */
+function tickingClock(start: number, step: number): FakeClock {
+  let t = start;
+  const clock = (() => {
+    const at = t;
+    t += step;
+    return new Date(at);
+  }) as FakeClock;
+  clock.advance = (ms) => {
+    t += ms;
+  };
+  clock.at = () => t;
+  return clock;
+}
+
 function depsOf(now: FakeClock, over: Partial<IngestDeps> = {}) {
   const sleeps: number[] = [];
   const deps: IngestDeps = {
@@ -393,6 +411,67 @@ describe("ingestStation", () => {
     );
     expect(out).toMatchObject({ kind: "failed" });
     // The sleep overshoots the whole budget: no further attempt may start.
+    expect(provider.calls).toBe(1);
+  });
+
+  it("the dispatch deadline comes from the same sample as the budget", async () => {
+    // Every read costs 25 s. The post-sleep check still sees budget, but the
+    // next sample is past the run budget: the old double read used the earlier
+    // sample for the budget and armed the attempt with a negative deadline.
+    const timeouts: number[] = [];
+    const { deps } = depsOf(tickingClock(T0, 25_000), {
+      timeout: (ms) => {
+        timeouts.push(ms);
+        return new Promise<void>(() => {});
+      },
+    });
+    await ingestStation(
+      scoped(),
+      ZONE,
+      new Scripted([failing]),
+      STATION,
+      new Date(AT),
+      deps,
+    );
+    expect(timeouts.length).toBeGreaterThan(0);
+    expect(timeouts.every((ms) => ms > 0)).toBe(true);
+  });
+
+  it("a dispatch sample past the run budget is refused", async () => {
+    // Two adjacent reads can straddle the whole budget: the sample right
+    // before the dispatch decides, and no attempt may start without budget.
+    const { deps } = depsOf(tickingClock(T0, RUN_BUDGET_MS));
+    const provider = new Scripted([failing]);
+    const out = await ingestStation(
+      scoped(),
+      ZONE,
+      provider,
+      STATION,
+      new Date(AT),
+      deps,
+    );
+    expect(out).toMatchObject({ kind: "failed", attempts: 0 });
+    expect(provider.calls).toBe(0);
+  });
+
+  it("a spent budget refuses the next dispatch with the last reason", async () => {
+    // The post-sleep check passes at 91 s, the next sample is 121 s: the
+    // dispatch is refused and the outcome reports the last attempt.
+    const { deps } = depsOf(tickingClock(T0, 30_000));
+    const provider = new Scripted([failing]);
+    const out = await ingestStation(
+      scoped(),
+      ZONE,
+      provider,
+      STATION,
+      new Date(AT),
+      deps,
+    );
+    expect(out).toMatchObject({
+      kind: "failed",
+      attempts: 1,
+      reason: "provider_error",
+    });
     expect(provider.calls).toBe(1);
   });
 
