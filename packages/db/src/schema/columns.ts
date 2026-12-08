@@ -33,16 +33,35 @@ export const isInstant = (c: SQLiteColumn): SQL =>
 
 /**
  * http(s) scheme (case-insensitive) whose authority holds a non-empty host
- * (after optional userinfo@) not starting with one of : / ? # [ ] @ . - (IDN and percent-encoded hosts pass), or a non-empty bracketed IPv6 literal.
+ * (after optional userinfo@): either a plain host not starting with one of
+ * : / ? # [ ] @ . - (IDN and percent-encoded hosts pass), or a bracketed IPv6
+ * literal (hex digits, ":" and "."; non-empty) followed by nothing or ":port".
+ * The host may hold no whitespace or control character; userinfo may hold
+ * spaces (z.url() accepts them) but no other control, and trailing spaces are
+ * ignored. Known limit: percent-encoded oddities such as "https://%20" pass;
+ * the API validates with z.url().
  */
 export const isHttpUrl = (c: SQLiteColumn): SQL => {
+  // Trailing spaces are harmless (z.url() accepts them); drop them from the
+  // WHOLE url first, so a space before "/", "?" or "#" still lands inside the
+  // authority below and is rejected as a host space.
+  const url = sql`rtrim(lower(${c}), ' ')`;
   // Authority = text after "//" up to the first "/", "?" or "#".
-  const rest = sql`substr(lower(${c}), instr(lower(${c}), '//') + 2)`;
+  const rest = sql`substr(${url}, instr(${url}, '//') + 2)`;
   const flat = sql`replace(replace(${rest}, '?', '/'), '#', '/')`;
   const authority = sql`substr(${flat}, 1, instr(${flat} || '/', '/') - 1)`;
   // Drop optional userinfo (up to the first "@"); the rest is host[:port].
   const hostPort = sql`substr(${authority}, instr(${authority}, '@') + 1)`;
-  return sql`((lower(${c}) GLOB 'http://*' OR lower(${c}) GLOB 'https://*') AND (${hostPort} GLOB '[^]:/?#[@.-]*' OR ${hostPort} GLOB '[[]?*]*') AND ${hostPort} NOT GLOB '*@*')`;
+  // Bracketed host: inner text between "[" and the first "]", then the tail.
+  const close = sql`instr(${hostPort}, ']')`;
+  const inner = sql`substr(${hostPort}, 2, ${close} - 2)`;
+  const tail = sql`substr(${hostPort}, ${close} + 1)`;
+  const bracketed = sql`(${hostPort} GLOB '[[]*' AND ${close} > 2 AND ${inner} NOT GLOB '*[^0-9a-f:.]*' AND (${tail} = '' OR (${tail} GLOB ':*' AND ${tail} NOT GLOB ':*[^0-9]*')))`;
+  // Space, tab, CR, LF and every other character below 0x21, plus DEL.
+  const control = sql`'*[' || char(1) || '-' || char(32) || char(127) || ']*'`;
+  // Same without space: userinfo may hold spaces, as z.url() accepts them.
+  const controlNoSpace = sql`'*[' || char(1) || '-' || char(31) || char(127) || ']*'`;
+  return sql`((${url} GLOB 'http://*' OR ${url} GLOB 'https://*') AND (${hostPort} GLOB '[^]:/?#[@.-]*' OR ${bracketed}) AND ${hostPort} NOT GLOB '*@*' AND ${authority} NOT GLOB ${controlNoSpace} AND ${hostPort} NOT GLOB ${control})`;
 };
 
 /** Required provenance (spec requirement 1): the database rejects a row without it. */
