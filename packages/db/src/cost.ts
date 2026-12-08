@@ -182,139 +182,276 @@ interface RawStatement {
   first<T = unknown>(column?: string): Promise<T | null>;
 }
 
-/** Skips a quoted run starting at `i`; returns the index of its closing quote. */
-function skipQuoted(text: string, i: number): number {
-  const quote = text[i]!;
-  for (i++; i < text.length; i++) {
-    if (text[i] !== quote) continue;
-    // A doubled quote is an escaped one, not the end.
-    if (text[i + 1] === quote) i++;
-    else return i;
-  }
-  return text.length;
+/**
+ * One SQL token, classified the way SQLite's tokenizer classifies text
+ * (tokenize.c): bare identifiers and keywords, quoted identifiers, string
+ * literals, blob literals, numbers, bind parameters and punctuation.
+ * Whitespace and comments produce no token.
+ */
+type TokenKind =
+  "id" | "quoted" | "string" | "blob" | "number" | "variable" | "punct";
+
+interface Token {
+  kind: TokenKind;
+  text: string;
+  /** Opening quote of a quoted identifier: "...", `...` or [...]. */
+  quote?: '"' | "`" | "[";
 }
 
-/** Splits on top-level commas, ignoring commas inside parentheses or quotes. */
-function splitTopLevel(text: string): string[] {
-  const items: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
-    if (ch === "'" || ch === '"' || ch === "`") i = skipQuoted(text, i);
-    else if (ch === "(") depth++;
-    else if (ch === ")") depth--;
-    else if (ch === "," && depth === 0) {
-      items.push(text.slice(start, i));
-      start = i + 1;
-    }
-  }
-  items.push(text.slice(start));
-  return items;
-}
+/** SQLite's whitespace (sqlite3Isspace). */
+const isSpace = (ch: string | undefined): boolean =>
+  ch === " " ||
+  ch === "\t" ||
+  ch === "\n" ||
+  ch === "\v" ||
+  ch === "\f" ||
+  ch === "\r";
 
 /**
- * The SQL text without -- and block comments. Quoted runs are copied whole: a
- * comment marker inside a string or identifier is data, not a comment.
+ * What may start a whitespace token. \v is illegal there (tokenize.c's
+ * aiClass) but still continues a run; the UTF-8 BOM reads as a space.
  */
-function stripComments(text: string): string {
-  let out = "";
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
-    if (ch === "'" || ch === '"' || ch === "`") {
-      const end = skipQuoted(text, i);
-      out += text.slice(i, end + 1);
-      i = end;
-    } else if (ch === "-" && text[i + 1] === "-") {
-      const end = text.indexOf("\n", i);
-      if (end < 0) break;
-      // The newline itself is dropped: one space keeps the tokens apart.
-      out += " ";
-      i = end;
-    } else if (ch === "/" && text[i + 1] === "*") {
-      const end = text.indexOf("*/", i + 2);
-      if (end < 0) throw new Error("raw() guard: unterminated /* comment");
-      out += " ";
-      i = end + 1;
-    } else out += ch;
-  }
-  return out;
-}
+const startsSpace = (ch: string): boolean => isSpace(ch) || ch === "\uFEFF";
 
-/** Bracket-quoted identifiers are not read by this scanner: refuse them. */
-function refuseBrackets(text: string): void {
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
-    if (ch === "'" || ch === '"' || ch === "`") i = skipQuoted(text, i);
-    else if (ch === "[") {
-      throw new Error(
-        "raw() guard does not support bracket-quoted identifiers",
-      );
-    }
-  }
-}
+const isDigit = (ch: string | undefined): boolean =>
+  ch !== undefined && ch >= "0" && ch <= "9";
+
+const isHexDigit = (ch: string | undefined): boolean =>
+  ch !== undefined &&
+  ((ch >= "0" && ch <= "9") ||
+    (ch >= "a" && ch <= "f") ||
+    (ch >= "A" && ch <= "F"));
+
+const isLetter = (ch: string): boolean =>
+  (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z");
 
 /**
- * SQLite's unquoted identifier characters (tokenize.c): a name starts with a
- * letter, `_` or a non-ASCII byte, and continues with digits, `_` and `$` too.
+ * SQLite's IdChar: letters, digits, `_`, `$` and every non-ASCII character
+ * (tokenize.c's sqlite3CtypeMap). `$` is allowed inside a name, never first.
  */
-const isIdentStart = (ch: string): boolean => /[A-Za-z_\u0080-\uFFFF]/.test(ch);
-const isIdentPart = (ch: string): boolean =>
-  /[A-Za-z0-9_$\u0080-\uFFFF]/.test(ch);
+const isIdentPart = (ch: string | undefined): boolean =>
+  ch !== undefined &&
+  (isLetter(ch) || isDigit(ch) || ch === "_" || ch === "$" || ch >= "\u0080");
 
-/** Skips whitespace; comments were already stripped when this runs. */
-function skipSpace(text: string, i: number): number {
-  while (i < text.length && /\s/.test(text[i]!)) i++;
+const isIdentStart = (ch: string | undefined): boolean =>
+  ch !== undefined && (isLetter(ch) || ch === "_" || ch >= "\u0080");
+
+/** A named refusal: the guard never guesses at a form it cannot read. */
+const cannotRead = (text: string, at: number): Error =>
+  new Error(
+    `raw() guard cannot read ${JSON.stringify(text.slice(at, at + 12))}`,
+  );
+
+/** Length of the number token at `start`, or a refusal for a malformed one. */
+function scanNumber(text: string, start: number): number {
+  let i = start;
+  if (
+    text[i] === "0" &&
+    (text[i + 1] === "x" || text[i + 1] === "X") &&
+    isHexDigit(text[i + 2])
+  ) {
+    i += 2;
+    while (isHexDigit(text[i])) i++;
+  } else {
+    if (text[i] === ".") i++; // .5 is a float
+    while (isDigit(text[i])) i++;
+    if (text[i] === ".") {
+      i++;
+      while (isDigit(text[i])) i++;
+    }
+    if (
+      (text[i] === "e" || text[i] === "E") &&
+      (isDigit(text[i + 1]) ||
+        ((text[i + 1] === "+" || text[i + 1] === "-") && isDigit(text[i + 2])))
+    ) {
+      i += 2;
+      while (isDigit(text[i])) i++;
+    }
+  }
+  // 1x and 0x are one malformed token to SQLite, not a number then a name.
+  if (isIdentPart(text[i])) throw cannotRead(text, start);
   return i;
 }
 
 /**
- * The index just past the name at `i` (a bare word or a quoted identifier,
- * single quotes included: SQLite bends 'name' into an identifier where one is
- * required), or -1 when no name starts there.
+ * Length of the bind parameter at `start`: ?, ?NNN, :name, @name, #name or
+ * $name, including SQLite's TCL-style $a::b(...) form.
  */
-function nameEnd(text: string, i: number): number {
-  const ch = text[i];
-  if (ch === undefined) return -1;
-  if (ch === "'" || ch === '"' || ch === "`") return skipQuoted(text, i) + 1;
-  if (!isIdentStart(ch)) return -1;
-  let end = i + 1;
-  while (end < text.length && isIdentPart(text[end]!)) end++;
-  return end;
+function scanVariable(text: string, start: number): number {
+  let i = start + 1;
+  if (text[start] === "?") {
+    while (isDigit(text[i])) i++;
+    return i;
+  }
+  let named = 0;
+  while (i < text.length) {
+    const ch = text[i]!;
+    if (isIdentPart(ch)) {
+      named++;
+      i++;
+    } else if (ch === "(" && named > 0) {
+      // SQLite takes the whole parenthesized run as part of the parameter,
+      // commas included: $a(1,2) is one token, not a projection list.
+      i++;
+      while (i < text.length && !isSpace(text[i]!) && text[i] !== ")") i++;
+      if (text[i] !== ")") throw cannotRead(text, start);
+      i++;
+      break;
+    } else if (ch === ":" && text[i + 1] === ":") {
+      i += 2; // $a::b: the double colon stays inside the name
+    } else {
+      break;
+    }
+  }
+  if (named === 0) throw cannotRead(text, start);
+  return i;
 }
 
 /**
- * The index just past the first top-level `word` at or after `start`, or -1.
- * Only for words SQLite reserves everywhere (UNION, INTERSECT, EXCEPT,
- * RETURNING: checked against the installed SQLite, none is accepted as an
- * alias or column name unquoted). A word that can also be a name needs
- * clause-position lookahead, as WINDOW does in projectionEnd.
+ * Splits SQL text into tokens, dropping whitespace and comments exactly as
+ * SQLite's tokenizer does. A run it cannot classify (an unterminated quote or
+ * comment, a stray `!` or `\`) is refused by name, never skipped.
  */
-function findKeyword(text: string, word: string, start: number): number {
-  let depth = 0;
-  for (let i = start; i < text.length; i++) {
+function tokenize(text: string): Token[] {
+  const tokens: Token[] = [];
+  let i = 0;
+  while (i < text.length) {
     const ch = text[i]!;
-    if (ch === "'" || ch === '"' || ch === "`") i = skipQuoted(text, i);
-    else if (ch === "(") depth++;
-    else if (ch === ")") depth--;
-    else if (
-      depth === 0 &&
-      isIdentStart(ch) &&
-      (i === 0 || !isIdentPart(text[i - 1]!))
-    ) {
+    if (startsSpace(ch)) {
+      i++;
+      while (isSpace(text[i])) i++;
+    } else if (ch === "-" && text[i + 1] === "-") {
+      const end = text.indexOf("\n", i + 2);
+      i = end < 0 ? text.length : end + 1;
+    } else if (ch === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      if (end < 0) throw new Error("raw() guard: unterminated /* comment");
+      i = end + 2;
+    } else if (ch === "'" || ch === '"' || ch === "`") {
       let end = i + 1;
-      while (end < text.length && isIdentPart(text[end]!)) end++;
-      if (
-        end - i === word.length &&
-        text.slice(i, end).toLowerCase() === word
-      ) {
-        return end;
+      for (; end < text.length; end++) {
+        if (text[end] !== ch) continue;
+        if (text[end + 1] === ch)
+          end++; // a doubled quote is an escaped one
+        else break;
       }
-      // Not the word: continue after this identifier.
-      i = end - 1;
+      if (end >= text.length) throw cannotRead(text, i);
+      tokens.push(
+        ch === "'"
+          ? { kind: "string", text: text.slice(i, end + 1) }
+          : { kind: "quoted", text: text.slice(i, end + 1), quote: ch },
+      );
+      i = end + 1;
+    } else if (ch === "[") {
+      const end = text.indexOf("]", i + 1);
+      if (end < 0) throw cannotRead(text, i);
+      tokens.push({ kind: "quoted", text: text.slice(i, end + 1), quote: "[" });
+      i = end + 1;
+    } else if ((ch === "x" || ch === "X") && text[i + 1] === "'") {
+      // Blob literal: an even number of hex digits in single quotes.
+      let end = i + 2;
+      while (isHexDigit(text[end])) end++;
+      if (text[end] !== "'" || (end - i - 2) % 2 !== 0) {
+        throw cannotRead(text, i);
+      }
+      tokens.push({ kind: "blob", text: text.slice(i, end + 1) });
+      i = end + 1;
+    } else if (isDigit(ch) || (ch === "." && isDigit(text[i + 1]))) {
+      const end = scanNumber(text, i);
+      tokens.push({ kind: "number", text: text.slice(i, end) });
+      i = end;
+    } else if (
+      ch === "?" ||
+      ch === ":" ||
+      ch === "@" ||
+      ch === "#" ||
+      ch === "$"
+    ) {
+      const end = scanVariable(text, i);
+      tokens.push({ kind: "variable", text: text.slice(i, end) });
+      i = end;
+    } else if (isIdentStart(ch)) {
+      let end = i + 1;
+      while (isIdentPart(text[end])) end++;
+      tokens.push({ kind: "id", text: text.slice(i, end) });
+      i = end;
+    } else if (ch === "!" && text[i + 1] === "=") {
+      tokens.push({ kind: "punct", text: "!=" });
+      i += 2;
+    } else if ("()%&*+,-./;<=>|~".includes(ch)) {
+      // Multi-character operators (||, <=, ->) need no grouping: only
+      // parentheses and commas are structural to the projection scan.
+      tokens.push({ kind: "punct", text: ch });
+      i++;
+    } else {
+      throw cannotRead(text, i);
     }
   }
-  return -1;
+  return tokens;
+}
+
+/** Drops a leading DISTINCT or ALL noise word from a SELECT projection. */
+function stripModifier(tokens: Token[]): Token[] {
+  const first = tokens[0];
+  if (first?.kind === "id") {
+    const word = first.text.toLowerCase();
+    if (word === "distinct" || word === "all") return tokens.slice(1);
+  }
+  return tokens;
+}
+
+/**
+ * Refuses a wildcard however it is written: `*`, `t.*`, `t . *`, `"t".*`.
+ * Its width is unknown, so the collapsed-object check could not see a loss.
+ */
+function refuseWildcard(item: Token[]): void {
+  const last = item[item.length - 1];
+  if (last?.text !== "*") return;
+  const before = item[item.length - 2];
+  if (item.length === 1 || before?.text === ".") {
+    throw new Error("raw() guard does not support wildcard projections");
+  }
+}
+
+/** Splits a projection list on its top-level comma tokens. */
+function splitTopLevel(tokens: Token[]): Token[][] {
+  const items: Token[][] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (token.kind !== "punct") continue;
+    if (token.text === "(") depth++;
+    else if (token.text === ")") depth--;
+    else if (token.text === "," && depth === 0) {
+      items.push(tokens.slice(start, i));
+      start = i + 1;
+    }
+  }
+  items.push(tokens.slice(start));
+  return items;
+}
+
+/** Counts a projection list; a wildcard's width is unknown, so it is refused. */
+function projectionItems(tokens: Token[]): number {
+  const items = splitTopLevel(tokens);
+  for (const item of items) {
+    if (item.length === 0) {
+      throw new Error("raw() guard: empty projection item");
+    }
+    refuseWildcard(item);
+  }
+  return items.length;
+}
+
+/**
+ * Bracket-quoted identifiers are read by the tokenizer but not by this
+ * scanner: refuse them by name.
+ */
+function refuseBrackets(tokens: Token[]): void {
+  if (tokens.some((token) => token.quote === "[")) {
+    throw new Error("raw() guard does not support bracket-quoted identifiers");
+  }
 }
 
 /**
@@ -333,82 +470,66 @@ const PROJECTION_CLAUSES = new Set([
 ]);
 
 /**
- * True when the WINDOW ending at `end` is the clause, not a name. The clause
- * is `WINDOW <name> AS (`. SQLite does not reserve WINDOW, so `SELECT 1 AS
- * window, 2` and `SELECT window FROM t` use it as a name.
+ * True when the WINDOW at token `at` is the clause, not a name. The clause is
+ * `WINDOW <name> AS (`, exactly the lookahead SQLite's analyzeWindowKeyword
+ * uses. SQLite does not reserve WINDOW, so `SELECT 1 AS window, 2` and
+ * `SELECT window FROM t` use it as a name.
  */
-function startsWindowClause(text: string, end: number): boolean {
-  const name = skipSpace(text, end);
-  const afterName = nameEnd(text, name);
-  if (afterName < 0) return false;
-  const as = skipSpace(text, afterName);
-  if (text.slice(as, as + 2).toLowerCase() !== "as") return false;
-  if (isIdentPart(text[as + 2] ?? "")) return false;
-  return text[skipSpace(text, as + 2)] === "(";
+function startsWindowClause(tokens: Token[], at: number): boolean {
+  const name = tokens[at];
+  if (
+    name === undefined ||
+    (name.kind !== "id" && name.kind !== "quoted" && name.kind !== "string")
+  ) {
+    return false;
+  }
+  const as = tokens[at + 1];
+  if (as?.kind !== "id" || as.text.toLowerCase() !== "as") return false;
+  return tokens[at + 2]?.text === "(";
 }
 
 /**
- * The index where a projection ends: its first top-level clause, or the end.
- * Reserved clause words end it anywhere; WINDOW only in clause position,
- * because SQLite accepts it as a name everywhere else.
+ * The index where a projection ends: its first top-level clause token, or the
+ * token count. Reserved clause words end it anywhere; WINDOW only in clause
+ * position, because SQLite accepts it as a name everywhere else.
  */
-function projectionEnd(text: string, start: number): number {
+function projectionEnd(tokens: Token[], start: number): number {
   let depth = 0;
-  for (let i = start; i < text.length;) {
-    const ch = text[i]!;
-    if (ch === "'" || ch === '"' || ch === "`") {
-      i = skipQuoted(text, i) + 1;
-    } else if (ch === "(") {
-      depth++;
-      i++;
-    } else if (ch === ")") {
-      depth--;
-      i++;
-    } else if (depth > 0) {
-      i++;
-    } else {
-      const end = nameEnd(text, i);
-      if (end < 0) {
-        i++;
-        continue;
-      }
-      const word = text.slice(i, end).toLowerCase();
+  for (let i = start; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (token.kind === "punct" && token.text === "(") depth++;
+    else if (token.kind === "punct" && token.text === ")") depth--;
+    else if (depth === 0 && token.kind === "id") {
+      const word = token.text.toLowerCase();
       if (PROJECTION_CLAUSES.has(word)) return i;
-      if (word === "window" && startsWindowClause(text, end)) return i;
-      i = end;
+      if (word === "window" && startsWindowClause(tokens, i + 1)) return i;
     }
   }
-  return text.length;
-}
-
-/** Drops a leading DISTINCT or ALL noise word from a SELECT projection. */
-function stripModifier(list: string): string {
-  return list.replace(/^\s*(?:distinct|all)\b/i, "");
+  return tokens.length;
 }
 
 /**
- * Refuses a wildcard however it is written: `*`, `t.*`, `t . *`, `"t".*`.
- * Its width is unknown, so the collapsed-object check could not see a loss.
+ * The index of the first top-level `word` token at or after `start`, or -1.
+ * Only a bare identifier is a keyword: `:union` is a bind parameter and
+ * "union" a quoted name. Only for words SQLite reserves everywhere (UNION,
+ * INTERSECT, EXCEPT, RETURNING: checked against the installed SQLite, none is
+ * accepted as an alias or column name unquoted).
  */
-function refuseWildcard(item: string): void {
-  const t = item.trim();
-  const wildcard =
-    t === "*" || (t.endsWith("*") && t.slice(0, -1).trimEnd().endsWith("."));
-  if (wildcard) {
-    throw new Error("raw() guard does not support wildcard projections");
-  }
-}
-
-/** Counts a projection list; a wildcard's width is unknown, so it is refused. */
-function projectionItems(list: string): number {
-  const items = splitTopLevel(list);
-  for (const item of items) {
-    if (item.trim() === "") {
-      throw new Error("raw() guard: empty projection item");
+function findKeyword(tokens: Token[], word: string, start: number): number {
+  let depth = 0;
+  for (let i = start; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (token.kind === "punct" && token.text === "(") depth++;
+    else if (token.kind === "punct" && token.text === ")") depth--;
+    else if (
+      depth === 0 &&
+      token.kind === "id" &&
+      token.text.toLowerCase() === word
+    ) {
+      return i;
     }
-    refuseWildcard(item);
   }
-  return items.length;
+  return -1;
 }
 
 /**
@@ -424,26 +545,27 @@ function projectionItems(list: string): number {
  * not re-export it.
  */
 export function projectionWidth(sql: string): number {
-  const text = stripComments(sql).trim();
-  refuseBrackets(text);
-  const lead = /^[A-Za-z_]+/.exec(text)?.[0]?.toLowerCase();
+  const tokens = tokenize(sql);
+  refuseBrackets(tokens);
+  const lead =
+    tokens[0]?.kind === "id" ? tokens[0].text.toLowerCase() : undefined;
   if (lead === "select") {
     for (const compound of ["union", "intersect", "except"]) {
-      if (findKeyword(text, compound, 0) >= 0) {
+      if (findKeyword(tokens, compound, 1) >= 0) {
         throw new Error("raw() guard does not support compound SELECT");
       }
     }
-    const from = projectionEnd(text, "select".length);
-    return projectionItems(stripModifier(text.slice("select".length, from)));
+    const end = projectionEnd(tokens, 1);
+    return projectionItems(stripModifier(tokens.slice(1, end)));
   }
   if (lead === "insert" || lead === "update" || lead === "delete") {
-    const returning = findKeyword(text, "returning", lead.length);
+    const returning = findKeyword(tokens, "returning", 1);
     if (returning < 0) {
       throw new Error(
         `raw() guard does not support ${lead.toUpperCase()} without RETURNING`,
       );
     }
-    return projectionItems(text.slice(returning));
+    return projectionItems(tokens.slice(returning + 1));
   }
   if (lead === "with") {
     throw new Error("raw() guard does not support WITH queries");
