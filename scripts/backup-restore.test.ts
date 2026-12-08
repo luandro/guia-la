@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  appendFileSync,
   closeSync,
   existsSync,
   mkdirSync,
@@ -91,9 +92,10 @@ const cleanDrill = (opts: Partial<DrillOptions> = {}) =>
 const scratchDirs = () =>
   new Set(readdirSync(tmpdir()).filter((n) => n.startsWith("restore-drill-")));
 
-const runCli = (args: string[]) =>
+const runCli = (args: string[], env: NodeJS.ProcessEnv = process.env) =>
   spawnSync(process.execPath, ["--import", hook, ...args], {
     encoding: "utf8",
+    env,
   });
 
 /** Every .sql under dir, at any depth (the backup is one directory). */
@@ -239,12 +241,48 @@ describe("export-d1", () => {
 
     const outCli = join(dir, "out-atomic-cli");
     const args = [exportCli, "--db", src, "--out", outCli];
-    expect(runCli(args).status).toBe(0);
+    // A fixed stamp through the CLI: two runs in different wall-clock seconds
+    // would get different names and the second would not collide.
+    const env = { ...process.env, EXPORT_D1_NOW: NOW.toISOString() };
+    expect(runCli(args, env).status).toBe(0);
+    expect(readdirSync(outCli)).toEqual(["backup-20261206T120000Z"]);
     const entries = readdirSync(outCli);
-    const second = runCli(args);
+    const second = runCli(args, env);
     expect(second.status).toBe(2);
     expect(second.stderr).toMatch(/refusing to overwrite/);
     expect(readdirSync(outCli)).toEqual(entries);
+  });
+
+  it("a rename-time collision keeps the existing directory and removes the temp", () => {
+    const learn = exportD1({
+      db: src,
+      outDir: join(dir, "out-learn-rename"),
+      now: fixedNow,
+    });
+    const base = basename(dirname(learn.dumpPath));
+    const outDir = join(dir, "out-rename-fail");
+    mkdirSync(outDir, { recursive: true });
+    const finalDir = join(outDir, base);
+
+    expect(() =>
+      exportD1({
+        db: src,
+        outDir,
+        now: fixedNow,
+        // Runs after the existsSync pre-check: creating the final directory
+        // here forces the rename itself to fail, not the earlier check.
+        beforePublish: () => {
+          mkdirSync(finalDir);
+          writeFileSync(join(finalDir, "sentinel"), "keep");
+        },
+      }),
+    ).toThrow(/refusing to overwrite/);
+
+    expect(readdirSync(finalDir)).toEqual(["sentinel"]);
+    expect(readdirSync(outDir).filter((name) => name.endsWith(".tmp"))).toEqual(
+      [],
+    );
+    expect(readdirSync(outDir)).toEqual([base]);
   });
 
   it("a failed publication leaves no partial final artifacts", () => {
@@ -574,14 +612,106 @@ describe("restore drill", () => {
 
   it("row text that looks like a virtual table round-trips", async () => {
     const raw = rawSrc();
+    // A literal newline before CREATE VIRTUAL TABLE: a line-based scan of the
+    // dump would read this row value as a statement, a literal-aware one does
+    // not. (A JSON column escapes the newline, which hides it from a line scan.)
     raw.exec(
-      `UPDATE places SET content = json_set(content, '$.en.summary', 'CREATE VIRTUAL TABLE v USING fts5(x)')`,
+      `UPDATE media SET attribution = 'first line' || char(10) || 'CREATE VIRTUAL TABLE v USING fts5(x)'`,
     );
     raw.close();
 
     const report = await cleanDrill();
     expect(report.failures).toEqual([]);
     expect(report.ok).toBe(true);
+  });
+
+  it("refuses a virtual table in the dump before loading it", async () => {
+    const { dumpPath } = exportSrc();
+    appendFileSync(dumpPath, "\nCREATE VIRTUAL TABLE v USING fts5(x);\n");
+    let restored = false;
+
+    const report = await runDrill({
+      dump: dumpPath,
+      target: "scratch",
+      afterRestore: () => {
+        restored = true;
+      },
+    });
+    expect(report.exitCode).toBe(2);
+    expect(restored).toBe(false);
+    expect(report.failures).toContainEqual(
+      expect.objectContaining({ check: "input" }),
+    );
+    expect(report.failures.map((f) => f.detail).join("\n")).toMatch(
+      /virtual table/,
+    );
+  });
+
+  it("refuses a virtual table whose module is not compiled in as an input error", async () => {
+    const { dumpPath } = exportSrc();
+    appendFileSync(
+      dumpPath,
+      "\nCREATE VIRTUAL TABLE v USING no_such_module(x);\n",
+    );
+    let restored = false;
+
+    const report = await runDrill({
+      dump: dumpPath,
+      target: "scratch",
+      afterRestore: () => {
+        restored = true;
+      },
+    });
+    expect(report.exitCode).toBe(2);
+    expect(restored).toBe(false);
+    expect(report.failures).toContainEqual(
+      expect.objectContaining({ check: "input" }),
+    );
+    expect(report.failures.some((f) => f.check === "restore")).toBe(false);
+  });
+
+  it("fails when a scoped table declares Destination_ID", async () => {
+    const report = await cleanDrill({
+      afterRestore: (scratch) => {
+        const db = new DatabaseSync(scratch);
+        try {
+          db.exec(
+            'CREATE TABLE "Events" (id TEXT PRIMARY KEY, Destination_ID TEXT NOT NULL)',
+          );
+        } finally {
+          db.close();
+        }
+      },
+    });
+    expect(report.exitCode).toBe(1);
+    expect(report.failures).toContainEqual(
+      expect.objectContaining({
+        check: "tenancy_missing",
+        table: "Events",
+      }),
+    );
+  });
+
+  it("fails when destination_id is a generated column", async () => {
+    const report = await cleanDrill({
+      afterRestore: (scratch) => {
+        const db = new DatabaseSync(scratch);
+        try {
+          db.exec(
+            'CREATE TABLE "generated_scope" (scope TEXT NOT NULL, destination_id TEXT GENERATED ALWAYS AS (scope) VIRTUAL)',
+          );
+        } finally {
+          db.close();
+        }
+      },
+    });
+    expect(report.exitCode).toBe(1);
+    expect(report.failures).toContainEqual(
+      expect.objectContaining({
+        check: "tenancy_missing",
+        table: "generated_scope",
+      }),
+    );
   });
 
   it("preserves the sign of a negative zero REAL", async () => {
@@ -631,9 +761,11 @@ describe("restore drill A/B fixture expectations", () => {
       },
     }));
     expect(report.exitCode).toBe(1);
-    expect(report.failures).toContainEqual(
-      expect.objectContaining({ check: "tenancy_cross", table: "places" }),
-    );
+    expect(report.failures).toContainEqual({
+      check: "tenancy_cross",
+      table: "places",
+      detail: "fixture byId(p-b) returned d-b",
+    });
   });
 
   it("fails when bySlug returns null", async () => {
@@ -641,9 +773,11 @@ describe("restore drill A/B fixture expectations", () => {
       places: { ...repo.places, bySlug: async () => null },
     }));
     expect(report.exitCode).toBe(1);
-    expect(report.failures).toContainEqual(
-      expect.objectContaining({ check: "tenancy_missing", table: "places" }),
-    );
+    expect(report.failures).toContainEqual({
+      check: "tenancy_missing",
+      table: "places",
+      detail: "fixture place slug praia did not resolve",
+    });
   });
 
   it("fails when latest returns another row of the right destination", async () => {
@@ -657,12 +791,11 @@ describe("restore drill A/B fixture expectations", () => {
       },
     }));
     expect(report.exitCode).toBe(1);
-    expect(report.failures).toContainEqual(
-      expect.objectContaining({
-        check: "tenancy_missing",
-        table: "tide_observations",
-      }),
-    );
+    expect(report.failures).toContainEqual({
+      check: "tenancy_missing",
+      table: "tide_observations",
+      detail: "fixture tide station st resolved to t-other, not t-a",
+    });
   });
 
   it("fails when bySource returns the wrong failure reason", async () => {
@@ -676,12 +809,11 @@ describe("restore drill A/B fixture expectations", () => {
       },
     }));
     expect(report.exitCode).toBe(1);
-    expect(report.failures).toContainEqual(
-      expect.objectContaining({
-        check: "tenancy_missing",
-        table: "tide_fetch_status",
-      }),
-    );
+    expect(report.failures).toContainEqual({
+      check: "tenancy_missing",
+      table: "tide_fetch_status",
+      detail: "fixture source prov failure reason is wrong, not seed-a",
+    });
   });
 
   it("fails when an expected row is gone from the restored database", async () => {
@@ -705,6 +837,95 @@ describe("restore drill A/B fixture expectations", () => {
         table: "tide_observations",
       }),
     );
+  });
+});
+
+describe("restore drill default-path shared-key checks", () => {
+  const drillShared = (wrap: WrapRepository) =>
+    cleanDrill({ repositoryFor: repositoryWith(wrap) });
+
+  it("fails when byId returns another tenant's place", async () => {
+    const report = await drillShared((repo, real) => ({
+      places: {
+        ...repo.places,
+        byId: async () => {
+          const other = await real.resolveDestination("serra");
+          return real.forDestination(other as never).places.bySlug("praia");
+        },
+      },
+    }));
+    expect(report.exitCode).toBe(1);
+    expect(report.failures).toContainEqual({
+      check: "tenancy_cross",
+      table: "places",
+      detail: "byId(p-b) returned a row of another tenant",
+    });
+  });
+
+  it("fails when bySlug returns null", async () => {
+    const report = await drillShared((repo) => ({
+      places: { ...repo.places, bySlug: async () => null },
+    }));
+    expect(report.exitCode).toBe(1);
+    expect(report.failures).toContainEqual({
+      check: "tenancy_missing",
+      table: "places",
+      detail: "shared place slug praia did not resolve",
+    });
+  });
+
+  it("fails when bySlug returns another place of the same tenant", async () => {
+    const report = await drillShared((repo) => ({
+      places: {
+        ...repo.places,
+        bySlug: async (slug) => {
+          const row = await repo.places.bySlug(slug);
+          return row ? { ...row, id: "p-other" } : row;
+        },
+      },
+    }));
+    expect(report.exitCode).toBe(1);
+    expect(report.failures).toContainEqual({
+      check: "tenancy_missing",
+      table: "places",
+      detail: "shared place slug praia resolved to p-other, not p-a",
+    });
+  });
+
+  it("fails when latest returns another row of the right destination", async () => {
+    const report = await drillShared((repo) => ({
+      tideObservations: {
+        ...repo.tideObservations,
+        latest: async (station) => {
+          const row = await repo.tideObservations.latest(station);
+          return row ? { ...row, id: "t-other" } : row;
+        },
+      },
+    }));
+    expect(report.exitCode).toBe(1);
+    expect(report.failures).toContainEqual({
+      check: "tenancy_missing",
+      table: "tide_observations",
+      detail: "shared tide station st resolved to t-other, not t-a",
+    });
+  });
+
+  it("fails when bySource returns the wrong failure reason", async () => {
+    const report = await drillShared((repo) => ({
+      tideFetchStatus: {
+        ...repo.tideFetchStatus,
+        bySource: async (source) => {
+          const row = await repo.tideFetchStatus.bySource(source);
+          return row ? { ...row, failureReason: "wrong" } : row;
+        },
+      },
+    }));
+    expect(report.exitCode).toBe(1);
+    expect(report.failures).toContainEqual({
+      check: "tenancy_missing",
+      table: "tide_fetch_status",
+      detail: "shared source prov failure reason is wrong, not seed-a",
+    });
   });
 });
 
