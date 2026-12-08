@@ -451,3 +451,52 @@ retargeted from `packages/core`; guard active). Decisions:
   they now take an optional query object that no key can go in.
 
 Round 4 (07-4d): the client type guard compares the full `Parameters<ApiClient[K]>` tuple with the params-then-query tuple derived from `OPERATIONS` (arity, optionality and extra elements are caught; three drift tests prove it). The db-boundary rule reads `TSImportType.source` before the deprecated `argument`.
+
+**07-10 as built (2026-12-06).** Local backup export and restore drill; no
+Cloudflare resource, no migration, no `packages/db` change.
+- `scripts/lib/d1-dump.mjs`: the dump is the `wrangler d1 export` shape
+  (`PRAGMA defer_foreign_keys=TRUE`, tables with their rows in column order,
+  `sqlite_sequence` reset and refilled, then indexes, triggers and views).
+  Values are written by JS with their storage class: integers read as bigint,
+  an integral REAL keeps `.0`, text doubles `'`, blobs are `X'hex'`; text with a
+  NUL byte and non-finite numbers are `DumpError`s. A virtual table in the
+  source is refused (`DumpError("virtual_table")`, import from the existing
+  migration guard), mirroring `d1 export`. The manifest digests sorted
+  type-tagged row lines under the column names, plus a sha256 of every schema
+  object's SQL, so CHECK/FK/UNIQUE/index/trigger drift is caught too.
+- `scripts/export-d1.mjs`: opens the source `readOnly`, reads the dump and the
+  manifest inside one `BEGIN … COMMIT` (verified to work on a read-only
+  `node:sqlite` handle), writes both to temp names and renames only after both
+  are complete; refuses to overwrite. File stamp `backup-<UTC>.sql`.
+- `scripts/restore-drill.mjs`: `--target scratch` only (anything else is an
+  input failure, exit 2). It loads the dump with foreign keys OFF in one
+  transaction, closes, reopens with foreign keys ON, requires
+  `integrity_check = ok` and an empty `foreign_key_check`, compares table sets,
+  counts, content digests and schema digests, then reads every repository
+  table per destination through `createRepositoryContext` on
+  `createTestD1({ filename })`. Cross rows, missing keys and over-100 tide
+  series are failures. Shared place slug, tide station and fetch source get
+  positive (own row) and negative (the other tenant's id is never found)
+  checks. Exit 0 pass, 1 verification failure, 2 input.
+- `packages/testing/src/d1.ts`: `D1Options.filename` (default `:memory:`);
+  PRAGMA stays banned and foreign keys stay on.
+- `scripts/backup-drill-demo.mjs` plus root `backup:export`, `backup:drill`,
+  `backup:drill:demo`. `.pre-commit-config.yaml` runs `pnpm check:migrations`
+  on `packages/db/drizzle/` and `tools/migration-guard/` changes.
+- Runbook: [backup-restore.md](../../runbooks/backup-restore.md) with the demo
+  evidence.
+
+Deviations from this plan, and why:
+- The red test helper `exportSrc` used one out dir and a fixed clock, and one
+  test exports twice; the second export hit the documented overwrite refusal.
+  The helper now uses a fresh out dir per call. No assertion changed.
+- The `tools` Vitest project sets `testTimeout: 20_000`: the CLI tests spawn
+  Node processes. No assertion changed.
+- The report's `tables` entry keeps the declared `expected: TableDigest`: an
+  extra restored table is a `extra_table` failure but has no entry (the type
+  has no null expected).
+
+Owner items: see [human-todo.md](../../human-todo.md), Phase 07 (R2 bucket and
+lifecycle, nightly Workflow, scheduled drill approval, first remote export and
+drill, virtual-table demo, quarterly witnessed drill). The gate box "Nightly
+backup Workflow has produced at least one R2 object" stays unchecked.
