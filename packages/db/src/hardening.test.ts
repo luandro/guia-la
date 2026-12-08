@@ -341,3 +341,28 @@ describe("source_url authority must contain a host", () => {
     }
   });
 });
+
+describe("source_url host: bracketed content and non-ASCII-leading hosts", () => {
+  const insertPlace = (url: string) =>
+    run(
+      "INSERT INTO places (id, destination_id, slug, category_id, lat, lng, content, source, source_url, checked_at, license) VALUES ('u', 'd', 'u', 'beach', 0, 0, '{}', 's', ?, ?, 'CC0')",
+      url,
+      NOW,
+    );
+  const invalid = ["https://[]:443", "https://user@[]", "https://[]"];
+  const valid = [
+    "https://" + String.fromCodePoint(0xe9) + "xample.org",
+    "https://%65xample.org",
+  ];
+  it("rejects empty bracketed hosts", async () => {
+    for (const url of invalid) {
+      await expect(insertPlace(url), url).rejects.toThrow(/CHECK/);
+    }
+  });
+  it("accepts IDN and percent-encoded hosts", async () => {
+    for (const url of valid) {
+      await run("DELETE FROM places WHERE id = 'u'");
+      await insertPlace(url);
+    }
+  });
+});
