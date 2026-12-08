@@ -148,6 +148,8 @@ export async function world(opts: WorldOptions = {}) {
     },
     {
       // Passes the database checks, fails the response contract (bad URL).
+      // http://%20 is the documented DB-CHECK limit (columns.ts isHttpUrl):
+      // the coarse SQL guard accepts it, z.url() rejects it.
       id: "pa-ruim",
       slug: "ruim",
       categoryId: "beach",
@@ -155,7 +157,7 @@ export async function world(opts: WorldOptions = {}) {
       lng: 0,
       content: { en: entry("SEED-A ruim en") },
       ...prov("A"),
-      sourceUrl: "http://a b",
+      sourceUrl: "http://%20",
     },
     {
       // Published but without default-locale (en) text: never servable.
