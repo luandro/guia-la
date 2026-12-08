@@ -77,6 +77,9 @@ describe("the metered handle", () => {
     expect(rows).toEqual([[7, "x"]]);
     const [row] = flushed().rows;
     expect(row!.queries).toBe(3);
+    // D1's raw() carries no metadata: the meter answers it through all(), so
+    // the read is counted.
+    expect(row!.rowsRead).toBeGreaterThanOrEqual(1);
   });
 
   it("refuses raw({ columnNames }) instead of dropping the names", async () => {
