@@ -366,7 +366,6 @@ describe("source_url host: bracketed content and non-ASCII-leading hosts", () =>
     "https://" + ws(32) + ":443",
     "https://user@" + ws(32),
     "https://example" + ws(32) + ".org",
-    "https://example.org" + ws(32) + "x@y.org",
     "https://" + ws(9) + "example.org",
     "https://example.org" + ws(13),
     "https://" + ws(10) + "example.org",
@@ -380,8 +379,14 @@ describe("source_url host: bracketed content and non-ASCII-leading hosts", () =>
     "https://[2001:DB8::1]",
     "https://[::FFFF:1.2.3.4]:443",
     "https://example.org/a" + ws(32) + "b",
+    // Owner ruling 2026-12-08: stop tightening the DB URL CHECK. z.url()
+    // accepts spaces in userinfo and a trailing space, so the coarse DB guard
+    // does too; the API's z.url() stays the real gate.
+    "https://user" + ws(32) + "name@example.org",
+    "https://example.org" + ws(32),
+    "https://example.org" + ws(32) + "x@y.org",
   ];
-  it("rejects empty or non-IPv6 bracketed hosts and whitespace in the authority", async () => {
+  it("rejects empty or non-IPv6 bracketed hosts and whitespace in the host", async () => {
     for (const url of invalid) {
       await expect(insertPlace(url), url).rejects.toThrow(/CHECK/);
     }
