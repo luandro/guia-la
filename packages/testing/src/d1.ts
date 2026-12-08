@@ -12,6 +12,8 @@ import { DatabaseSync } from "node:sqlite";
 import { d1Error as fail, scan } from "./d1-sql";
 
 export interface D1Options {
+  /** Backing SQLite file. Default ":memory:". */
+  filename?: string;
   /** Default 100. */
   maxBoundParameters?: number;
   /** Per invocation (see resetInvocation). Default 50 (Free); Paid is 1000. */
@@ -93,13 +95,16 @@ const toRow = (cols: string[], row: unknown[]): Row =>
 interface Engine {
   charge(): void;
   reset(): void;
+  close(): void;
   query(sql: string, values: readonly unknown[]): Executed;
   batch(items: { sql: string; values: readonly unknown[] }[]): Executed[];
   exec(sql: string): { count: number; duration: number };
 }
 
-function createEngine(o: Required<D1Options>): Engine {
-  const db = new DatabaseSync(":memory:", {
+function createEngine(
+  o: Required<Omit<D1Options, "filename">> & { filename: string },
+): Engine {
+  const db = new DatabaseSync(o.filename, {
     enableForeignKeyConstraints: true,
   });
   db.exec("PRAGMA foreign_keys = ON");
@@ -184,6 +189,9 @@ function createEngine(o: Required<D1Options>): Engine {
   return {
     reset() {
       queries = 0;
+    },
+    close() {
+      db.close();
     },
     charge() {
       if (++queries > o.maxQueriesPerInvocation) {
@@ -312,6 +320,7 @@ export class TestD1 {
 
   constructor(options: D1Options = {}) {
     this.#engine = createEngine({
+      filename: options.filename ?? ":memory:",
       maxBoundParameters: options.maxBoundParameters ?? 100,
       maxQueriesPerInvocation: options.maxQueriesPerInvocation ?? 50,
       maxStatementBytes: options.maxStatementBytes ?? 100_000,
@@ -351,6 +360,11 @@ export class TestD1 {
   /** Test helper, not part of D1: starts a new "Worker invocation". */
   resetInvocation(): void {
     this.#engine.reset();
+  }
+
+  /** Test helper, not part of D1: releases the backing file handle. */
+  close(): void {
+    this.#engine.close();
   }
 }
 

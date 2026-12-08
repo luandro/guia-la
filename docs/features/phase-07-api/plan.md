@@ -454,6 +454,111 @@ retargeted from `packages/core`; guard active). Decisions:
 
 Round 4 (07-4d): the client type guard compares the full `Parameters<ApiClient[K]>` tuple with the params-then-query tuple derived from `OPERATIONS` (arity, optionality and extra elements are caught; three drift tests prove it). The db-boundary rule reads `TSImportType.source` before the deprecated `argument`.
 
+**07-10 as built (2026-12-06, round 1 on 2026-12-07).** Local backup export and restore drill; no
+Cloudflare resource, no migration, no `packages/db` change.
+- `scripts/lib/d1-dump.mjs`: the dump is the `wrangler d1 export` shape
+  (`PRAGMA defer_foreign_keys=TRUE`, tables with their rows in column order,
+  `sqlite_sequence` reset and refilled, then indexes, triggers and views).
+  Values are written by JS with their storage class: integers read as bigint,
+  an integral REAL keeps `.0`, `-0` keeps its sign in both the literal and the
+  digest tag, text doubles `'`, blobs are `X'hex'`. Text with a NUL byte is
+  found in SQL (`instr(col, char(0))`, per text column) before node:sqlite can
+  truncate it at the NUL, and refused as `DumpError("nul_in_text")` naming the
+  table; non-finite numbers are `DumpError`s. A virtual table in the source is
+  refused (`DumpError("virtual_table")`, import from the existing migration
+  guard), mirroring `d1 export`. The manifest digests sorted type-tagged row
+  lines under the column names, plus a sha256 of every schema object's SQL, so
+  CHECK/FK/UNIQUE/index/trigger drift is caught too. Manifest maps have a null
+  prototype: a table named `__proto__` is an own key, not a prototype write.
+- `scripts/export-d1.mjs`: opens the source `readOnly`, runs the virtual-table
+  guard, the dump and the manifest inside one `BEGIN … COMMIT` (one snapshot),
+  then writes both files `0600` into a `0700` temporary directory in `outDir`
+  and publishes the pair with ONE directory rename to `backup-<UTC>/`. An
+  existing stamp refuses (exit 2) instead of overwriting, and a failed attempt
+  removes only its own temporary directory, never a published artifact.
+- `scripts/restore-drill.mjs`: `--target scratch` only (anything else is an
+  input failure, exit 2), `--dump` or `--backup <published dir>` (exactly one
+  `.sql`). It loads the dump with foreign keys OFF in one transaction, closes,
+  reopens with foreign keys ON, scans only the restored schema for virtual
+  tables (row text is not schema), requires `integrity_check = ok` and an empty
+  `foreign_key_check`, compares table sets, counts, content digests and schema
+  digests, then reads every repository table per destination through
+  `createRepositoryContext` on `createTestD1({ filename })`, closing the probe
+  handle before the scratch file is removed. `resetInvocation()` runs before
+  every call group (each table page, each `media.forPlace`, each shared-key
+  lookup), so a tenant with more than 50 places passes the stand-in's Free-plan
+  budget. Cross rows, missing keys, over-100 tide series and any table with a
+  `destination_id` column that is neither probed nor explicitly checksum-only
+  (`content_audit`, `editor_roles`) are failures. Shared place slug, tide
+  station and fetch source get positive (own row) and negative (the other
+  tenant's id is never found) checks from the restored rows; with the A/B
+  fixture option they are also checked against the seed's expected ids and
+  failure reasons, so a matching dump that silently lost tenant B fails.
+  Exit 0 pass, 1 verification failure, 2 input.
+- `packages/testing/src/d1.ts`: `D1Options.filename` (default `:memory:`) and a
+  test-only `close()`; PRAGMA stays banned and foreign keys stay on.
+- `scripts/backup-drill-demo.mjs` plus root `backup:export`, `backup:drill`,
+  `backup:drill:demo`. `.pre-commit-config.yaml` runs `pnpm check:migrations`
+  on `packages/db/drizzle/` and `tools/migration-guard/` changes.
+- Runbook: [backup-restore.md](../../runbooks/backup-restore.md) with the demo
+  evidence; the documented root commands carry no `--` separator (a CLI smoke
+  test runs them as documented).
+
+**07-10 round 2 as built (2026-12-08).** Review follow-up; supersedes the
+round-1 details where they differ:
+- The production shared-key path (no fixture) is tested on its own: the byId
+  leak, null and same-tenant wrong-id bySlug, wrong latest row and wrong
+  bySource reason tests assert the scratch-derived diagnostic exactly, and
+  the fixture variants assert the fixture diagnostic. A test can no longer
+  pass because the other block raised the same check and table.
+- The tide check compares `latest.id` with the raw row having the greatest
+  `valid_from` for that destination and station (`ORDER BY valid_from DESC
+  LIMIT 1`, the repository's order; the series unique index leaves no tie),
+  on the default path as well.
+- `scripts/backup-drill-demo.mjs` passes the A/B fixture built from
+  `seedAB`/`abIds` (place, tide and failure reason), so the documented demo
+  exercises the seed expectations; the runbook says so.
+- The drill scans the dump for `CREATE VIRTUAL TABLE` before loading it and
+  exits 2 without touching scratch, whether the module is compiled in (fts5)
+  or not; the post-load schema scan is gone. `findVirtualTables` blanks
+  literals, so row text (a literal newline before the words included) cannot
+  trigger it.
+- Scoped tables are found with `PRAGMA table_xinfo` and a case-insensitive
+  column-name compare, so `Destination_ID` and generated `destination_id`
+  columns are probed like ordinary ones.
+- Publication tests are deterministic: the CLI reads a test-only
+  `EXPORT_D1_NOW` clock, and a `beforePublish` seam creates the final
+  directory after the pre-check to exercise the rename-failure branch; the
+  test asserts the sentinel survives and no `.backup-*.tmp` entry remains.
+
+**07-10 round 3 as built (2026-12-08).** The production CLI no longer reads a
+clock from the environment: `exportD1` takes `now` only as an API option, and
+the CLI always passes the real clock. The CLI collision test pins its clock with
+a test-only `node --import` preload (`scripts/test-support/fixed-clock.mjs`,
+imported only by tests) whose `Date` subclass fixes `new Date()` and
+`Date.now()`; its assertions are unchanged. A test sets `EXPORT_D1_NOW` in the
+child env and asserts the directory stamp and `createdAt` are the real current
+time, so a reintroduced env seam fails.
+
+Deviations from this plan, and why:
+- The red test helper `exportSrc` used one out dir and a fixed clock, and one
+  test exports twice; the second export hit the documented overwrite refusal.
+  The helper now uses a fresh out dir per call. No assertion changed.
+- The `tools` Vitest project sets `testTimeout: 20_000`: the CLI tests spawn
+  Node processes. No assertion changed.
+- The report's `tables` entry keeps the declared `expected: TableDigest`: an
+  extra restored table is a `extra_table` failure but has no entry (the type
+  has no null expected).
+- Round 2: the row-text virtual-table test first wrote the words into a JSON
+  column; JSON escapes the newline, so a naive `\bCREATE` scan still passed.
+  It now writes a plain TEXT column (`media.attribution`) where the newline is
+  literal, and the naive-scan mutation fails it.
+
+Owner items: see [human-todo.md](../../human-todo.md), Phase 07 (R2 bucket and
+lifecycle, nightly Workflow, scheduled drill approval, first remote export and
+drill, virtual-table demo, quarterly witnessed drill). The gate box "Nightly
+backup Workflow has produced at least one R2 object" stays unchecked.
+
 **07-5 as built (2026-12-07).** Cloudflare Access JWT auth on `/v1/admin`.
 WebCrypto only, no new dependency, injected clock and fetch.
 
@@ -786,6 +891,7 @@ Round-4 evidence note (07-6a): in red commit e9872b6 the test "matches this writ
 - **Precedence.** Unpublish answers 404 for an unpresentable row before ownership (403) and version (409); publish keeps 409 (stale), then 422 (eligibility), then 404 (unpresentable). PATCH answers a stale version (409) before the reviewed-locale check (400); the repository keeps its version guard for concurrent writes.
 - **Repository boundary.** A reviewed locale neither stored nor sent is a `RangeError` in the data layer too, not only a 400 at the route.
 - **Coverage.** The repository test combining a scalar patch (`lat`) with a review pins the exact after summary (`{"version":2,"changed":["lat","content"],"locales":["pt-BR"],"reviewed":["pt-BR"]}`, `changed` in table order) and the cleared flag. The zero-row UPDATE no-op branch stays read-verified: no stub route test was added (an accepted optional gap), while the new unpresentable tests assert the write counts.
+
 **07-9 as built (2026-12-07).** Scheduled tide ingestion: `tideIngest.storeSeries`
 and `tideIngest.recordFailure` in `packages/db`, the provider boundary and its
 validation in `apps/api/src/ingest/provider.ts`, the fixture adapter, the

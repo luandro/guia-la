@@ -53,6 +53,11 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [ ] 07-4a: confirm the unsupported-locale error code `unsupported_locale` (status 400; the brief said bad_request, the contract list already had this code).
 - [ ] 07-4c: a failed latest fetch for the covering series' source now answers `provider_failed` (spec reading, both seniors). Decide whether to relax it later to an available payload with `last_fetch_failed: true`.
 - [ ] 07-4c: confirm the staleness threshold (7 days since `fetched_at`) and the extra reason code `series_invalid` (spec lists `no_series`, `stale`, `provider_failed`).
+- [ ] 07-10: create the R2 backup bucket (R2 needs a payment method: approval-list item 5, spending) and set the 30-day retention lifecycle rule.
+- [ ] 07-10: write the nightly D1 export Workflow to R2 (modeled on `planning/src/phases/phase-07.md`); a scheduled restore drill is the approval item above.
+- [ ] 07-10: run a first `wrangler d1 export --remote` against staging, then `pnpm backup:drill -- --dump <file>` on it, and keep the output.
+- [ ] 07-10: run the `d1 export` virtual-table refusal demo on a scratch remote D1.
+- [ ] 07-10: Time Travel stays an incident recovery path, never the drill.
 - [ ] 07-5: after creating the Access application, set the Worker bindings `ACCESS_TEAM_DOMAIN` (the team's full origin, which is the token's `iss`, e.g. `https://<team>.cloudflareaccess.com`, no trailing slash) and `ACCESS_AUD` (the application's audience tag). Until both are set, every `/v1/admin` route answers 401 and public routes are unaffected.
 - [ ] 07-5: sign off the db-boundary lint exception for `readAccessConfig` (`tools/eslint-rules/db-boundary.mjs`: in the Worker entry, `env` may be the single direct argument of `readAccessConfig`, for a named import of `./auth/access-config` only). It is a guardrail change on a hard PR.
 - [ ] 07-5: the spec's denial log carries an email hash (requirement 6); as built it carries none, by the review decision. Confirm which the spec should say.
