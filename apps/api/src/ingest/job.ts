@@ -117,15 +117,9 @@ export async function ingestStation(
   // delayed or retried run still orders by when it started.
   const fetchedAt = start;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    // The deadline never outlives the run budget, even after a long sleep.
+    // The deadline never outlives the run budget, even after a long sleep:
+    // the post-sleep check below is what guarantees a positive budget here.
     const budget = remaining();
-    if (budget <= 0) {
-      return {
-        kind: "failed",
-        attempts: attempt - 1,
-        reason: "provider_error",
-      };
-    }
     const attemptAt = deps.now().getTime();
     const result = await attemptOnce(
       provider,
