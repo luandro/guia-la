@@ -35,7 +35,7 @@ export interface TideProvider {
   fetchSeries(
     stationId: string,
     window: TideWindow,
-    /** Aborted when the attempt times out or settles. */
+    /** Aborted when the attempt times out (not when it settles). */
     signal?: AbortSignal,
   ): Promise<ProviderResult>;
 }

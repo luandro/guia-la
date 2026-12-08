@@ -498,9 +498,12 @@ migration, no schema change, no `wrangler.toml`, no provider URL or key, and no
   tie and a failure needs a strictly newer attempt, so an older result never
   rewinds. The success series and its `ok` status are one D1 batch; a test
   forces the status statement to fail after the series statement and asserts
-  the rejection plus both tables unchanged from their snapshots. A failure is
-  one status statement and never touches `tide_observations`; `last_success_at`
-  is kept.
+  the rejection plus both tables unchanged from their snapshots (the wrapper
+  first asserts the one batch carries exactly two statements, series then
+  status). A failure is one status statement and never touches
+  `tide_observations`; `last_success_at` is kept. A superseded run keeps the
+  failed status rows of its earlier attempts: status is one row per source, so
+  the row shows the newest attempt's outcome, not a per-attempt history.
 - **Retries.** 4 attempts total (1 + at most 3 retries), backoff
   1000/2000/4000 ms, a 15 s per-attempt deadline and a 120 s run budget, all on
   the injected clock/sleep/timeout. Each failure is persisted before sleeping.
@@ -508,9 +511,10 @@ migration, no schema change, no `wrangler.toml`, no provider URL or key, and no
   at the remaining budget (tests: the oversleep case makes exactly one provider
   call; the second deadline is 1 s when 1 s remains). The provider call sits in
   a promise chain, so a non-async adapter that throws synchronously is recorded
-  as `provider_error` and retried (tested). Each attempt gets an `AbortSignal`,
-  aborted on timeout (tested); `realTimers.timeout` clears its timer when the
-  attempt settles (tested). `invalid_output` is terminal (tested); `no_data` is
+  as `provider_error` and retried (tested). Each attempt gets an `AbortSignal`
+  that is aborted on timeout only, not when the attempt settles (tested);
+  `realTimers.timeout` clears its timer when the attempt settles (tested).
+  `invalid_output` is terminal (tested); `no_data` is
   terminal in the job (provider-level tests only); `provider_error` and
   `timeout` retry. The provider's message is never stored, only a fixed reason
   code.
