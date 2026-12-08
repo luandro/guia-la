@@ -13,6 +13,7 @@ import {
   fingerprint,
   FORBIDDEN,
   UNAUTHORIZED,
+  SERRA_WHOAMI,
 } from "./route.test-helper";
 
 function mountAdminOnly(w: World): void {
@@ -78,6 +79,15 @@ describe("requireRole('admin')", () => {
       .bind(EDITORS.adminA)
       .run();
     expect(inserted.meta.changes, "the extra grant was inserted").toBe(1);
+
+    // The app resolves the Serra grant: the same token is a Serra editor.
+    const serraWho = await w.get(SERRA_WHOAMI, {
+      headers: await bearing(token),
+    });
+    expect(serraWho.status).toBe(200);
+    expect(
+      ((await serraWho.json()) as { data: { role: string } }).data.role,
+    ).toBe("editor");
 
     // One token, two paths: the admin grant of Cotijuba admits there, and the
     // editor grant of Serra never satisfies an admin route.
