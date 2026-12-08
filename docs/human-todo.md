@@ -12,8 +12,8 @@ them for `planning/decisions.md`, and the owner records approval on that PR
 (a comment naming the approved head SHA) before it merges. The rows below are
 what is still left for the owner to do.
 
-- [ ] Approve the governance PRs: CI gates, decisions, then #51 to #56 and #58
-      once their conflicts are fixed.
+- [ ] Approve the two new governance PRs, CI gates and decisions, with a comment
+      naming each approved head SHA. The Phase 05 PRs keep their own rows below.
 
 ## Phase 05 PRs waiting on the owner
 
@@ -52,7 +52,7 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [ ] Cloudflare steps, each needing a recorded yes: staging D1 and R2 (R2 needs a payment method on the account), an Access application and audience tag with its session duration set to 8 h (limits the accepted JWT-replay risk), `CLOUDFLARE_API_TOKEN`, `wrangler.toml` and any deploy.
 - [ ] Approve a scheduled parity or restore-drill workflow, if wanted (none is added by this feature).
 - [ ] Confirm the declined `allowBuilds` entry `workerd: false` in `pnpm-workspace.yaml` (07-0b; `pnpm test:parity` passes with the workerd install script blocked). Flip it to `true` only if a future install needs the script.
-- [ ] Merge the stacked hard PRs in order with `.state/owner/merge-phase07.sh` (machine-local, not committed; it checks each reviewed head SHA, green checks and mergeability, retargets a child only after its parent merged, never deletes branches, and stops at the first surprise): #60 to #69, then #72, #74, #75, #78, #76, #77, then #79. Each is a hard PR: it needs the full review cycle recorded on the PR (both seniors' verdicts are on each PR), and the owner merges them in order. `SKIP_BUGHUNT` is never used on them (APPROVAL-LIST).
+- [ ] Merge the stacked hard PRs in order with `.state/owner/merge-phase07.sh` (machine-local, not committed; it checks each reviewed head SHA, green checks and mergeability, retargets a child only after its parent merged, never deletes branches, and stops at the first surprise): #60 to #69, then #72, #74, #75, #78, #79, #77; #76 needs no merge of its own, because #78 already contains it. Each is a hard PR: it needs the full review cycle recorded on the PR (both seniors' verdicts are on each PR), and the owner merges them in order. `SKIP_BUGHUNT` is never used on them (APPROVAL-LIST).
 - [ ] Decide which table is the source of truth for applied migrations in staging, wrangler `d1_migrations` or our `migrations_log`, before the first deploy (07-1a keeps `migrations_log` for the test runner only).
 - [ ] Approve a CI job that runs `pnpm test:parity`, if wanted (needs a workflow edit; parity is a manual evidence gate until then).
 - [ ] Read the Workers Free daily request and D1 read limits; decide whether public reads need an edge cache rule or rate limit.
