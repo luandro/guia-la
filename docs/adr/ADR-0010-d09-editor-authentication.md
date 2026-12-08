@@ -29,7 +29,7 @@ Role scope (owner, 2026-12-08): roles are per destination (the route's `:slug`),
 
 ## Evidence
 
-The role scope is proved by `apps/api/test/auth/probe-*.test.ts` (PR TBD): a grant upgraded from editor to admin and then deleted changes the answer of the next request with the same Access token, and a write allowed by a grant is refused after the grant is deleted, leaving no row. The admin-only branch is proved in the same PR.
+The role scope is proved by `apps/api/test/auth/probe-*.test.ts` (#79): a grant upgraded from editor to admin and then deleted changes the answer of the next request with the same Access token, and a write allowed by a grant is refused after the grant is deleted, leaving no row. The admin-only branch is proved in the same PR.
 
 ## Consequences
 

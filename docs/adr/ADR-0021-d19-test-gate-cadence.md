@@ -24,7 +24,7 @@ The register records no alternatives. The owner chose the cadence.
 
 ## Evidence
 
-Owner decision, 2026-12-08. The parity cases and the backup drill exist in the Phase 07 work; the workflow wiring is the CI-gates PR (TBD).
+Owner decision, 2026-12-08. The parity cases and the backup drill exist in the Phase 07 work; the workflow wiring is the CI-gates PR #81.
 
 ## Consequences
 

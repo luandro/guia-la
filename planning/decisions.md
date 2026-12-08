@@ -64,7 +64,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 - **Rationale:** runs on free tiers per D-08 (approved). D1 Free: about 500 MB per database, 7-day Time Travel, daily row read/write caps (inferred — verify in Phase 04). Workers Paid ($5/mo) would raise this to 10 GB/DB and 30-day Time Travel. R2 has free egress but needs a payment method on the account [research/backend-stores-starters.md §1].
 - **Guardrails:** one tenant-scoped repository layer; no FTS5/R*Tree virtual tables in the primary DB (blocks `d1 export`); nightly export to R2; pinned Drizzle.
 - **Alternatives:** Neon/Supabase via Hyperdrive (+$15–25/mo, RLS, PostGIS).
-- **Evidence:** workerd D1 parity, 36 of 36 cases offline (`pnpm test:parity`, 07-12 round 9), and unit 07-13 (PR TBD), the workerd HTTP smoke. Still pending: staging Worker CPU-time p95 and the D1 Free limit measurements ([docs/human-todo.md](../docs/human-todo.md)).
+- **Evidence:** workerd D1 parity, 36 of 36 cases offline (`pnpm test:parity`, 07-12 round 9), and unit 07-13 (#82), the workerd HTTP smoke. Still pending: staging Worker CPU-time p95 and the D1 Free limit measurements ([docs/human-todo.md](../docs/human-todo.md)).
 - **Reversal cost:** medium if all access goes through the repository layer.
 
 ## D-05 — Maps
@@ -95,7 +95,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 - **Status:** approved — by the owner on 2026-11-21: Cloudflare Access, configured with the `cf` CLI (cf-cli skill). A5 still validates the editor flow; magic link stays the fallback. Role scope confirmed by the owner on 2026-12-08; the recorded approval is the owner's comment, naming the approved head SHA, on the PR that adds this entry, posted before it merges
 - **Options:** Cloudflare Access (one-time PIN, no auth code in app; JWT verified in Worker) vs magic link stored in D1.
 - **Guardrail:** roles (`editor`, `admin`) scoped to `destinationId`; server checks on every write; visitors never authenticate.
-- **Role scope (owner, 2026-12-08):** roles are per destination (the route's `:slug`), `editor` or `admin`. `requireRole` reads D1 on every request, with no cache, so a role change or a revocation applies to the next request. Proved by `apps/api/test/auth/probe-*.test.ts` (PR TBD).
+- **Role scope (owner, 2026-12-08):** roles are per destination (the route's `:slug`), `editor` or `admin`. `requireRole` reads D1 on every request, with no cache, so a role change or a revocation applies to the next request. Proved by `apps/api/test/auth/probe-*.test.ts` (#79).
 
 ## D-10 — Offline v1
 - **Status:** proposed
@@ -116,7 +116,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 ## D-13b — No visitor accounts at all in v1
 - **Status:** approved — accepted by the owner on 2026-12-08; the recorded approval is the owner's comment, naming the approved head SHA, on the PR that adds this entry, posted before it merges
 - **Decision:** ship v1 with editor accounts only; introduce visitor accounts only when a concrete feature needs them.
-- **Evidence:** #53's no-credential-prompt check, wired into CI by the CI-gates PR (TBD), and the 07-13 route-table asserts (PR TBD).
+- **Evidence:** #53's no-credential-prompt check, wired into CI by the CI-gates PR #81, and the 07-13 route-table asserts (#82).
 
 ## D-14 — Internationalization from day one
 - **Status:** approved — by the owner on 2026-11-22. The i18n library is chosen by a Phase 02 spike.

@@ -25,7 +25,7 @@ Ship v1 with editor accounts only. Introduce visitor accounts only when a concre
 
 ## Evidence
 
-#53's no-credential-prompt check, wired into CI by the CI-gates PR (TBD), and the 07-13 route-table asserts (PR TBD).
+#53's no-credential-prompt check, wired into CI by the CI-gates PR #81, and the 07-13 route-table asserts (#82).
 
 ## Consequences
 

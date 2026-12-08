@@ -27,7 +27,7 @@ Guardrails: one tenant-scoped repository layer. No FTS5 or R*Tree virtual tables
 
 ## Evidence
 
-Offline workerd D1 parity, 36 of 36 cases (`pnpm test:parity`, 07-12 round 9), and unit 07-13 (PR TBD), the workerd HTTP smoke. Still pending: staging Worker CPU-time p95 and the D1 Free limit measurements ([docs/human-todo.md](../../docs/human-todo.md)).
+Offline workerd D1 parity, 36 of 36 cases (`pnpm test:parity`, 07-12 round 9), and unit 07-13 (#82), the workerd HTTP smoke. Still pending: staging Worker CPU-time p95 and the D1 Free limit measurements ([docs/human-todo.md](../../docs/human-todo.md)).
 
 ## Consequences
 
