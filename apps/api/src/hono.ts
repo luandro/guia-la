@@ -19,6 +19,12 @@ export const isMiddlewareRoute = (r: object): boolean => MIDDLEWARE.has(r);
  * middleware unmarked.
  */
 function install(app: Hono<ApiEnv>): void {
+  const basePath = app.basePath.bind(app) as (path: string) => Hono<ApiEnv>;
+  app.basePath = ((path: string) => {
+    const view = basePath(path);
+    install(view);
+    return view;
+  }) as typeof app.basePath;
   const use = app.use.bind(app) as (...args: unknown[]) => unknown;
   app.use = ((...args: unknown[]) => {
     const before = app.routes.length;
@@ -57,11 +63,5 @@ export class ApiHono extends Hono<ApiEnv> {
   constructor() {
     super();
     install(this);
-  }
-
-  override basePath<SubPath extends string>(path: SubPath) {
-    const view = super.basePath(path);
-    install(view as unknown as Hono<ApiEnv>);
-    return view;
   }
 }
