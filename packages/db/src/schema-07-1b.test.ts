@@ -452,12 +452,23 @@ describe("07-1b source_url needs a real host (mirrors the 0000 table in round2.t
   it.each(cases)(
     "%s: source_url rejects empty bracketed hosts, accepts IDN and percent-encoded hosts (mirrors hardening.test.ts)",
     async (n, ins) => {
-      for (const bad of ["https://[]:443", "https://user@[]", "https://[]"]) {
+      for (const bad of [
+        "https://[]:443",
+        "https://user@[]",
+        "https://[]",
+        "https:// :443",
+        "https://user@ ",
+        "https://[]]:443",
+        "https://[localhost]",
+        "https://[::1]x",
+      ]) {
         await expect(ins(bad), bad).rejects.toThrow(/CHECK/);
       }
       for (const good of [
         "https://" + String.fromCodePoint(0xe9) + "xample.org",
         "https://%65xample.org",
+        "https://[2001:db8::1]:443/x",
+        "https://[2001:DB8::1]",
       ]) {
         await run(`DELETE FROM ${n}`);
         await ins(good);
