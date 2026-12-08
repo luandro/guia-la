@@ -3,6 +3,7 @@
 // reports: rows_read is a lower bound there, exact values are asserted only
 // for queries and requests.
 import { createTestD1 } from "@guia-la/testing/d1";
+import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -10,6 +11,7 @@ import {
   createCostLedger,
   flushMeter,
   metered,
+  projectionWidth,
   readCost,
   readCostSince,
   utcDay,
@@ -258,6 +260,266 @@ describe("the metered handle", () => {
     // Three statements, the batch one query; NaN and Infinity count as 0.
     expect(row).toMatchObject({ requests: 1, queries: 3, rowsRead: 0 });
     expect(row!.rowsWritten).toBe(2);
+  });
+});
+
+// --- the projection scanner against a real SQLite -------------------------
+
+/**
+ * SQLite's 147 keywords (https://www.sqlite.org/lang_keywords.html, read
+ * 2026-12-08). Which of them may be a name depends on context, so the corpus
+ * probes the installed SQLite instead of trusting this list for that.
+ */
+const SQLITE_KEYWORDS = `
+ABORT ACTION ADD AFTER ALL ALTER ALWAYS ANALYZE AND AS ASC ATTACH AUTOINCREMENT
+BEFORE BEGIN BETWEEN BY CASCADE CASE CAST CHECK COLLATE COLUMN COMMIT CONFLICT
+CONSTRAINT CREATE CROSS CURRENT CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP
+DATABASE DEFAULT DEFERRABLE DEFERRED DELETE DESC DETACH DISTINCT DO DROP EACH
+ELSE END ESCAPE EXCEPT EXCLUDE EXCLUSIVE EXISTS EXPLAIN FAIL FILTER FIRST
+FOLLOWING FOR FOREIGN FROM FULL GENERATED GLOB GROUP GROUPS HAVING IF IGNORE
+IMMEDIATE IN INDEX INDEXED INITIALLY INNER INSERT INSTEAD INTERSECT INTO IS
+ISNULL JOIN KEY LAST LEFT LIKE LIMIT MATCH MATERIALIZED NATURAL NO NOT NOTHING
+NOTNULL NULL NULLS OF OFFSET ON OR ORDER OTHERS OUTER OVER PARTITION PLAN
+PRAGMA PRECEDING PRIMARY QUERY RAISE RANGE RECURSIVE REFERENCES REGEXP REINDEX
+RELEASE RENAME REPLACE RESTRICT RETURNING RIGHT ROLLBACK ROW ROWS SAVEPOINT
+SELECT SET TABLE TEMP TEMPORARY THEN TIES TO TRANSACTION TRIGGER UNBOUNDED UNION
+UNIQUE UPDATE USING VACUUM VALUES VIEW VIRTUAL WHEN WHERE WINDOW WITH WITHOUT
+`
+  .trim()
+  .split(/\s+/);
+
+/** Projections whose duplicate result names collapse an all() row. */
+const COLLAPSING = [
+  "SELECT 1 AS id, 2 AS id",
+  "SELECT 1 AS window, 2 AS window",
+  "SELECT 1 AS id, 2 AS window, 3 AS id",
+  "SELECT 1 AS x, 2 AS x, 3 AS x",
+  "SELECT t.id, u.id FROM t, u",
+];
+
+/** The corpus tables, for the real SQLite and the stand-in D1 alike. */
+const CORPUS_SCHEMA = [
+  'CREATE TABLE t (id INTEGER, window INTEGER, ordered INTEGER, a INTEGER, b INTEGER, c INTEGER, x TEXT, "x$union" INTEGER)',
+  "CREATE TABLE u (id INTEGER, window INTEGER, x TEXT)",
+  "CREATE TABLE d (id INTEGER, window INTEGER)",
+  "INSERT INTO t VALUES (1, 2, 3, 4, 5, 6, 't', 7)",
+  "INSERT INTO u VALUES (7, 8, 'u')",
+  "INSERT INTO d VALUES (1, 2)",
+];
+
+/** Column names SQLite really returns, duplicate names included. */
+function columnNames(sqlite: DatabaseSync, sql: string): string[] {
+  return sqlite
+    .prepare(sql)
+    .columns()
+    .map((column) => column.name);
+}
+
+/**
+ * The differential corpus: every keyword as a bare and an AS alias in first,
+ * middle and last position (kept only where SQLite accepts it), plus comments,
+ * literals, quoted identifiers, subqueries, functions, modifiers, qualified
+ * columns, every shape the reviews raised, and RETURNING projections.
+ */
+function projectionCorpus(sqlite: DatabaseSync): string[] {
+  const corpus: string[] = [];
+  // Generated statements are kept only when SQLite itself accepts them.
+  const add = (sql: string): void => {
+    try {
+      sqlite.prepare(sql);
+      corpus.push(sql);
+    } catch {
+      // The keyword cannot stand there: not valid SQL, so not a case.
+    }
+  };
+  // Hand-written statements are kept as written: if SQLite rejects one, the
+  // corpus is wrong and the test says so.
+  const must = (sql: string): void => {
+    corpus.push(sql);
+  };
+
+  for (const keyword of SQLITE_KEYWORDS) {
+    for (const item of [`1 AS ${keyword}`, `1 ${keyword}`]) {
+      add(`SELECT ${item}`); // last, at the end
+      add(`SELECT ${item}, 2`); // first
+      add(`SELECT 1, ${item}, 3`); // middle
+      add(`SELECT ${item} FROM t`); // last, before FROM
+      add(`SELECT 1, ${item} FROM t WHERE id = 1`);
+    }
+  }
+
+  // Only a whole word is a keyword: names may start with one.
+  must("SELECT 1 AS windowé, 2");
+  must("SELECT 1 AS window$w, 2");
+  must("SELECT x$union, 1 FROM t");
+
+  // A projection ends at its first top-level clause.
+  must("SELECT 1 AS id FROM t");
+  must("SELECT 1 AS id WHERE 1");
+  must("SELECT 1 AS id GROUP BY 1");
+  must("SELECT count(*) AS n HAVING 1");
+  must("SELECT 1 AS id ORDER BY 1");
+  must("SELECT 1 AS id LIMIT 1");
+  must("SELECT 1 AS id ORDER BY 1, 1");
+  must("SELECT 1 AS id WINDOW w AS (ORDER BY 1)");
+  must("SELECT 1 AS id WINDOW w AS (ORDER BY 1), w2 AS (PARTITION BY 1)");
+  must("SELECT 1 AS window WINDOW w AS (ORDER BY 1)");
+  must("SELECT 1 AS id WINDOW 'w' AS (ORDER BY 1)");
+  must('SELECT 1 AS id WINDOW "w" AS (ORDER BY 1)');
+  must("SELECT 1 AS id WINDOW `w` AS (ORDER BY 1)");
+  must("SELECT 1 AS id WINDOW window AS (ORDER BY 1)");
+  must(
+    "SELECT 1 AS id FROM t WHERE id IN (SELECT id FROM u) ORDER BY 1 LIMIT 1",
+  );
+
+  // Comments hold commas, keywords and parentheses that are not SQL.
+  must("SELECT 1 AS id /* , */");
+  must("SELECT 1 AS id -- ,\n");
+  must("SELECT 1 /* from, where */ AS id, 2");
+  must("SELECT 1 AS id /* window */, 2");
+  must("SELECT 1 AS id -- window\n, 2");
+  must("SELECT /* order */ 1 AS id ORDER BY 1");
+  must(
+    "SELECT 1 AS id /* , from, where, group, having, window, order, limit */ FROM t",
+  );
+  must("SELECT 1 AS id -- , from, where, window\nFROM t");
+  must("SELECT 1 /* ( */ AS id, 2 /* ) */");
+  must("SELECT 1 AS id /* /* not nested */, 2");
+
+  // String literals and quoted identifiers hold the same noise.
+  must("SELECT 'from, where' AS x");
+  must("SELECT 'a,b' AS x, 2");
+  must("SELECT '(' AS x, 2");
+  must("SELECT ')' AS x, 2");
+  must("SELECT 'it''s, ok' AS x, 2");
+  must("SELECT '--' AS x, 2");
+  must("SELECT '/*' AS x, 2");
+  must("SELECT 'window AS (' AS x, 2");
+  must(`SELECT 1 AS "a,b", 2`);
+  must(`SELECT 1 AS "window", 2`);
+  must(`SELECT 1 AS "from", 2`);
+  must(`SELECT 1 AS "it""s", 2`);
+  must("SELECT 1 AS 'window', 2");
+  must(`SELECT "window" FROM t`);
+  must("SELECT `window` FROM t");
+
+  // Nested subqueries are skipped by depth, not read as clauses.
+  must("SELECT (SELECT 1 FROM (SELECT 2)) AS x ORDER BY 1, 1");
+  must(
+    "SELECT (SELECT count(*) FROM t WHERE t.id IN (SELECT id FROM u)) AS x, 2",
+  );
+  must("SELECT (SELECT window FROM t) AS x, 2");
+  must("SELECT 1 AS x WHERE 1 IN (SELECT id FROM t UNION SELECT id FROM u)");
+  must("SELECT 1 AS id FROM t WHERE id IN (SELECT id FROM u WHERE window = 8)");
+
+  // Function calls: commas and clause words inside parentheses.
+  must("SELECT count(*) AS n");
+  must("SELECT count(*) AS n, max(id) AS m FROM t");
+  must("SELECT group_concat(x, ',') AS g FROM t");
+  must("SELECT coalesce(NULL, 1) AS x, 2");
+  must("SELECT json_object('a', 1, 'b', 2) AS j");
+  must("SELECT strftime('%Y', CURRENT_TIMESTAMP) AS y, 2");
+  must("SELECT max(window) AS m FROM t");
+  must("SELECT 1 AS ordered ORDER BY 1");
+  must("SELECT abs(-1) AS x, length('a,b') AS y");
+
+  // DISTINCT and ALL are modifiers, not projection items.
+  must("SELECT DISTINCT 1 AS id, 2 AS window");
+  must("SELECT ALL 1 AS id, 2");
+  must("SELECT DISTINCT window FROM t");
+  must("SELECT DISTINCT count(*) AS n");
+  must("SELECT DISTINCT id, window FROM t");
+
+  // Qualified columns.
+  must("SELECT t.id FROM t");
+  must("SELECT t.id, u.id AS uid FROM t, u");
+  must("SELECT t.window, u.window AS uw FROM t, u");
+  must("SELECT t.id AS tid, u.id AS uid, t.window FROM t, u");
+
+  // Forms the earlier reviews raised; the guard may refuse them by name.
+  must("WITH x AS (SELECT 1 AS id) SELECT id FROM x");
+  must("SELECT [id] FROM (SELECT 1 AS id)");
+  must("SELECT * FROM t");
+  must("SELECT DISTINCT * FROM t JOIN u");
+  must("SELECT ALL * FROM t");
+  must("SELECT t.* FROM t");
+  must("SELECT t . * FROM t");
+  must('SELECT "t".* FROM t');
+  must("SELECT 1 AS id UNION SELECT 2 AS id");
+  must("SELECT 1 AS id UNION ALL SELECT 2");
+  must("SELECT 1 AS id INTERSECT SELECT 2");
+  must("SELECT 1 AS id EXCEPT SELECT 2");
+
+  // RETURNING projects like SELECT; d is written only by these statements.
+  must("INSERT INTO d (id) VALUES (10) RETURNING id");
+  must("INSERT INTO d (id) VALUES (11) RETURNING id AS new_id");
+  must("INSERT INTO d (id) VALUES (12) RETURNING id, window");
+  must("INSERT INTO d (id) VALUES (13) RETURNING id AS window, window AS id");
+  must("INSERT INTO d (id, window) VALUES (14, 15) RETURNING window AS id");
+  must("UPDATE d SET id = 1 WHERE id = 1 RETURNING id");
+  must("UPDATE d SET id = (SELECT max(id) FROM u) RETURNING id AS updated");
+  must("DELETE FROM d WHERE id = 999 RETURNING id AS gone");
+
+  for (const sql of COLLAPSING) must(sql);
+  return corpus;
+}
+
+describe("the raw() projection scanner against SQLite", () => {
+  it("agrees with SQLite on a generated projection corpus", () => {
+    expect(SQLITE_KEYWORDS).toHaveLength(147);
+    const sqlite = new DatabaseSync(":memory:");
+    sqlite.exec(CORPUS_SCHEMA.join(";\n"));
+    const corpus = projectionCorpus(sqlite);
+    const disagreements: string[] = [];
+    for (const sql of corpus) {
+      let names: string[];
+      try {
+        names = columnNames(sqlite, sql);
+      } catch (error) {
+        // A corpus statement SQLite rejects is a corpus bug, not a guard
+        // disagreement, but it still fails this test and names the SQL.
+        const message = error instanceof Error ? error.message : String(error);
+        disagreements.push(`${sql}\n  SQLite rejected the corpus: ${message}`);
+        continue;
+      }
+      try {
+        const width = projectionWidth(sql);
+        if (width !== names.length) {
+          disagreements.push(
+            `${sql}\n  guard ${width}, SQLite ${names.length}`,
+          );
+        }
+      } catch (error) {
+        // A named refusal is allowed: an unsupported form is refused, never
+        // guessed. Anything else is a bug of its own.
+        const message = error instanceof Error ? error.message : String(error);
+        if (!message.startsWith("raw()")) {
+          disagreements.push(`${sql}\n  refused without a name: ${message}`);
+        }
+      }
+    }
+    expect({ corpus: corpus.length, disagreements }).toEqual({
+      corpus: corpus.length,
+      disagreements: [],
+    });
+  });
+
+  it("refuses the collapsing duplicate-name projections at runtime", async () => {
+    for (const sql of CORPUS_SCHEMA) {
+      await stmt(db, sql).run();
+    }
+    for (const sql of COLLAPSING) {
+      await expect(stmt(db, sql).raw()).rejects.toThrow(/duplicate/);
+    }
+  });
+
+  it("refuses a window alias that hides a duplicate column", async () => {
+    // SQLite returns three columns: `window` is an alias, not the WINDOW
+    // clause. Two columns are named id, so all() collapses them; a scanner
+    // that stops at `window` computes width two and lets the loss through.
+    await expect(
+      stmt(db, "SELECT 1 AS id, 2 AS window, 3 AS id").raw(),
+    ).rejects.toThrow(/duplicate/);
   });
 });
 

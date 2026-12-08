@@ -341,8 +341,11 @@ function projectionItems(list: string): number {
  * INSERT/UPDATE/DELETE ... RETURNING (the forms this repository issues
  * through raw()). WITH, bracket-quoted identifiers, wildcards and compound
  * selects are refused by name instead of silently skipping the check.
+ *
+ * Exported for the differential test in cost.test.ts; the package entry does
+ * not re-export it.
  */
-function projectionWidth(sql: string): number {
+export function projectionWidth(sql: string): number {
   const text = stripComments(sql).trim();
   refuseBrackets(text);
   const lead = /^[A-Za-z_]+/.exec(text)?.[0]?.toLowerCase();
