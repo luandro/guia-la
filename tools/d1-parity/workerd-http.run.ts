@@ -388,6 +388,11 @@ describe("the real Worker entry over HTTP in workerd", () => {
 
   it("refuses valid writes without a token, and with garbage, and writes nothing", async () => {
     const before = await placeCount();
+    // One snapshot before any request: the target row and the destination's
+    // audit rows must stay equal to it after every denied request.
+    const initial = await snapshot(WRITE_ID);
+    const unchanged = async (what: string) =>
+      assert.deepEqual(await snapshot(WRITE_ID), initial, what);
     const garbage = { [TOKEN_HEADER]: "not.a.token" };
     // Valid bodies: the default locale is en and the category exists, so a
     // refusal can only come from the missing credential, never the body.
@@ -426,14 +431,15 @@ describe("the real Worker entry over HTTP in workerd", () => {
         headers,
       });
     await expectError(await post(), 401, "unauthorized");
+    await unchanged("a POST without a token wrote no place or audit row");
     await expectError(await post({ ...json, ...garbage }), 401, "unauthorized");
+    await unchanged("a POST with garbage wrote no place or audit row");
     assert.equal(
       await rowBySlug("praia-nova"),
       null,
       "the proposed new slug row is absent",
     );
 
-    const beforePatch = await snapshot(WRITE_ID);
     const patchOf = (headers: Record<string, string> = json) =>
       get("/v1/admin/destinations/" + DESTINATION + "/places/" + WRITE_ID, {
         method: "PATCH",
@@ -441,16 +447,13 @@ describe("the real Worker entry over HTTP in workerd", () => {
         headers,
       });
     await expectError(await patchOf(), 401, "unauthorized");
+    await unchanged("a PATCH without a token wrote no place or audit row");
     await expectError(
       await patchOf({ ...json, ...garbage }),
       401,
       "unauthorized",
     );
-    assert.deepEqual(
-      await snapshot(WRITE_ID),
-      beforePatch,
-      "the PATCH wrote no place or audit row",
-    );
+    await unchanged("a PATCH with garbage wrote no place or audit row");
     assert.equal(await placeCount(), before, "no place row was written");
   });
 
