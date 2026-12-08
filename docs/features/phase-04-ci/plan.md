@@ -75,14 +75,20 @@ The owner decided these in a governance PR that edits `.github/workflows/`:
   after the web export. It runs on every push to `main`, and on a pull request
   only when the diff touches `packages/db/**`, any `*.sql`,
   `packages/testing/**`, `tools/d1-parity/**`, `apps/api/**`, `.nvmrc`,
-  `pnpm-lock.yaml` or a `package.json` that pins `workerd`, `miniflare` or
-  `wrangler` (checked in both the base and the head). A `Changed paths` step
-  fetches the PR base SHA (passed through `env`, never interpolated into the
-  script), diffs NUL-separated names, and sets `parity` and `deps` outputs.
-  If the base cannot be fetched or diffed, both gates run: a skipped gate is
-  the worse failure. This replaces the manual required-evidence only.
+  `pnpm-lock.yaml`, `pnpm-workspace.yaml` (workerd's `allowBuilds` entry),
+  `.github/workflows/ci.yml`, `.github/workflows/scheduled.yml` or a
+  `package.json` whose `dependencies`, `devDependencies`,
+  `optionalDependencies` or `peerDependencies` has a `workerd`, `miniflare`
+  or `wrangler` key (checked in both the base and the head with `jq`; a
+  missing file has no keys and a parse failure runs parity with a warning).
+  A `Changed paths` step fetches the PR base SHA (passed through `env`, never
+  interpolated into the script), diffs NUL-separated names, and sets
+  `parity` and `deps` outputs. If the base cannot be fetched or diffed, both
+  gates run: a skipped gate is the worse failure. This replaces the manual
+  required-evidence only.
 - **Expo pin check stays per-PR, path-filtered.** `pnpm deps:check` no longer
-  runs on every PR: only when a `package.json` or `pnpm-lock.yaml` changed.
+  runs on every PR: only when a `package.json`, `pnpm-lock.yaml` or
+  `pnpm-workspace.yaml` changed. It still runs on every push to `main`.
   Expo patch releases can break `expo install --check` with no local change,
   so `scheduled.yml` also runs it daily on `main`.
 - **No-credential check in CI.** `pnpm credentials:check` runs in the
@@ -91,7 +97,7 @@ The owner decided these in a governance PR that edits `.github/workflows/`:
   export. A finding (exit 1) or no export (exit 2) fails the job (D-13a,
   D-13b).
 - **Scheduled workflow.** `.github/workflows/scheduled.yml` runs weekly on
-  `main`: `pnpm test:parity` and `pnpm backup:drill:demo` (the latter arrives
+  `main`: `pnpm test:parity` and `pnpm backup:drill:demo` (the latter arrived
   with PR #77, branch `p07-10`); and daily: `pnpm deps:check`. Job-level `if`
   on `github.event.schedule` selects the job; `workflow_dispatch` runs both.
   It has `contents: read`, pinned action SHAs from `ci.yml`, and a timeout per

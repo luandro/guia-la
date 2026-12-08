@@ -77,15 +77,39 @@ jobs:
               parity=true
               deps=true
             else
+              # pins <ref> <path>: true when that side's package.json has a
+              # workerd, miniflare or wrangler key under dependencies,
+              # devDependencies, optionalDependencies or peerDependencies.
+              # A missing file has no keys; a jq parse failure fails open.
+              # jq reads all input, so the pipeline is pipefail-safe.
+              pins() {
+                local json result
+                if ! json=$(git show "$1:$2" 2>/dev/null); then
+                  return 1
+                fi
+                if ! result=$(printf '%s\n' "$json" | jq -r '
+                      [.dependencies, .devDependencies,
+                       .optionalDependencies, .peerDependencies]
+                      | map(select(type == "object") | keys[])
+                      | any(. == "workerd" or . == "miniflare" or . == "wrangler")'); then
+                  echo "::warning::cannot parse $2 at $1; running the parity gate"
+                  return 0
+                fi
+                [ "$result" = true ]
+              }
               while IFS= read -r -d '' file; do
                 # The two gates are independent: a tools/d1-parity/package.json
                 # change is both a parity path and a package.json change.
                 case "$file" in
                   packages/db/*|*.sql|packages/testing/*|tools/d1-parity/*|apps/api/*|.nvmrc)
                     parity=true ;;
+                  # A workflow edit changes the parity step itself.
+                  .github/workflows/ci.yml|.github/workflows/scheduled.yml)
+                    parity=true ;;
                 esac
                 case "$file" in
-                  pnpm-lock.yaml)
+                  # pnpm-workspace.yaml holds workerd's allowBuilds entry.
+                  pnpm-lock.yaml|pnpm-workspace.yaml)
                     parity=true
                     deps=true ;;
                   package.json|*/package.json)
@@ -93,10 +117,7 @@ jobs:
                     # Only a package.json that pins a workerd runtime
                     # (workerd, miniflare, wrangler) can change parity; check
                     # both sides so removing a pin also runs it.
-                    # grep reads to the end (no -q): a -q exit would SIGPIPE
-                    # git show and fail the pipeline under pipefail.
-                    if git show "HEAD:$file" 2>/dev/null | grep -E '"(workerd|miniflare|wrangler)"' > /dev/null ||
-                       git show "$BASE_SHA:$file" 2>/dev/null | grep -E '"(workerd|miniflare|wrangler)"' > /dev/null; then
+                    if pins HEAD "$file" || pins "$BASE_SHA" "$file"; then
                       parity=true
                     fi ;;
                 esac
@@ -135,8 +156,9 @@ jobs:
         run: pnpm credentials:check
       - name: D1 parity on workerd
         # Real-workerd D1 against the shared case set. Runs on every push to
-        # main and on a PR only when the diff touches D1 paths, a lockfile or
-        # a package.json that pins a workerd runtime (see Changed paths).
+        # main and on a PR only when the diff touches D1 paths, the lockfile
+        # or workspace file, a CI workflow or a package.json that pins a
+        # workerd runtime (see Changed paths).
         if: steps.changed.outputs.parity == 'true'
         run: pnpm test:parity
       - name: Expo dependency pin check

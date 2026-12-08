@@ -38,8 +38,7 @@ jobs:
         # (plain `node --test` with type stripping).
         run: pnpm test:parity
       - name: Backup restore drill
-        # pnpm backup:drill:demo arrives with PR #77 (branch p07-10). This
-        # workflow must not merge before that PR does.
+        # pnpm backup:drill:demo arrived with PR #77 (branch p07-10).
         run: pnpm backup:drill:demo
 
   daily:
