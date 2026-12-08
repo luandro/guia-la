@@ -320,7 +320,7 @@ describe("the metered handle", () => {
     ["a bind parameter", "SELECT :x FROM t", /bind parameter/],
     ["an operator outside parentheses", 'SELECT "a" + 1 FROM t', /operator/],
     ["a wildcard", 'SELECT "a", * FROM t', /wildcard/],
-    ["an implicit alias", 'SELECT "a" "x" FROM t', /bare word/],
+    ["an implicit alias", 'SELECT "a" "x" FROM t', /without AS/],
     ["a non-quoted alias", 'SELECT "a" AS x FROM t', /alias/],
     ["a parenthesized item without an alias", "SELECT (1) FROM t", /parenthes/],
     ["no FROM", 'SELECT "a"', /FROM/],

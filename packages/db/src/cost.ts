@@ -185,11 +185,19 @@ interface RawStatement {
 /**
  * One SQL token, classified the way SQLite's tokenizer classifies text
  * (tokenize.c): bare identifiers and keywords, quoted identifiers, string
- * literals, blob literals, numbers, bind parameters and punctuation.
- * Whitespace and comments produce no token.
+ * literals, blob literals, numbers, bind parameters, punctuation and one
+ * comment token per comment. Whitespace produces no token; comments are kept
+ * so the projection grammar can refuse them by name.
  */
 type TokenKind =
-  "id" | "quoted" | "string" | "blob" | "number" | "variable" | "punct";
+  | "id"
+  | "quoted"
+  | "string"
+  | "blob"
+  | "number"
+  | "variable"
+  | "punct"
+  | "comment";
 
 interface Token {
   kind: TokenKind;
@@ -308,9 +316,10 @@ function scanVariable(text: string, start: number): number {
 }
 
 /**
- * Splits SQL text into tokens, dropping whitespace and comments exactly as
- * SQLite's tokenizer does. A run it cannot classify (an unterminated quote or
- * comment, a stray `!` or `\`) is refused by name, never skipped.
+ * Splits SQL text into tokens, dropping whitespace exactly as SQLite's
+ * tokenizer does; each comment is one token. A run it cannot classify (an
+ * unterminated quote or comment, a stray `!` or `\`) is refused by name,
+ * never skipped.
  */
 function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
@@ -322,10 +331,13 @@ function tokenize(text: string): Token[] {
       while (isSpace(text[i])) i++;
     } else if (ch === "-" && text[i + 1] === "-") {
       const end = text.indexOf("\n", i + 2);
-      i = end < 0 ? text.length : end + 1;
+      const stop = end < 0 ? text.length : end + 1;
+      tokens.push({ kind: "comment", text: text.slice(i, stop) });
+      i = stop;
     } else if (ch === "/" && text[i + 1] === "*") {
       const end = text.indexOf("*/", i + 2);
       if (end < 0) throw new Error("raw() guard: unterminated /* comment");
+      tokens.push({ kind: "comment", text: text.slice(i, end + 2) });
       i = end + 2;
     } else if (ch === "'" || ch === '"' || ch === "`") {
       let end = i + 1;
@@ -390,142 +402,191 @@ function tokenize(text: string): Token[] {
   return tokens;
 }
 
-/** Drops a leading DISTINCT or ALL noise word from a SELECT projection. */
-function stripModifier(tokens: Token[]): Token[] {
-  const first = tokens[0];
-  if (first?.kind === "id") {
-    const word = first.text.toLowerCase();
-    if (word === "distinct" || word === "all") return tokens.slice(1);
-  }
-  return tokens;
+/** A refusal that names itself: every guard error starts with "raw()". */
+const refused = (what: string): Error =>
+  new Error(`raw() guard does not support ${what}`);
+
+/** True when the token is the bare keyword `word` (SQL keywords ignore case). */
+function isWord(token: Token | undefined, word: string): boolean {
+  return token?.kind === "id" && token.text.toLowerCase() === word;
 }
 
-/**
- * Refuses a wildcard however it is written: `*`, `t.*`, `t . *`, `"t".*`.
- * Its width is unknown, so the collapsed-object check could not see a loss.
- */
-function refuseWildcard(item: Token[]): void {
-  const last = item[item.length - 1];
-  if (last?.text !== "*") return;
-  const before = item[item.length - 2];
-  if (item.length === 1 || before?.text === ".") {
-    throw new Error("raw() guard does not support wildcard projections");
-  }
+/** A double-quoted identifier: drizzle quotes every identifier this way. */
+function isQIdent(token: Token | undefined): boolean {
+  return token?.kind === "quoted" && token.quote === '"';
 }
 
-/** Splits a projection list on its top-level comma tokens. */
-function splitTopLevel(tokens: Token[]): Token[][] {
-  const items: Token[][] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i]!;
-    if (token.kind !== "punct") continue;
-    if (token.text === "(") depth++;
-    else if (token.text === ")") depth--;
-    else if (token.text === "," && depth === 0) {
-      items.push(tokens.slice(start, i));
-      start = i + 1;
-    }
-  }
-  items.push(tokens.slice(start));
-  return items;
+/** The identifier a qident token names, its "" escapes unescaped. */
+function qidentName(token: Token): string {
+  return token.text.slice(1, -1).replace(/""/g, '"');
 }
 
-/** Counts a projection list; a wildcard's width is unknown, so it is refused. */
-function projectionItems(tokens: Token[]): number {
-  const items = splitTopLevel(tokens);
-  for (const item of items) {
-    if (item.length === 0) {
-      throw new Error("raw() guard: empty projection item");
-    }
-    refuseWildcard(item);
-  }
-  return items.length;
-}
-
-/**
- * Bracket-quoted identifiers are read by the tokenizer but not by this
- * scanner: refuse them by name.
- */
-function refuseBrackets(tokens: Token[]): void {
-  if (tokens.some((token) => token.quote === "[")) {
-    throw new Error("raw() guard does not support bracket-quoted identifiers");
+/** Names an unexpected token in one refusal line. */
+function unreadable(token: Token): Error {
+  switch (token.kind) {
+    case "id":
+      return refused(
+        `the bare word ${JSON.stringify(token.text)} in the projection`,
+      );
+    case "quoted":
+      if (token.quote === "[") return refused("bracket-quoted identifiers");
+      if (token.quote === "`") return refused("backtick-quoted identifiers");
+      return refused(`the quoted name ${token.text} without AS`);
+    case "string":
+    case "blob":
+    case "number":
+      return refused(`${token.kind} literals in the projection`);
+    case "variable":
+      return refused("bind parameters in the projection");
+    case "comment":
+      return refused("comments in the projection");
+    case "punct":
+      return refused(
+        `the operator ${JSON.stringify(token.text)} in the projection`,
+      );
   }
 }
 
 /**
- * Clause words that end a SELECT's projection wherever they appear at top
- * level. SQLite reserves each: it accepts none as an alias or column name
- * unquoted (checked against the installed SQLite), so at top level it is
- * always the clause.
+ * One projection item of the closed grammar:
+ *
+ *   qident ['.' qident] [AS qident]   |   '(' balanced tokens ')' AS qident
+ *
+ * Returns the item's output name (its alias, else its last qident) and the
+ * index after it. Anything else is refused by name, never guessed at.
  */
-const PROJECTION_CLAUSES = new Set([
-  "from",
-  "where",
-  "group",
-  "having",
-  "order",
-  "limit",
-]);
-
-/**
- * True when the WINDOW at token `at` is the clause, not a name. The clause is
- * `WINDOW <name> AS (`, exactly the lookahead SQLite's analyzeWindowKeyword
- * uses. SQLite does not reserve WINDOW, so `SELECT 1 AS window, 2` and
- * `SELECT window FROM t` use it as a name.
- */
-function startsWindowClause(tokens: Token[], at: number): boolean {
-  const name = tokens[at];
+function parseItem(tokens: Token[], at: number): { name: string; at: number } {
+  const token = tokens[at];
+  if (token === undefined || isWord(token, "from")) {
+    throw refused("an empty projection item");
+  }
   if (
-    name === undefined ||
-    (name.kind !== "id" && name.kind !== "quoted" && name.kind !== "string")
+    token.kind === "id" &&
+    tokens[at + 1]?.text === "." &&
+    tokens[at + 2]?.text === "*"
   ) {
-    return false;
+    // `t.*` and `t . *`: a wildcard however it is spaced.
+    throw refused("wildcard projections");
   }
-  const as = tokens[at + 1];
-  if (as?.kind !== "id" || as.text.toLowerCase() !== "as") return false;
-  return tokens[at + 2]?.text === "(";
-}
-
-/**
- * The index where a projection ends: its first top-level clause token, or the
- * token count. Reserved clause words end it anywhere; WINDOW only in clause
- * position, because SQLite accepts it as a name everywhere else.
- */
-function projectionEnd(tokens: Token[], start: number): number {
-  let depth = 0;
-  for (let i = start; i < tokens.length; i++) {
-    const token = tokens[i]!;
-    if (token.kind === "punct" && token.text === "(") depth++;
-    else if (token.kind === "punct" && token.text === ")") depth--;
-    else if (depth === 0 && token.kind === "id") {
-      const word = token.text.toLowerCase();
-      if (PROJECTION_CLAUSES.has(word)) return i;
-      if (word === "window" && startsWindowClause(tokens, i + 1)) return i;
+  if (isQIdent(token)) {
+    let name = qidentName(token);
+    let i = at + 1;
+    if (tokens[i]?.kind === "punct" && tokens[i]!.text === ".") {
+      const column = tokens[i + 1];
+      if (column?.kind === "punct" && column.text === "*") {
+        throw refused("wildcard projections");
+      }
+      if (!isQIdent(column)) {
+        throw refused(`a qualified name after ${token.text}`);
+      }
+      name = qidentName(column!);
+      i += 2;
     }
+    if (isWord(tokens[i], "as")) {
+      const alias = tokens[i + 1];
+      if (alias?.kind === "punct" && alias.text === "*") {
+        throw refused("wildcard projections");
+      }
+      if (!isQIdent(alias)) {
+        throw refused(`a non-quoted alias after ${token.text}`);
+      }
+      name = qidentName(alias!);
+      i += 2;
+    }
+    return { name, at: i };
   }
-  return tokens.length;
+  if (token.kind === "punct" && token.text === "*") {
+    throw refused("wildcard projections");
+  }
+  if (token.kind === "punct" && token.text === "(") {
+    // The parenthesized form is ONE column whatever is inside: only the
+    // balanced tokens and the AS <quoted alias> that follow are read.
+    let depth = 0;
+    let i = at;
+    for (; i < tokens.length; i++) {
+      const t = tokens[i]!;
+      if (t.kind !== "punct") continue;
+      if (t.text === "(") depth++;
+      else if (t.text === ")") {
+        depth--;
+        if (depth === 0) break;
+      }
+    }
+    if (i >= tokens.length) throw refused("an unbalanced parenthesized item");
+    if (i === at + 1) throw refused("an empty parenthesized item");
+    const alias = tokens[i + 2];
+    if (!isWord(tokens[i + 1], "as")) {
+      throw refused("a parenthesized item without AS <quoted alias>");
+    }
+    if (alias?.kind === "punct" && alias.text === "*") {
+      throw refused("wildcard projections");
+    }
+    if (!isQIdent(alias)) {
+      throw refused("a non-quoted alias after a parenthesized item");
+    }
+    return { name: qidentName(alias!), at: i + 3 };
+  }
+  throw unreadable(token);
+}
+
+/** The item list, up to but not including FROM or the end of the tokens. */
+function parseItems(
+  tokens: Token[],
+  at: number,
+): { names: string[]; at: number } {
+  const names: string[] = [];
+  let i = at;
+  for (;;) {
+    const item = parseItem(tokens, i);
+    names.push(item.name);
+    i = item.at;
+    const next = tokens[i];
+    if (next?.kind === "comment") {
+      throw refused("comments in the projection");
+    }
+    if (next?.kind === "punct" && next.text === ",") {
+      i++;
+      continue;
+    }
+    return { names, at: i };
+  }
 }
 
 /**
- * The index of the first top-level `word` token at or after `start`, or -1.
- * Only a bare identifier is a keyword: `:union` is a bind parameter and
- * "union" a quoted name. Only for words SQLite reserves everywhere (UNION,
- * INTERSECT, EXCEPT, RETURNING: checked against the installed SQLite, none is
- * accepted as an alias or column name unquoted).
+ * The width of a projection, refusing two items that would share a key:
+ * all() rows are plain objects keyed by output name, and object keys are
+ * case-sensitive, so names are compared exactly.
  */
-function findKeyword(tokens: Token[], word: string, start: number): number {
+function widthOf(names: string[]): number {
+  const seen = new Set<string>();
+  for (const name of names) {
+    if (seen.has(name)) {
+      throw new Error(
+        `raw() guard: duplicate output name ${JSON.stringify(name)} needs an explicit alias`,
+      );
+    }
+    seen.add(name);
+  }
+  return names.length;
+}
+
+/**
+ * The index of the first top-level bare `word` at or after `start`, or -1.
+ * Only a bare identifier is a keyword: `:returning` is a bind parameter and
+ * "returning" a quoted name. Parentheses nest; a stray `)` closes nothing.
+ */
+function findTopLevelWord(
+  tokens: Token[],
+  word: string,
+  start: number,
+): number {
   let depth = 0;
   for (let i = start; i < tokens.length; i++) {
     const token = tokens[i]!;
     if (token.kind === "punct" && token.text === "(") depth++;
-    else if (token.kind === "punct" && token.text === ")") depth--;
-    else if (
-      depth === 0 &&
-      token.kind === "id" &&
-      token.text.toLowerCase() === word
-    ) {
+    else if (token.kind === "punct" && token.text === ")") {
+      if (depth > 0) depth--;
+    } else if (depth === 0 && isWord(token, word)) {
       return i;
     }
   }
@@ -533,47 +594,90 @@ function findKeyword(tokens: Token[], word: string, start: number): number {
 }
 
 /**
- * How many values a statement projects, or a loud refusal for a form this
- * scanner does not read. all() rows are objects keyed by column name: two
+ * Refuses a compound SELECT after the projection. UNION, INTERSECT and
+ * EXCEPT are reserved everywhere in SQLite, so a top-level one is always the
+ * compound operator, never a name.
+ */
+function refuseCompound(tokens: Token[], start: number): void {
+  let depth = 0;
+  for (let i = start; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (token.kind === "punct" && token.text === "(") depth++;
+    else if (token.kind === "punct" && token.text === ")") {
+      if (depth > 0) depth--;
+    } else if (depth === 0 && token.kind === "id") {
+      const word = token.text.toLowerCase();
+      if (word === "union" || word === "intersect" || word === "except") {
+        throw refused("compound SELECT");
+      }
+    }
+  }
+}
+
+/**
+ * How many values a statement projects, or a loud refusal for anything
+ * outside a closed grammar. all() rows are objects keyed by column name: two
  * projected columns that share a name collapse into one key, and the
- * positional raw() mapping would be short. Supported: a plain SELECT, and
- * INSERT/UPDATE/DELETE ... RETURNING (the forms this repository issues
- * through raw()). WITH, bracket-quoted identifiers, wildcards and compound
- * selects are refused by name instead of silently skipping the check.
+ * positional raw() mapping would be short.
+ *
+ * Accepted, and nothing else:
+ *
+ *   statement := SELECT [DISTINCT] items FROM <anything>
+ *              | (INSERT|UPDATE|DELETE) <anything> RETURNING items [';']
+ *   items     := item (',' item)*
+ *   item      := qident ['.' qident] [AS qident]
+ *              | '(' balanced tokens ')' AS qident
+ *
+ * qident is a double-quoted identifier, which drizzle always writes. The
+ * statement after FROM never affects the width, so it is not read except for
+ * a top-level compound SELECT; everything else is refused by name instead of
+ * being guessed at.
  *
  * Exported for the differential test in cost.test.ts; the package entry does
  * not re-export it.
  */
 export function projectionWidth(sql: string): number {
   const tokens = tokenize(sql);
-  refuseBrackets(tokens);
-  const lead =
-    tokens[0]?.kind === "id" ? tokens[0].text.toLowerCase() : undefined;
+  const first = tokens[0];
+  const lead = first?.kind === "id" ? first.text.toLowerCase() : undefined;
   if (lead === "select") {
-    for (const compound of ["union", "intersect", "except"]) {
-      if (findKeyword(tokens, compound, 1) >= 0) {
-        throw new Error("raw() guard does not support compound SELECT");
+    let at = 1;
+    if (isWord(tokens[at], "distinct")) at++;
+    const { names, at: after } = parseItems(tokens, at);
+    if (!isWord(tokens[after], "from")) {
+      const next = tokens[after];
+      if (next === undefined) throw refused("a SELECT without FROM");
+      if (next.kind === "comment") {
+        throw refused("comments in the projection");
       }
+      // An operator or a word between the items and FROM is outside the
+      // grammar: name the token rather than guess at an expression.
+      throw unreadable(next);
     }
-    const end = projectionEnd(tokens, 1);
-    return projectionItems(stripModifier(tokens.slice(1, end)));
+    refuseCompound(tokens, after + 1);
+    return widthOf(names);
   }
   if (lead === "insert" || lead === "update" || lead === "delete") {
-    const returning = findKeyword(tokens, "returning", 1);
+    const returning = findTopLevelWord(tokens, "returning", 1);
     if (returning < 0) {
-      throw new Error(
-        `raw() guard does not support ${lead.toUpperCase()} without RETURNING`,
-      );
+      throw refused(`${lead.toUpperCase()} without RETURNING`);
     }
-    return projectionItems(tokens.slice(returning + 1));
+    const { names, at: after } = parseItems(tokens, returning + 1);
+    const rest = tokens[after];
+    if (rest !== undefined) {
+      const onlySemicolon =
+        rest.kind === "punct" &&
+        rest.text === ";" &&
+        tokens[after + 1] === undefined;
+      if (!onlySemicolon) {
+        throw refused("tokens after the RETURNING projection");
+      }
+    }
+    return widthOf(names);
   }
-  if (lead === "with") {
-    throw new Error("raw() guard does not support WITH queries");
-  }
-  throw new Error(
-    `raw() guard does not support ${
-      lead === undefined ? "this statement" : lead.toUpperCase() + " statements"
-    }`,
+  if (lead === "with") throw refused("WITH queries");
+  throw refused(
+    lead === undefined ? "this statement" : `${lead.toUpperCase()} statements`,
   );
 }
 
