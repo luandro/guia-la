@@ -32,6 +32,29 @@ interface Stmt {
 }
 const stmt = (db: D1Like, sql: string) => db.prepare(sql) as unknown as Stmt;
 
+/**
+ * A D1Like that answers fixed object rows. The named bind parameters in the
+ * regression below are not something the D1 stand-in executes (D1 binds
+ * positionally), so the execution is stubbed and the projection guard is what
+ * is under test.
+ */
+function rowD1(rows: Record<string, unknown>[]): D1Like {
+  const prepared = {
+    bind: () => prepared,
+    all: async () => ({
+      results: rows,
+      meta: { rows_read: rows.length, rows_written: 0 },
+    }),
+    run: async () => ({ results: [], meta: { rows_read: 0, rows_written: 0 } }),
+    raw: async () => [],
+    first: async () => rows[0] ?? null,
+  };
+  return {
+    prepare: () => prepared,
+    batch: async () => [],
+  } as unknown as D1Like;
+}
+
 const AT = new Date("2026-12-06T12:00:00.000Z");
 let d1: ReturnType<typeof createTestD1>;
 let meter: RequestMeter;
@@ -316,6 +339,22 @@ function columnNames(sqlite: DatabaseSync, sql: string): string[] {
 }
 
 /**
+ * Null when the guard agrees with SQLite's real column count, else why not:
+ * a different number, or a refusal that does not name itself as `raw()`.
+ */
+function guardDisagreement(sql: string, width: number): string | null {
+  try {
+    const guard = projectionWidth(sql);
+    return guard === width ? null : `guard ${guard}, SQLite ${width}`;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return message.startsWith("raw()")
+      ? null
+      : `refused without a name: ${message}`;
+  }
+}
+
+/**
  * The differential corpus: every keyword as a bare and an AS alias in first,
  * middle and last position (kept only where SQLite accepts it), plus comments,
  * literals, quoted identifiers, subqueries, functions, modifiers, qualified
@@ -346,6 +385,33 @@ function projectionCorpus(sqlite: DatabaseSync): string[] {
       add(`SELECT ${item} FROM t`); // last, before FROM
       add(`SELECT 1, ${item} FROM t WHERE id = 1`);
     }
+  }
+
+  // A bind parameter is ONE token: `:from` is a parameter named from, not the
+  // FROM clause. Every keyword names one in each position and expression.
+  for (const keyword of SQLITE_KEYWORDS) {
+    for (const param of [
+      `:${keyword}`,
+      `@${keyword}`,
+      `$${keyword}`,
+      `#${keyword}`,
+      `$a::${keyword}(1,2)`,
+    ]) {
+      add(`SELECT ${param}`); // last, at the end
+      add(`SELECT ${param}, 2`); // first
+      add(`SELECT 1, ${param}, 3`); // middle
+      add(`SELECT 0 + ${param} AS x, 2`); // inside an expression
+      add(`SELECT coalesce(${param}, 1) AS x, 2`); // inside a call
+      add(`SELECT (SELECT ${param}) AS x, 2`); // inside a subquery
+      add(`SELECT 1 AS id WHERE ${param}`); // after the projection
+    }
+  }
+  // `?` has no name; ?NNN is an indexed one.
+  for (const param of ["?", "?1", "?12"]) {
+    add(`SELECT ${param}`);
+    add(`SELECT ${param}, 2`);
+    add(`SELECT 1, ${param}, 3`);
+    add(`SELECT 0 + ${param} AS x, 2`);
   }
 
   // Only a whole word is a keyword: names may start with one.
@@ -402,6 +468,17 @@ function projectionCorpus(sqlite: DatabaseSync): string[] {
   must("SELECT 1 AS 'window', 2");
   must(`SELECT "window" FROM t`);
   must("SELECT `window` FROM t");
+
+  // The remaining token classes: blobs, hex and float numbers, doubled
+  // quotes and form feed whitespace.
+  must("SELECT X'12ab' AS b, 2");
+  must("SELECT X'' AS empty, 2");
+  must("SELECT 0x1F AS h, 2");
+  must("SELECT 1.5e2 AS f, .5 AS d, 1. AS e");
+  must(`SELECT 1 AS "it""s", 2`);
+  must("SELECT 1 AS `a``b`, 2");
+  must("SELECT 1\u000cAS id,\u000c2");
+  must("SELECT 1 AS id\u000cFROM t");
 
   // Nested subqueries are skipped by depth, not read as clauses.
   must("SELECT (SELECT 1 FROM (SELECT 2)) AS x ORDER BY 1, 1");
@@ -464,6 +541,113 @@ function projectionCorpus(sqlite: DatabaseSync): string[] {
   return corpus;
 }
 
+/** Deterministic PRNG (mulberry32): the fuzz is identical on every run. */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function pick<T>(list: readonly T[], next: () => number): T {
+  return list[Math.floor(next() * list.length)] as T;
+}
+
+/** Projection atoms: one from every token class SQLite's tokenizer emits. */
+const FUZZ_ATOMS = [
+  "1",
+  "0",
+  "42",
+  "0x1F",
+  "1.5",
+  "1e2",
+  ".5",
+  "1.",
+  "NULL",
+  "CURRENT_TIMESTAMP",
+  "'a,b'",
+  "'it''s'",
+  "'from'",
+  "'--'",
+  "X'12ab'",
+  "X''",
+  ":from",
+  "@limit",
+  "$where",
+  "#group",
+  "?",
+  "?1",
+  "$a::b(1,2)",
+  "id",
+  "window",
+  "ordered",
+  "t.id",
+  "u.x",
+  '"a,b"',
+  '"from"',
+  "`window`",
+  "[odd]",
+  "count(*)",
+  "max(id)",
+  "abs(-1)",
+  "coalesce(NULL, 1)",
+  "json_object('a', 1, 'b', 2)",
+  "(SELECT 1 FROM t)",
+  "CASE WHEN 1 THEN 2 ELSE 3 END",
+];
+
+const FUZZ_ALIASES = [
+  "",
+  "",
+  " AS id",
+  " AS window",
+  ' AS "from"',
+  " AS 'window'",
+  " id",
+  " window",
+  " AS x",
+  " AS ordered",
+];
+
+const FUZZ_SEPARATORS = [
+  "",
+  " ",
+  "\t",
+  "\n",
+  "\u000c",
+  " /* , from */ ",
+  " -- ,\n",
+];
+
+const FUZZ_TAILS = [
+  "",
+  "",
+  " FROM t",
+  " WHERE id = 1",
+  " ORDER BY 1",
+  " LIMIT 1",
+  " WINDOW w AS (ORDER BY 1)",
+  " FROM t WHERE window = 2 ORDER BY 1 LIMIT 1",
+];
+
+/** One random SELECT mixing token classes in and around its projection. */
+function fuzzStatement(next: () => number): string {
+  const count = 1 + Math.floor(next() * 4);
+  const items: string[] = [];
+  for (let i = 0; i < count; i++) {
+    items.push(pick(FUZZ_ATOMS, next) + pick(FUZZ_ALIASES, next));
+  }
+  const modifier = next() < 0.15 ? pick(["DISTINCT ", "ALL "], next) : "";
+  const list = items.join("," + pick(FUZZ_SEPARATORS, next));
+  let sql = `SELECT ${modifier}${list}${pick(FUZZ_TAILS, next)}`;
+  if (next() < 0.1) sql += ";";
+  return sql;
+}
+
 describe("the raw() projection scanner against SQLite", () => {
   it("agrees with SQLite on a generated projection corpus", () => {
     expect(SQLITE_KEYWORDS).toHaveLength(147);
@@ -482,26 +666,36 @@ describe("the raw() projection scanner against SQLite", () => {
         disagreements.push(`${sql}\n  SQLite rejected the corpus: ${message}`);
         continue;
       }
-      try {
-        const width = projectionWidth(sql);
-        if (width !== names.length) {
-          disagreements.push(
-            `${sql}\n  guard ${width}, SQLite ${names.length}`,
-          );
-        }
-      } catch (error) {
-        // A named refusal is allowed: an unsupported form is refused, never
-        // guessed. Anything else is a bug of its own.
-        const message = error instanceof Error ? error.message : String(error);
-        if (!message.startsWith("raw()")) {
-          disagreements.push(`${sql}\n  refused without a name: ${message}`);
-        }
-      }
+      const why = guardDisagreement(sql, names.length);
+      if (why !== null) disagreements.push(`${sql}\n  ${why}`);
     }
     expect({ corpus: corpus.length, disagreements }).toEqual({
       corpus: corpus.length,
       disagreements: [],
     });
+  });
+
+  it("agrees with SQLite on a seeded random projection fuzz", () => {
+    const sqlite = new DatabaseSync(":memory:");
+    sqlite.exec(CORPUS_SCHEMA.join(";\n"));
+    const next = seeded(0x5eed);
+    const disagreements: string[] = [];
+    let checked = 0;
+    for (let n = 0; n < 2000; n++) {
+      const sql = fuzzStatement(next);
+      let names: string[];
+      try {
+        names = columnNames(sqlite, sql);
+      } catch {
+        continue; // the generator can produce invalid SQL: not a case
+      }
+      checked++;
+      const why = guardDisagreement(sql, names.length);
+      if (why !== null) disagreements.push(`${sql}\n  ${why}`);
+    }
+    expect(disagreements).toEqual([]);
+    // Most generated statements are valid: the fuzz really hit SQLite.
+    expect(checked).toBeGreaterThan(1000);
   });
 
   it("refuses the collapsing duplicate-name projections at runtime", async () => {
@@ -520,6 +714,29 @@ describe("the raw() projection scanner against SQLite", () => {
     await expect(
       stmt(db, "SELECT 1 AS id, 2 AS window, 3 AS id").raw(),
     ).rejects.toThrow(/duplicate/);
+  });
+
+  it("refuses a duplicate hidden behind a named bind parameter", async () => {
+    const sqlite = new DatabaseSync(":memory:");
+    for (const param of [":from", "@from", "$from"]) {
+      const sql = `SELECT 1 AS id, 0 + ${param} AS x, 3 AS id`;
+      // SQLite projects three columns, two named id: an all() row keeps two
+      // keys, so a width of two would let the lost value through.
+      expect(columnNames(sqlite, sql)).toEqual(["id", "x", "id"]);
+      expect(projectionWidth(sql)).toBe(3);
+      const row = sqlite.prepare(sql).get() as Record<string, unknown>;
+      expect(Object.keys(row)).toHaveLength(2);
+      await expect(
+        stmt(metered(rowD1([row]), "d-a", meter), sql).raw(),
+      ).rejects.toThrow(/duplicate/);
+    }
+    // Distinct names keep three keys and run.
+    const sql = "SELECT 1 AS id, 0 + :from AS x, 3 AS other_id";
+    const row = sqlite.prepare(sql).get() as Record<string, unknown>;
+    expect(Object.keys(row)).toHaveLength(3);
+    await expect(
+      stmt(metered(rowD1([row]), "d-a", meter), sql).raw(),
+    ).resolves.toEqual([[1, null, 3]]);
   });
 });
 
