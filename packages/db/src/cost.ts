@@ -600,7 +600,8 @@ const ARRAY_INDEX_RE = /^(0|[1-9]\d{0,9})$/;
 const MAX_ARRAY_INDEX = 2 ** 32 - 1;
 
 /**
- * The output names of a projection, refusing two items that would share a key
+ * The output names of a projection, refusing two items that would share a key,
+ * any name that begins with a double quote (a DQS literal keeps its quotes)
  * and any name whose key JS would reorder: all() rows are plain objects keyed
  * by output name. Object keys are case-sensitive, but SQLite names an
  * unaliased column by its declared name, so `"id"` and `"ID"` are one key
@@ -610,6 +611,16 @@ const MAX_ARRAY_INDEX = 2 ** 32 - 1;
 function checkedNames(names: string[]): string[] {
   const seen = new Set<string>();
   for (const name of names) {
+    if (name.startsWith('"')) {
+      // D1 keeps SQLite's double-quoted-string fallback (DQS): a double-quoted
+      // name that matches no column is a string literal whose output name
+      // keeps its quotes. It can then collapse with a quoted-looking alias or
+      // a declared column whose own name holds quotes, after the statement
+      // ran. The guard cannot tell which one it is: refuse the name.
+      throw new Error(
+        `raw() guard: output name ${JSON.stringify(name)} begins with a double quote`,
+      );
+    }
     if (ARRAY_INDEX_RE.test(name) && Number(name) < MAX_ARRAY_INDEX) {
       throw new Error(
         `raw() guard: output name ${JSON.stringify(name)} is an array index and Object.values would reorder it`,
@@ -624,29 +635,6 @@ function checkedNames(names: string[]): string[] {
     seen.add(key);
   }
   return names;
-}
-
-/**
- * The index of the first top-level bare `word` at or after `start`, or -1.
- * Only a bare identifier is a keyword: `:returning` is a bind parameter and
- * "returning" a quoted name. Parentheses nest; a stray `)` closes nothing.
- */
-function findTopLevelWord(
-  tokens: Token[],
-  word: string,
-  start: number,
-): number {
-  let depth = 0;
-  for (let i = start; i < tokens.length; i++) {
-    const token = tokens[i]!;
-    if (token.kind === "punct" && token.text === "(") depth++;
-    else if (token.kind === "punct" && token.text === ")") {
-      if (depth > 0) depth--;
-    } else if (depth === 0 && isWord(token, word)) {
-      return i;
-    }
-  }
-  return -1;
 }
 
 /**
@@ -679,12 +667,14 @@ function refuseCompound(tokens: Token[], start: number): void {
  * Accepted, and nothing else:
  *
  *   statement := SELECT [DISTINCT] items FROM <anything>
- *              | (INSERT|UPDATE|DELETE) <anything> RETURNING items [';']
  *   items     := item (',' item)*
  *   item      := qident ['.' qident] [AS qident]
  *              | '(' balanced tokens ')' AS qident
  *
- * qident is a double-quoted identifier, which drizzle always writes. The
+ * qident is a double-quoted identifier, which drizzle always writes. raw() is
+ * a read path: a write statement (INSERT, UPDATE, DELETE, REPLACE) is refused
+ * by name, with or without RETURNING, because a write that ran here could
+ * commit before the runtime fewer-keys check; writes go through batch(). The
  * statement after FROM never affects the width, so it is not read except for
  * a top-level compound SELECT; everything else is refused by name instead of
  * being guessed at.
@@ -727,23 +717,16 @@ export function projectionNames(sql: string): string[] {
     refuseCompound(tokens, after + 1);
     return checkedNames(names);
   }
-  if (lead === "insert" || lead === "update" || lead === "delete") {
-    const returning = findTopLevelWord(tokens, "returning", 1);
-    if (returning < 0) {
-      throw refused(`${lead.toUpperCase()} without RETURNING`);
-    }
-    const { names, at: after } = parseItems(tokens, returning + 1);
-    const rest = tokens[after];
-    if (rest !== undefined) {
-      const onlySemicolon =
-        rest.kind === "punct" &&
-        rest.text === ";" &&
-        tokens[after + 1] === undefined;
-      if (!onlySemicolon) {
-        throw refused("tokens after the RETURNING projection");
-      }
-    }
-    return checkedNames(names);
+  if (
+    lead === "insert" ||
+    lead === "update" ||
+    lead === "delete" ||
+    lead === "replace"
+  ) {
+    // raw() is a read path. A write with RETURNING is still a write: it
+    // commits before the runtime fewer-keys check could see a collapsed row,
+    // and batch() is the one atomic path that keeps D1's own results.
+    throw refused("write statements: writes go through batch()");
   }
   if (lead === "with") throw refused("WITH queries");
   throw refused(
@@ -800,7 +783,8 @@ export function metered(
           throw new RangeError("raw({ columnNames }) is not metered");
         }
         // Parsed before the statement runs: an unsupported form is refused
-        // without executing it.
+        // without executing it, and a write is not a form raw() runs at all
+        // (writes go through batch()).
         const width = projectionWidth(sql);
         const result = await inner.all();
         add(result?.meta, 1);

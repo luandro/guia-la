@@ -1235,12 +1235,48 @@ in order, not only the width.
   instead of 2000 (the extra tables lower the valid share); the `> 1000` valid
   assertion is unchanged.
 
-Red (da40159): 6 of 79 cost tests failed, and every corpus/fuzz name mismatch
-was rowid-family or lone-surrogate-family. Green: 79/79 cost tests, the full
-suite 155 files / 2699 tests, `pnpm test:parity` 35 of 35. Sizes: 6133 corpus
-statements; 1177 of 2500 SELECT draws and 633 of 1000 RETURNING draws valid in
-SQLite. Mutations, each restored after failing: dropping the rowid refusal
-fails both rowid tests and the three oracle tests; dropping the surrogate
-refusal fails the surrogate test and both fuzz oracles; with the rowid refusal
-dropped, a width-only oracle passes the three oracle tests while the name
-oracle fails them on the rowid mismatches.
+Red (da40159): 6 failed of 79 cost tests (73 passed), and every corpus/fuzz
+name mismatch was rowid-family or lone-surrogate-family. Green: 79/79 cost
+tests, the full suite 155 files / 2699 tests, `pnpm test:parity` 35 of 35.
+Sizes: 6133 corpus statements; 1177 of 2500 SELECT draws and 633 of 1000
+RETURNING draws valid in SQLite. Mutations, each restored after failing:
+dropping the rowid refusal fails both rowid tests and the three oracle tests;
+dropping the surrogate refusal fails the surrogate test and both fuzz oracles;
+with the rowid refusal dropped, a width-only oracle passes the three oracle
+tests while the name oracle fails them on the rowid mismatches.
+
+### Round-9 review (Opus: changes; sol: merge, one nit)
+
+The write-before-refusal class is closed structurally, not by naming more
+columns. The round-8 red tally is corrected to 6 failed of 79 (73 passed).
+
+- **`raw()` is a read path.** Every write statement (`INSERT`, `UPDATE`,
+  `DELETE`, `REPLACE`), with or without `RETURNING`, is refused by name
+  (`raw() guard does not support write statements: writes go through
+  batch()`) before its projection is read or its SQL runs. A temporary logger
+  in the meter (outside the commit) recorded the packages and api suites: 1275
+  `raw()` calls, 1268 `SELECT`; the 7 others are the guard's own tests, and
+  none of the 70 `RETURNING` statements went through `raw()` - all went
+  through `batch()`. The `RETURNING` branch and `findTopLevelWord` are gone,
+  with the tests that read `RETURNING` projections now expecting the write
+  refusal; the meter-transparency suite over every CASES method stays green.
+- **A double-quoted-string output name is refused.** D1 keeps SQLite's DQS
+  fallback: `RETURNING "nosuch", "id" AS """nosuch"""` passed the guard (names
+  `nosuch` and `"nosuch"`), D1 committed the update, and the runtime
+  fewer-keys check refused the collapsed row afterwards. `checkedNames`
+  refuses any output name that begins with `"` - a DQS literal's name keeps
+  its quotes, and a declared column whose name holds quotes can only be
+  referenced that way - so every collision path has a static name that starts
+  with a quote. The runtime check stays as the second line for `SELECT`.
+- **A workerd D1 parity case** (`repository: raw() refuses a write and a
+  quoted output name before D1 runs them`) shows the UPDATE form above
+  refused with the row unchanged, and the SELECT collision
+  (`SELECT "nosuch", "id" AS """nosuch""" FROM t`) refused.
+
+Red (3a432d5): 8 of 222 tests in the two guard files failed - 7 cost tests and
+the parity case on the stand-in. Green: 78/78 cost tests, full suite 155 files
+/ 2699 tests, `pnpm test:parity` 36 of 36 on workerd D1. Mutations, each
+restored: accepting writes again (the round-8 RETURNING branch, DQS rule kept)
+fails 7 tests including the write test, the wildcard RETURNING test and the
+parity case; dropping the leading-quote rule fails the DQS test and the parity
+case.
