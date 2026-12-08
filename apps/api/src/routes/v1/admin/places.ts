@@ -247,6 +247,12 @@ export function adminPlaceRoutes() {
       if (stored === null || presentPlace(stored) === null) {
         return fail(c, 404, "not_found");
       }
+      // The version the request holds is the row it reasons about: a stale one
+      // is 409 before the row-dependent reviewed-locale check (07-6b round 3).
+      // The repository keeps its own version guard for concurrent writes.
+      if (stored.version !== parsed.data.version) {
+        return fail(c, 409, "conflict");
+      }
       // A reviewed locale is one the editor can see: it is stored or sent.
       // Anything else would be a silent no-op (07-6b round 2).
       const reviewed = parsed.data.reviewed;

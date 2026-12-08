@@ -88,6 +88,13 @@ async function handle(
   // Another destination's id is the same 404 as a missing one.
   const stored = await scope.repo.places.byId(placeId);
   if (stored === null) return fail(c, 404, "not_found");
+  const presented = presentPlace(stored);
+  // Unpublish has no precondition of its own: a row the answer cannot present
+  // is the same 404 as on GET, answered before ownership and version
+  // (07-6b round 3). Publish keeps version, then eligibility, then this 404.
+  if (action === "unpublish" && presented === null) {
+    return fail(c, 404, "not_found");
+  }
   const principal = principalOf(c);
   // Spec req. 6: an editor may change the publish state of their own place
   // only; an admin of the destination may change any. A NULL created_by is
@@ -99,7 +106,6 @@ async function handle(
   // different stored version is answered before any precondition is checked.
   if (stored.version !== version) return fail(c, 409, "conflict");
   const target = action === "publish" ? "published" : "draft";
-  const presented = presentPlace(stored);
   // Already there at this version: a 200 no-op, with no write, no audit row
   // and no version bump (07-6b round 1). A row the answer cannot present is
   // the same 404 as on GET, never a 500 from the no-op (round 2).

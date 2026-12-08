@@ -480,6 +480,17 @@ export function placeWrites(
       const before = await find(placeId);
       if (before === null) return { ok: false, reason: "not_found" };
       if (before.version !== version) return { ok: false, reason: "stale" };
+      // A reviewed locale is one this write can see: stored or sent. Anything
+      // else would be a silent no-op while the audit claims a review (07-6b
+      // round 3); the route answers 400 before it gets here.
+      for (const locale of review) {
+        if (
+          before.content[locale as Locale] === undefined &&
+          fields.content?.[locale as Locale] === undefined
+        ) {
+          throw bad("reviewed");
+        }
+      }
       const next: Values = {
         ...valuesOf(before),
         ...fields,

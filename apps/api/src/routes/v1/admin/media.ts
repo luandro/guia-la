@@ -46,6 +46,13 @@ async function handle(c: Context<ApiEnv>): Promise<Response> {
   ) {
     return fail(c, 422, "unprocessable");
   }
+  // Every other locale follows the same blank rule (07-6b round 3): a
+  // structurally valid entry with empty text would reach the repository,
+  // whose strict shape refuses it with a RangeError (a 500). 422 first,
+  // before any query.
+  if (Object.values(parsed.data.alt).some((item) => isBlank(item.text))) {
+    return fail(c, 422, "unprocessable");
+  }
   const placeId = params.data.placeId.toLowerCase();
   // The route check: a place of another destination is the same 404 as a miss.
   // The (destination_id, place_id) composite key is the backstop behind it.
