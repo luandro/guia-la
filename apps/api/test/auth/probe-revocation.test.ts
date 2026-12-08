@@ -3,7 +3,7 @@
 // changes: the token stays valid and the answer must follow the database.
 import { describe, expect, it } from "vitest";
 
-import { auditRows, counts, placeBody } from "../admin/places.test-helper";
+import { counts, contentState, placeBody } from "../admin/places.test-helper";
 import { EDITORS, world } from "../seed.test-helper";
 import type { World } from "../seed.test-helper";
 import { TOKEN, WHOAMI } from "./route.test-helper";
@@ -70,9 +70,17 @@ describe("a role held in editor_roles is read on every request", () => {
     });
 
     await deleteGrant(w);
+    // Every place, media and audit row, contents included, before the refused
+    // write: it must come back exactly the same, not merely with the counts.
+    const beforeRefused = await contentState(w);
     const refused = await post("probe-refused");
     expect(refused.status).toBe(403);
     expect(await counts(w)).toEqual(afterWrite);
-    expect(await auditRows(w)).toHaveLength(afterWrite.auditA);
+    const afterRefused = await contentState(w);
+    expect(afterRefused, "the refused write changed no row").toEqual(
+      beforeRefused,
+    );
+    // The audit count is per destination: no audit row was added for A.
+    expect(afterRefused["content_audit.a"]).toHaveLength(afterWrite.auditA);
   });
 });

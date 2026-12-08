@@ -63,4 +63,58 @@ describe("requireRole('admin')", () => {
     expect(anonymous.status).toBe(401);
     expect((await fingerprint(anonymous)).body).toBe(UNAUTHORIZED);
   });
+
+  it("does not carry an admin grant over to another destination", async () => {
+    const w = await world();
+    mountAdminOnly(w);
+    const token = await w.token(EDITORS.adminA);
+
+    // The same person also edits Serra: a second grant, for another
+    // destination, inserted as the seed does.
+    const inserted = await w.stand
+      .prepare(
+        "INSERT INTO editor_roles (id, email, destination_id, role) VALUES ('role-b-admin-editor', ?, 'd-b', 'editor')",
+      )
+      .bind(EDITORS.adminA)
+      .run();
+    expect(inserted.meta.changes, "the extra grant was inserted").toBe(1);
+
+    // One token, two paths: the admin grant of Cotijuba admits there, and the
+    // editor grant of Serra never satisfies an admin route.
+    const cotijuba = await w.get("/v1/t/cotijuba/admin-only", {
+      headers: await bearing(token),
+    });
+    expect(cotijuba.status).toBe(200);
+    const serra = await w.get("/v1/t/serra/admin-only", {
+      headers: await bearing(token),
+    });
+    expect(serra.status).toBe(403);
+    expect((await fingerprint(serra)).body).toBe(FORBIDDEN);
+  });
+
+  it("reads a downgrade on the next request with the same token", async () => {
+    const w = await world();
+    mountAdminOnly(w);
+    const token = await w.token(EDITORS.adminA);
+
+    const first = await w.get("/v1/t/cotijuba/admin-only", {
+      headers: await bearing(token),
+    });
+    expect(first.status).toBe(200);
+
+    // The grant changed outside the API: admin to editor, the token unchanged.
+    const changed = await w.stand
+      .prepare(
+        "UPDATE editor_roles SET role = 'editor' WHERE email = ? AND destination_id = 'd-a'",
+      )
+      .bind(EDITORS.adminA)
+      .run();
+    expect(changed.meta.changes, "the seeded grant was downgraded").toBe(1);
+
+    const next = await w.get("/v1/t/cotijuba/admin-only", {
+      headers: await bearing(token),
+    });
+    expect(next.status).toBe(403);
+    expect((await fingerprint(next)).body).toBe(FORBIDDEN);
+  });
 });
