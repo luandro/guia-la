@@ -31,10 +31,10 @@ workspace imports), serves it in workerd with a local D1 (the repo migrations
 plus a Cotijuba seed) and dummy Access bindings, then asserts over HTTP: every
 public GET route in the route table answers 200 with its envelope and cache
 class, an unknown destination is the 404 envelope, every admin route is 401
-without a token and with garbage, writes without a token write nothing, and a
-token that would need the certs endpoint fails closed with 401 (outbound fetch
-is intercepted, never sent). Offline, plain `node --test`, about half a
-minute.
+without a token and with garbage, valid place writes (POST and PATCH) without a
+token or with a garbage one answer 401 and change no row, and a token that
+would need the certs endpoint fails closed with 401 (outbound fetch is
+intercepted, never sent). Offline, plain `node --test`, a few seconds.
 
 Install note: `workerd` is declined in `allowBuilds` (pnpm-workspace.yaml).
 Its install.js can download a binary from the npm registry when the platform
