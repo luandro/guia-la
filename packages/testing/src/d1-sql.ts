@@ -88,10 +88,13 @@ export function scan(sql: string): Scanned {
       c === "\t" ||
       c === "\n" ||
       c === "\f" ||
-      c === "\r"
+      c === "\r" ||
+      c === "\uFEFF"
     ) {
-      // SQLite whitespace is exactly these five; every other character (U+00A0,
-      // \v, U+2028, ...) is an identifier character or an illegal token.
+      // SQLite whitespace is these five plus U+FEFF (BOM, CC_BOM in tokenize.c)
+      // at a token start; inside a word it stays an identifier character
+      // (WORD consumes it). Every other character (U+00A0, \v, U+2028, ...) is
+      // an identifier character or an illegal token.
       i++;
     } else if (c === ";" && !inBody) {
       end(i);
