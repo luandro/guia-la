@@ -705,7 +705,7 @@ Round-4 evidence note (07-6a): in red commit e9872b6 the test "matches this writ
 
 - **Routes and operations.** `POST /v1/admin/destinations/:slug/places/:placeId/publish`
   and `.../unpublish` take `{ version }`; `POST .../media` registers metadata.
-  Operations `publishAdminPlace`, `unpublishAdminPlace`, `createAdminMedia`
+  Operations `publishAdminPlace`, `unpublishAdminPlace`, `registerAdminMedia`
   (201); three route-table rows and three A/B cases, so 13 scoped routes. The
   admin write guards (JSON-only, cross-site refusal, scope, actor, place
   presentation) moved to `routes/v1/admin/shared.ts`.
@@ -750,3 +750,16 @@ Round-4 evidence note (07-6a): in red commit e9872b6 the test "matches this writ
   per field; the stored shape (D-14) has one flag per locale entry, so a review
   clears the entry, name and summary together. The wording needs the owner's
   decision; the code cannot clear one field alone without a schema change.
+
+**07-6b round 1 (2026-12-07, after two senior reviews).** Decisions and accepted deviations:
+
+- **Media insert.** `INSERT ... SELECT ... FROM places WHERE destination_id = ? AND id = ?` (as the plan said) plus the composite FK: an absent or foreign place writes zero rows and answers 404 without relying on the key; the FK stays as the backstop and its direct-insert test stays.
+- **Translation flags.** The `reviewed` array is kept beside the explicit per-entry `machineTranslated` flag (the owner item about a per-field flag is already listed): a sent entry stores its flag (true raises, false clears), `reviewed` clears a locale the patch does not send, a locale both sent true and reviewed is 400, unmentioned locales are unchanged, and the audit summary keeps locale codes only (changed and reviewed), never text.
+- **Repeat transitions.** A repeat at the current version is a 200 no-op: the current row, no version bump, no audit row, no guard row.
+- **Operation names.** The media operation is `registerAdminMedia`; unpublish has no 422.
+- **Atomicity.** Ownership and the version are in the UPDATE's WHERE; the publish preconditions run on the row read at the body's version, and the same version guard pins the checked content. Zero updated rows classify in order: 404 (missing or other tenant), 403 (not admin and not creator), 409 (version differs), 200 no-op (already in the requested state), then 422 for a failed publish precondition.
+- **Contact.** Phone and email are served only when the service itself is published, as well as consented and published by the editor.
+- **Media input.** `storage_key` matches `^[a-z0-9][a-z0-9._/-]{0,254}$` with no `..`, `//` or `:`, in the contract and the data layer. The route requires the default locale's alt text: present, non-blank after trim, machineTranslated false (422).
+- **Blank text.** One `isBlank` in `@guia-la/core` (all Unicode whitespace, tab and NBSP included) is the API's rule; the media route answers 422 for a blank rights field while a wrong type or shape is 400, and the data layer applies the same rule before a query.
+- **source_url.** A URL the contract takes but the column CHECK refuses (`https://-x.invalid`) is 400, never 500: both write paths map that CHECK's refusal. The SQL CHECK and migrations are unchanged.
+- **Forced test updates.** The repeat transition test moved to the no-op contract; the green-only "never raises a flag again" test was replaced by the new rule's tests; the reviewed contract tests, the duplicate-reviewed route test and the "clears only the locale" repository test follow the new reviewed semantics; the publish and A/B repository tests run as an admin because the seeded places have no `created_by`.
