@@ -128,6 +128,7 @@ describe("tideIngest.storeSeries", () => {
         attemptedAt: T2,
         validFrom: T2,
         validUntil: T2 + H,
+        points: [{ at: T2 + 1000, height_m: 1 }],
       }),
     );
     expect(

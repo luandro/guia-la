@@ -68,7 +68,27 @@ export function validateSeries(
   stationId: string,
   window: TideWindow,
 ): { ok: true; series: ProviderSeries } | { ok: false } {
-  void stationId;
-  void window;
-  return { ok: true, series: raw as never };
+  const parsed = providerSeriesSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false };
+  const series = parsed.data;
+  if (series.stationId !== stationId) return { ok: false };
+  if (series.validUntil < series.validFrom) return { ok: false };
+  if (series.validUntil - series.validFrom > MAX_VALIDITY_MS) {
+    return { ok: false };
+  }
+  // validUntil is inclusive, so a series ending exactly at window.from still
+  // holds that instant: overlap, not containment.
+  if (series.validFrom >= window.to || series.validUntil < window.from) {
+    return { ok: false };
+  }
+  for (let i = 0; i < series.points.length; i++) {
+    const point = series.points[i] as ProviderPoint;
+    if (point.at < series.validFrom || point.at > series.validUntil) {
+      return { ok: false };
+    }
+    if (i > 0 && point.at <= (series.points[i - 1] as ProviderPoint).at) {
+      return { ok: false };
+    }
+  }
+  return { ok: true, series };
 }

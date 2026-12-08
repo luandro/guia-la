@@ -3,7 +3,7 @@ import { createRepositoryContext } from "@guia-la/db";
 import { createApp } from "./app";
 import { systemClock } from "./clock";
 import { internalErrorResponse } from "./middleware/error";
-import { handleScheduled, realTimers } from "./scheduled";
+import { handleScheduled, jsonLog, realTimers } from "./scheduled";
 import type { ScheduledEventLike } from "./scheduled";
 
 // The only file that sees env: it builds the repository context and passes it
@@ -34,7 +34,7 @@ export default {
   ) {
     const repo = createRepositoryContext(env);
     await handleScheduled(event, repo, {
-      deps: { now: systemClock, ...realTimers },
+      deps: { now: systemClock, ...realTimers, log: jsonLog },
     });
   },
 };

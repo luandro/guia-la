@@ -25,15 +25,30 @@ export class FixtureTideProvider implements TideProvider {
     if (!loaded.ok) return { ok: false, reason: "no_data" };
     const series = loaded.value.find((s) => s.station === stationId);
     if (series === undefined) return { ok: false, reason: "no_data" };
+    const points = [];
     for (const point of series.points) {
       const instant = localInstant(
         point.at.slice(0, 10),
         point.at.slice(11, 16),
         series.timeZone,
       );
+      // A wall time that does not exist is not invented.
       if (instant === null) return { ok: false, reason: "no_data" };
+      const at = instant.getTime();
+      // Only the fixture points inside the requested window, unchanged.
+      if (at < window.from || at >= window.to) continue;
+      points.push({ at, heightM: point.heightM });
     }
-    void window;
-    return { ok: false, reason: "no_data" };
+    if (points.length === 0) return { ok: false, reason: "no_data" };
+    return {
+      ok: true,
+      series: {
+        stationId,
+        validFrom: window.from,
+        // valid_until is inclusive at second precision.
+        validUntil: window.to - 1000,
+        points,
+      },
+    };
   }
 }

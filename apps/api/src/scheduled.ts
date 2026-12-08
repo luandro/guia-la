@@ -4,6 +4,9 @@
 // owner step): this file only answers a scheduled event.
 import type { RepositoryContext } from "@guia-la/db";
 
+import { TIDE_INGEST_CRON } from "./ingest/cron";
+import { FixtureTideProvider } from "./ingest/fixture-provider";
+import { runIngest } from "./ingest/job";
 import type { IngestDeps, IngestTarget, TargetOutcome } from "./ingest/job";
 import type { TideProvider } from "./ingest/provider";
 
@@ -39,10 +42,22 @@ export async function handleScheduled(
   ctx: RepositoryContext,
   opts: ScheduledOptions,
 ): Promise<TargetOutcome[]> {
-  void event;
-  void ctx;
-  void opts;
-  return [];
+  if (event.cron !== TIDE_INGEST_CRON) {
+    opts.deps.log?.({ event: "unknown_cron", cron: event.cron });
+    return [];
+  }
+  if (!Number.isSafeInteger(event.scheduledTime)) {
+    throw new RangeError("invalid scheduledTime");
+  }
+  // The window is the local day of the EVENT, not of now(): a delayed
+  // dispatch or a retry ingests the day it was meant for.
+  return runIngest(
+    ctx,
+    opts.targets ?? TIDE_TARGETS,
+    opts.providers ?? { fixture: new FixtureTideProvider() },
+    opts.deps,
+    new Date(event.scheduledTime),
+  );
 }
 
 /** setTimeout-backed sleep and per-attempt deadline for a real run. */

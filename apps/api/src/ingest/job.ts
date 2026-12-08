@@ -6,6 +6,7 @@ import type { Repository, RepositoryContext } from "@guia-la/db";
 
 import { endOfLocalDay, startOfLocalDay } from "../boats";
 import type { Clock } from "../clock";
+import { validateSeries } from "./provider";
 import type { ProviderFailure, TideProvider, TideWindow } from "./provider";
 
 /** 1 attempt + at most 3 retries (spec §8: "retries at most three times"). */
@@ -55,6 +56,32 @@ export function tideWindowOf(at: Date, zone: string): TideWindow {
   };
 }
 
+type Attempt =
+  | { kind: "series"; series: unknown }
+  | { kind: "failure"; reason: "provider_error" | "timeout" | "no_data" };
+
+/** One provider call, raced against the attempt deadline. Never throws. */
+async function attemptOnce(
+  provider: TideProvider,
+  stationId: string,
+  window: TideWindow,
+  deps: IngestDeps,
+): Promise<Attempt> {
+  const fetched = provider
+    .fetchSeries(stationId, window)
+    .then((r): Attempt =>
+      r.ok
+        ? { kind: "series", series: r.series }
+        : { kind: "failure", reason: r.reason },
+    )
+    // The provider's message is never stored: only a fixed reason code.
+    .catch((): Attempt => ({ kind: "failure", reason: "provider_error" }));
+  const timedOut = deps
+    .timeout(ATTEMPT_TIMEOUT_MS)
+    .then((): Attempt => ({ kind: "failure", reason: "timeout" }));
+  return Promise.race([fetched, timedOut]);
+}
+
 /** One station's bounded fetch/validate/write loop. */
 export async function ingestStation(
   repo: Repository,
@@ -64,13 +91,70 @@ export async function ingestStation(
   at: Date,
   deps: IngestDeps,
 ): Promise<StationOutcome> {
-  void repo;
-  void zone;
-  void provider;
-  void stationId;
-  void at;
-  void deps;
-  return { kind: "failed", attempts: 0, reason: "no_data" };
+  const window = tideWindowOf(at, zone);
+  const source = provider.source;
+  const start = deps.now().getTime();
+  // Frozen before the first provider await and shared by every retry: a
+  // delayed or retried run still orders by when it started.
+  const fetchedAt = start;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    const attemptAt = deps.now().getTime();
+    const result = await attemptOnce(provider, stationId, window, deps);
+    if (result.kind === "series") {
+      const checked = validateSeries(result.series, stationId, window);
+      if (!checked.ok) {
+        // Deterministic: a retry cannot change the answer.
+        await repo.tideIngest.recordFailure({
+          source,
+          attemptAt,
+          reason: "invalid_output",
+        });
+        deps.log?.({
+          event: "ingest_failed",
+          reason: "invalid_output",
+          attempt,
+        });
+        return { kind: "failed", attempts: attempt, reason: "invalid_output" };
+      }
+      const kind = await repo.tideIngest.storeSeries({
+        stationId,
+        source,
+        fetchedAt,
+        attemptedAt: attemptAt,
+        validFrom: checked.series.validFrom,
+        validUntil: checked.series.validUntil,
+        points: checked.series.points.map((p) => ({
+          at: p.at,
+          height_m: p.heightM,
+        })),
+      });
+      deps.log?.({
+        event: kind === "stored" ? "ingest_stored" : "ingest_superseded",
+        attempt,
+      });
+      return { kind, attempts: attempt, fetchedAt };
+    }
+    // Persist the attempt before sleeping, so a crash keeps the evidence.
+    await repo.tideIngest.recordFailure({
+      source,
+      attemptAt,
+      reason: result.reason,
+    });
+    deps.log?.({ event: "ingest_failed", reason: result.reason, attempt });
+    if (result.reason === "no_data") {
+      return { kind: "failed", attempts: attempt, reason: result.reason };
+    }
+    const backoff = BACKOFF_MS[attempt - 1];
+    if (
+      attempt === MAX_ATTEMPTS ||
+      backoff === undefined ||
+      deps.now().getTime() - start + backoff > RUN_BUDGET_MS
+    ) {
+      return { kind: "failed", attempts: attempt, reason: result.reason };
+    }
+    await deps.sleep(backoff);
+  }
+  return { kind: "failed", attempts: MAX_ATTEMPTS, reason: "provider_error" };
 }
 
 /** Every target in sequence; one target's failure never stops the next. */
@@ -81,10 +165,47 @@ export async function runIngest(
   deps: IngestDeps,
   at: Date = deps.now(),
 ): Promise<TargetOutcome[]> {
-  void ctx;
-  void targets;
-  void providers;
-  void deps;
-  void at;
-  return [];
+  if (targets.length > MAX_TARGETS) {
+    throw new RangeError("too many ingest targets");
+  }
+  const out: TargetOutcome[] = [];
+  for (const target of targets) {
+    const destinationId = await ctx.resolveDestination(target.destinationSlug);
+    if (destinationId === null) {
+      deps.log?.({
+        event: "unknown_destination",
+        slug: target.destinationSlug,
+      });
+      out.push({ target, kind: "skipped", reason: "unknown_destination" });
+      continue;
+    }
+    const provider = providers[target.provider];
+    if (provider === undefined) {
+      deps.log?.({ event: "unknown_provider", provider: target.provider });
+      out.push({ target, kind: "skipped", reason: "unknown_provider" });
+      continue;
+    }
+    const repo = ctx.forDestination(destinationId);
+    const destination = await repo.destination.get();
+    if (destination === null) {
+      out.push({ target, kind: "skipped", reason: "unknown_destination" });
+      continue;
+    }
+    try {
+      const outcome = await ingestStation(
+        repo,
+        destination.timeZone,
+        provider,
+        target.stationId,
+        at,
+        deps,
+      );
+      out.push({ ...outcome, target });
+    } catch {
+      // A write error is logged and the next target continues.
+      deps.log?.({ event: "ingest_error", slug: target.destinationSlug });
+      out.push({ target, kind: "error" });
+    }
+  }
+  return out;
 }

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, lt, lte, gte } from "drizzle-orm";
+import { and, asc, desc, eq, lt, lte, gte, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { int, orm, str } from "./d1";
@@ -6,6 +6,7 @@ import type { D1Like, Orm } from "./d1";
 import { mintDestinationId, unwrapDestinationId } from "./destination-id";
 import type { DestinationId } from "./destination-id";
 import * as s from "./schema";
+import { tidePointsSchema } from "./validators";
 
 export type { D1Like };
 
@@ -119,6 +120,9 @@ export interface Repository {
   guides: Slugged<Row<typeof s.guides>>;
   trails: Slugged<Row<typeof s.trails>>;
 }
+
+/** Most points one tide series may carry (the read path's cap, apps/api tides.ts). */
+const MAX_TIDE_POINTS = 5000;
 
 function paging(page: Page = {}) {
   return {
@@ -399,11 +403,118 @@ export function forDestination(
     },
     tideIngest: {
       async storeSeries(input) {
-        void input;
-        return "superseded";
+        const stationId = str(input.stationId, "stationId");
+        const source = str(sourceOf(input.source), "source");
+        const fetchedAt = int(input.fetchedAt, "fetchedAt", 1, 8.64e15);
+        const attemptedAt = int(input.attemptedAt, "attemptedAt", 1, 8.64e15);
+        const validFrom = int(input.validFrom, "validFrom", 1, 8.64e15);
+        const validUntil = int(input.validUntil, "validUntil", 1, 8.64e15);
+        if (validUntil < validFrom) {
+          throw new RangeError("validUntil before validFrom");
+        }
+        const parsed = tidePointsSchema.safeParse(input.points);
+        if (!parsed.success || parsed.data.length > MAX_TIDE_POINTS) {
+          throw new RangeError("invalid points");
+        }
+        if (parsed.data.some((p) => p.at < validFrom || p.at > validUntil)) {
+          throw new RangeError("point outside the series window");
+        }
+        // A random id: on a rerun only the series key conflicts, so the upsert
+        // reaches DO UPDATE instead of aborting on the primary key.
+        const id = crypto.randomUUID();
+        const series = o
+          .insert(tide)
+          .select(
+            o
+              .select({
+                id: sql`${id}`.as("id"),
+                destinationId: sql`${owner}`.as("destination_id"),
+                stationId: sql`${stationId}`.as("station_id"),
+                source: sql`${source}`.as("source"),
+                fetchedAt: sql`${fetchedAt}`.as("fetched_at"),
+                validFrom: sql`${validFrom}`.as("valid_from"),
+                validUntil: sql`${validUntil}`.as("valid_until"),
+                points: sql`${JSON.stringify(parsed.data)}`.as("points"),
+              })
+              .from(sql`(SELECT 1)`)
+              // A late older result never inserts beside a newer fetch: the
+              // guard is in SQL, never a read-then-write.
+              .where(
+                sql`NOT EXISTS (SELECT 1 FROM tide_observations WHERE destination_id = ${owner} AND station_id = ${stationId} AND fetched_at > ${fetchedAt})`,
+              ),
+          )
+          .onConflictDoUpdate({
+            target: [tide.destinationId, tide.stationId, tide.validFrom],
+            set: {
+              source: sql`excluded.source`,
+              fetchedAt: sql`excluded.fetched_at`,
+              validUntil: sql`excluded.valid_until`,
+              points: sql`excluded.points`,
+            },
+            // Never another destination's row, never an older fetch.
+            setWhere: and(
+              eq(tide.destinationId, owner),
+              sql`excluded.fetched_at > ${tide.fetchedAt}`,
+            ),
+          })
+          .returning({ id: tide.id });
+        const status = o
+          .insert(fetch)
+          .values({
+            destinationId: owner,
+            source,
+            lastAttemptAt: new Date(attemptedAt),
+            lastSuccessAt: new Date(attemptedAt),
+            status: "ok",
+            failureReason: null,
+          })
+          .onConflictDoUpdate({
+            target: [fetch.destinationId, fetch.source],
+            set: {
+              lastAttemptAt: new Date(attemptedAt),
+              lastSuccessAt: new Date(attemptedAt),
+              status: "ok",
+              failureReason: null,
+            },
+            // Monotonic: an older success never rewinds a newer attempt;
+            // on a tie the success wins over a failure.
+            setWhere: and(
+              eq(fetch.destinationId, owner),
+              sql`excluded.last_attempt_at >= ${fetch.lastAttemptAt}`,
+            ),
+          });
+        const [written] = await o.batch([series, status]);
+        return ((written as { id: string }[] | undefined) ?? []).length > 0
+          ? "stored"
+          : "superseded";
       },
       async recordFailure(input) {
-        void input;
+        const source = str(sourceOf(input.source), "source");
+        const attemptAt = int(input.attemptAt, "attemptAt", 1, 8.64e15);
+        const reason = str(input.reason, "reason", 200);
+        await o
+          .insert(fetch)
+          .values({
+            destinationId: owner,
+            source,
+            lastAttemptAt: new Date(attemptAt),
+            lastSuccessAt: null,
+            status: "failed",
+            failureReason: reason,
+          })
+          .onConflictDoUpdate({
+            target: [fetch.destinationId, fetch.source],
+            set: {
+              lastAttemptAt: new Date(attemptAt),
+              status: "failed",
+              failureReason: reason,
+            },
+            // last_success_at is kept: the route's last_good_fetch_at survives.
+            setWhere: and(
+              eq(fetch.destinationId, owner),
+              sql`excluded.last_attempt_at > ${fetch.lastAttemptAt}`,
+            ),
+          });
       },
     },
     localServices: slugged(o, s.localServices, owner),
