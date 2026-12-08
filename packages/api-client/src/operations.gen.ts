@@ -2,6 +2,13 @@
 
 /** Runtime operation metadata: HTTP method, OpenAPI path template, parameter names, whether a body is sent. */
 export const operations = {
+  createAdminMedia: {
+    method: "POST",
+    path: "/v1/admin/destinations/{slug}/places/{placeId}/media",
+    params: ["slug", "placeId"],
+    query: [],
+    body: true,
+  },
   createAdminPlace: {
     method: "POST",
     path: "/v1/admin/destinations/{slug}/places",
@@ -71,6 +78,20 @@ export const operations = {
     params: ["slug"],
     query: ["locale", "category", "limit"],
     body: false,
+  },
+  publishAdminPlace: {
+    method: "POST",
+    path: "/v1/admin/destinations/{slug}/places/{placeId}/publish",
+    params: ["slug", "placeId"],
+    query: [],
+    body: true,
+  },
+  unpublishAdminPlace: {
+    method: "POST",
+    path: "/v1/admin/destinations/{slug}/places/{placeId}/unpublish",
+    params: ["slug", "placeId"],
+    query: [],
+    body: true,
   },
   updateAdminPlace: {
     method: "PATCH",

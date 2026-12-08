@@ -68,7 +68,9 @@ export type AdminPlaceCreateInput = z.input<typeof adminPlaceCreateBodySchema>;
 
 /**
  * PATCH /v1/admin/destinations/:slug/places/:placeId: the version the editor
- * holds and at least one field to set.
+ * holds and at least one field to set. `reviewed` names the locales whose
+ * translation the editor checked: only those lose their machine_translated
+ * flag (07-6b), and each must be a locale the body sends.
  */
 export const adminPlaceUpdateBodySchema = z
   .strictObject({
@@ -82,10 +84,22 @@ export const adminPlaceUpdateBodySchema = z
     checked_at: checkedAtInputSchema.optional(),
     license: nonBlank.optional(),
     content: adminPlaceContentSchema.optional(),
+    reviewed: z.array(localeSchema).max(6).optional(),
   })
   .refine(
     (body) => Object.keys(body).some((key) => key !== "version"),
     "a patch sets no field",
+  )
+  .refine(
+    (body) =>
+      body.reviewed === undefined ||
+      (body.content !== undefined &&
+        new Set(body.reviewed).size === body.reviewed.length &&
+        body.reviewed.every((locale) => Object.hasOwn(body.content!, locale))),
+    {
+      path: ["reviewed"],
+      message: "reviewed names a locale the patch does not send, or one twice",
+    },
   );
 export type AdminPlaceUpdateInput = z.input<typeof adminPlaceUpdateBodySchema>;
 

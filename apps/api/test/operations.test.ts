@@ -28,9 +28,16 @@ import { createApp } from "../src/app";
 import { ROUTE_TABLE, mountedRoutes } from "../src/route-table";
 import type { RouteRow } from "../src/route-table";
 import { TOKEN } from "./auth/route.test-helper";
-import { placeBody, seedAdminPlaces, UUID } from "./admin/places.test-helper";
+import {
+  entry,
+  placeBody,
+  seedAdminPlaces,
+  UUID,
+} from "./admin/places.test-helper";
+import { mediaBody } from "./admin/writes.test-helper";
 import { EDITORS, FIXED_NOW, world } from "./seed.test-helper";
 import type { World } from "./seed.test-helper";
+import { seedRows } from "@guia-la/db/test-support";
 
 const key = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
 const unique = (keys: string[]) => [...new Set(keys)].sort();
@@ -93,6 +100,11 @@ interface Probe {
 const CREATE = placeBody();
 const ADMIN = "/v1/admin/destinations";
 const DETAIL = `${ADMIN}/cotijuba/places/${UUID.a.draft}`;
+const PUBLISH = `${DETAIL}/publish`;
+const UNPUBLISH = `${DETAIL}/unpublish`;
+const MEDIA = `${DETAIL}/media`;
+/** A draft of A with only a pt-BR entry: publishable is false for an en destination. */
+const TRANSLATED_ONLY = "3c2d4e6f-8a0b-4c1d-9e2f-3a4b5c6d7e8f";
 
 /**
  * The error probes, written from what each route does and never read from
@@ -412,6 +424,251 @@ const PROBES: Record<string, Probe[]> = {
       app: "database down",
     },
   ],
+  // 07-6b. Same order: token, path, role, write guards, body, then the place.
+  publishAdminPlace: [
+    { status: 401, path: PUBLISH, method: "POST", body: { version: 1 } },
+    {
+      status: 400,
+      path: `${ADMIN}/Not_A_Slug/places/${UUID.a.draft}/publish`,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.a,
+    },
+    {
+      status: 400,
+      path: PUBLISH,
+      method: "POST",
+      body: {},
+      as: EDITORS.a,
+    },
+    {
+      status: 400,
+      path: PUBLISH,
+      method: "POST",
+      body: { version: 1, status: "published" },
+      as: EDITORS.a,
+    },
+    {
+      status: 400,
+      path: PUBLISH,
+      method: "POST",
+      body: { version: 1 },
+      jsonType: false,
+      as: EDITORS.a,
+    },
+    {
+      status: 403,
+      path: PUBLISH,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.b,
+    },
+    {
+      // An editor of the destination, but not the place's creator.
+      status: 403,
+      path: PUBLISH,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.a,
+    },
+    {
+      status: 403,
+      path: PUBLISH,
+      method: "POST",
+      body: { version: 1 },
+      site: "cross-site",
+      as: EDITORS.adminA,
+    },
+    {
+      status: 404,
+      path: `${ADMIN}/cotijuba/places/${UUID.b.draft}/publish`,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.a,
+    },
+    {
+      status: 404,
+      path: `${ADMIN}/cotijuba/places/${UUID.missing}/publish`,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.a,
+    },
+    {
+      status: 409,
+      path: PUBLISH,
+      method: "POST",
+      // No row is at version 9.
+      body: { version: 9 },
+      as: EDITORS.adminA,
+    },
+    {
+      status: 422,
+      path: `${ADMIN}/cotijuba/places/${TRANSLATED_ONLY}/publish`,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.adminA,
+    },
+    {
+      status: 500,
+      path: PUBLISH,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.adminA,
+      app: "database down",
+    },
+  ],
+  unpublishAdminPlace: [
+    { status: 401, path: UNPUBLISH, method: "POST", body: { version: 1 } },
+    {
+      status: 400,
+      path: `${ADMIN}/Not_A_Slug/places/${UUID.a.draft}/unpublish`,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.a,
+    },
+    {
+      status: 400,
+      path: UNPUBLISH,
+      method: "POST",
+      body: {},
+      as: EDITORS.a,
+    },
+    {
+      status: 400,
+      path: UNPUBLISH,
+      method: "POST",
+      body: { version: 1, status: "draft" },
+      as: EDITORS.a,
+    },
+    {
+      status: 400,
+      path: UNPUBLISH,
+      method: "POST",
+      body: { version: 1 },
+      jsonType: false,
+      as: EDITORS.a,
+    },
+    {
+      status: 403,
+      path: UNPUBLISH,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.b,
+    },
+    {
+      status: 403,
+      path: UNPUBLISH,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.a,
+    },
+    {
+      status: 404,
+      path: `${ADMIN}/cotijuba/places/${UUID.b.draft}/unpublish`,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.a,
+    },
+    {
+      status: 404,
+      path: `${ADMIN}/cotijuba/places/${UUID.missing}/unpublish`,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.a,
+    },
+    {
+      // A draft cannot be unpublished.
+      status: 409,
+      path: UNPUBLISH,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.adminA,
+    },
+    {
+      status: 500,
+      path: UNPUBLISH,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.adminA,
+      app: "database down",
+    },
+  ],
+  createAdminMedia: [
+    { status: 401, path: MEDIA, method: "POST", body: mediaBody() },
+    {
+      status: 400,
+      path: `${ADMIN}/Not_A_Slug/places/${UUID.a.draft}/media`,
+      method: "POST",
+      body: mediaBody(),
+      as: EDITORS.a,
+    },
+    {
+      status: 400,
+      path: MEDIA,
+      method: "POST",
+      body: mediaBody({ place_id: UUID.a.draft }),
+      as: EDITORS.a,
+    },
+    {
+      status: 400,
+      path: MEDIA,
+      method: "POST",
+      body: mediaBody(),
+      jsonType: false,
+      as: EDITORS.a,
+    },
+    {
+      status: 403,
+      path: MEDIA,
+      method: "POST",
+      body: mediaBody(),
+      as: EDITORS.b,
+    },
+    {
+      status: 403,
+      path: MEDIA,
+      method: "POST",
+      body: mediaBody(),
+      site: "cross-site",
+      as: EDITORS.a,
+    },
+    {
+      status: 404,
+      path: `${ADMIN}/cotijuba/places/${UUID.b.draft}/media`,
+      method: "POST",
+      body: mediaBody(),
+      as: EDITORS.a,
+    },
+    {
+      status: 404,
+      path: `${ADMIN}/cotijuba/places/${UUID.missing}/media`,
+      method: "POST",
+      body: mediaBody(),
+      as: EDITORS.a,
+    },
+    {
+      status: 422,
+      path: MEDIA,
+      method: "POST",
+      body: mediaBody({ license: undefined }),
+      as: EDITORS.a,
+    },
+    {
+      status: 422,
+      path: MEDIA,
+      method: "POST",
+      body: mediaBody({ attribution: undefined }),
+      as: EDITORS.a,
+    },
+    {
+      status: 500,
+      path: MEDIA,
+      method: "POST",
+      body: mediaBody(),
+      as: EDITORS.a,
+      app: "database down",
+    },
+  ],
 };
 
 /**
@@ -469,6 +726,22 @@ beforeEach(async () => {
   w = await world();
   // The admin place routes read and write a place named by UUID.
   await seedAdminPlaces(w);
+  // A draft with only a pt-BR entry: the publish route refuses it (no default-locale content).
+  await seedRows(w.stand, w.a, "places", [
+    {
+      id: TRANSLATED_ONLY,
+      slug: "so-traducao",
+      categoryId: "beach",
+      lat: 0,
+      lng: 0,
+      content: { "pt-BR": entry("SEED-A SO TRADUCAO") },
+      source: "seed-A",
+      sourceUrl: "https://example.invalid/a",
+      checkedAt: new Date("2026-11-01T00:00:00.000Z"),
+      license: "CC-BY-4.0",
+      status: "draft",
+    },
+  ]);
 });
 
 describe("operations", () => {
@@ -512,6 +785,8 @@ describe("operations", () => {
           "updateAdminPlace",
         ],
       ],
+      ["admin/publish.ts", ["publishAdminPlace", "unpublishAdminPlace"]],
+      ["admin/media.ts", ["createAdminMedia"]],
     ];
     for (const [file, ids] of routes) {
       const text = readRoute(file);
@@ -582,10 +857,63 @@ describe("operations", () => {
  * The request that makes a route answer its success status: what the route
  * table says it is, sent as an editor of its destination (public routes go
  * bare). A create sends a valid body; a patch sends the seeded draft's
- * version.
+ * version. The 07-6b writes are sent by an admin of A, who may publish any
+ * place, and unpublish first publishes the draft it takes back.
  */
 async function successOf(w: World, row: RouteRow): Promise<Response> {
   const path = concrete(row.path);
+  const admin = async (): Promise<Record<string, string>> => ({
+    [TOKEN]: await w.token(EDITORS.adminA),
+    "content-type": "application/json",
+  });
+  const stateOf = async (placePath: string) => {
+    const read = await w.get(placePath, { headers: await admin() });
+    const answered = (await read.json()) as {
+      data: { version: number; status: string };
+    };
+    return answered.data;
+  };
+  if (path.endsWith("/publish")) {
+    const place = await stateOf(path.replace(/\/publish$/, ""));
+    if (place.status === "published") {
+      const unp = await w.get(path.replace(/\/publish$/, "/unpublish"), {
+        method: "POST",
+        body: JSON.stringify({ version: place.version }),
+        headers: await admin(),
+      });
+      expect(unp.status, await unp.text()).toBe(200);
+      place.version += 1;
+    }
+    return w.get(path, {
+      method: "POST",
+      body: JSON.stringify({ version: place.version }),
+      headers: await admin(),
+    });
+  }
+  if (path.endsWith("/unpublish")) {
+    const place = await stateOf(path.replace(/\/unpublish$/, ""));
+    if (place.status !== "published") {
+      const published = await w.get(path.replace(/\/unpublish$/, "/publish"), {
+        method: "POST",
+        body: JSON.stringify({ version: place.version }),
+        headers: await admin(),
+      });
+      expect(published.status, await published.text()).toBe(200);
+      place.version += 1;
+    }
+    return w.get(path, {
+      method: "POST",
+      body: JSON.stringify({ version: place.version }),
+      headers: await admin(),
+    });
+  }
+  if (path.endsWith("/media")) {
+    return w.get(path, {
+      method: "POST",
+      body: JSON.stringify(mediaBody()),
+      headers: await admin(),
+    });
+  }
   const auth =
     row.auth === "public" ? {} : { [TOKEN]: await w.token(EDITORS.a) };
   if (row.method === "GET") return w.get(path, { headers: auth });

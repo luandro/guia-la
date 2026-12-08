@@ -150,14 +150,14 @@ describe("POST .../places/:placeId/publish and .../unpublish", () => {
     expect(
       (
         await adminUnpublish(w, "cotijuba", UUID.a.draft, EDITORS.adminA, {
-          version: 3,
+          version: 2,
         })
       ).status,
     ).toBe(200);
     expect(
       (
         await adminUnpublish(w, "cotijuba", UUID.a.draft, EDITORS.adminA, {
-          version: 4,
+          version: 3,
         })
       ).status,
     ).toBe(409);

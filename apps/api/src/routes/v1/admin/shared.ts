@@ -2,7 +2,14 @@
 // never-cross-site body; the destination scope of the path; the actor a write
 // is audited as (role, grant id, route pattern, injected instant); and the
 // envelope's own destination metadata.
-import type { WriteActor } from "@guia-la/db";
+import { adminPlaceDataSchema } from "@guia-la/contracts";
+import type { AdminPlaceData } from "@guia-la/contracts";
+import type {
+  PlaceWriteFailure,
+  PlaceWriteResult,
+  Repository,
+  WriteActor,
+} from "@guia-la/db";
 import type { Context, MiddlewareHandler } from "hono";
 import { routePath } from "hono/route";
 
@@ -10,7 +17,8 @@ import type { ApiEnv } from "../../../app";
 import { isJsonContentType } from "../../../body";
 import { principalOf, scopeOf } from "../../../context";
 import type { Scope } from "../../../context";
-import { fail } from "../../../envelope";
+import { fail, ok } from "../../../envelope";
+import type { MetaOptions } from "../../../envelope";
 
 /**
  * A write is refused when the browser says the request is cross-site, and
@@ -69,3 +77,73 @@ export const metaOf = (scope: Scope) => ({
   locale: scope.destination.defaultLocale,
   source: "d1",
 });
+
+type PlaceRow = NonNullable<Awaited<ReturnType<Repository["places"]["byId"]>>>;
+
+/**
+ * A stored place as the wire contract has it: null, and logged without
+ * values, when the row cannot be served. Only a row written outside the API
+ * can be one (the writes validate everything the contract asks). Such a row is
+ * left out of a list and is a 404 on its own route, and a write of it is the
+ * same 404, answered before anything is written (07-6a round 2).
+ */
+export function presentPlace(row: PlaceRow): AdminPlaceData | null {
+  try {
+    const parsed = adminPlaceDataSchema.safeParse({
+      id: row.id,
+      slug: row.slug,
+      category_id: row.categoryId,
+      lat: row.lat,
+      lng: row.lng,
+      content: row.content,
+      source: row.source,
+      source_url: row.sourceUrl,
+      checked_at: row.checkedAt.toISOString(),
+      license: row.license,
+      status: row.status,
+      version: row.version,
+    });
+    if (parsed.success) return parsed.data;
+  } catch {
+    // A value the contract cannot even read: dropped like a failing one.
+  }
+  console.error("response row dropped", {
+    category: "contract_violation",
+    kind: "admin_place",
+  });
+  return null;
+}
+
+/** What a place write the repository refused answers. */
+export function refusedPlace(
+  c: Context<ApiEnv>,
+  reason: PlaceWriteFailure,
+): Response {
+  switch (reason) {
+    case "not_found":
+      return fail(c, 404, "not_found");
+    case "stale":
+    case "slug_taken":
+    case "wrong_status":
+      return fail(c, 409, "conflict");
+    case "unknown_category":
+      return fail(c, 422, "unprocessable");
+  }
+}
+
+/**
+ * What a place write's answer becomes: the refusal with its status, or the row
+ * it wrote. A committed write whose row cannot be presented is a fault (500):
+ * the API's own writes always present, and a row that was unservable before
+ * the write is already a 404, so this cannot honestly happen.
+ */
+export function answerPlace(
+  c: Context<ApiEnv>,
+  result: PlaceWriteResult,
+  meta: MetaOptions,
+): Response {
+  if (!result.ok) return refusedPlace(c, result.reason);
+  const place = presentPlace(result.row);
+  if (place === null) throw new Error("a committed write cannot be presented");
+  return ok(c, place, meta);
+}

@@ -5,7 +5,6 @@
 import {
   OPERATIONS,
   adminPlaceCreateBody,
-  adminPlaceDataSchema,
   adminPlaceUpdateBody,
 } from "@guia-la/contracts";
 import type {
@@ -13,12 +12,7 @@ import type {
   AdminPlaceData,
   AdminPlaceUpdateInput,
 } from "@guia-la/contracts";
-import type {
-  PlaceCreateInput,
-  PlacePatch,
-  PlaceWriteFailure,
-  PlaceWriteResult,
-} from "@guia-la/db";
+import type { PlaceCreateInput, PlacePatch } from "@guia-la/db";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { routePath } from "hono/route";
@@ -26,17 +20,18 @@ import { routePath } from "hono/route";
 import type { ApiEnv } from "../../../app";
 import { decodeBase64Url, encodeBase64Url } from "../../../auth/base64url";
 import { readJsonBody } from "../../../body";
-import type { Scope } from "../../../context";
 import { fail, ok } from "../../../envelope";
-import type { MetaOptions } from "../../../envelope";
 import { requireRole } from "../../../middleware/auth";
 import { cache } from "../../../middleware/cache";
 import { parseQuery } from "../../../query";
-import { actorOf, jsonWrite, metaOf, scopeFor } from "./shared";
-
-type PlaceRow = NonNullable<
-  Awaited<ReturnType<Scope["repo"]["places"]["byId"]>>
->;
+import {
+  actorOf,
+  answerPlace,
+  jsonWrite,
+  metaOf,
+  presentPlace,
+  scopeFor,
+} from "./shared";
 
 /**
  * The id bound a cursor carries: 200 characters, at most 600 bytes in UTF-8
@@ -97,73 +92,6 @@ function idOfCursor(cursor: string): string | null {
     // Not UTF-8 text.
     return null;
   }
-}
-
-/**
- * A stored row as the wire contract has it: null, and logged without values,
- * when the row cannot be served. Only a row written outside the API can be
- * one (the writes validate everything the contract asks). Such a row is left
- * out of a list and is a 404 on its own route, and a PATCH of it is the same
- * 404, answered before anything is written (round 2).
- */
-function present(row: PlaceRow): AdminPlaceData | null {
-  try {
-    const parsed = adminPlaceDataSchema.safeParse({
-      id: row.id,
-      slug: row.slug,
-      category_id: row.categoryId,
-      lat: row.lat,
-      lng: row.lng,
-      content: row.content,
-      source: row.source,
-      source_url: row.sourceUrl,
-      checked_at: row.checkedAt.toISOString(),
-      license: row.license,
-      status: row.status,
-      version: row.version,
-    });
-    if (parsed.success) return parsed.data;
-  } catch {
-    // A value the contract cannot even read: dropped like a failing one.
-  }
-  console.error("response row dropped", {
-    category: "contract_violation",
-    kind: "admin_place",
-  });
-  return null;
-}
-
-/** What a write the repository refused answers. */
-function refused(c: Context<ApiEnv>, reason: PlaceWriteFailure): Response {
-  switch (reason) {
-    case "not_found":
-      return fail(c, 404, "not_found");
-    case "stale":
-    case "slug_taken":
-    case "wrong_status":
-      return fail(c, 409, "conflict");
-    case "unknown_category":
-      return fail(c, 422, "unprocessable");
-  }
-}
-
-/**
- * What the repository's answer becomes: the refusal with its status, or the
- * row it wrote. A committed write whose row cannot be presented is a fault
- * (500): the API's own writes always present, and a row that was unservable
- * before the patch is already a 404, so this cannot honestly happen.
- */
-function answer(
-  c: Context<ApiEnv>,
-  result: PlaceWriteResult,
-  meta: MetaOptions,
-): Response {
-  if (!result.ok) return refused(c, result.reason);
-  const place = present(result.row);
-  if (place === null) {
-    throw new Error("a committed write cannot be presented");
-  }
-  return ok(c, place, meta);
 }
 
 /** The wire body as the repository takes it: the names it stores, the instant as a Date. */
@@ -229,7 +157,7 @@ export function adminPlaceRoutes() {
       const page = await scope.repo.places.drafts({ limit, after });
       const drafts: AdminPlaceData[] = [];
       for (const row of page.rows) {
-        const place = present(row);
+        const place = presentPlace(row);
         if (place !== null) drafts.push(place);
       }
       // The cursor is the last row read, served or not: a row the contract
@@ -267,7 +195,7 @@ export function adminPlaceRoutes() {
         toInput(parsed.data),
         actorOf(c),
       );
-      return answer(c, result, { ...metaOf(scope), status: 201 });
+      return answerPlace(c, result, { ...metaOf(scope), status: 201 });
     },
   );
 
@@ -286,7 +214,7 @@ export function adminPlaceRoutes() {
       );
       // A place of another destination is the same 404 as a missing one.
       if (row === null) return fail(c, 404, "not_found");
-      const place = present(row);
+      const place = presentPlace(row);
       if (place === null) return fail(c, 404, "not_found");
       return ok(c, place, metaOf(scope));
     },
@@ -316,7 +244,7 @@ export function adminPlaceRoutes() {
       // its answer could not be served.
       const placeId = params.data.placeId.toLowerCase();
       const stored = await scope.repo.places.byId(placeId);
-      if (stored === null || present(stored) === null) {
+      if (stored === null || presentPlace(stored) === null) {
         return fail(c, 404, "not_found");
       }
       const result = await scope.repo.places.update(
@@ -324,8 +252,9 @@ export function adminPlaceRoutes() {
         parsed.data.version,
         toPatch(parsed.data),
         actorOf(c),
+        parsed.data.reviewed,
       );
-      return answer(c, result, metaOf(scope));
+      return answerPlace(c, result, metaOf(scope));
     },
   );
   return r;

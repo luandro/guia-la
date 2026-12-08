@@ -362,7 +362,8 @@ describe("OpenAPI document", () => {
         ).toBeDefined();
       }
     }
-    expect(bodies, "operations carrying a body").toBe(2);
+    // 07-6b: the two place writes, the publish pair and the media registration.
+    expect(bodies, "operations carrying a body").toBe(5);
   });
 
   it("answers 201 where an operation says so, and 200 everywhere else", () => {
@@ -434,9 +435,10 @@ describe("OpenAPI document", () => {
     const update = schemas.AdminPlaceUpdateBody as Body | undefined;
     expect(update?.required).toEqual(["version"]);
     expect(update?.additionalProperties).toBe(false);
-    // Every field a create takes, a patch may send.
+    // Every field a create takes, a patch may send - plus the version it
+    // guards and the locales it reviewed (07-6b).
     expect(Object.keys(update?.properties ?? {}).sort()).toEqual(
-      [...(create?.required ?? []), "version"].sort(),
+      [...(create?.required ?? []), "version", "reviewed"].sort(),
     );
   });
 });
