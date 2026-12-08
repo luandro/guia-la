@@ -292,6 +292,18 @@ describe("the meter is transparent: every method answers the same", () => {
     twin = createTestD1();
     await applyMigrations(twin);
     twinAb = await seedAB(twin);
+    // destinations.created_at is a SQLite unixepoch() default: the twin is
+    // seeded a moment after the counted database, so its one wall-clock value
+    // is copied over rather than normalized away in the comparison.
+    const [row] = (
+      await d1
+        .prepare("SELECT created_at FROM destinations WHERE id = 'd-a'")
+        .all()
+    ).results as { created_at: number }[];
+    await twin
+      .prepare("UPDATE destinations SET created_at = ? WHERE id = 'd-a'")
+      .bind(row!.created_at)
+      .run();
   });
   // A write generates its id. Give both sides the same sequence instead of
   // normalizing every UUID in the answer, which would also hide a corrupted

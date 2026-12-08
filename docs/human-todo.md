@@ -73,7 +73,7 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [ ] 07-9: `"superseded"` is not stored in D1 (the status enum has no such value): it is only in the job result and log. Decide whether a schema change is wanted.
 - [ ] 07-9: "retries at most three times" is read as 4 attempts total; confirm.
 - [ ] 07-9: `tide_fetch_status` is keyed per source, not per station, so one station's success hides another's failure under the same source. No migration in this unit.
-- [ ] 07-12 O1: approve a durable cost store: migration `0003_cost_daily` (a table, against the "later units add no tables" rule) or Analytics Engine (a Cloudflare resource). Today the counts live in one isolate's memory, so the report says `scope: "isolate"`.
+- [ ] 07-12 O1: approve a durable cost store: migration `0003_cost_daily` (a table, against the "later units add no tables" rule) or Analytics Engine (a Cloudflare resource). Today the counts live in one isolate's memory, so the report says `scope: "isolate"`, and retention plus the per-owner cap scan the whole map on every flush and dated read: a durable store with indexes replaces that.
 - [ ] 07-12 O2: approve a per-request cost log line for Workers Logs (telemetry, approval-list item 13). Not built.
 - [ ] 07-12 O3: a platform-wide cost view needs a separate platform role (roles are per destination). Not built.
 - [ ] 07-12 O4: confirm the D1 Free daily quotas before any quota comparison is shown; the cost route shows none.

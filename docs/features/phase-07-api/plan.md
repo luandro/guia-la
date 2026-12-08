@@ -941,3 +941,49 @@ Deviations from the plan as written:
   but covers every `CASES` method.
 - The spec section went in with the route commit; this note and the owner items
   are the docs commit.
+
+### Round-1 review (two senior reviews: Opus and sol)
+
+Every finding was fixed; the plan.md decisions above that the reviews
+overruled are superseded as follows.
+
+- **Collection start is per destination.** `collecting_since` comes from
+  `Repository.cost.read(range, at)` (`{ since, rows }`), not from a
+  context-wide `costSince()` (that deviation is withdrawn): the ledger keeps
+  one `since` per owner, set at that owner's first recorded flush, and
+  eviction never moves it. An idle destination reports `rows: []` and
+  `collecting_since: null` however much traffic another one had.
+- **Refusals count nothing.** The flush is skipped when the final answer is
+  401 or 403 (an ownership-denied publish reads the destination and place
+  first, then refuses) and for an unmatched path, not only for the routes
+  the plan listed. Spec section 10 says so.
+- **HEAD is keyed as GET** (Hono answers it through the GET handler), so the
+  cost route does not count a HEAD of itself.
+- **Retention and caps.** The ledger's clock is the newest UTC day seen and
+  never moves backward: a delayed cron flush keeps its scheduled day as the
+  bucket key but records nothing once that day is aged out, and report reads
+  apply retention too. `maxEntries` is per owner and never deletes the
+  current day: one destination's routes cannot evict another's rows, and a
+  new route key is refused when only the current day is left over the cap
+  (existing keys keep counting).
+- **Meter failures never decide an answer.** A `startMeter()` failure falls
+  back to the unmetered repository, and the scheduled flush is guarded: it
+  cannot fail a successful run or replace the ingest error.
+- **The batch statement map is per metered handle**, so two wrappers over one
+  binding refuse each other's statements.
+- **`raw()` guard.** It refuses (RangeError) a result whose object rows hold
+  fewer keys than the SELECT projects, which is what duplicate column names
+  produce; a source scan keeps every join in `repository.ts`,
+  `place-writes.ts`, `media-writes.ts` and `place-audit.ts` under an explicit
+  field object.
+- **Demo verdict.** `trap.mjs` requires a FAIL record for the exact boats
+  case: the verbose reporter prints a passing case's name too, so a name
+  match alone proved nothing. Its tests feed synthetic output where the boats
+  case passes and another fails.
+- **Meter-transparency test.** The twin database is built in `beforeEach`
+  (its setup was the 5 s timeout) and both sides run with injected
+  deterministic ids, instead of normalizing every UUID in the answer.
+- **Denied writes.** Both destinations' place, media and audit rows are
+  snapshotted by content before every denied request (401 probes included)
+  and compared right after; the foreign-id 404 runs in both directions.
+- Test counts after the fixes: 155 files and 2651 tests pass on the stand-in.

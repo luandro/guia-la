@@ -256,11 +256,14 @@
     destination; a platform-wide view would need a separate platform role,
     which is not built here. The counts live in a bounded in-memory ledger per
     isolate (`packages/db/src/cost.ts`), so the answer says
-    `scope: "isolate"` with `collecting_since`; a durable store is an owner
-    item and no table was added for it. A request that establishes no tenant
-    scope (401, 403, an unmatched path) counts nothing, the cost route itself
-    is not counted, and the slug and role lookups that run before a scoped
-    handle are an undercount of at most two queries per request. Quotas are
+    `scope: "isolate"` with `collecting_since`, which is that destination's own
+    first recorded instant and is never derived from another's traffic; a
+    durable store is an owner item and no table was added for it. A request
+    whose final answer is a refusal (401 or 403) or an unmatched path counts
+    nothing, even when scoped reads ran to produce the refusal; the cost route
+    itself is not counted (a HEAD of it is the GET route's work), and the slug
+    and role lookups that run before a scoped handle are an undercount of at
+    most two queries per request. Quotas are
     not shown: D1 quotas are account-wide, so a per-destination number would
     mislead. R2 operation counts are out of scope until 07-7 exists.
     The route enumerator and the suite skeleton land in 07-3, and every route
