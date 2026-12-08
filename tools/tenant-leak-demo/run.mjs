@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { applyLeak } from "./patch.mjs";
+import { trapFired } from "./trap.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const relative = "packages/db/src/repository.ts";
@@ -84,7 +85,7 @@ if (!failed) {
   console.error("trap did not fire: the suite passed with the leak in place");
   process.exit(1);
 }
-if (!output.includes(trap)) {
+if (!trapFired(output, trap)) {
   console.error(`trap did not fire: no failing case named ${trap}`);
   process.exit(1);
 }

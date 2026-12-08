@@ -1,5 +1,7 @@
 import { createTestD1 } from "@guia-la/testing/d1";
-import { beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { abIds, AB_NOW, seedAB } from "./ab-fixture.test-helper";
 import { createRepositoryContext } from "./context";
@@ -231,8 +233,8 @@ const CASES: Record<
   "trails.bySlug": [(r) => r.trails.bySlug("loop"), false],
   "trails.byId": [(r, i) => r.trails.byId(i.trail), true],
   // 07-12: the ledger is filled for both owners, each under its own route.
-  "cost.days": [
-    (r) => r.cost.days({ from: "2026-12-06", to: "2026-12-06" }),
+  "cost.read": [
+    (r) => r.cost.read({ from: "2026-12-06", to: "2026-12-06" }),
     false,
   ],
 };
@@ -282,16 +284,31 @@ describe("A/B matrix: every method, same slugs in both destinations", () => {
 });
 
 describe("the meter is transparent: every method answers the same", () => {
-  // A write generates its id: the only difference a meter may not change.
-  const UUID_RE =
-    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
-  const normalized = (value: unknown) =>
-    JSON.stringify(value).replace(UUID_RE, "<uuid>");
+  // The twin is a full migration + seed. Build it in the hook (its own 10 s
+  // budget), not in each test body (5 s): that setup was the timeout.
+  let twin: ReturnType<typeof createTestD1>;
+  let twinAb: Record<"a" | "b", DestinationId>;
+  beforeEach(async () => {
+    twin = createTestD1();
+    await applyMigrations(twin);
+    twinAb = await seedAB(twin);
+  });
+  // A write generates its id. Give both sides the same sequence instead of
+  // normalizing every UUID in the answer, which would also hide a corrupted
+  // stable id.
+  const sameIds = () => {
+    let n = 0;
+    return vi
+      .spyOn(crypto, "randomUUID")
+      .mockImplementation(
+        () =>
+          `00000000-0000-4000-8000-${String(n++).padStart(12, "0")}` as ReturnType<
+            typeof crypto.randomUUID
+          >,
+      );
+  };
   for (const [name, [call]] of Object.entries(CASES)) {
     it(name + " is unchanged by the meter", async () => {
-      const twin = createTestD1();
-      await applyMigrations(twin);
-      const twinAb = await seedAB(twin);
       const counted = forDestination(d1, ab.a, {
         meter: new RequestMeter(),
         ledger: createCostLedger(),
@@ -299,9 +316,21 @@ describe("the meter is transparent: every method answers the same", () => {
       const plain = forDestination(twin, twinAb.a, {
         ledger: createCostLedger(),
       });
-      expect(normalized(await call(counted, abIds("a")))).toBe(
-        normalized(await call(plain, abIds("a"))),
-      );
+      const countedIds = sameIds();
+      let own;
+      try {
+        own = await call(counted, abIds("a"));
+      } finally {
+        countedIds.mockRestore();
+      }
+      const plainIds = sameIds();
+      let other;
+      try {
+        other = await call(plain, abIds("a"));
+      } finally {
+        plainIds.mockRestore();
+      }
+      expect(own).toEqual(other);
     });
   }
 });
@@ -622,11 +651,44 @@ describe("destination write path validates what CHECK cannot judge", () => {
   });
 });
 
+describe("scoped queries never join without an explicit field object", () => {
+  // raw() is answered through all(), whose rows are objects: a join that
+  // selects whole tables can return two columns with one name, and the
+  // positional mapping would shift silently. Every join in these files must
+  // belong to a select with an explicit field object: the nearest .select(
+  // before it opens with `{`.
+  for (const file of [
+    "repository.ts",
+    "place-writes.ts",
+    "media-writes.ts",
+    "place-audit.ts",
+  ]) {
+    it(file, () => {
+      const source = readFileSync(join(import.meta.dirname, file), "utf8");
+      const joins = [
+        ...source.matchAll(/\.(?:inner|left|right|full)Join\s*\(/g),
+      ];
+      // repository.ts has the one known join (roleRows): the scan is not
+      // vacuous there.
+      if (file === "repository.ts") expect(joins.length).toBeGreaterThan(0);
+      for (const join of joins) {
+        const at = join.index ?? 0;
+        const select = source.slice(0, at).lastIndexOf(".select(");
+        expect(select, `${file}: a join before any select`).toBeGreaterThan(-1);
+        const next = source.slice(select + ".select(".length).trimStart();
+        expect(
+          next.startsWith("{"),
+          `${file}: the join at offset ${at} is not under an explicit field object`,
+        ).toBe(true);
+      }
+    });
+  }
+});
+
 describe("createRepositoryContext", () => {
   it("exposes the entry points, never the binding", async () => {
     const ctx = createRepositoryContext({ DB: d1 });
     expect(Object.keys(ctx).sort()).toEqual([
-      "costSince",
       "flushMeter",
       "forDestination",
       "resolveDestination",

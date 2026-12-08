@@ -4,13 +4,15 @@
 import { OPERATIONS } from "@guia-la/contracts";
 import type { AdminCostData } from "@guia-la/contracts";
 import { createRepositoryContext } from "@guia-la/db";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import worker from "../../src/index";
+import worker, { dispatchScheduled } from "../../src/index";
 import { createApp } from "../../src/app";
 import { TIDE_INGEST_CRON } from "../../src/ingest/cron";
 import { CACHE_CONTROL } from "../../src/middleware/cache";
-import { placeBody } from "../admin/places.test-helper";
+import { ROUTE_TABLE } from "../../src/route-table";
+import { placeBody, seedAdminPlaces, UUID } from "../admin/places.test-helper";
+import { mediaBody } from "../admin/writes.test-helper";
 import { TOKEN, tokenFor } from "../auth/route.test-helper";
 import { EDITORS, FIXED_NOW, world } from "../seed.test-helper";
 import type { World } from "../seed.test-helper";
@@ -180,9 +182,11 @@ describe("GET /v1/admin/destinations/:slug/cost", () => {
     const ctx = createRepositoryContext({ DB: w.stand });
     const range = { from: "2026-12-31", to: "2026-12-31" };
     const rowsOf = async (slug: string) =>
-      ctx
-        .forDestination((await ctx.resolveDestination(slug))!)
-        .cost.days(range);
+      (
+        await ctx
+          .forDestination((await ctx.resolveDestination(slug))!)
+          .cost.read(range)
+      ).rows;
     const before = await rowsOf("cotijuba");
     await worker.scheduled(
       { cron: TIDE_INGEST_CRON, scheduledTime },
@@ -220,5 +224,243 @@ describe("GET /v1/admin/destinations/:slug/cost", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data: unknown[] };
     expect(body.data.length).toBeGreaterThan(0);
+  });
+
+  it("a meter that cannot start falls back to the unmetered repository", async () => {
+    const w = await world();
+    const app = createApp({
+      auth: w.auth,
+      now: () => FIXED_NOW,
+      repo: {
+        ...createRepositoryContext({ DB: w.stand }),
+        startMeter: () => {
+          throw new Error("injected: meter down");
+        },
+      },
+    });
+    const res = await app.request("/v1/destinations/cotijuba/places");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: unknown[] };
+    expect(body.data.length).toBeGreaterThan(0);
+  });
+
+  it("a HEAD is keyed as GET, and the cost route never counts itself", async () => {
+    const w = await world();
+    const token = await w.token(EDITORS.adminA);
+    expect(
+      (
+        await w.get(costPath("cotijuba"), {
+          method: "HEAD",
+          headers: { [TOKEN]: token },
+        })
+      ).status,
+    ).toBe(200);
+    await w.get("/v1/destinations/cotijuba/places", { method: "HEAD" });
+    const routes = (
+      await bodyOf(await read(w, "cotijuba", EDITORS.adminA))
+    ).data.rows.map((r) => r.route);
+    // HEAD runs the GET handler: it is the GET route's work.
+    expect(routes).toContain("GET /v1/destinations/:slug/places");
+    expect(
+      routes.some((r) => r.startsWith("HEAD") || r.includes("/cost")),
+    ).toBe(false);
+  });
+
+  it("an ownership-denied write records nothing", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    // The seeded draft has no creator, so an editor is refused AFTER the
+    // scoped destination and place reads.
+    const denied = await w.get(
+      `/v1/admin/destinations/cotijuba/places/${UUID.a.draft}/publish`,
+      {
+        method: "POST",
+        body: JSON.stringify({ version: 1 }),
+        headers: {
+          [TOKEN]: await w.token(EDITORS.a),
+          "content-type": "application/json",
+        },
+      },
+    );
+    expect(denied.status).toBe(403);
+    const body = await bodyOf(await read(w, "cotijuba", EDITORS.adminA));
+    expect(body.data.rows).toEqual([]);
+    expect(body.data.collecting_since).toBeNull();
+  });
+
+  it("collecting_since is per destination", async () => {
+    let clock = new Date("2026-12-06T12:00:00.000Z");
+    const w = await world({ now: () => clock });
+    const advance = (minutes: number) => {
+      clock = new Date(clock.getTime() + minutes * 60_000);
+    };
+    const report = async () =>
+      (await bodyOf(await read(w, "cotijuba", EDITORS.adminA))).data;
+    // B-only traffic: A's report is exactly unchanged.
+    await w.get("/v1/destinations/serra/places");
+    advance(5);
+    expect((await report()).rows).toEqual([]);
+    expect((await report()).collecting_since).toBeNull();
+    advance(5);
+    // A's first metered request starts A's collection...
+    await w.get("/v1/destinations/cotijuba/places");
+    advance(5);
+    const since = (await report()).collecting_since;
+    expect(since).toBe("2026-12-06T12:10:00.000Z");
+    advance(5);
+    // ...and B's later traffic never moves it.
+    await w.get("/v1/destinations/serra/places");
+    advance(5);
+    expect((await report()).collecting_since).toBe(since);
+  });
+
+  it("every scoped route's ledger key is a route-table key", async () => {
+    const w = await world();
+    await seedAdminPlaces(w);
+    const place = UUID.a.draft;
+    const headers = async (email: string, json = false) => ({
+      [TOKEN]: await w.token(email),
+      ...(json ? { "content-type": "application/json" } : {}),
+    });
+    const write = async (
+      path: string,
+      email: string,
+      body: unknown,
+      method = "POST",
+    ) =>
+      w.get(path, {
+        method,
+        body: JSON.stringify(body),
+        headers: await headers(email, true),
+      });
+    const adminPlace = `/v1/admin/destinations/cotijuba/places/${place}`;
+    const calls: Record<string, () => Promise<Response>> = {
+      "GET /v1/destinations/:slug": async () =>
+        w.get("/v1/destinations/cotijuba"),
+      "GET /v1/destinations/:slug/places": async () =>
+        w.get("/v1/destinations/cotijuba/places"),
+      "GET /v1/destinations/:slug/places/:placeSlug": async () =>
+        w.get("/v1/destinations/cotijuba/places/praia"),
+      "GET /v1/destinations/:slug/boats/next": async () =>
+        w.get("/v1/destinations/cotijuba/boats/next"),
+      "GET /v1/destinations/:slug/tides": async () =>
+        w.get("/v1/destinations/cotijuba/tides"),
+      "GET /v1/admin/destinations/:slug/whoami": async () =>
+        w.get("/v1/admin/destinations/cotijuba/whoami", {
+          headers: await headers(EDITORS.a),
+        }),
+      "GET /v1/admin/destinations/:slug/cost": async () =>
+        w.get(costPath("cotijuba"), {
+          headers: await headers(EDITORS.adminA),
+        }),
+      "GET /v1/admin/destinations/:slug/places": async () =>
+        w.get("/v1/admin/destinations/cotijuba/places", {
+          headers: await headers(EDITORS.a),
+        }),
+      "POST /v1/admin/destinations/:slug/places": () =>
+        write("/v1/admin/destinations/cotijuba/places", EDITORS.a, placeBody()),
+      "GET /v1/admin/destinations/:slug/places/:placeId": async () =>
+        w.get(adminPlace, { headers: await headers(EDITORS.a) }),
+      "PATCH /v1/admin/destinations/:slug/places/:placeId": () =>
+        write(
+          adminPlace,
+          EDITORS.a,
+          { version: 1, source: "PATCHED" },
+          "PATCH",
+        ),
+      "POST /v1/admin/destinations/:slug/places/:placeId/publish": () =>
+        write(adminPlace + "/publish", EDITORS.adminA, { version: 2 }),
+      "POST /v1/admin/destinations/:slug/places/:placeId/unpublish": () =>
+        write(adminPlace + "/unpublish", EDITORS.adminA, { version: 3 }),
+      "POST /v1/admin/destinations/:slug/places/:placeId/media": () =>
+        write(adminPlace + "/media", EDITORS.a, mediaBody()),
+    };
+    const scoped = ROUTE_TABLE.filter((r) => r.tenancy === "scoped").map(
+      (r) => `${r.method} ${r.path}`,
+    );
+    // A new scoped route must bring its request here.
+    expect(Object.keys(calls).sort()).toEqual([...scoped].sort());
+    for (const key of scoped) {
+      const res = await calls[key]!();
+      expect(res.status, key).toBeLessThan(400);
+    }
+    const destination = (await w.repo.resolveDestination("cotijuba"))!;
+    const report = await w.repo.forDestination(destination).cost.read({
+      from: "2026-12-06",
+      to: "2026-12-06",
+    });
+    const keys = new Set(report.rows.map((r) => r.route));
+    const allowed = new Set([
+      ...ROUTE_TABLE.map((r) => `${r.method} ${r.path}`),
+      "SCHEDULED " + TIDE_INGEST_CRON,
+    ]);
+    for (const key of keys) expect(allowed.has(key), key).toBe(true);
+    expect([...keys].filter((k) => k.includes("/cost"))).toEqual([]);
+  });
+
+  it("concurrent requests on one shared context keep separate counts", async () => {
+    const w = await world();
+    // The world shares one repository context (and ledger) across requests.
+    const responses = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        w.app.request("/v1/destinations/cotijuba/places"),
+      ),
+    );
+    for (const res of responses) expect(res.status).toBe(200);
+    const body = await bodyOf(await read(w, "cotijuba", EDITORS.adminA));
+    const row = body.data.rows.find(
+      (r) => r.route === "GET /v1/destinations/:slug/places",
+    );
+    // One meter per request: 4 requests, each destination.get + one list.
+    expect(row).toMatchObject({ requests: 4, queries: 8 });
+  });
+
+  it("a failing scheduled flush never fails a successful run", async () => {
+    const w = await world();
+    const logged: unknown[][] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args) => {
+      logged.push(args);
+    });
+    try {
+      const repo = {
+        ...createRepositoryContext({ DB: w.stand }),
+        flushMeter: () => {
+          throw new Error("injected: meter down");
+        },
+      };
+      const outcomes = await dispatchScheduled(
+        {
+          cron: TIDE_INGEST_CRON,
+          scheduledTime: Date.parse("2026-12-31T03:00:00Z"),
+        },
+        repo,
+      );
+      expect(outcomes.length).toBeGreaterThan(0);
+      expect(JSON.stringify(logged)).toContain("cost_meter");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("a failing scheduled flush never replaces the ingest error", async () => {
+    const w = await world();
+    const repo = {
+      ...createRepositoryContext({ DB: w.stand }),
+      resolveDestination: async () => {
+        throw new Error("injected: db down");
+      },
+      flushMeter: () => {
+        throw new Error("injected: meter down");
+      },
+    };
+    await expect(
+      dispatchScheduled(
+        {
+          cron: TIDE_INGEST_CRON,
+          scheduledTime: Date.parse("2026-12-31T03:00:00Z"),
+        },
+        repo,
+      ),
+    ).rejects.toThrow("injected: db down");
   });
 });

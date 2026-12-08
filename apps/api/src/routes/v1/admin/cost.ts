@@ -8,7 +8,6 @@ import { utcDay } from "@guia-la/db";
 import { Hono } from "hono";
 
 import type { ApiEnv } from "../../../app";
-import { repoOf } from "../../../context";
 import { fail, ok } from "../../../envelope";
 import { requireRole } from "../../../middleware/auth";
 import { cache } from "../../../middleware/cache";
@@ -39,15 +38,15 @@ export function adminCostRoutes() {
       const scope = await scopeFor(c, params.data.slug);
       const to = query.data.to ?? utcDay(c.get("now")());
       const from = query.data.from ?? dayPlus(to, -(DEFAULT_DAYS - 1));
-      let rows;
+      let report;
       try {
-        rows = await scope.repo.cost.days({ from, to });
+        report = await scope.repo.cost.read({ from, to }, c.get("now")());
       } catch (error) {
         // The ledger's own validation: an impossible range is the caller's.
         if (error instanceof RangeError) return fail(c, 400, "bad_request");
         throw error;
       }
-      const wire: AdminCostRow[] = rows.map((row) => ({
+      const wire: AdminCostRow[] = report.rows.map((row) => ({
         day: row.day,
         route: row.route,
         requests: row.requests,
@@ -66,7 +65,7 @@ export function adminCostRoutes() {
       );
       const data = adminCostDataSchema.safeParse({
         scope: "isolate",
-        collecting_since: repoOf(c).costSince()?.toISOString() ?? null,
+        collecting_since: report.since?.toISOString() ?? null,
         from,
         to,
         rows: wire,

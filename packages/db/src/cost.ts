@@ -328,6 +328,12 @@ function evict(state: LedgerState, today: string): void {
     days.length === 0 ? null : new Date(days[0]! + "T00:00:00.000Z");
 }
 
+/** When collection started for one owner, or null. (RED stub: not per owner.) */
+export function readCostSince(ledger: CostLedger, _owner: string): Date | null {
+  void _owner;
+  return ledgerState(ledger).since;
+}
+
 /**
  * One owner's rows for a range, sorted by day then route. Owner is matched
  * exactly: another destination's rows are never in the answer.
@@ -336,7 +342,9 @@ export function readCost(
   ledger: CostLedger,
   owner: string,
   range: CostRange,
+  _at?: Date,
 ): CostDay[] {
+  void _at;
   const { from, to } = rangeOf(range);
   const state = ledgerState(ledger);
   return [...state.entries.values()]

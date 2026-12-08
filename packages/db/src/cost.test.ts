@@ -11,6 +11,7 @@ import {
   flushMeter,
   metered,
   readCost,
+  readCostSince,
   utcDay,
 } from "./cost";
 import type { CostLedger } from "./cost";
@@ -106,6 +107,31 @@ describe("the metered handle", () => {
     );
   });
 
+  it("two meters over one binding do not accept each other's statements", async () => {
+    // Ownership is per metered handle, not per module: B's statement in A's
+    // batch would run B's SQL charged to A.
+    const other = metered(d1, "d-b", new RequestMeter());
+    await expect(
+      db.batch([other.prepare("SELECT 1")] as never[]),
+    ).rejects.toThrow(TypeError);
+  });
+
+  it("refuses a raw() row that lost a duplicate column", async () => {
+    await stmt(db, "CREATE TABLE a (id INTEGER)").run();
+    await stmt(db, "CREATE TABLE b (id INTEGER)").run();
+    await stmt(db, "INSERT INTO a VALUES (1)").run();
+    await stmt(db, "INSERT INTO b VALUES (2)").run();
+    // all() rows are objects: two id columns collapse to one key, so the
+    // positional mapping would answer [2] where raw() answers [1, 2].
+    await expect(stmt(db, "SELECT a.id, b.id FROM a, b").raw()).rejects.toThrow(
+      RangeError,
+    );
+    // Distinct names map fine, in select order.
+    expect(
+      await stmt(db, "SELECT b.id AS bid, a.id AS aid FROM a, b").raw(),
+    ).toEqual([[2, 1]]);
+  });
+
   it("first() counts and answers the column", async () => {
     expect(await stmt(db, "SELECT 1 AS n").first("n")).toBe(1);
     expect(await stmt(db, "SELECT 1 AS n WHERE 0").first()).toBeNull();
@@ -194,16 +220,38 @@ describe("the ledger", () => {
     expect(
       readCost(ledger, "d-a", { from: "2026-12-06", to: "2026-12-06" }),
     ).toEqual([]);
-    expect(ledger.since).toBeNull();
+    expect(readCostSince(ledger, "d-a")).toBeNull();
   });
 
   it("starts collection at the first flush that recorded something", async () => {
     const ledger = createCostLedger();
     flushMeter(ledger, new RequestMeter(), "GET /x", AT);
-    expect(ledger.since).toBeNull();
+    expect(readCostSince(ledger, "d-a")).toBeNull();
     await run("d-a", meter);
     flushMeter(ledger, meter, "GET /x", AT);
-    expect(ledger.since).toEqual(AT);
+    expect(readCostSince(ledger, "d-a")).toEqual(AT);
+  });
+
+  it("keeps collection start per owner: another destination never moves it", async () => {
+    const ledger = createCostLedger();
+    const range = { from: "2026-12-06", to: "2026-12-09" };
+    // B-only traffic: A's report is exactly unchanged, since included.
+    const b = new RequestMeter();
+    await run("d-b", b);
+    flushMeter(ledger, b, "GET /x", AT);
+    expect(readCost(ledger, "d-a", range)).toEqual([]);
+    expect(readCostSince(ledger, "d-a")).toBeNull();
+    expect(readCostSince(ledger, "d-b")).toEqual(AT);
+    // A starts later; B's traffic and B's eviction never move it.
+    const a = new RequestMeter();
+    await run("d-a", a);
+    flushMeter(ledger, a, "GET /x", new Date("2026-12-07T08:00:00.000Z"));
+    const sinceA = readCostSince(ledger, "d-a");
+    expect(sinceA).toEqual(new Date("2026-12-07T08:00:00.000Z"));
+    const b2 = new RequestMeter();
+    await run("d-b", b2);
+    flushMeter(ledger, b2, "GET /y", new Date("2026-12-08T08:00:00.000Z"));
+    expect(readCostSince(ledger, "d-a")).toEqual(sinceA);
   });
 
   it("23:59:59.999Z and 00:00Z are two days", async () => {
@@ -221,7 +269,7 @@ describe("the ledger", () => {
     ).toEqual(["2026-12-06", "2026-12-07"]);
   });
 
-  it("evicts days older than keepDays and moves since to the oldest kept day", async () => {
+  it("evicts days older than keepDays", async () => {
     const ledger = createCostLedger({ keepDays: 2 });
     for (const day of ["2026-12-05", "2026-12-06", "2026-12-07"]) {
       const m = new RequestMeter();
@@ -233,7 +281,44 @@ describe("the ledger", () => {
         (r) => r.day,
       ),
     ).toEqual(["2026-12-06", "2026-12-07"]);
-    expect(ledger.since).toEqual(new Date("2026-12-06T00:00:00.000Z"));
+  });
+
+  it("a delayed flush for an aged-out day records nothing", async () => {
+    // The collection clock is monotonic: a cron flush of an old scheduled day
+    // keeps that day as its bucket key, but cannot bring the day back.
+    const ledger = createCostLedger({ keepDays: 2 });
+    for (const day of ["2026-12-06", "2026-12-07", "2026-12-08"]) {
+      const m = new RequestMeter();
+      await run("d-a", m);
+      flushMeter(ledger, m, "GET /x", new Date(day + "T12:00:00.000Z"));
+    }
+    const late = new RequestMeter();
+    await run("d-a", late);
+    flushMeter(
+      ledger,
+      late,
+      "SCHEDULED 0 3 * * *",
+      new Date("2026-12-06T12:00:00.000Z"),
+    );
+    expect(
+      readCost(ledger, "d-a", { from: "2026-12-06", to: "2026-12-06" }),
+    ).toEqual([]);
+  });
+
+  it("expired data is not served by a read", async () => {
+    const ledger = createCostLedger({ keepDays: 2 });
+    for (const day of ["2026-12-06", "2026-12-07"]) {
+      const m = new RequestMeter();
+      await run("d-a", m);
+      flushMeter(ledger, m, "GET /x", new Date(day + "T12:00:00.000Z"));
+    }
+    const range = { from: "2026-12-06", to: "2026-12-07" };
+    expect(readCost(ledger, "d-a", range)).toHaveLength(2);
+    // A week later the same rows are past retention, even though nothing
+    // flushed in between: the read applies it too.
+    expect(
+      readCost(ledger, "d-a", range, new Date("2026-12-14T12:00:00.000Z")),
+    ).toEqual([]);
   });
 
   it("evicts whole oldest days over maxEntries", async () => {
@@ -248,6 +333,47 @@ describe("the ledger", () => {
         (r) => r.day,
       ),
     ).toEqual(["2026-12-07"]);
+  });
+
+  it("maxEntries bounds each owner: a noisy destination never evicts another", async () => {
+    const ledger = createCostLedger({ maxEntries: 2 });
+    const a = new RequestMeter();
+    await run("d-a", a);
+    flushMeter(ledger, a, "GET /a", AT);
+    for (const route of ["GET /b1", "GET /b2", "GET /b3"]) {
+      const m = new RequestMeter();
+      await run("d-b", m);
+      flushMeter(ledger, m, route, AT);
+    }
+    const day = { from: "2026-12-06", to: "2026-12-06" };
+    expect(readCost(ledger, "d-a", day).map((r) => r.route)).toEqual([
+      "GET /a",
+    ]);
+    expect(readCost(ledger, "d-b", day).map((r) => r.route)).toEqual([
+      "GET /b1",
+      "GET /b2",
+    ]);
+  });
+
+  it("maxEntries below one day's keys never deletes the current day", async () => {
+    const ledger = createCostLedger({ maxEntries: 2 });
+    for (const route of ["GET /1", "GET /2", "GET /3"]) {
+      const m = new RequestMeter();
+      await run("d-a", m);
+      flushMeter(ledger, m, route, AT);
+    }
+    const day = { from: "2026-12-06", to: "2026-12-06" };
+    // The third route key is refused; the kept ones still count.
+    expect(readCost(ledger, "d-a", day).map((r) => r.route)).toEqual([
+      "GET /1",
+      "GET /2",
+    ]);
+    const again = new RequestMeter();
+    await run("d-a", again);
+    flushMeter(ledger, again, "GET /1", AT);
+    expect(
+      readCost(ledger, "d-a", day).find((r) => r.route === "GET /1")?.requests,
+    ).toBe(2);
   });
 
   it("refuses a route longer than 200 characters", async () => {

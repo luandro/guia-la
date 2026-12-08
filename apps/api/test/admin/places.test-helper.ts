@@ -2,6 +2,7 @@
 // (07-6a). The admin routes name a place by its UUID; the seeded world's
 // place ids are slugs, so these add one draft per destination with a UUID.
 import { seedRows } from "@guia-la/db/test-support";
+import { expect } from "vitest";
 
 import { TOKEN } from "../auth/route.test-helper";
 import type { World } from "../seed.test-helper";
@@ -296,4 +297,42 @@ export async function counts(w: World): Promise<Counts> {
       "SELECT COUNT(*) AS n FROM content_audit WHERE destination_id = 'd-b'",
     ),
   };
+}
+
+/**
+ * Every place, media and audit row of both destinations, contents included:
+ * a denied write must leave each one exactly as it was, not just the counts.
+ */
+export async function contentState(
+  w: World,
+): Promise<Record<string, Record<string, unknown>[]>> {
+  const rows = async (sql: string) =>
+    (await w.stand.prepare(sql).all()).results as Record<string, unknown>[];
+  const out: Record<string, Record<string, unknown>[]> = {};
+  for (const table of ["places", "media", "content_audit"]) {
+    for (const t of ["a", "b"]) {
+      out[`${table}.${t}`] = await rows(
+        `SELECT * FROM ${table} WHERE destination_id = 'd-${t}' ORDER BY id`,
+      );
+    }
+  }
+  return out;
+}
+
+/**
+ * Runs one denied request and proves it changed no place, media or audit row
+ * in either destination. `send` runs after the snapshot, so neither the
+ * request nor its token is minted before it.
+ */
+export async function deniedRequest(
+  w: World,
+  send: () => Promise<Response>,
+  status: number,
+  why: string,
+): Promise<Response> {
+  const before = await contentState(w);
+  const res = await send();
+  expect(res.status, why).toBe(status);
+  expect(await contentState(w), why).toEqual(before);
+  return res;
 }

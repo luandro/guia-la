@@ -12,6 +12,7 @@ import {
   adminPost,
   bodyOf,
   counts,
+  deniedRequest,
   errorCode,
   placeBody,
   seedAdminPlaces,
@@ -24,6 +25,7 @@ import {
   adminMedia,
   adminPublish,
   adminUnpublish,
+  mediaBody,
   placeState,
   writeCounts,
 } from "../admin/writes.test-helper";
@@ -218,9 +220,12 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
   "POST /v1/admin/destinations/:slug/places": async (w) => {
     await seedAdminPlaces(w);
     // Anonymous is 401 with any body.
-    expect(
-      (await adminPost(w, "cotijuba", undefined, placeBody())).status,
-    ).toBe(401);
+    await deniedRequest(
+      w,
+      () => adminPost(w, "cotijuba", undefined, placeBody()),
+      401,
+      "anonymous POST",
+    );
     const before = await counts(w);
     // A stranger, or the other destination's editor, is 403 and learns nothing.
     for (const [slug, email] of [
@@ -229,18 +234,27 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       ["serra", EDITORS.a],
       ["serra", EDITORS.adminA],
     ] as const) {
-      const denied = await adminPost(w, slug, email, placeBody());
-      expect(denied.status, `${email} on ${slug}`).toBe(403);
+      const denied = await deniedRequest(
+        w,
+        () => adminPost(w, slug, email, placeBody()),
+        403,
+        `${email} on ${slug}`,
+      );
       expect(await text(denied)).not.toMatch(/SEED-|@|cotijuba|serra/);
     }
     // A denied write leaves both destinations' places and audit rows alone.
     expect(await counts(w)).toEqual(before);
     // The body never names the destination: the path's is the only one.
-    const smuggled = await adminPost(w, "cotijuba", EDITORS.a, {
-      ...placeBody(),
-      destination_id: "d-b",
-    });
-    expect(smuggled.status).toBe(400);
+    const smuggled = await deniedRequest(
+      w,
+      () =>
+        adminPost(w, "cotijuba", EDITORS.a, {
+          ...placeBody(),
+          destination_id: "d-b",
+        }),
+      400,
+      "smuggled destination",
+    );
     expect(await errorCode(smuggled)).toBe("bad_request");
     expect(await counts(w)).toEqual(before);
     // An editor creates in their own destination only: the new place is in
@@ -301,9 +315,12 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       ["cotijuba", UUID.a.draft],
       ["serra", UUID.b.draft],
     ] as const) {
-      expect(
-        (await adminPatch(w, slug, placeId, undefined, patch)).status,
-      ).toBe(401);
+      await deniedRequest(
+        w,
+        () => adminPatch(w, slug, placeId, undefined, patch),
+        401,
+        `${slug} anonymous PATCH`,
+      );
     }
     const before = await counts(w);
     // The other destination's slug is 403.
@@ -313,8 +330,12 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       ["serra", UUID.b.draft, EDITORS.a],
       ["serra", UUID.b.draft, EDITORS.adminA],
     ] as const) {
-      const denied = await adminPatch(w, slug, placeId, email, patch);
-      expect(denied.status, `${email} on ${slug}`).toBe(403);
+      const denied = await deniedRequest(
+        w,
+        () => adminPatch(w, slug, placeId, email, patch),
+        403,
+        `${email} on ${slug}`,
+      );
       expect(await text(denied)).not.toMatch(/SEED-|PATCHED/);
     }
     // A foreign id under the caller's own slug, or a missing one, is 404.
@@ -323,8 +344,12 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       ["serra", UUID.a.draft, EDITORS.b],
       ["cotijuba", UUID.missing, EDITORS.a],
     ] as const) {
-      const res = await adminPatch(w, slug, placeId, email, patch);
-      expect(res.status, `${slug}/${placeId}`).toBe(404);
+      await deniedRequest(
+        w,
+        () => adminPatch(w, slug, placeId, email, patch),
+        404,
+        `${slug}/${placeId}`,
+      );
     }
     // A denied write leaves the places and the audit table as they were.
     expect(await counts(w)).toEqual(before);
@@ -371,8 +396,11 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       ["cotijuba", UUID.a.draft],
       ["serra", UUID.b.draft],
     ] as const) {
-      expect((await adminPublish(w, slug, id, undefined)).status, slug).toBe(
+      await deniedRequest(
+        w,
+        () => adminPublish(w, slug, id, undefined),
         401,
+        `${slug} anonymous publish`,
       );
     }
     const before = await counts(w);
@@ -381,15 +409,26 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       ["serra", UUID.b.draft, EDITORS.a],
       ["cotijuba", UUID.a.draft, EDITORS.stranger],
     ] as const) {
-      expect(
-        (await adminPublish(w, slug, id, email)).status,
+      await deniedRequest(
+        w,
+        () => adminPublish(w, slug, id, email),
+        403,
         `${email} on ${slug}`,
-      ).toBe(403);
+      );
     }
-    // A foreign id under the caller's own destination is the same 404 as a miss.
-    expect(
-      (await adminPublish(w, "cotijuba", UUID.b.draft, EDITORS.a)).status,
-    ).toBe(404);
+    // A foreign id under the caller's own destination is the same 404 as a miss,
+    // in both directions.
+    for (const [slug, id, email] of [
+      ["cotijuba", UUID.b.draft, EDITORS.a],
+      ["serra", UUID.a.draft, EDITORS.b],
+    ] as const) {
+      await deniedRequest(
+        w,
+        () => adminPublish(w, slug, id, email),
+        404,
+        `${slug}/${id}`,
+      );
+    }
     // Every denied transition left both destinations' places and audit rows alone.
     expect(await counts(w)).toEqual(before);
     // An admin publishes A's draft: A changes, B does not.
@@ -412,8 +451,11 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       ["cotijuba", UUID.a.draft],
       ["serra", UUID.b.draft],
     ] as const) {
-      expect((await adminUnpublish(w, slug, id, undefined)).status, slug).toBe(
+      await deniedRequest(
+        w,
+        () => adminUnpublish(w, slug, id, undefined),
         401,
+        `${slug} anonymous unpublish`,
       );
     }
     const before = await counts(w);
@@ -422,14 +464,24 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       ["serra", UUID.b.draft, EDITORS.a],
       ["cotijuba", UUID.a.draft, EDITORS.stranger],
     ] as const) {
-      expect(
-        (await adminUnpublish(w, slug, id, email)).status,
+      await deniedRequest(
+        w,
+        () => adminUnpublish(w, slug, id, email),
+        403,
         `${email} on ${slug}`,
-      ).toBe(403);
+      );
     }
-    expect(
-      (await adminUnpublish(w, "cotijuba", UUID.b.draft, EDITORS.a)).status,
-    ).toBe(404);
+    for (const [slug, id, email] of [
+      ["cotijuba", UUID.b.draft, EDITORS.a],
+      ["serra", UUID.a.draft, EDITORS.b],
+    ] as const) {
+      await deniedRequest(
+        w,
+        () => adminUnpublish(w, slug, id, email),
+        404,
+        `${slug}/${id}`,
+      );
+    }
     // Every denied transition left both destinations' places and audit rows alone.
     expect(await counts(w)).toEqual(before);
     // Publish then unpublish A's draft; B's stays a draft at version 1.
@@ -459,7 +511,12 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       ["cotijuba", UUID.a.draft],
       ["serra", UUID.b.draft],
     ] as const) {
-      expect((await adminMedia(w, slug, id, undefined)).status, slug).toBe(401);
+      await deniedRequest(
+        w,
+        () => adminMedia(w, slug, id, undefined),
+        401,
+        `${slug} anonymous media`,
+      );
     }
     const before = await writeCounts(w);
     for (const [slug, id, email] of [
@@ -467,14 +524,38 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       ["serra", UUID.b.draft, EDITORS.a],
       ["cotijuba", UUID.a.draft, EDITORS.stranger],
     ] as const) {
-      expect(
-        (await adminMedia(w, slug, id, email)).status,
+      await deniedRequest(
+        w,
+        () => adminMedia(w, slug, id, email),
+        403,
         `${email} on ${slug}`,
-      ).toBe(403);
+      );
     }
-    expect(
-      (await adminMedia(w, "cotijuba", UUID.b.draft, EDITORS.a)).status,
-    ).toBe(404);
+    for (const [slug, id, email] of [
+      ["cotijuba", UUID.b.draft, EDITORS.a],
+      ["serra", UUID.a.draft, EDITORS.b],
+    ] as const) {
+      await deniedRequest(
+        w,
+        () =>
+          adminMedia(
+            w,
+            slug,
+            id,
+            email,
+            mediaBody({
+              // The route checks the body before the place: serra's default
+              // locale is pt-BR, so both entries are present.
+              alt: {
+                en: { text: "the beach", machineTranslated: false },
+                "pt-BR": { text: "a praia", machineTranslated: false },
+              },
+            }),
+          ),
+        404,
+        `${slug}/${id}`,
+      );
+    }
     // Every denied write left both destinations' media and audit rows alone.
     expect(await writeCounts(w)).toEqual(before);
     // A registration lands in A only: one media row and one audit row.

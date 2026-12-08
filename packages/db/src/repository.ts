@@ -4,7 +4,7 @@ import type { SQL } from "drizzle-orm";
 import { int, orm, str } from "./d1";
 import type { D1Like, Orm } from "./d1";
 import { publicContact } from "./contacts";
-import { ISOLATE_LEDGER, metered, readCost } from "./cost";
+import { ISOLATE_LEDGER, metered, readCost, readCostSince } from "./cost";
 import type { CostDay, CostLedger, CostRange, RequestMeter } from "./cost";
 import { mintDestinationId, unwrapDestinationId } from "./destination-id";
 import type { DestinationId } from "./destination-id";
@@ -280,10 +280,14 @@ export interface Repository {
   trails: Slugged<Row<typeof s.trails>>;
   /**
    * What this destination's own requests cost, from the isolate's ledger
-   * (07-12): only rows recorded under this destination's owner.
+   * (07-12): only rows recorded under this destination's owner, and when
+   * collection started for it.
    */
   cost: {
-    days(range: CostRange): Promise<CostDay[]>;
+    read(
+      range: CostRange,
+      at?: Date,
+    ): Promise<{ since: Date | null; rows: CostDay[] }>;
   };
 }
 
@@ -749,8 +753,13 @@ export function forDestination(
     trails: slugged(o, s.trails, owner),
     cost: {
       // No query: the ledger is in memory, and only this owner's rows leave.
-      days: async (range) =>
-        readCost(cost?.ledger ?? ISOLATE_LEDGER, owner, range),
+      read: async (range, at) => {
+        const ledger = cost?.ledger ?? ISOLATE_LEDGER;
+        return {
+          since: readCostSince(ledger, owner),
+          rows: readCost(ledger, owner, range, at),
+        };
+      },
     },
   };
 }

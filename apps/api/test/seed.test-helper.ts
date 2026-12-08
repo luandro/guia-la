@@ -309,6 +309,8 @@ export async function world(opts: WorldOptions = {}) {
   });
   return {
     app,
+    // The context the app was given: one per world, shared by its requests.
+    repo: reading,
     stand,
     a,
     b,

@@ -29,8 +29,6 @@ export interface RepositoryContext {
   startMeter(): RequestMeter;
   /** Records a meter under a route pattern; a second call does nothing. */
   flushMeter(meter: RequestMeter, route: string, at: Date): void;
-  /** When the ledger started collecting, or null: it is per isolate. */
-  costSince(): Date | null;
 }
 
 /**
@@ -57,6 +55,5 @@ export function createRepositoryContext(
       resolveEditorRoleFor(db, email, slug),
     startMeter: () => new RequestMeter(),
     flushMeter: (meter, route, at) => flushMeter(ledger, meter, route, at),
-    costSince: () => ledger.since,
   };
 }
