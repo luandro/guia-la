@@ -5,6 +5,8 @@ import { fail, ok } from "../../../envelope";
 import { accessAuth, requireRole } from "../../../middleware/auth";
 import type { AuthOptions } from "../../../middleware/auth";
 import { cache } from "../../../middleware/cache";
+import { rateLimit } from "../../../middleware/rate-limit";
+import type { CfPlan } from "../../../plan";
 import { parseQuery } from "../../../query";
 import { adminPlaceRoutes } from "./places";
 import { adminMediaRoutes } from "./media";
@@ -15,11 +17,17 @@ import { adminCostRoutes } from "./cost";
  * /v1/admin. Every route here is behind the Access token and a role for the
  * destination in its path.
  */
-export function adminRoutes(opts: AuthOptions | undefined) {
+export function adminRoutes(
+  opts: AuthOptions | undefined,
+  limits: { plan?: CfPlan; rateLimiter?: unknown } = {},
+) {
   const r = new ApiHono();
   // First, so an unknown /v1/admin path is a 401 for a caller without a
   // valid token, never a 404 that says which admin paths exist.
   r.use("*", accessAuth(opts));
+  // Then the paid-plan write limit (07-14): a no-op on free or without the
+  // binding, and it never sees a request the token check already refused.
+  r.use("*", rateLimit(limits.plan ?? "free", limits.rateLimiter));
   r.get(
     "/destinations/:slug/whoami",
     cache("private-no-store"),

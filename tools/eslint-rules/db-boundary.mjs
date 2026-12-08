@@ -16,6 +16,12 @@
 // direct argument of readAccessConfig, and only when that name is imported
 // from ./auth/access-config (the specifier resolved from the importing file).
 // It reads the two Cloudflare Access bindings; nothing else may look at them.
+//
+// And one more (07-14): in the entry file, a fixed read of the plan bindings,
+// env.CF_PLAN or env.RATE_LIMITER, is allowed. The Worker entry reads them
+// once per invocation and hands the plan and the binding's value to
+// createApp; no other binding joins the list, and a computed key or an
+// alias of env is still rejected.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -23,6 +29,8 @@ const ENTRY = "apps/api/src/index.ts";
 const FACTORY = "createRepositoryContext";
 const ACCESS_READER = "readAccessConfig";
 const ACCESS_READER_FILE = "apps/api/src/auth/access-config";
+// The only env members the entry may read directly, outside the two factories.
+const ENTRY_BINDINGS = new Set(["CF_PLAN", "RATE_LIMITER"]);
 const HANDLERS = new Set(["fetch", "scheduled", "queue", "email", "tail"]);
 const SENSITIVE = new Set([
   "c",
@@ -460,6 +468,15 @@ const rule = {
           p.arguments.length === 1 &&
           p.arguments[0] === n &&
           isAccessReader(p.callee)
+        )
+          return;
+        // The plan bindings (07-14): a fixed member read only, never a
+        // computed key or an alias of env.
+        if (
+          p.type === "MemberExpression" &&
+          p.object === n &&
+          !p.computed &&
+          ENTRY_BINDINGS.has(memberKey(p))
         )
           return;
       }

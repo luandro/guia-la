@@ -1359,3 +1359,76 @@ downloaded.
 
 D-04 can move to accepted on owner approval; staging CPU and D1 limit
 measurements remain pending.
+
+## 07-14 as built: a plan flag (Free by default, more on Paid)
+
+Goal: one Worker var, `CF_PLAN = "free" | "paid"`, picks the limits the API
+runs under (D-23 draft, PR #80). Default `free`; a missing or unknown value
+reads `free`, so a typo never unlocks paid-only behaviour. Paid-only behaviour
+turns on only when `CF_PLAN` is `paid` AND the binding it needs exists. v1
+works on Free: no `wrangler.toml`, no deploy and no new Cloudflare resource.
+
+Limits (primary docs, fetched 2026-12-08):
+- Workers [limits](https://developers.cloudflare.com/workers/platform/limits/):
+  Free 100,000 requests/day, 10 ms CPU per request, 50 subrequests per
+  request, 5 cron triggers per account; Paid 30 s CPU default (up to 5 min),
+  10,000 subrequests, 1,000 cron triggers.
+- D1 [limits](https://developers.cloudflare.com/d1/platform/limits/): 50
+  queries per Worker invocation (Free), 1000 (Paid); 500 MB/10 GB max DB.
+- D1 [pricing](https://developers.cloudflare.com/d1/platform/pricing/): Free
+  5M rows read/day, 100k rows written/day.
+- Rate Limiting binding
+  [runtime API](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/):
+  Free-plan availability is not stated, so it is treated as paid-only.
+
+Files:
+- `apps/api/src/plan.ts` (new): `CfPlan`, `readPlan`, `PLAN_LIMITS`,
+  `QUERIES_PER_TARGET` (6), `SUBREQUESTS_PER_TARGET` (4), `rateLimitEnabled`.
+- `apps/api/src/middleware/rate-limit.ts` (new): the admin write limit.
+- `apps/api/src/{index,app}.ts`, `src/ingest/job.ts`,
+  `src/routes/v1/admin/whoami.ts`, `src/middleware/cache.ts`: the wiring.
+- `tools/eslint-rules/db-boundary.mjs`: the entry exception.
+- Tests: `apps/api/test/plan.test.ts` and `rate-limit.test.ts` (new), a
+  `plan-sized ingest` block in `ingest-job.test.ts`, a block in
+  `db-boundary.policy.test.ts`, and the `world()` options in
+  `seed.test-helper.ts`.
+
+Decisions:
+- `readPlan` answers `paid` only for the exact string; `undefined`, `""`,
+  `"PAID"`, `"pro"`, `1` and objects all read `free`.
+- `ingestMaxTargets` is the smaller of the D1 bound and the subrequest bound:
+  `min(floor(d1Queries / 6), floor(subrequests / 4))`. Free: `min(8, 12) = 8`
+  (the old `MAX_TARGETS`, still exported with that value); Paid:
+  `min(166, 2500) = 166`. One target is 2 destination reads plus at most 4
+  provider attempts, and each attempt is at most one provider fetch.
+- The cache classes are the same on both plans for now: a Worker runs before
+  any CDN cache and has no Cache API here, so `max-age` only affects clients
+  (and a proxy in front). `cache()` reads the table of the running plan
+  (`ApiEnv` now carries `plan`), so a plan-specific class is a one-line change.
+- Rate limiting is on only for `paid` AND a binding whose `limit` is a
+  function. It is mounted on `/v1/admin` after the Access token check (a 401
+  is never rate limited) and only checks write methods (POST, PATCH, PUT,
+  DELETE). Key: `cf-connecting-ip`, else `"unknown"`. A refusal is the 429
+  `rate_limited` envelope; the code already existed, so the contract did not
+  change. A binding error is logged (`category: "rate_limit"`) and lets the
+  request through: it is an abuse control, not the authorization check.
+- The Worker entry reads `env.CF_PLAN` once per invocation and passes the plan
+  to `createApp` (fetch) or to `dispatchScheduled` (scheduled; its deps are now
+  a partial, so the entry passes only the plan and the real clock, timers and
+  log fill the rest). `CF_PLAN` and `RATE_LIMITER` are the only env members the
+  entry may read directly; the db-boundary rule keeps `env.ACCESS_*`,
+  `env.DB`, `env["CF_PLAN"]` and an alias of env rejected, and its tests prove
+  all of that.
+
+Tests and evidence:
+- Red run (tests first, saved to `.state/closeout/p07-14-red.txt`): the two
+  new suites could not load their modules, the rule test failed on
+  `env.CF_PLAN` and `env.RATE_LIMITER`, and the paid ingest test failed with
+  `RangeError: too many ingest targets`.
+- Green: `pnpm exec vitest run apps/api` 801 passed (34 files); the four
+  touched suites 120 passed; `pnpm test:workerd` 5/5 with no `CF_PLAN` set;
+  `pnpm check` all green (2741 tests, 158 files).
+
+Human items ([docs/human-todo.md](../../human-todo.md)): set
+`CF_PLAN = "paid"` and add the `RATE_LIMITER` binding only after the account
+moves to Workers Paid; both need a recorded owner yes.

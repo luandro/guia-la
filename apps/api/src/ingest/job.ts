@@ -6,6 +6,8 @@ import type { Repository, RepositoryContext } from "@guia-la/db";
 
 import { endOfLocalDay, startOfLocalDay } from "../boats";
 import type { Clock } from "../clock";
+import { PLAN_LIMITS, readPlan } from "../plan";
+import type { CfPlan } from "../plan";
 import { validateSeries } from "./provider";
 import type { ProviderFailure, TideProvider, TideWindow } from "./provider";
 
@@ -17,8 +19,11 @@ export const BACKOFF_MS = [1_000, 2_000, 4_000] as const;
 export const ATTEMPT_TIMEOUT_MS = 15_000;
 /** Backoff and attempts of one run stop after this much clock time. */
 export const RUN_BUDGET_MS = 120_000;
-/** 8 targets x (2 reads + 4 attempts) = 48 <= 50 D1 queries per invocation. */
-export const MAX_TARGETS = 8;
+/**
+ * The free plan's cap: 8 targets x (2 reads + 4 attempts) = 48 <= 50 D1
+ * queries per invocation. The scheduled run uses its plan's cap (07-14).
+ */
+export const MAX_TARGETS = PLAN_LIMITS.free.ingestMaxTargets;
 
 export interface IngestDeps {
   now: Clock;
@@ -31,6 +36,8 @@ export interface IngestDeps {
    */
   timeout(ms: number, signal: AbortSignal): Promise<void>;
   log?(event: { event: string; [k: string]: unknown }): void;
+  /** The Cloudflare plan the run is sized for; missing reads free (07-14). */
+  plan?: CfPlan;
 }
 
 export interface IngestTarget {
@@ -206,7 +213,7 @@ export async function runIngest(
   deps: IngestDeps,
   at: Date = deps.now(),
 ): Promise<TargetOutcome[]> {
-  if (targets.length > MAX_TARGETS) {
+  if (targets.length > PLAN_LIMITS[readPlan(deps.plan)].ingestMaxTargets) {
     throw new RangeError("too many ingest targets");
   }
   const out: TargetOutcome[] = [];

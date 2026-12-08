@@ -78,3 +78,4 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [ ] 07-12 O3: a platform-wide cost view needs a separate platform role (roles are per destination). Not built.
 - [ ] 07-12 O4: confirm the D1 Free daily quotas before any quota comparison is shown; the cost route shows none.
 - [ ] 07-12 O5: `planning/src/phases/phase-07.md:84` says `/v1/meta/cost`; built as `GET /v1/admin/destinations/:slug/cost`, admin-scoped, because `requireRole` reads `:slug` (07-12 plan). Confirm the route, or ask for a platform-level one (see O3).
+- [ ] 07-14: set `CF_PLAN = "paid"` and add the `RATE_LIMITER` binding only after the account moves to Workers Paid (both need a recorded owner yes; until then the var is absent and the code reads Free, and the rate limit is a no-op).
