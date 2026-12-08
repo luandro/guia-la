@@ -10,6 +10,12 @@ export {
 export { OPERATIONS, listPlacesParamsSchema } from "./operations";
 export type { Operation } from "./operations";
 export { buildOpenApi, stableJson } from "./openapi";
+export { adminPlaceVersionBodySchema } from "./admin-publish";
+export {
+  adminMediaCreateBodySchema,
+  adminMediaDataSchema,
+  adminMediaResponseSchema,
+} from "./admin-media";
 export {
   adminPlaceContentSchema,
   adminPlaceCreateBody,

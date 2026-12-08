@@ -316,7 +316,10 @@ export function placeWrites(
       expectedVersion: number,
       patch: PlacePatch,
       actor: WriteActor,
+      reviewed: readonly string[] = [],
     ): Promise<PlaceWriteResult> {
+      // RED STUB (07-6b): the review set is not applied yet.
+      void reviewed;
       const placeId = idOf(id);
       const version = int(
         expectedVersion,
@@ -400,6 +403,16 @@ export function placeWrites(
       return current.version === version
         ? { ok: true, row: current, changed: [] }
         : { ok: false, reason: "stale" };
+    },
+
+    async publish(): Promise<PlaceWriteResult> {
+      // RED STUB (07-6b): refuses until the transition is implemented.
+      return { ok: false, reason: "not_found" };
+    },
+
+    async unpublish(): Promise<PlaceWriteResult> {
+      // RED STUB (07-6b): refuses until the transition is implemented.
+      return { ok: false, reason: "not_found" };
     },
   };
 }

@@ -9,6 +9,8 @@ import type { AuthOptions } from "../../../middleware/auth";
 import { cache } from "../../../middleware/cache";
 import { parseQuery } from "../../../query";
 import { adminPlaceRoutes } from "./places";
+import { adminMediaRoutes } from "./media";
+import { adminPublishRoutes } from "./publish";
 
 /**
  * /v1/admin. Every route here is behind the Access token and a role for the
@@ -51,5 +53,8 @@ export function adminRoutes(opts: AuthOptions | undefined) {
   // The place routes (07-6a) share this one token check: a request is
   // verified once, whoever handles it.
   r.route("/", adminPlaceRoutes());
+  // 07-6b: the publish transitions and the media registration.
+  r.route("/", adminPublishRoutes());
+  r.route("/", adminMediaRoutes());
   return r;
 }

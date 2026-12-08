@@ -145,7 +145,11 @@ interface Send {
   headers?: Record<string, string>;
 }
 /** Headers of a request: its Access token when it has one, then the extras. */
-async function headersOf(w: World, email: string | undefined, extra: Send) {
+export async function headersOf(
+  w: World,
+  email: string | undefined,
+  extra: Send,
+) {
   return {
     ...(email === undefined ? {} : { [TOKEN]: await w.token(email) }),
     ...extra.headers,

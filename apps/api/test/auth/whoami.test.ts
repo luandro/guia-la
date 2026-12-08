@@ -349,8 +349,13 @@ describe("the principal", () => {
     expect(await res.json()).toEqual({
       same: true,
       frozen: true,
-      keys: ["destinationSlug", "email", "role"],
-      value: { email: EDITORS.a, destinationSlug: "cotijuba", role: "editor" },
+      keys: ["destinationSlug", "email", "role", "roleId"],
+      value: {
+        email: EDITORS.a,
+        destinationSlug: "cotijuba",
+        role: "editor",
+        roleId: "role-a-editor",
+      },
     });
   });
 

@@ -17,6 +17,8 @@ export interface Principal {
   readonly email: string;
   readonly destinationSlug: string;
   readonly role: EditorRole;
+  /** The editor_roles.id of the grant: pseudonymous, linkable to the email. */
+  readonly roleId: string;
 }
 
 /** What the Worker entry builds from the Access bindings. */
@@ -158,7 +160,12 @@ export function requireRole(role: EditorRole): MiddlewareHandler<ApiEnv> {
     }
     principals.set(
       c,
-      Object.freeze({ email, destinationSlug: slug, role: editor.role }),
+      Object.freeze({
+        email,
+        destinationSlug: slug,
+        role: editor.role,
+        roleId: editor.roleId,
+      }),
     );
     await next();
   };

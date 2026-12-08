@@ -505,4 +505,34 @@ describe("the admin place response", () => {
       true,
     );
   });
+
+  // 07-6b: the editor says which translations they checked. The flag itself
+  // is cleared by the server, never claimed by a client that did not review.
+  const parse = (body: unknown) =>
+    accepts(byName("adminPlaceUpdateBodySchema"), body);
+  it("accepts reviewed locales that the update body also sends", () => {
+    const content = {
+      en: ENTRY,
+      "pt-BR": { ...ENTRY, machineTranslated: true },
+    };
+    expect(parse({ version: 1, content, reviewed: ["pt-BR"] })).toBe(true);
+    expect(parse({ version: 1, content, reviewed: ["en", "pt-BR"] })).toBe(
+      true,
+    );
+  });
+
+  it("refuses a reviewed locale the body does not send, a duplicate, or an unknown one", () => {
+    const content = {
+      en: ENTRY,
+      "pt-BR": { ...ENTRY, machineTranslated: true },
+    };
+    for (const [name, body] of [
+      ["no content", { version: 1, reviewed: ["pt-BR"] }],
+      ["not sent", { version: 1, content, reviewed: ["es"] }],
+      ["duplicate", { version: 1, content, reviewed: ["pt-BR", "pt-BR"] }],
+      ["unknown", { version: 1, content, reviewed: ["xx"] }],
+    ] as const) {
+      expect(parse(body), name).toBe(false);
+    }
+  });
 });

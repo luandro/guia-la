@@ -36,6 +36,7 @@ type Ids = ReturnType<typeof abIds>;
 /** The 07-6a write calls' actor: a role, a route pattern and an instant, never an identity. */
 const ACTOR: WriteActor = {
   role: "editor",
+  actorId: "r1",
   route: "PATCH /v1/admin/destinations/:slug/places/:placeId",
   at: new Date(AB_NOW),
 };
@@ -79,6 +80,30 @@ const CASES: Record<
     (r, i) => r.places.update(i.place, 1, { lat: 7 }, ACTOR),
     true,
   ],
+  // 07-6b: each transition is put in the state it needs first, so the case is
+  // independent of the order it runs in.
+  "places.publish": [
+    async (r, i) => {
+      const row = await r.places.byId(i.place);
+      if (row?.status === "published") {
+        await r.places.unpublish(i.place, row.version, ACTOR);
+      }
+      const now = await r.places.byId(i.place);
+      return r.places.publish(i.place, now?.version ?? 1, ACTOR);
+    },
+    true,
+  ],
+  "places.unpublish": [
+    async (r, i) => {
+      const row = await r.places.byId(i.place);
+      if (row?.status === "draft") {
+        await r.places.publish(i.place, row.version, ACTOR);
+      }
+      const now = await r.places.byId(i.place);
+      return r.places.unpublish(i.place, now?.version ?? 1, ACTOR);
+    },
+    true,
+  ],
   "places.drafts": [
     // The keyset draft page, with one draft of the destination to show.
     async (r, i) => {
@@ -108,6 +133,27 @@ const CASES: Record<
   ],
   "media.byId": [(r, i) => r.media.byId(i.media), true],
   "media.forPlace": [(r, i) => r.media.forPlace(i.place), true],
+  "media.create": [
+    (r, i) =>
+      r.media.create(
+        {
+          placeId: i.place,
+          storageKey: "media/new.jpg",
+          // Tagged with the destination so a cross row would be visible.
+          attribution: "seed-" + i.place.slice(-1),
+          rightsNote: "r",
+          alt: {
+            en: { text: "seed-" + i.place.slice(-1), machineTranslated: false },
+          },
+          source: "s",
+          sourceUrl: "https://example.invalid/m",
+          checkedAt: new Date(AB_NOW),
+          license: "l",
+        },
+        ACTOR,
+      ),
+    true,
+  ],
   "boatSchedules.list": [(r) => r.boatSchedules.list(), false],
   "boatSchedules.byId": [(r, i) => r.boatSchedules.byId(i.boat), true],
   "tideObservations.covering": [
@@ -279,6 +325,7 @@ describe("resolveEditorRoleFor, the lookup 07-5 uses", () => {
       "destinationId",
       "destinationSlug",
       "role",
+      "roleId",
     ]);
     const row = await forDestination(d1, role!.destinationId).destination.get();
     expect(row?.slug).toBe("serra");
@@ -385,6 +432,7 @@ describe("resolveEditorRole, the single audited exception", () => {
         "destinationId",
         "destinationSlug",
         "role",
+        "roleId",
       ]);
     }
     expect(JSON.stringify(roles)).not.toContain("seed-");

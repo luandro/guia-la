@@ -1,0 +1,85 @@
+// Contracts of the media registration route (07-6b). Looked up by name, so a
+// missing schema fails an assertion instead of breaking the import.
+import { describe, expect, it } from "vitest";
+import type { z } from "zod";
+
+import * as contracts from "./index";
+
+type Schema = z.ZodType;
+const byName = (name: string): Schema => {
+  const found = (contracts as unknown as Record<string, unknown>)[name];
+  expect(found, `contracts.${name}`).toBeDefined();
+  return found as Schema;
+};
+const accepts = (schema: Schema, value: unknown) =>
+  schema.safeParse(value).success;
+
+const ALT = { en: { text: "the beach at sunset", machineTranslated: false } };
+const MEDIA = {
+  storage_key: "media/praia.jpg",
+  attribution: "A photographer",
+  rights_note: "CC-BY-4.0, credited on the photo page",
+  alt: ALT,
+  source: "synthetic",
+  source_url: "https://example.invalid/media",
+  checked_at: "2026-11-01T00:00:00.000Z",
+  license: "CC-BY-4.0",
+};
+const ROW = {
+  id: "6f1c9d2e-3b4a-4c5d-8e9f-0a1b2c3d4e5f",
+  place_id: "1f0e6d4c-2b3a-4c5d-8e9f-0a1b2c3d4e01",
+  ...MEDIA,
+  status: "draft",
+};
+
+describe("media registration", () => {
+  it("accepts a complete body", () => {
+    expect(accepts(byName("adminMediaCreateBodySchema"), MEDIA)).toBe(true);
+  });
+
+  it("leaves license and attribution to the route, which answers 422 for them", () => {
+    // The column requires both; the route's refusal is 422, not a 400 shape
+    // error, so the schema itself must not reject them.
+    const rest: Record<string, unknown> = { ...MEDIA };
+    delete rest.license;
+    delete rest.attribution;
+    expect(accepts(byName("adminMediaCreateBodySchema"), rest)).toBe(true);
+  });
+
+  it("refuses unknown keys, a bad alt locale and unvalidated values", () => {
+    for (const [name, over] of [
+      ["an unknown key", { place_id: ROW.place_id }],
+      ["an unknown alt locale", { alt: { xx: ALT.en } }],
+      ["a partial alt entry", { alt: { en: { text: "x" } } }],
+      ["an http source", { source_url: "http://example.invalid/x" }],
+      ["a checked_at before the epoch", { checked_at: "1969-12-31T00:00:00Z" }],
+      ["an empty storage key", { storage_key: "" }],
+    ] as const) {
+      expect(
+        accepts(byName("adminMediaCreateBodySchema"), { ...MEDIA, ...over }),
+        name,
+      ).toBe(false);
+    }
+  });
+
+  it("serves a registered row: uuid ids, the metadata and a draft status", () => {
+    expect(accepts(byName("adminMediaDataSchema"), ROW)).toBe(true);
+    expect(
+      accepts(byName("adminMediaDataSchema"), { ...ROW, status: "published" }),
+    ).toBe(false);
+    expect(
+      accepts(byName("adminMediaResponseSchema"), {
+        data: ROW,
+        meta: {
+          destination: "cotijuba",
+          locale: "en",
+          fallback: false,
+          generated_at: "2026-12-06T12:00:00.000Z",
+          source: "d1",
+          valid_until: null,
+          cache: "private-no-store",
+        },
+      }),
+    ).toBe(true);
+  });
+});

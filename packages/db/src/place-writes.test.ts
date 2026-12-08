@@ -17,6 +17,7 @@ import type { PlaceCreateInput, Repository, WriteActor } from "./repository";
 const AT = new Date(AB_NOW);
 const ACTOR: WriteActor = {
   role: "editor",
+  actorId: "r1",
   route: "POST /v1/admin/destinations/:slug/places",
   at: AT,
 };
@@ -96,7 +97,8 @@ describe("places.create", () => {
         categoryId: abIds("a").category,
         status: "draft",
         version: 1,
-        createdBy: null,
+        // The editor_roles.id of the grant that made the write.
+        createdBy: "r1",
       },
     });
     const id = result.ok ? result.row.id : "";

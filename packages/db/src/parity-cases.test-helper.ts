@@ -24,9 +24,10 @@ async function setup(db: D1Like) {
   };
 }
 
-/** The 07-6a write calls' actor: a role, a route pattern and an instant. */
+/** The 07-6a write calls' actor: a role, a grant id, a route pattern and an instant. */
 const ACTOR = {
   role: "editor" as const,
+  actorId: "r1",
   route: "PATCH /v1/admin/destinations/:slug/places/:placeId",
   at: new Date(AB_NOW),
 };
