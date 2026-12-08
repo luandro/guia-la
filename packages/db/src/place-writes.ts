@@ -5,7 +5,8 @@
 // cannot exist without its write. destination_id, id, status and version are
 // never input: the destination is the repository's own, the id and the first
 // version are made here, and every later version comes from the row.
-import { isBlank } from "@guia-la/core";
+import { isBlank, UI_LOCALES } from "@guia-la/core";
+import type { Locale } from "@guia-la/core";
 import { and, eq, or, sql } from "drizzle-orm";
 
 import { errorText, int, str } from "./d1";
@@ -185,8 +186,9 @@ function contentAfter(
 }
 
 /**
- * The reviewed locales: each one once, and none sent machine translated (a
- * locale cannot be both claimed as reviewed and marked as a translation).
+ * The reviewed locales: each one once, all of them supported, and none sent
+ * machine translated (a locale cannot be both claimed as reviewed and marked
+ * as a translation).
  */
 function reviewedOf(
   reviewed: readonly string[],
@@ -197,6 +199,7 @@ function reviewedOf(
   for (const locale of reviewed) {
     if (
       typeof locale !== "string" ||
+      !(UI_LOCALES as readonly string[]).includes(locale) ||
       out.has(locale) ||
       patch?.[locale as keyof typeof patch]?.machineTranslated === true
     ) {
@@ -205,6 +208,25 @@ function reviewedOf(
     out.add(locale);
   }
   return out;
+}
+
+/** The locale codes whose entry changed, compared before and after the merge. */
+function changedLocales(
+  before: PlaceRow["content"],
+  after: PlaceRow["content"],
+): string[] {
+  const codes = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...codes]
+    .filter((code) => {
+      const a = before[code as Locale];
+      const b = after[code as Locale];
+      return (
+        a?.name !== b?.name ||
+        a?.summary !== b?.summary ||
+        a?.machineTranslated !== b?.machineTranslated
+      );
+    })
+    .sort();
 }
 
 /**
@@ -469,11 +491,13 @@ export function placeWrites(
       const changed = WRITABLE.filter(
         ([key]) => !same(key, before[key], next[key]),
       ).map(([, column]) => column.name);
+      const locales = changedLocales(before.content, next.content);
       const summary = JSON.stringify({
         version: version + 1,
         changed,
         // Locale codes are not personal data: the audit may say which
-        // translations a person reviewed.
+        // translations changed and which a person reviewed. Never their text.
+        ...(locales.length > 0 ? { locales } : {}),
         ...(review.size > 0 ? { reviewed: [...review].sort() } : {}),
       });
       // The batch's own name (round 3): the place and its audit row carry it,

@@ -247,6 +247,19 @@ export function adminPlaceRoutes() {
       if (stored === null || presentPlace(stored) === null) {
         return fail(c, 404, "not_found");
       }
+      // A reviewed locale is one the editor can see: it is stored or sent.
+      // Anything else would be a silent no-op (07-6b round 2).
+      const reviewed = parsed.data.reviewed;
+      if (
+        reviewed !== undefined &&
+        reviewed.some(
+          (locale) =>
+            stored.content[locale] === undefined &&
+            parsed.data.content?.[locale] === undefined,
+        )
+      ) {
+        return fail(c, 400, "bad_request");
+      }
       const result = await scope.repo.places.update(
         placeId,
         parsed.data.version,

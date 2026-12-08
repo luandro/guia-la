@@ -42,14 +42,21 @@ function httpUrl(value: unknown, what: string): string {
 }
 
 /**
- * The storage key shape (07-6b round 1): a lowercase relative key, never a
- * URL, never a path that climbs out or collapses a segment. The contract
- * checks the same rule on the wire; this is the data layer's own gate.
+ * The storage key shape (07-6b round 1, round 2): a lowercase relative key,
+ * never a URL, never a path that climbs out, collapses a segment, ends in a
+ * slash or holds a "." segment. The contract checks the same rule on the
+ * wire; this is the data layer's own gate.
  */
 const STORAGE_KEY = /^[a-z0-9][a-z0-9._/-]{0,254}$/;
 function storageKeyOf(value: unknown): string {
   const key = str(value, "storageKey", 255);
-  if (!STORAGE_KEY.test(key) || key.includes("..") || key.includes("//")) {
+  if (
+    !STORAGE_KEY.test(key) ||
+    key.includes("..") ||
+    key.includes("//") ||
+    key.endsWith("/") ||
+    key.split("/").includes(".")
+  ) {
     throw bad("storageKey");
   }
   return key;

@@ -1,6 +1,6 @@
 // Contracts of the media registration route (07-6b): metadata only, no upload
 // or presign (07-7). A media row is a draft until 07-7 publishes it.
-import { localeSchema } from "@guia-la/core";
+import { isBlank, localeSchema } from "@guia-la/core";
 import { z } from "zod";
 
 import {
@@ -12,16 +12,21 @@ import {
 import { successEnvelopeSchema } from "./envelope";
 
 /**
- * The storage key (07-6b round 1): a lowercase relative key, never a URL,
- * never a path that climbs out or collapses a segment. The data layer checks
- * the same rule; this is the wire's own gate.
+ * The storage key (07-6b round 1, round 2): a lowercase relative key, never a
+ * URL, never a path that climbs out, collapses a segment, ends in a slash or
+ * holds a "." segment. The data layer checks the same rule; this is the
+ * wire's own gate.
  */
 export const storageKeySchema = z
   .string()
   .regex(/^[a-z0-9][a-z0-9._/-]{0,254}$/, "a lowercase relative storage key")
   .refine(
-    (key) => !key.includes("..") && !key.includes("//"),
-    "no . or // segments",
+    (key) =>
+      !key.includes("..") &&
+      !key.includes("//") &&
+      !key.endsWith("/") &&
+      !key.split("/").includes("."),
+    "no ., .. or // segments and no trailing slash",
   );
 
 /** One locale of alt text: the stored shape (text plus its machine-translated flag). */
@@ -31,12 +36,41 @@ export const mediaAltEntrySchema = z.strictObject({
 });
 
 /**
- * D-14: per-locale alt text, at least one locale, only the six UI locales.
- * Strict on both levels: an unknown locale or entry key is refused.
+ * The request's alt entry: structurally valid but possibly blank, so the
+ * route's destination-aware check answers 422 instead of the schema answering
+ * 400. The stored and response shapes stay strict (mediaAltEntrySchema).
+ */
+export const mediaAltEntryInputSchema = z.strictObject({
+  text: z.string(),
+  machineTranslated: z.boolean(),
+});
+
+/**
+ * D-14: per-locale alt text, only the six UI locales. Strict on both levels:
+ * an unknown locale or entry key is refused. The stored shape needs at least
+ * one locale; the request admits an empty map for the route to refuse with
+ * 422 (the default locale's entry is the route's own rule).
  */
 export const adminMediaAltSchema = z
   .partialRecord(localeSchema, mediaAltEntrySchema)
   .refine((alt) => Object.keys(alt).length > 0, "at least one locale entry");
+
+export const adminMediaAltInputSchema = z.partialRecord(
+  localeSchema,
+  mediaAltEntryInputSchema,
+);
+
+/**
+ * A rights field: at most 500 characters once it carries text. A blank value
+ * of any length is admitted, so the route's blank check answers 422 before
+ * the length limit.
+ */
+const rightsTextSchema = z
+  .string()
+  .refine(
+    (value) => isBlank(value) || value.length <= 500,
+    "at most 500 characters unless blank",
+  );
 
 /**
  * POST .../places/:placeId/media. license, attribution, rights_note and
@@ -47,13 +81,13 @@ export const adminMediaAltSchema = z
 export const adminMediaCreateBodySchema = z.strictObject({
   /** Metadata only; no upload exists until 07-7. */
   storage_key: storageKeySchema,
-  attribution: z.string().max(500).optional(),
+  attribution: rightsTextSchema.optional(),
   rights_note: z.string(),
-  alt: adminMediaAltSchema,
+  alt: adminMediaAltInputSchema,
   source: z.string(),
   source_url: httpsUrlSchema,
   checked_at: checkedAtInputSchema,
-  license: z.string().max(500).optional(),
+  license: rightsTextSchema.optional(),
 });
 export type AdminMediaCreateInput = z.input<typeof adminMediaCreateBodySchema>;
 

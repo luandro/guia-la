@@ -99,16 +99,21 @@ async function handle(
   // different stored version is answered before any precondition is checked.
   if (stored.version !== version) return fail(c, 409, "conflict");
   const target = action === "publish" ? "published" : "draft";
+  const presented = presentPlace(stored);
   // Already there at this version: a 200 no-op, with no write, no audit row
-  // and no version bump (07-6b round 1).
+  // and no version bump (07-6b round 1). A row the answer cannot present is
+  // the same 404 as on GET, never a 500 from the no-op (round 2).
   if (stored.status === target) {
+    if (presented === null) return fail(c, 404, "not_found");
     return answerPlace(
       c,
       { ok: true, row: stored, changed: [] },
       metaOf(scope),
     );
   }
-  // Publish only: a draft must be publishable. Unpublish has no 422.
+  // Publish only: a draft must be publishable. Unpublish has no 422. The
+  // precondition runs before presentability, so an incomplete draft is 422
+  // even when its row would also fail the response contract.
   if (
     action === "publish" &&
     !publishable(stored, scope.destination.defaultLocale, c.get("now")())
@@ -117,12 +122,21 @@ async function handle(
   }
   // A stored row the answer cannot present is the same 404 as on GET, and is
   // refused before anything is written.
-  if (presentPlace(stored) === null) return fail(c, 404, "not_found");
+  if (presented === null) return fail(c, 404, "not_found");
   const actor = actorOf(c);
   const result =
     action === "publish"
       ? await scope.repo.places.publish(placeId, version, actor)
       : await scope.repo.places.unpublish(placeId, version, actor);
+  // A zero-row UPDATE can answer a no-op with a row another writer stored
+  // outside the API: it is the same 404 as the read above, never a 500.
+  if (
+    result.ok &&
+    result.changed.length === 0 &&
+    presentPlace(result.row) === null
+  ) {
+    return fail(c, 404, "not_found");
+  }
   return answerPlace(c, result, metaOf(scope));
 }
 

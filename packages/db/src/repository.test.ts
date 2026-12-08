@@ -40,6 +40,8 @@ const ACTOR: WriteActor = {
   route: "PATCH /v1/admin/destinations/:slug/places/:placeId",
   at: new Date(AB_NOW),
 };
+/** The same actor as an editor: only the seeded NULL-owner transitions need an admin. */
+const EDITOR: WriteActor = { ...ACTOR, role: "editor" };
 /** [call, id-keyed]: id-keyed methods must answer a foreign id exactly like a missing one. */
 const CASES: Record<
   string,
@@ -72,12 +74,12 @@ const CASES: Record<
           checkedAt: new Date(AB_NOW),
           license: "l",
         },
-        ACTOR,
+        EDITOR,
       ),
     false,
   ],
   "places.update": [
-    (r, i) => r.places.update(i.place, 1, { lat: 7 }, ACTOR),
+    (r, i) => r.places.update(i.place, 1, { lat: 7 }, EDITOR),
     true,
   ],
   // 07-6b: each transition is put in the state it needs first, so the case is
@@ -125,7 +127,7 @@ const CASES: Record<
           checkedAt: new Date(AB_NOW),
           license: "l",
         },
-        ACTOR,
+        EDITOR,
       );
       return r.places.drafts();
     },
@@ -150,7 +152,7 @@ const CASES: Record<
           checkedAt: new Date(AB_NOW),
           license: "l",
         },
-        ACTOR,
+        EDITOR,
       ),
     true,
   ],
