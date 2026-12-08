@@ -158,6 +158,20 @@ export async function runDrill(opts) {
     add("input", "invalid manifest: " + problem);
     return finish();
   }
+  // Before any load: a dump that creates a virtual table is an input error
+  // (exit 2), whether or not this SQLite build has the module. findVirtualTables
+  // blanks comments and literals, so row text cannot be mistaken for a
+  // statement and a quoted "CREATE VIRTUAL TABLE" cannot hide one.
+  const virtual = findVirtualTables(dump);
+  if (virtual.length > 0) {
+    add(
+      "input",
+      "dump contains a virtual table (line " +
+        virtual.map((entry) => entry.line).join(",") +
+        ")",
+    );
+    return finish();
+  }
 
   const scratchDir = mkdtempSync(join(tmpdir(), "restore-drill-"));
   const scratch = join(scratchDir, "scratch.sqlite");
@@ -186,18 +200,6 @@ export async function runDrill(opts) {
 
     try {
       raw = new DatabaseSync(scratch, { enableForeignKeyConstraints: true });
-      const virtual = userObjects(raw).filter(
-        (object) =>
-          object.type === "table" && findVirtualTables(object.sql).length > 0,
-      );
-      if (virtual.length > 0) {
-        add(
-          "input",
-          "dump contains a virtual table: " +
-            virtual.map((object) => object.name).join(","),
-        );
-        return finish();
-      }
       const rows = raw.prepare("PRAGMA integrity_check").all();
       integrity.push(...rows.map((row) => row.integrity_check));
       if (!(integrity.length === 1 && integrity[0] === "ok")) {
@@ -366,14 +368,16 @@ async function probeWith(raw, DB, repositoryFor, tenancy, add, fixture) {
   tenancy.destinations = destinations.map((d) => d.id);
   const repos = new Map();
 
-  // A scoped table is one with a destination_id column. One that is not read
-  // through the repository here, and not explicitly checksum-only, would pass
-  // the drill with no tenancy check at all.
+  // A scoped table is one with a destination_id column. SQLite matches column
+  // names case-insensitively, and table_xinfo lists generated columns that
+  // table_info hides, so both are checked. One that is not read through the
+  // repository here, and not explicitly checksum-only, would pass the drill
+  // with no tenancy check at all.
   for (const table of dataTables(raw)) {
     const columns = raw
-      .prepare("PRAGMA table_info(" + quoteIdent(table) + ")")
+      .prepare("PRAGMA table_xinfo(" + quoteIdent(table) + ")")
       .all()
-      .map((column) => column.name);
+      .map((column) => String(column.name).toLowerCase());
     if (!columns.includes("destination_id")) continue;
     if (!PROBED_TABLES.has(table) && !CHECKSUM_ONLY_TABLES.has(table)) {
       add(
@@ -617,6 +621,17 @@ async function probeWith(raw, DB, repositoryFor, tenancy, add, fixture) {
       DB.resetInvocation();
       const latest = await repo.tideObservations.latest(station);
       tenancy.rowsRead += latest ? 1 : 0;
+      // The repository orders by valid_from DESC LIMIT 1 for this tenant and
+      // station; the series unique index (destination_id, station_id,
+      // valid_from) leaves no tie to break. The expected id comes from the
+      // restored rows, not from the fixture.
+      const expectedLatest = raw
+        .prepare(
+          "SELECT id AS v FROM tide_observations" +
+            " WHERE destination_id = ? AND station_id = ?" +
+            " ORDER BY valid_from DESC LIMIT 1",
+        )
+        .get(destId, station);
       if (!latest) {
         add(
           "tenancy_missing",
@@ -631,6 +646,17 @@ async function probeWith(raw, DB, repositoryFor, tenancy, add, fixture) {
             station +
             " resolved to " +
             String(latest.destinationId),
+          "tide_observations",
+        );
+      } else if (latest.id !== expectedLatest?.v) {
+        add(
+          "tenancy_missing",
+          "shared tide station " +
+            station +
+            " resolved to " +
+            latest.id +
+            ", not " +
+            String(expectedLatest?.v),
           "tide_observations",
         );
       }

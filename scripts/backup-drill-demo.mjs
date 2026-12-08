@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { seedAB } from "../packages/db/src/ab-fixture.test-helper.ts";
+import { abIds, seedAB } from "../packages/db/src/ab-fixture.test-helper.ts";
 import { applyMigrations } from "../packages/db/src/migrate.ts";
 import { createTestD1 } from "../packages/testing/src/d1.ts";
 
@@ -19,6 +19,23 @@ try {
   const d1 = createTestD1({ filename: source });
   await applyMigrations(d1);
   await seedAB(d1);
+  // The drill's A/B expectations come from the seed, not from the restored
+  // database: a restore that lost tenant B cannot pass by comparing A with A.
+  const fixture = {
+    placeSlug: "praia",
+    tideStation: "st",
+    source: "prov",
+    destinations: Object.fromEntries(
+      ["a", "b"].map((tag) => [
+        abIds(tag).destination,
+        {
+          placeId: abIds(tag).place,
+          tideId: abIds(tag).tide,
+          failureReason: "seed-" + tag,
+        },
+      ]),
+    ),
+  };
 
   const exported = exportD1({ db: source, outDir: join(dir, "backup") });
   const tableCount = Object.keys(exported.manifest.tables).length;
@@ -38,7 +55,11 @@ try {
       ")",
   );
 
-  const report = await runDrill({ dump: exported.dumpPath, target: "scratch" });
+  const report = await runDrill({
+    dump: exported.dumpPath,
+    target: "scratch",
+    fixture,
+  });
   const { stdout, stderr } = formatReport(report);
   if (stdout) console.log(stdout);
   if (stderr) console.error(stderr);

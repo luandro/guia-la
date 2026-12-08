@@ -38,7 +38,7 @@ const utcStamp = (date) =>
  * sees half a backup, and a concurrent export of the same stamp refuses
  * instead of overwriting.
  *
- * @param {{ db: string; outDir: string; now?: () => Date }} opts
+ * @param {{ db: string; outDir: string; now?: () => Date; beforePublish?: () => void }} opts
  * @returns {{
  *   dumpPath: string;
  *   manifestPath: string;
@@ -109,6 +109,9 @@ export function exportD1(opts) {
     if (existsSync(finalDir)) {
       throw new Error("refusing to overwrite " + finalDir);
     }
+    // Test-only seam: a test creates the final directory here, after the
+    // pre-check, to exercise the rename-failure branch deterministically.
+    opts.beforePublish?.();
     try {
       // Atomic and exclusive for the pair: one directory rename.
       renameSync(tmpDir, finalDir);
@@ -140,8 +143,12 @@ function main(argv) {
     else return usage("unknown argument " + arg);
   }
   if (!opts.db || !opts.outDir) return usage("--db and --out are required");
+  // Test-only clock override: the CLI collision test needs two runs in the
+  // same UTC second, which wall time cannot guarantee.
+  const stamp = process.env.EXPORT_D1_NOW;
+  const now = stamp ? () => new Date(stamp) : undefined;
   try {
-    const result = exportD1(opts);
+    const result = exportD1({ ...opts, now });
     console.log("export-d1: wrote " + result.dumpPath);
     console.log("export-d1: wrote " + result.manifestPath);
     return 0;
