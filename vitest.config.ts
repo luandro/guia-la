@@ -46,6 +46,8 @@ export default defineConfig({
           // The Playwright visual spec uses @playwright/test's runner; it is
           // not a vitest test (it needs the pinned browser and webServer).
           exclude: [...defaultExclude, "tools/visual-check/**"],
+          // The scripts tests spawn the CLIs in child Node processes.
+          testTimeout: 20_000,
         },
       },
     ],

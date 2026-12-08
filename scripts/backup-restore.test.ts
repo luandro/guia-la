@@ -37,6 +37,7 @@ const fixedNow = () => NOW;
 
 let dir: string;
 let src: string;
+let exportSerial = 0;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "backup-restore-"));
@@ -54,7 +55,13 @@ const sha256File = (path: string) =>
   createHash("sha256").update(readFileSync(path)).digest("hex");
 
 const exportSrc = () => {
-  const result = exportD1({ db: src, outDir: join(dir, "out"), now: fixedNow });
+  // A fresh out dir per call: exportD1 refuses to overwrite, and the clock is
+  // fixed, so two exports in one test would otherwise collide on the name.
+  const result = exportD1({
+    db: src,
+    outDir: join(dir, "out-" + exportSerial++),
+    now: fixedNow,
+  });
   // An export that produced no files must fail as an assertion, not as an
   // ENOENT deep inside a later read.
   expect(existsSync(result.dumpPath)).toBe(true);

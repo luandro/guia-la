@@ -2,6 +2,7 @@
 // handle; nothing writes to it. The dump is the `wrangler d1 export` shape and
 // the manifest records per-table row digests plus a schema digest, so a
 // restore drill compares content and constraints, not just counts.
+import { createHash } from "node:crypto";
 
 /** Bump only with a matching restore-drill change: manifests are versioned. */
 export const DUMP_FORMAT = 1;
@@ -19,6 +20,15 @@ export class DumpError extends Error {
     this.code = code;
     if (table !== undefined) this.table = table;
   }
+}
+
+/** SQL identifier, quoted the way SQLite quotes it. */
+const quoteIdent = (name) => '"' + name.replaceAll('"', '""') + '"';
+
+const hex = (bytes) => Buffer.from(bytes).toString("hex");
+
+export function sha256(text) {
+  return createHash("sha256").update(text).digest("hex");
 }
 
 /**
@@ -49,19 +59,152 @@ export function dataTables(db) {
     .map((row) => row.name);
 }
 
-export function sha256(text) {
-  void text;
-  throw new Error("07-10 not implemented");
+/** Stored (non-generated, non-hidden) columns, in declaration order. */
+function columnsOf(db, table) {
+  return db
+    .prepare("PRAGMA table_xinfo(" + quoteIdent(table) + ")")
+    .all()
+    .filter((column) => column.hidden === 0)
+    .map((column) => column.name);
 }
 
-export function tableDigest() {
-  throw new Error("07-10 not implemented");
+/**
+ * Rows as arrays in column order, integers as bigint: a 64-bit id must not be
+ * rounded into a different value.
+ */
+function readRows(db, table, columns, order = "") {
+  const stmt = db.prepare(
+    "SELECT " +
+      columns.map(quoteIdent).join(", ") +
+      " FROM " +
+      quoteIdent(table) +
+      order,
+  );
+  stmt.setReadBigInts(true);
+  stmt.setReturnArrays(true);
+  return stmt.all();
 }
 
-export function buildManifest() {
-  throw new Error("07-10 not implemented");
+/** Type-tagged cell: a value, its storage type or a column name change is a new digest. */
+function tag(value) {
+  if (value === null) return ["n"];
+  if (typeof value === "bigint") return ["i", value.toString()];
+  if (typeof value === "number") return ["r", String(value)];
+  if (typeof value === "string") return ["t", value];
+  if (value instanceof Uint8Array) return ["b", hex(value)];
+  throw new DumpError("bad_value", "unsupported value type " + typeof value);
 }
 
-export function dumpSql() {
-  throw new Error("07-10 not implemented");
+/**
+ * Content digest of one table: sorted type-tagged row lines under the column
+ * names. Row order and duplicates do not matter; every value does.
+ */
+export function tableDigest(db, table) {
+  const columns = columnsOf(db, table);
+  const lines = readRows(db, table, columns).map((row) =>
+    JSON.stringify(row.map(tag)),
+  );
+  lines.sort();
+  return {
+    rows: lines.length,
+    sha256: sha256(JSON.stringify(columns) + "\n" + lines.join("\n")),
+  };
+}
+
+export function buildManifest(db, now) {
+  /** @type {Record<string, { rows: number; sha256: string }>} */
+  const tables = {};
+  for (const table of dataTables(db)) tables[table] = tableDigest(db, table);
+  /** @type {Record<string, string>} */
+  const schema = {};
+  for (const object of userObjects(db)) {
+    schema[object.type + ":" + object.name] = sha256(object.sql);
+  }
+  return {
+    format: DUMP_FORMAT,
+    createdAt: now.toISOString(),
+    sqliteVersion: db.prepare("SELECT sqlite_version() AS v").get().v,
+    tables,
+    schema,
+  };
+}
+
+/** SQL literal for a stored value, preserving its storage class. */
+function literal(value, table) {
+  if (value === null) return "NULL";
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      throw new DumpError("bad_value", "non-finite number " + value, table);
+    }
+    const text = String(value);
+    // A REAL that happens to be integral must stay REAL after the round trip.
+    return /[.eEn]/.test(text) ? text : text + ".0";
+  }
+  if (typeof value === "string") {
+    if (value.includes("\0")) {
+      throw new DumpError(
+        "nul_in_text",
+        "text contains a NUL byte, which a SQL literal cannot carry",
+        table,
+      );
+    }
+    return "'" + value.replaceAll("'", "''") + "'";
+  }
+  if (value instanceof Uint8Array) return "X'" + hex(value) + "'";
+  throw new DumpError("bad_value", "unsupported value type " + typeof value);
+}
+
+function insertStatements(db, table) {
+  const columns = columnsOf(db, table);
+  const order = " ORDER BY " + columns.map((_, i) => i + 1).join(", ");
+  const names = columns.map(quoteIdent).join(",");
+  return readRows(db, table, columns, order).map(
+    (row) =>
+      "INSERT INTO " +
+      quoteIdent(table) +
+      " (" +
+      names +
+      ") VALUES(" +
+      row.map((value) => literal(value, table)).join(",") +
+      ");",
+  );
+}
+
+/**
+ * Full SQL dump in the `wrangler d1 export` shape: tables and their rows
+ * first, sqlite_sequence reset and refilled, then indexes, triggers and views.
+ * Throws DumpError for a value it cannot write faithfully.
+ */
+export function dumpSql(db) {
+  const objects = userObjects(db);
+  const tables = dataTables(db);
+  const createOf = new Map(
+    objects.filter((o) => o.type === "table").map((o) => [o.name, o.sql]),
+  );
+  const out = [
+    "-- guia.la local D1 export, format 1",
+    "PRAGMA defer_foreign_keys=TRUE;",
+  ];
+  for (const table of tables) {
+    if (table === "sqlite_sequence") continue;
+    const create = createOf.get(table);
+    if (!create) {
+      throw new DumpError(
+        "bad_value",
+        "table has no CREATE statement: " + table,
+        table,
+      );
+    }
+    out.push(create + ";");
+    out.push(...insertStatements(db, table));
+  }
+  if (tables.includes("sqlite_sequence")) {
+    out.push("DELETE FROM sqlite_sequence;");
+    out.push(...insertStatements(db, "sqlite_sequence"));
+  }
+  for (const object of objects) {
+    if (object.type !== "table") out.push(object.sql + ";");
+  }
+  return out.join("\n") + "\n";
 }

@@ -4,7 +4,63 @@
 // schema, then reads both restored destinations through the repository and
 // expects zero cross-tenant rows. `--target scratch` only: a remote restore is
 // an owner-run path (docs/runbooks/backup-restore.md).
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+
+import { createRepositoryContext } from "../packages/db/src/index.ts";
+import { createTestD1 } from "../packages/testing/src/d1.ts";
+import { findVirtualTables } from "../tools/migration-guard/migration-guard.mjs";
+
+import {
+  dataTables,
+  sha256,
+  tableDigest,
+  userObjects,
+} from "./lib/d1-dump.mjs";
+
+const HEX64 = /^[0-9a-f]{64}$/;
+const messageOf = (error) =>
+  error instanceof Error ? error.message : String(error);
+
+function defaultManifest(dump) {
+  return dump.endsWith(".sql")
+    ? dump.slice(0, -4) + ".manifest.json"
+    : dump + ".manifest.json";
+}
+
+/** Hand-written validation: zod is not a root dependency. */
+function manifestProblem(manifest) {
+  if (!manifest || typeof manifest !== "object") return "not an object";
+  if (manifest.format !== 1) return "format must be 1";
+  if (!manifest.tables || typeof manifest.tables !== "object") {
+    return "tables missing";
+  }
+  for (const [name, digest] of Object.entries(manifest.tables)) {
+    if (!digest || typeof digest !== "object") {
+      return "tables." + name + " is not an object";
+    }
+    if (!Number.isSafeInteger(digest.rows) || digest.rows < 0) {
+      return "tables." + name + ".rows is not a row count";
+    }
+    if (typeof digest.sha256 !== "string" || !HEX64.test(digest.sha256)) {
+      return "tables." + name + ".sha256 is not a sha256";
+    }
+  }
+  if (!manifest.schema || typeof manifest.schema !== "object") {
+    return "schema missing";
+  }
+  for (const [name, digest] of Object.entries(manifest.schema)) {
+    if (typeof digest !== "string" || !HEX64.test(digest)) {
+      return "schema." + name + " is not a sha256";
+    }
+  }
+  return null;
+}
+
+const defaultRepository = (db) => createRepositoryContext({ DB: db });
 
 /**
  * @param {{
@@ -17,16 +73,502 @@ import { fileURLToPath } from "node:url";
  * }} opts
  */
 export async function runDrill(opts) {
-  void opts;
-  return {
-    ok: false,
-    exitCode: 1,
-    tables: {},
-    integrity: [],
-    foreignKeyViolations: [],
-    tenancy: { destinations: [], rowsRead: 0, crossRows: 0 },
-    failures: [{ check: "restore", detail: "not implemented (07-10)" }],
+  const failures = [];
+  const tables = {};
+  const integrity = [];
+  const foreignKeyViolations = [];
+  const tenancy = { destinations: [], rowsRead: 0, crossRows: 0 };
+  const add = (check, detail, table) => {
+    failures.push(
+      table === undefined ? { check, detail } : { check, table, detail },
+    );
   };
+  const finish = () => ({
+    ok: failures.length === 0,
+    exitCode:
+      failures.length === 0
+        ? 0
+        : failures.some((f) => f.check === "input")
+          ? 2
+          : 1,
+    tables,
+    integrity,
+    foreignKeyViolations,
+    tenancy,
+    failures,
+  });
+
+  if (opts.target !== "scratch") {
+    add("input", "only --target scratch; remote restore is owner-run");
+    return finish();
+  }
+  if (!existsSync(opts.dump)) {
+    add("input", "dump not found: " + opts.dump);
+    return finish();
+  }
+  const manifestPath = opts.manifest ?? defaultManifest(opts.dump);
+  if (!existsSync(manifestPath)) {
+    add("input", "manifest not found: " + manifestPath);
+    return finish();
+  }
+  const dump = readFileSync(opts.dump, "utf8");
+  if (findVirtualTables(dump).length > 0) {
+    add("input", "dump contains a virtual table");
+    return finish();
+  }
+  let manifest;
+  try {
+    manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  } catch (error) {
+    add("input", "manifest is not JSON: " + messageOf(error));
+    return finish();
+  }
+  const problem = manifestProblem(manifest);
+  if (problem) {
+    add("input", "invalid manifest: " + problem);
+    return finish();
+  }
+
+  const scratchDir = mkdtempSync(join(tmpdir(), "restore-drill-"));
+  const scratch = join(scratchDir, "scratch.sqlite");
+  let raw;
+  try {
+    // Foreign keys off while loading: a dangling row reaches
+    // foreign_key_check and is named there, instead of aborting anonymously.
+    try {
+      const loader = new DatabaseSync(scratch, {
+        enableForeignKeyConstraints: false,
+      });
+      try {
+        loader.exec("PRAGMA foreign_keys = OFF");
+        loader.exec("BEGIN");
+        loader.exec(dump);
+        loader.exec("COMMIT");
+      } finally {
+        loader.close();
+      }
+    } catch (error) {
+      add("restore", messageOf(error));
+      return finish();
+    }
+
+    opts.afterRestore?.(scratch);
+
+    try {
+      raw = new DatabaseSync(scratch, { enableForeignKeyConstraints: true });
+      const rows = raw.prepare("PRAGMA integrity_check").all();
+      integrity.push(...rows.map((row) => row.integrity_check));
+      if (!(integrity.length === 1 && integrity[0] === "ok")) {
+        add(
+          "integrity_check",
+          "integrity_check returned " + integrity.join("; "),
+        );
+      }
+    } catch (error) {
+      add("integrity_check", messageOf(error));
+    }
+
+    if (raw && integrity.length === 1 && integrity[0] === "ok") {
+      try {
+        const rows = raw.prepare("PRAGMA foreign_key_check").all();
+        for (const row of rows) {
+          const rowid =
+            row.rowid === undefined || row.rowid === null
+              ? null
+              : Number(row.rowid);
+          foreignKeyViolations.push({
+            table: row.table,
+            rowid,
+            parent: row.parent,
+          });
+          add(
+            "foreign_key_check",
+            "dangling row " + rowid + " references " + row.parent,
+            row.table,
+          );
+        }
+      } catch (error) {
+        add("foreign_key_check", messageOf(error));
+      }
+
+      const actualTables = {};
+      for (const table of dataTables(raw)) {
+        actualTables[table] = tableDigest(raw, table);
+      }
+      for (const [name, expected] of Object.entries(manifest.tables)) {
+        const actual = actualTables[name] ?? null;
+        tables[name] = { expected, actual };
+        if (actual === null) {
+          add("missing_table", "table missing after restore", name);
+        } else if (expected.rows !== actual.rows) {
+          add(
+            "rows",
+            "expected " + expected.rows + " rows, got " + actual.rows,
+            name,
+          );
+        } else if (expected.sha256 !== actual.sha256) {
+          add("checksum", "content digest differs", name);
+        }
+      }
+      for (const name of Object.keys(actualTables)) {
+        if (!(name in manifest.tables)) {
+          add("extra_table", "table not in manifest", name);
+        }
+      }
+
+      const schemaNow = {};
+      for (const object of userObjects(raw)) {
+        schemaNow[object.type + ":" + object.name] = sha256(object.sql);
+      }
+      for (const name of new Set([
+        ...Object.keys(manifest.schema),
+        ...Object.keys(schemaNow),
+      ])) {
+        const owner = name.split(":")[1];
+        if (!(name in schemaNow)) {
+          add("schema", "missing after restore: " + name, owner);
+        } else if (!(name in manifest.schema)) {
+          add("schema", "not in manifest: " + name, owner);
+        } else if (manifest.schema[name] !== schemaNow[name]) {
+          add("schema", "schema differs for " + name, owner);
+        }
+      }
+
+      try {
+        await probeTenancy(
+          raw,
+          scratch,
+          opts.repositoryFor ?? defaultRepository,
+          tenancy,
+          add,
+        );
+      } catch (error) {
+        add("tenancy_missing", "probe failed: " + messageOf(error));
+      }
+    }
+    return finish();
+  } finally {
+    raw?.close();
+    if (!opts.keep) rmSync(scratchDir, { recursive: true, force: true });
+  }
+}
+
+/** key -> destination id -> the raw row, for natural keys shared by tenants. */
+function groupBy(rows) {
+  const out = new Map();
+  for (const row of rows) {
+    if (!out.has(row.k)) out.set(row.k, new Map());
+    out.get(row.k).set(row.d, row);
+  }
+  return out;
+}
+
+/**
+ * Reads every table the repository exposes for every restored destination and
+ * compares it with the raw rows: a cross-tenant row, a missing row or an
+ * unreported table is a failure. Then checks shared natural keys (same slug,
+ * station or source in two tenants): each tenant reads its own row, and the
+ * other tenant's id is never found. An empty read cannot pass: the expected
+ * keys come from the restored database, not from the repository.
+ */
+async function probeTenancy(raw, scratch, repositoryFor, tenancy, add) {
+  const DB = createTestD1({ filename: scratch });
+  const context = repositoryFor(DB);
+  const destinations = raw
+    .prepare("SELECT id, slug FROM destinations ORDER BY id")
+    .all();
+  tenancy.destinations = destinations.map((d) => d.id);
+  const repos = new Map();
+
+  const paged = async (fn) => {
+    const out = [];
+    for (let offset = 0; ; offset += 100) {
+      const page = await fn({ limit: 100, offset });
+      out.push(...page);
+      if (page.length < 100) return out;
+    }
+  };
+
+  for (const dest of destinations) {
+    DB.resetInvocation();
+    const handle = await context.resolveDestination(dest.slug);
+    if (!handle) {
+      add("tenancy_missing", "destination did not resolve: " + dest.slug);
+      continue;
+    }
+    const repo = context.forDestination(handle);
+    repos.set(dest.id, repo);
+
+    const count = (rows, table) => {
+      tenancy.rowsRead += rows.length;
+      for (const row of rows) {
+        if (row.destinationId !== dest.id) {
+          tenancy.crossRows++;
+          add(
+            "tenancy_cross",
+            "row " +
+              String(row.id ?? row.source) +
+              " of " +
+              dest.id +
+              " carries " +
+              String(row.destinationId),
+            table,
+          );
+        }
+      }
+      return rows;
+    };
+    const expectKeys = (table, key, rows, where = "destination_id = ?") => {
+      const expected = new Set(
+        raw
+          .prepare("SELECT " + key + " AS k FROM " + table + " WHERE " + where)
+          .all(dest.id)
+          .map((r) => r.k),
+      );
+      const got = new Set(rows.map((r) => r[key]));
+      const missing = [...expected].filter((k) => !got.has(k));
+      const extra = [...got].filter((k) => !expected.has(k));
+      if (missing.length || extra.length) {
+        add(
+          "tenancy_missing",
+          table +
+            ": expected " +
+            expected.size +
+            " keys, got " +
+            got.size +
+            (missing.length
+              ? "; missing " + missing.slice(0, 3).join(",")
+              : "") +
+            (extra.length ? "; extra " + extra.slice(0, 3).join(",") : ""),
+          table,
+        );
+      }
+    };
+
+    // destinations has no destination_id column: its id is the tenant.
+    const destination = await repo.destination.get();
+    tenancy.rowsRead += destination ? 1 : 0;
+    if (destination && destination.id !== dest.id) {
+      tenancy.crossRows++;
+      add(
+        "tenancy_cross",
+        "destination " + dest.id + " read as " + destination.id,
+        "destinations",
+      );
+    }
+    expectKeys(
+      "destinations",
+      "id",
+      destination ? [destination] : [],
+      "id = ?",
+    );
+
+    const categories = count(
+      await paged((page) => repo.categories.list(page)),
+      "categories",
+    );
+    expectKeys("categories", "id", categories);
+
+    const places = count(
+      await paged((page) => repo.places.list(page)),
+      "places",
+    );
+    expectKeys("places", "id", places);
+
+    const media = [];
+    for (const place of places)
+      media.push(...(await repo.media.forPlace(place.id)));
+    count(media, "media");
+    expectKeys("media", "id", media);
+
+    const boats = count(
+      await paged((page) => repo.boatSchedules.list(page)),
+      "boat_schedules",
+    );
+    expectKeys("boat_schedules", "id", boats);
+
+    const services = count(
+      await paged((page) => repo.localServices.list(page)),
+      "local_services",
+    );
+    expectKeys("local_services", "id", services);
+
+    const guides = count(
+      await paged((page) => repo.guides.list(page)),
+      "guides",
+    );
+    expectKeys("guides", "id", guides);
+
+    const trails = count(
+      await paged((page) => repo.trails.list(page)),
+      "trails",
+    );
+    expectKeys("trails", "id", trails);
+
+    const tides = count(
+      await repo.tideObservations.window(1, 8.64e15, 100),
+      "tide_observations",
+    );
+    const rawTides = raw
+      .prepare(
+        "SELECT count(*) AS n FROM tide_observations WHERE destination_id = ?",
+      )
+      .get(dest.id).n;
+    if (rawTides > 100) {
+      // window() caps at 100: say so instead of passing a partial read.
+      add(
+        "tenancy_missing",
+        "over 100 series, completeness not checked",
+        "tide_observations",
+      );
+    } else {
+      expectKeys("tide_observations", "id", tides);
+    }
+
+    const statuses = count(
+      await repo.tideFetchStatus.list(),
+      "tide_fetch_status",
+    );
+    expectKeys("tide_fetch_status", "source", statuses);
+  }
+
+  // Shared natural keys: positive (own row) and negative (the other id is not
+  // found) checks. The A/B fixture shares the place slug, station and source.
+  DB.resetInvocation();
+  const placesBySlug = groupBy(
+    raw
+      .prepare("SELECT destination_id AS d, slug AS k, id AS v FROM places")
+      .all(),
+  );
+  for (const [slug, byDest] of placesBySlug) {
+    if (byDest.size < 2) continue;
+    for (const [destId, own] of byDest) {
+      const repo = repos.get(destId);
+      if (!repo) continue;
+      const got = await repo.places.bySlug(slug);
+      tenancy.rowsRead += got ? 1 : 0;
+      if (!got) {
+        add(
+          "tenancy_missing",
+          "shared place slug " + slug + " did not resolve",
+          "places",
+        );
+      } else if (got.destinationId !== destId) {
+        tenancy.crossRows++;
+        add(
+          "tenancy_cross",
+          "shared place slug " +
+            slug +
+            " resolved to " +
+            String(got.destinationId),
+          "places",
+        );
+      } else if (got.id !== own.v) {
+        add(
+          "tenancy_missing",
+          "shared place slug " +
+            slug +
+            " resolved to " +
+            got.id +
+            ", not " +
+            own.v,
+          "places",
+        );
+      }
+      for (const other of byDest.values()) {
+        if (other.d === destId) continue;
+        const leaked = await repo.places.byId(other.v);
+        tenancy.rowsRead += leaked ? 1 : 0;
+        if (leaked) {
+          tenancy.crossRows++;
+          add(
+            "tenancy_cross",
+            "byId(" + other.v + ") returned a row of another tenant",
+            "places",
+          );
+        }
+      }
+    }
+  }
+
+  const tidesByStation = groupBy(
+    raw
+      .prepare(
+        "SELECT destination_id AS d, station_id AS k, id AS v FROM tide_observations",
+      )
+      .all(),
+  );
+  for (const [station, byDest] of tidesByStation) {
+    if (byDest.size < 2) continue;
+    for (const destId of byDest.keys()) {
+      const repo = repos.get(destId);
+      if (!repo) continue;
+      const latest = await repo.tideObservations.latest(station);
+      tenancy.rowsRead += latest ? 1 : 0;
+      if (!latest) {
+        add(
+          "tenancy_missing",
+          "shared tide station " + station + " did not resolve",
+          "tide_observations",
+        );
+      } else if (latest.destinationId !== destId) {
+        tenancy.crossRows++;
+        add(
+          "tenancy_cross",
+          "shared tide station " +
+            station +
+            " resolved to " +
+            String(latest.destinationId),
+          "tide_observations",
+        );
+      }
+    }
+  }
+
+  const statusBySource = groupBy(
+    raw
+      .prepare(
+        "SELECT destination_id AS d, source AS k, failure_reason AS v, status AS s FROM tide_fetch_status",
+      )
+      .all(),
+  );
+  for (const [source, byDest] of statusBySource) {
+    if (byDest.size < 2) continue;
+    for (const [destId, own] of byDest) {
+      const repo = repos.get(destId);
+      if (!repo) continue;
+      const got = await repo.tideFetchStatus.bySource(source);
+      tenancy.rowsRead += got ? 1 : 0;
+      if (!got) {
+        add(
+          "tenancy_missing",
+          "shared source " + source + " did not resolve",
+          "tide_fetch_status",
+        );
+      } else if (got.destinationId !== destId) {
+        tenancy.crossRows++;
+        add(
+          "tenancy_cross",
+          "shared source " +
+            source +
+            " resolved to " +
+            String(got.destinationId),
+          "tide_fetch_status",
+        );
+      } else if (own.s === "failed" && got.failureReason !== own.v) {
+        add(
+          "tenancy_missing",
+          "shared source " +
+            source +
+            " failure reason is " +
+            String(got.failureReason) +
+            ", not " +
+            String(own.v),
+          "tide_fetch_status",
+        );
+      }
+    }
+  }
 }
 
 /** @param {Awaited<ReturnType<typeof runDrill>>} report */
@@ -40,9 +582,20 @@ export function formatReport(report) {
       f.detail,
   );
   if (report.ok) {
-    const tables = Object.keys(report.tables).length;
+    const tableCount = Object.keys(report.tables).length;
+    const rowCount = Object.values(report.tables).reduce(
+      (n, pair) => n + (pair.actual?.rows ?? pair.expected.rows),
+      0,
+    );
     return {
-      stdout: "restore-drill: OK (" + tables + " tables, 0 rows, crossRows 0)",
+      stdout:
+        "restore-drill: OK (" +
+        tableCount +
+        " tables, " +
+        rowCount +
+        " rows, crossRows " +
+        report.tenancy.crossRows +
+        ")",
       stderr: "",
     };
   }
