@@ -27,7 +27,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 | D-19 | Test gate: `node:sqlite` per PR; workerd parity per PR by path and weekly with the backup drill; expo `deps:check` daily | approved (owner, 2026-12-08) | 05/07 |
 | D-20 | Governance records: a head-SHA owner comment is approval; the credential lint has no negation suppression | approved (owner, 2026-12-08) | 00 |
 | D-21 | Serra demo destination: `America/Sao_Paulo`; synthetic mountain fixture, no boats or tides by design | approved (owner, 2026-12-08) | 07 |
-| D-22 | Fork-PR test report: approved (pending #55) that the HTML report uploads on fork PRs too; 7-day retention is the approved target (#55 sets 14 until updated) | approved (owner, 2026-12-08) | 05 |
+| D-22 | Fork-PR test report: approved (pending #55) that the HTML report uploads on fork PRs too; 7-day retention (set in #55 at `15ea49a`) | approved (owner, 2026-12-08) | 05 |
 | D-23 | Cloudflare plan flag: `CF_PLAN` is `free` (default) or `paid`; paid behavior only when paid and the binding exists; v1 on Free | approved (owner, 2026-12-08) | 07 |
 
 ---
@@ -175,7 +175,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 
 ## D-22 — Fork-PR test report artifact
 - **Status:** approved — by the owner on 2026-12-08; the recorded approval is the owner's comment, naming the approved head SHA, on the PR that adds this entry, posted before it merges
-- **Decision:** the HTML test report artifact is to upload on fork PRs too (pending #55, which adds the upload; the artifact link goes in the job summary); 7 days is the approved retention target. #55's workflow currently sets `retention-days: 14` ([ci.yml:189](https://github.com/luandro/guia-la/blob/5bc11d8853fab5b620c26fdcd4bd923ae0c228b8/.github/workflows/ci.yml#L189) on `origin/e2e-reports`); its update is pending in #55. A `pull_request` run from a fork gets a read-only token and no secrets.
+- **Decision:** the HTML test report artifact is to upload on fork PRs too (pending #55, which adds the upload; the artifact link goes in the job summary); 7 days is the approved retention. #55 sets `retention-days: 7` at `15ea49a` ([ci.yml:189](https://github.com/luandro/guia-la/blob/15ea49a5ec44fbd8a53dc55f342fc937999f37e5/.github/workflows/ci.yml#L189)); it applies once #55 merges. A `pull_request` run from a fork gets a read-only token and no secrets.
 
 ## D-23 — Cloudflare plan flag
 - **Status:** approved — by the owner on 2026-12-08; the recorded approval is the owner's comment, naming the approved head SHA, on the PR that adds this entry, posted before it merges
