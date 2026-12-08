@@ -58,3 +58,9 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [ ] 07-10: run a first `wrangler d1 export --remote` against staging, then `pnpm backup:drill -- --dump <file>` on it, and keep the output.
 - [ ] 07-10: run the `d1 export` virtual-table refusal demo on a scratch remote D1.
 - [ ] 07-10: Time Travel stays an incident recovery path, never the drill.
+- [ ] 07-9: confirm the tide ingest local time (00:00 America/Belem, UTC cron `0 3 * * *`); it is an assumption, not from a source.
+- [ ] 07-9: the cron trigger (`[triggers] crons` in `wrangler.toml`) and any deploy need a recorded yes (approval list).
+- [ ] 07-9: the fixture provider writes rows labeled `fixture`; replace it (or empty `TIDE_TARGETS`) before any deploy.
+- [ ] 07-9: `"superseded"` is not stored in D1 (the status enum has no such value): it is only in the job result and log. Decide whether a schema change is wanted.
+- [ ] 07-9: "retries at most three times" is read as 4 attempts total; confirm.
+- [ ] 07-9: `tide_fetch_status` is keyed per source, not per station, so one station's success hides another's failure under the same source. No migration in this unit.
