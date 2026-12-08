@@ -31,9 +31,19 @@ export const isLocalDate = (c: SQLiteColumn): SQL =>
 export const isInstant = (c: SQLiteColumn): SQL =>
   sql`typeof(${c}) = 'integer' AND ${c} > 0`;
 
-/** http(s) scheme plus at least one character (a host) after it. */
-export const isHttpUrl = (c: SQLiteColumn): SQL =>
-  sql`(${c} GLOB 'http://?*' OR ${c} GLOB 'https://?*')`;
+/**
+ * http(s) scheme (case-insensitive) whose authority holds a non-empty host
+ * (after optional userinfo@) not starting with one of : / ? # [ ] @ . - (IDN and percent-encoded hosts pass), or a non-empty bracketed IPv6 literal.
+ */
+export const isHttpUrl = (c: SQLiteColumn): SQL => {
+  // Authority = text after "//" up to the first "/", "?" or "#".
+  const rest = sql`substr(lower(${c}), instr(lower(${c}), '//') + 2)`;
+  const flat = sql`replace(replace(${rest}, '?', '/'), '#', '/')`;
+  const authority = sql`substr(${flat}, 1, instr(${flat} || '/', '/') - 1)`;
+  // Drop optional userinfo (up to the first "@"); the rest is host[:port].
+  const hostPort = sql`substr(${authority}, instr(${authority}, '@') + 1)`;
+  return sql`((lower(${c}) GLOB 'http://*' OR lower(${c}) GLOB 'https://*') AND (${hostPort} GLOB '[^]:/?#[@.-]*' OR ${hostPort} GLOB '[[]?*]*') AND ${hostPort} NOT GLOB '*@*')`;
+};
 
 /** Required provenance (spec requirement 1): the database rejects a row without it. */
 export const provenance = () => ({

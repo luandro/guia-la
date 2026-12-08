@@ -1,5 +1,7 @@
 import type { CacheClass } from "@guia-la/contracts";
 
+import { isMiddlewareRoute } from "./hono";
+
 export interface RouteRow {
   method: string;
   path: string;
@@ -69,9 +71,8 @@ export const ROUTE_TABLE: RouteRow[] = [
 ];
 
 /**
- * Global middleware registers as method ALL on these paths and is not an
- * endpoint. Anything else, including app.all(), must have a row. A sub-app
- * with its own wildcard middleware must add its path here on purpose.
+ * The middleware paths the app registers today (method ALL, from app.use()).
+ * The tenancy suite pins this list; mountedRoutes() itself uses the marks.
  */
 export const MIDDLEWARE_PATHS: ReadonlySet<string> = new Set([
   "/*",
@@ -79,12 +80,16 @@ export const MIDDLEWARE_PATHS: ReadonlySet<string> = new Set([
   "/v1/admin/*",
 ]);
 
-/** The real endpoints of an app, method ALL included. */
+/**
+ * The real endpoints of an app, method ALL included. Handlers registered via
+ * app.use() (see ApiHono) are middleware; everything else, including
+ * app.all("/*"), must have a row.
+ */
 export function mountedRoutes(app: {
-  routes: { method: string; path: string }[];
+  routes: { method: string; path: string; handler?: unknown }[];
 }) {
   return app.routes
-    .filter((r) => !(r.method === "ALL" && MIDDLEWARE_PATHS.has(r.path)))
+    .filter((r) => !isMiddlewareRoute(r))
     .map((r) => ({ method: r.method, path: r.path }));
 }
 

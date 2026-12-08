@@ -29,7 +29,8 @@ export interface Scanned {
   slots: number;
 }
 
-const WORD = /^[A-Za-z_][A-Za-z0-9_$]*/;
+// SQLite treats every non-ASCII character as an identifier character.
+const WORD = /^[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_$\u0080-\uFFFF]*/;
 
 export function scan(sql: string): Scanned {
   const statements: string[] = [];
@@ -42,10 +43,12 @@ export function scan(sql: string): Scanned {
   let isTrigger = false;
   let inBody = false;
   let caseDepth = 0;
+  let prevSemi = false; // previous token inside a trigger body was ";"
 
   const end = (at: number) => {
-    const text = sql.slice(segStart, at).trim();
-    if (text) (started ? statements : extra).push(text);
+    // Keep the original text: the size check must see what SQLite receives.
+    const text = sql.slice(segStart, at);
+    if (text.trim()) (started ? statements : extra).push(text);
     segStart = at + 1;
     started = false;
     lead = [];
@@ -53,6 +56,7 @@ export function scan(sql: string): Scanned {
     isTrigger = false;
     inBody = false;
     caseDepth = 0;
+    prevSemi = false;
   };
   // Called for every token; word is lowercase, or "" for a non-word token.
   const token = (word: string) => {
@@ -79,13 +83,26 @@ export function scan(sql: string): Scanned {
     } else if (c === "/" && d === "*") {
       const e = sql.indexOf("*/", i + 2);
       i = e < 0 ? sql.length : e + 2;
-    } else if (/\s/.test(c)) {
+    } else if (
+      c === " " ||
+      c === "\t" ||
+      c === "\n" ||
+      c === "\f" ||
+      c === "\r" ||
+      c === "\uFEFF"
+    ) {
+      // SQLite whitespace is these five plus U+FEFF (BOM, CC_BOM in tokenize.c)
+      // at a token start; inside a word it stays an identifier character
+      // (WORD consumes it). Every other character (U+00A0, \v, U+2028, ...) is
+      // an identifier character or an illegal token.
       i++;
     } else if (c === ";" && !inBody) {
       end(i);
       i++;
     } else {
       started = true;
+      const wasSemi = prevSemi;
+      prevSemi = c === ";";
       if (c === "'" || c === '"' || c === "`" || c === "[") {
         const close = c === "[" ? "]" : c;
         i++;
@@ -96,7 +113,7 @@ export function scan(sql: string): Scanned {
         }
         i++;
         token("");
-      } else if (/[A-Za-z_]/.test(c)) {
+      } else if (/[A-Za-z_\u0080-\uFFFF]/.test(c)) {
         const word = WORD.exec(sql.slice(i))?.[0] as string;
         i += word.length;
         const w = word.toLowerCase();
@@ -106,8 +123,10 @@ export function scan(sql: string): Scanned {
           if (!inBody && w === "begin" && count > bodyAt) inBody = true;
           else if (inBody && w === "case") caseDepth++;
           else if (inBody && w === "end") {
+            // END closes the trigger only at a statement boundary, so an
+            // "end" column (SET end = 1) does not.
             if (caseDepth > 0) caseDepth--;
-            else inBody = false;
+            else if (wasSemi) inBody = false;
           }
         }
       } else if (/[0-9]/.test(c)) {
@@ -120,7 +139,7 @@ export function scan(sql: string): Scanned {
         token("");
       } else if (
         (c === ":" || c === "@" || c === "$") &&
-        /[A-Za-z0-9_]/.test(d ?? "")
+        /[A-Za-z0-9_$\u0080-\uFFFF]/.test(d ?? "")
       ) {
         // Inferred from the Workers binding docs, which only show ? and ?N: D1
         // binds positionally, so every named form (:x, @x, $x, and digit-led

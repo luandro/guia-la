@@ -34,16 +34,31 @@ export const cache =
         : "no-store",
     );
     // Credentialed requests are served no-store, so a shared cache must never
-    // answer them from a public entry. Locale is a ?locale= query parameter,
-    // already part of the URL cache key; a route that picks locale from
-    // Accept-Language must add that header to Vary itself.
+    // answer them from a public entry. Vary values the route set (for example
+    // Accept-Language) are kept; ours are appended. Locale is a ?locale= query
+    // parameter, already part of the URL cache key.
     if (ok && effective.startsWith("public")) {
-      c.res.headers.set(
-        "Vary",
-        opts.varyAcceptLanguage
-          ? CREDENTIALS_VARY + ", Accept-Language"
-          : CREDENTIALS_VARY,
-      );
+      const have = (c.res.headers.get("Vary") ?? "")
+        .split(",")
+        .map((v) => v.trim())
+        .filter((v) => v !== "");
+      // Vary: * already means "never reuse"; adding names would change it.
+      if (!have.includes("*")) {
+        const seen = new Set<string>();
+        const merged = have.filter((v) => {
+          const k = v.toLowerCase();
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+        const add = opts.varyAcceptLanguage
+          ? [...CREDENTIALS_VARY, "Accept-Language"]
+          : CREDENTIALS_VARY;
+        for (const h of add) {
+          if (!seen.has(h.toLowerCase())) merged.push(h);
+        }
+        c.res.headers.set("Vary", merged.join(", "));
+      }
     }
     c.res.headers.delete("Set-Cookie");
   };
@@ -60,7 +75,7 @@ function freshControl(base: string, remaining: number | undefined): string {
   return "public, max-age=" + Math.min(Number(match[1]), remaining);
 }
 
-const CREDENTIALS_VARY = "Authorization, Cookie, Cf-Access-Jwt-Assertion";
+const CREDENTIALS_VARY = ["Authorization", "Cookie", "Cf-Access-Jwt-Assertion"];
 
 /** Fail closed: a route that never called cache() is no-store. */
 export const defaultNoStore =
