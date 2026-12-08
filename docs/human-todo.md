@@ -67,3 +67,9 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [ ] 07-6b: spec requirement 4 says the API clears `machineTranslated` per field; the stored shape has one flag per locale entry, so a review clears the entry (name and summary). Decide the wording or a schema change.
 - [ ] 07-6b: re-run `pnpm test:parity` on Node 24.13.0 before merge (30 passed on Node v22.22.3).
 - [ ] Decide whether editors may PATCH a published place directly (today they can, and the change is live at once) or only drafts, with published edits going through a separate review step (07-6a), and whether PATCH re-applies the publish preconditions (today it does not: a published place can be patched into a state publish would refuse, e.g. a whitespace-only summary or a future `checked_at`).
+- [ ] 07-9: confirm the tide ingest local time (00:00 America/Belem, UTC cron `0 3 * * *`); it is an assumption, not from a source.
+- [ ] 07-9: the cron trigger (`[triggers] crons` in `wrangler.toml`) and any deploy need a recorded yes (approval list).
+- [ ] 07-9: the fixture provider writes rows labeled `fixture`; replace it (or empty `TIDE_TARGETS`) before any deploy.
+- [ ] 07-9: `"superseded"` is not stored in D1 (the status enum has no such value): it is only in the job result and log. Decide whether a schema change is wanted.
+- [ ] 07-9: "retries at most three times" is read as 4 attempts total; confirm.
+- [ ] 07-9: `tide_fetch_status` is keyed per source, not per station, so one station's success hides another's failure under the same source. No migration in this unit.

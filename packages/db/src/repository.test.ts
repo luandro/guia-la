@@ -181,6 +181,32 @@ const CASES: Record<
     (r) => r.tideFetchStatus.bySource("prov"),
     false,
   ],
+  "tideIngest.storeSeries": [
+    (r, i) =>
+      r.tideIngest
+        .storeSeries({
+          stationId: "st-" + i.tag,
+          source: "seed-" + i.tag,
+          fetchedAt: AB_NOW,
+          attemptedAt: AB_NOW,
+          validFrom: AB_NOW,
+          validUntil: AB_NOW + 86_400_000,
+          points: [{ at: AB_NOW + 1000, height_m: 2 }],
+        })
+        .then(() => r.tideFetchStatus.bySource("seed-" + i.tag)),
+    false,
+  ],
+  "tideIngest.recordFailure": [
+    (r, i) =>
+      r.tideIngest
+        .recordFailure({
+          source: "seed-" + i.tag,
+          attemptAt: AB_NOW,
+          reason: "provider_error",
+        })
+        .then(() => r.tideFetchStatus.bySource("seed-" + i.tag)),
+    false,
+  ],
   "localServices.list": [(r) => r.localServices.list(), false],
   "localServices.bySlug": [(r) => r.localServices.bySlug("boatman"), false],
   "localServices.byId": [(r, i) => r.localServices.byId(i.service), true],
