@@ -11,6 +11,7 @@ export type Tag = "a" | "b";
 
 /** The ids a tenant owns. Slugs, station and source names are the same in both. */
 export const abIds = (t: Tag) => ({
+  tag: t,
   destination: "d-" + t,
   category: "beach-" + t,
   place: "p-" + t,

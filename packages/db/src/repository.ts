@@ -91,6 +91,30 @@ export interface Repository {
     list(): Promise<Row<typeof s.tideFetchStatus>[]>;
     bySource(source: string): Promise<Row<typeof s.tideFetchStatus> | null>;
   };
+  tideIngest: {
+    /**
+     * Upsert one series and mark its source ok, in ONE batch. "superseded":
+     * a newer fetch already exists for this station (or this exact series was
+     * already fetched at this instant); nothing changed.
+     */
+    storeSeries(input: {
+      stationId: string;
+      source: string;
+      /** Frozen at the start of the run: orders the series. */
+      fetchedAt: number;
+      /** The successful attempt: orders the status row. */
+      attemptedAt: number;
+      validFrom: number;
+      validUntil: number;
+      points: { at: number; height_m: number }[];
+    }): Promise<"stored" | "superseded">;
+    /** One failed attempt. Never touches tide_observations. */
+    recordFailure(input: {
+      source: string;
+      attemptAt: number;
+      reason: string;
+    }): Promise<void>;
+  };
   localServices: Slugged<Row<typeof s.localServices>>;
   guides: Slugged<Row<typeof s.guides>>;
   trails: Slugged<Row<typeof s.trails>>;
@@ -371,6 +395,15 @@ export function forDestination(
             .where(and(mine(fetch), eq(fetch.source, sourceOf(source))))
             .limit(1),
         );
+      },
+    },
+    tideIngest: {
+      async storeSeries(input) {
+        void input;
+        return "superseded";
+      },
+      async recordFailure(input) {
+        void input;
       },
     },
     localServices: slugged(o, s.localServices, owner),

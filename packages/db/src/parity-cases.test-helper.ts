@@ -1,7 +1,7 @@
 // Plain async cases (no test-runner import) that run the repository against a
 // D1-shaped handle: on the node:sqlite stand-in under Vitest and on workerd
 // through tools/d1-parity. Each takes a fresh, empty database.
-import { abIds, seedAB } from "./ab-fixture.test-helper";
+import { abIds, AB_NOW, seedAB } from "./ab-fixture.test-helper";
 import { applyMigrations } from "./migrate";
 import { forDestination } from "./repository";
 import type { D1Like } from "./repository";
@@ -13,13 +13,18 @@ function check(condition: unknown, message: string): asserts condition {
 async function setup(db: D1Like) {
   await applyMigrations(db as never);
   const ab = await seedAB(db);
-  return { a: forDestination(db, ab.a), ids: abIds("b") };
+  return {
+    a: forDestination(db, ab.a),
+    b: forDestination(db, ab.b),
+    ids: abIds("b"),
+  };
 }
 
 /** Asserted by both runners, so a case cannot be dropped silently. */
 export const parityCaseNames: string[] = [
   "repository: a list under destination A returns only A rows",
   "repository: another destination's id is not found, like a missing id",
+  "repository: a tide ingest write stays in its destination",
 ];
 
 export const repositoryParityCases: {
@@ -49,6 +54,34 @@ export const repositoryParityCases: {
       check(
         (await a.media.forPlace(ids.place)).length === 0,
         "B media listed under A",
+      );
+    },
+  },
+  {
+    name: "repository: a tide ingest write stays in its destination",
+    async run(db) {
+      const { a, b } = await setup(db);
+      const stored = await a.tideIngest.storeSeries({
+        stationId: "st",
+        source: "prov",
+        fetchedAt: AB_NOW + 1,
+        attemptedAt: AB_NOW + 1,
+        validFrom: AB_NOW + 1,
+        validUntil: AB_NOW + 86_400_000,
+        points: [{ at: AB_NOW + 1001, height_m: 1 }],
+      });
+      check(stored === "stored", "the first write was not stored");
+      const status = await a.tideFetchStatus.bySource("prov");
+      check(status?.status === "ok", "A's status is not ok after the write");
+      const bStatus = await b.tideFetchStatus.bySource("prov");
+      check(
+        bStatus?.status === "failed" && bStatus.failureReason === "seed-b",
+        "B's status changed",
+      );
+      check(
+        (await b.tideObservations.window(AB_NOW, AB_NOW + 1000, 10)).length ===
+          1,
+        "B's tide rows changed",
       );
     },
   },
