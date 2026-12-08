@@ -7,5 +7,12 @@
  * line starting with FAIL; the case title is its last " > " segment.
  */
 export function trapFired(output, trap) {
-  return String(output).includes(trap);
+  return String(output)
+    .split("\n")
+    .some((line) => {
+      const text = line.trim();
+      if (!text.startsWith("FAIL")) return false;
+      const title = text.split(" > ").at(-1) ?? "";
+      return title === trap;
+    });
 }

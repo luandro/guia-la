@@ -337,19 +337,20 @@ describe("the ledger", () => {
 
   it("maxEntries bounds each owner: a noisy destination never evicts another", async () => {
     const ledger = createCostLedger({ maxEntries: 2 });
+    // A's one row is on an older day: a global eviction would take it first.
     const a = new RequestMeter();
     await run("d-a", a);
-    flushMeter(ledger, a, "GET /a", AT);
+    flushMeter(ledger, a, "GET /a", new Date("2026-12-05T12:00:00.000Z"));
     for (const route of ["GET /b1", "GET /b2", "GET /b3"]) {
       const m = new RequestMeter();
       await run("d-b", m);
-      flushMeter(ledger, m, route, AT);
+      flushMeter(ledger, m, route, AT); // 2026-12-06: the current day
     }
-    const day = { from: "2026-12-06", to: "2026-12-06" };
-    expect(readCost(ledger, "d-a", day).map((r) => r.route)).toEqual([
+    const range = { from: "2026-12-05", to: "2026-12-06" };
+    expect(readCost(ledger, "d-a", range).map((r) => r.route)).toEqual([
       "GET /a",
     ]);
-    expect(readCost(ledger, "d-b", day).map((r) => r.route)).toEqual([
+    expect(readCost(ledger, "d-b", range).map((r) => r.route)).toEqual([
       "GET /b1",
       "GET /b2",
     ]);

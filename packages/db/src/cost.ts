@@ -38,7 +38,14 @@ interface Entry extends CostDay {
 
 interface LedgerState {
   entries: Map<string, Entry>;
-  since: Date | null;
+  /** Per owner: the first instant something was recorded for it. */
+  since: Map<string, Date>;
+  /**
+   * The newest UTC day any flush or dated read has seen. Retention is
+   * measured from it and it never moves backward: a delayed cron flush of an
+   * old scheduled day cannot bring that day back.
+   */
+  clockDay: string | null;
   maxEntries: number;
   keepDays: number;
 }
@@ -48,9 +55,9 @@ interface MeterState {
   flushed: boolean;
 }
 
-/** One isolate's ledger: opaque, with only the collection start exposed. */
+/** One isolate's ledger: opaque, its state lives in a WeakMap below. */
 export interface CostLedger {
-  readonly since: Date | null;
+  readonly scope: "isolate";
 }
 
 const ledgerStates = new WeakMap<CostLedger, LedgerState>();
@@ -113,8 +120,8 @@ function meterState(meter: RequestMeter): MeterState {
 }
 
 /**
- * A fresh ledger. Defaults: at most 5000 rows kept, 32 days of them.
- * `since` is the instant collection first recorded something, or null.
+ * A fresh ledger. Defaults: at most 5000 rows per destination, 32 days kept.
+ * Both bounds are per owner, so one busy destination never evicts another's.
  */
 export function createCostLedger(
   opts: { maxEntries?: number; keepDays?: number } = {},
@@ -129,15 +136,12 @@ export function createCostLedger(
   }
   const state: LedgerState = {
     entries: new Map(),
-    since: null,
+    since: new Map(),
+    clockDay: null,
     maxEntries,
     keepDays,
   };
-  const ledger = {
-    get since(): Date | null {
-      return state.since;
-    },
-  };
+  const ledger: CostLedger = { scope: "isolate" };
   ledgerStates.set(ledger, state);
   return ledger;
 }
@@ -174,8 +178,70 @@ interface RawStatement {
   first<T = unknown>(column?: string): Promise<T | null>;
 }
 
-/** metered statement -> the statement it wraps, so batch() can unwrap them. */
-const wrapped = new WeakMap<object, RawStatement>();
+/** Skips a quoted run starting at `i`; returns the index of its closing quote. */
+function skipQuoted(text: string, i: number): number {
+  const quote = text[i]!;
+  for (i++; i < text.length; i++) {
+    if (text[i] !== quote) continue;
+    // A doubled quote is an escaped one, not the end.
+    if (text[i + 1] === quote) i++;
+    else return i;
+  }
+  return text.length;
+}
+
+/** Splits on top-level commas, ignoring commas inside parentheses or quotes. */
+function splitTopLevel(text: string): string[] {
+  const items: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === "'" || ch === '"' || ch === "`") i = skipQuoted(text, i);
+    else if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if (ch === "," && depth === 0) {
+      items.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  items.push(text.slice(start));
+  return items;
+}
+
+/**
+ * How many values a plain SELECT projects, or null when that cannot be told
+ * (not a SELECT, or a wildcard whose width is unknown). all() rows are
+ * objects keyed by column name: two projected columns that share a name
+ * collapse into one key, and the positional raw() mapping would be short.
+ */
+function projectionWidth(sql: string): number | null {
+  const text = sql.trim();
+  if (!/^select\b/i.test(text)) return null;
+  const start = "select".length;
+  let depth = 0;
+  let end = text.length;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === "'" || ch === '"' || ch === "`") i = skipQuoted(text, i);
+    else if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if (
+      depth === 0 &&
+      /\s/.test(ch) &&
+      /^\s*from\b/i.test(text.slice(i))
+    ) {
+      end = i;
+      break;
+    }
+  }
+  const items = splitTopLevel(text.slice(start, end));
+  for (const item of items) {
+    const t = item.trim();
+    if (t === "*" || t.endsWith(".*")) return null;
+  }
+  return items.length;
+}
 
 /**
  * The db handle of one destination's repository: every statement it prepares
@@ -188,6 +254,9 @@ export function metered(
   meter: RequestMeter,
 ): D1Like {
   const state = meterState(meter);
+  // Per handle, not per module: a statement prepared by another metered handle
+  // is refused by batch(), even over the same binding.
+  const wrapped = new WeakMap<object, RawStatement>();
   const add = (meta: MetaLike | undefined, queries: number): void => {
     let totals = state.owners.get(owner);
     if (totals === undefined) {
@@ -198,9 +267,9 @@ export function metered(
     totals.rowsRead += finite(meta?.rows_read);
     totals.rowsWritten += finite(meta?.rows_written);
   };
-  const wrap = (inner: RawStatement): RawStatement => {
+  const wrap = (inner: RawStatement, sql: string): RawStatement => {
     const stmt: RawStatement = {
-      bind: (...values) => wrap(inner.bind(...values)),
+      bind: (...values) => wrap(inner.bind(...values), sql),
       async all<T = unknown>(): Promise<RawResult<T>> {
         const result = (await inner.all()) as RawResult<T>;
         add(result?.meta, 1);
@@ -219,12 +288,27 @@ export function metered(
         }
         const result = await inner.all();
         add(result?.meta, 1);
+        const width = projectionWidth(sql);
+        const first = result.results[0];
+        if (
+          width !== null &&
+          first !== undefined &&
+          Object.keys(first as object).length < width
+        ) {
+          throw new RangeError(
+            "raw() lost a column: duplicate result names need explicit aliases",
+          );
+        }
         // D1's all() rows are objects in column order: values() restores the
         // positional rows raw() would have returned (drizzle does the same for
         // batch results).
         return result.results.map((row) => Object.values(row as object));
       },
       async first(column) {
+        // Answered through all() to keep the read's metadata: D1's first()
+        // reports none to us. Two differences from D1, neither reachable from
+        // drizzle today: every row is read, not one, and a column that is not
+        // in the row answers null where D1 would throw.
         const result = await inner.all();
         add(result?.meta, 1);
         const row = result.results[0];
@@ -238,7 +322,7 @@ export function metered(
     return stmt;
   };
   return {
-    prepare: (sql: string) => wrap(db.prepare(sql) as RawStatement),
+    prepare: (sql: string) => wrap(db.prepare(sql) as RawStatement, sql),
     async batch(statements: never[]) {
       const inner = (statements as unknown as object[]).map((stmt) => {
         const original = wrapped.get(stmt);
@@ -273,14 +357,20 @@ export function flushMeter(
   // Validated before the flush flag: a bad route is refused every time.
   const key = str(route, "route", 200);
   const day = utcDay(at);
-  const meter_ = meterState(meter);
-  if (meter_.flushed) return;
-  meter_.flushed = true;
+  const recorded = meterState(meter);
+  if (recorded.flushed) return;
+  recorded.flushed = true;
   const state = ledgerState(ledger);
-  for (const [owner, totals] of meter_.owners) {
+  // The collection clock only moves forward, and retention runs before the
+  // write: a delayed flush of an aged-out day records nothing.
+  if (state.clockDay === null || day > state.clockDay) state.clockDay = day;
+  retain(state);
+  if (day < cutoffOf(state)) return;
+  for (const [owner, totals] of recorded.owners) {
     const id = owner + "\0" + day + "\0" + key;
     const row = state.entries.get(id);
     if (row === undefined) {
+      if (!makeRoom(state, owner)) continue;
       state.entries.set(id, {
         owner,
         day,
@@ -296,57 +386,87 @@ export function flushMeter(
       row.rowsRead += totals.rowsRead;
       row.rowsWritten += totals.rowsWritten;
     }
+    if (!state.since.has(owner)) state.since.set(owner, at);
   }
-  // The collection start is the first instant something was recorded.
-  if (state.since === null && meter_.owners.size > 0) state.since = at;
-  evict(state, day);
 }
 
-/** Drops days older than keepDays, then whole oldest days over maxEntries. */
-function evict(state: LedgerState, today: string): void {
-  const cutoff = dayPlus(today, -(state.keepDays - 1));
-  let removed = false;
+/** The oldest day the retention window keeps, from the monotonic clock. */
+function cutoffOf(state: LedgerState): string {
+  return dayPlus(state.clockDay as string, -(state.keepDays - 1));
+}
+
+/**
+ * Drops rows older than the retention window. Called on every flush and on
+ * every dated report read, so an idle period cannot serve expired rows.
+ */
+function retain(state: LedgerState): void {
+  if (state.clockDay === null) return;
+  const cutoff = cutoffOf(state);
   for (const [id, row] of state.entries) {
-    if (row.day < cutoff) {
-      state.entries.delete(id);
-      removed = true;
-    }
+    if (row.day < cutoff) state.entries.delete(id);
   }
-  while (state.entries.size > state.maxEntries) {
-    let oldest = "";
-    for (const row of state.entries.values()) {
-      if (oldest === "" || row.day < oldest) oldest = row.day;
-    }
-    for (const [id, row] of state.entries) {
-      if (row.day === oldest) state.entries.delete(id);
-    }
-    removed = true;
-  }
-  if (!removed) return;
-  const days = [...state.entries.values()].map((row) => row.day).sort();
-  state.since =
-    days.length === 0 ? null : new Date(days[0]! + "T00:00:00.000Z");
 }
 
-/** When collection started for one owner, or null. (RED stub: not per owner.) */
-export function readCostSince(ledger: CostLedger, _owner: string): Date | null {
-  void _owner;
-  return ledgerState(ledger).since;
+function countOwner(state: LedgerState, owner: string): number {
+  let n = 0;
+  for (const row of state.entries.values()) if (row.owner === owner) n += 1;
+  return n;
+}
+
+/**
+ * Drops one owner's oldest day that is not the current one; false when only
+ * the current day is left. Every call scans the map: bounded by the per-owner
+ * cap, but an index is what a durable store buys (O1).
+ */
+function evictOldestDay(state: LedgerState, owner: string): boolean {
+  let oldest: string | null = null;
+  for (const row of state.entries.values()) {
+    if (row.owner !== owner || row.day === state.clockDay) continue;
+    if (oldest === null || row.day < oldest) oldest = row.day;
+  }
+  if (oldest === null) return false;
+  for (const [id, row] of state.entries) {
+    if (row.owner === owner && row.day === oldest) state.entries.delete(id);
+  }
+  return true;
+}
+
+/**
+ * Makes room for one owner's new route key under its own cap: its oldest
+ * non-current day goes first, and the key is refused when only the current
+ * day is left (that day is never deleted). Existing keys keep counting.
+ */
+function makeRoom(state: LedgerState, owner: string): boolean {
+  while (countOwner(state, owner) >= state.maxEntries) {
+    if (!evictOldestDay(state, owner)) return false;
+  }
+  return true;
+}
+
+/** When collection first recorded something for `owner`, or null. */
+export function readCostSince(ledger: CostLedger, owner: string): Date | null {
+  return ledgerState(ledger).since.get(owner) ?? null;
 }
 
 /**
  * One owner's rows for a range, sorted by day then route. Owner is matched
- * exactly: another destination's rows are never in the answer.
+ * exactly: another destination's rows are never in the answer. `at` is the
+ * instant of the report: it advances the retention clock and drops expired
+ * rows before answering.
  */
 export function readCost(
   ledger: CostLedger,
   owner: string,
   range: CostRange,
-  _at?: Date,
+  at?: Date,
 ): CostDay[] {
-  void _at;
   const { from, to } = rangeOf(range);
   const state = ledgerState(ledger);
+  if (at !== undefined) {
+    const day = utcDay(at);
+    if (state.clockDay === null || day > state.clockDay) state.clockDay = day;
+    retain(state);
+  }
   return [...state.entries.values()]
     .filter((row) => row.owner === owner && row.day >= from && row.day <= to)
     .sort((a, b) =>

@@ -21,10 +21,13 @@ export const UNMETERED_ROUTES: ReadonlySet<string> = new Set([
 
 /** "METHOD /route/:pattern" of the last matched endpoint, or UNMATCHED. */
 export function routeKey(c: Context<ApiEnv>): string {
+  // Hono answers HEAD through the GET handler: it is that route's work, so it
+  // is keyed as GET (a HEAD of the cost report must not count itself).
+  const method = c.req.method === "HEAD" ? "GET" : c.req.method;
   const routes = matchedRoutes(c);
   for (let i = routes.length - 1; i >= 0; i--) {
     const route = routes[i]!;
-    if (!isMiddlewareRoute(route)) return `${c.req.method} ${route.path}`;
+    if (!isMiddlewareRoute(route)) return `${method} ${route.path}`;
   }
   return UNMATCHED;
 }

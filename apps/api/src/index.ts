@@ -1,5 +1,5 @@
 import { createRepositoryContext } from "@guia-la/db";
-import type { RepositoryContext } from "@guia-la/db";
+import type { RepositoryContext, RequestMeter } from "@guia-la/db";
 
 import { createApp } from "./app";
 import type { AccessEnv } from "./auth/access-config";
@@ -65,8 +65,8 @@ export default {
 
 /**
  * One scheduled dispatch with its meter: the cron's own route key, charged to
- * the destinations the run writes for. The flush is a side effect: it never
- * decides the run's outcome.
+ * the destinations the run writes for. The meter is a side effect: a setup or
+ * flush failure never decides the run's outcome.
  */
 export async function dispatchScheduled(
   event: ScheduledEventLike,
@@ -75,22 +75,37 @@ export async function dispatchScheduled(
 ): Promise<TargetOutcome[]> {
   // One meter for the whole dispatch: every destination the run writes for
   // is counted under the cron's route, never a requested path.
-  const meter = repo.startMeter();
+  let meter: RequestMeter | undefined;
+  try {
+    meter = repo.startMeter();
+  } catch {
+    console.error("cost meter setup failed", { category: "cost_meter" });
+  }
+  const started = meter;
   try {
     return await handleScheduled(
       event,
-      { ...repo, forDestination: (id) => repo.forDestination(id, meter) },
+      started === undefined
+        ? repo
+        : { ...repo, forDestination: (id) => repo.forDestination(id, started) },
       { deps },
     );
   } finally {
-    // A failed run still counts what it did; its error is not swallowed.
-    // An unreadable scheduledTime had no work to count.
-    if (Number.isFinite(event.scheduledTime)) {
-      repo.flushMeter(
-        meter,
-        "SCHEDULED " + TIDE_INGEST_CRON,
-        new Date(event.scheduledTime),
-      );
+    if (started !== undefined && Number.isFinite(event.scheduledTime)) {
+      try {
+        repo.flushMeter(
+          started,
+          "SCHEDULED " + TIDE_INGEST_CRON,
+          new Date(event.scheduledTime),
+        );
+      } catch {
+        // A failed run still counted what it could; its own error is the one
+        // that surfaces, never this one.
+        console.error("cost meter flush failed", {
+          category: "cost_meter",
+          route: "SCHEDULED " + TIDE_INGEST_CRON,
+        });
+      }
     }
   }
 }
