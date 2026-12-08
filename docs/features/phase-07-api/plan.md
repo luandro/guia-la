@@ -1200,3 +1200,47 @@ tests, `pnpm test:parity` green. Mutations, each restored after failing exactly
 its test: removing the NUL refusal fails the NUL test; comparing names exactly
 fails the case-variant test; removing the array-index refusal fails the
 array-index test; dropping the last projection item fails the window test.
+
+### Round-8 review (Opus: changes; sol: changes)
+
+Two more `raw()` guard holes, both reproduced through the metered handle before
+the fix, and the name oracle that closes the class. For every accepted
+statement it now compares the guard's output names with SQLite's real ones
+(`StatementSync.columns()[i].name`), folded as the duplicate check folds them,
+in order, not only the width.
+
+- **Unaliased rowid names.** For a table with an INTEGER PRIMARY KEY, SQLite
+  names an unaliased `rowid`, `oid` or `_rowid_` after the primary-key column,
+  whatever text was written, any case, quoted or bare, qualified or not.
+  `widthOf` used the written text, so `UPDATE t SET x = 'Y' RETURNING "rowid",
+  "id"` passed at width 2, committed, then threw `raw() lost a column`; and
+  `SELECT "b", "rowid" FROM z` with `z("0" INTEGER PRIMARY KEY, b)` answered the
+  row reordered, because `Object.values` puts `"0"` first. `parseItem` now
+  refuses an unaliased reference by name (the three names, folded); `AS
+  "alias"` is the output name and stays accepted. No production SQL references
+  rowid (`git grep`), so no production statement is refused.
+- **Ill-formed UTF-16.** SQLite takes UTF-8, so a lone surrogate alias reached
+  it as U+FFFD: `UPDATE ... RETURNING "id" AS "\uD800", "x" AS "\uDC00"` passed
+  at width 2, committed, then collapsed to one key. `projectionNames` refuses
+  any SQL text with a lone surrogate (a high half without its low half, or a
+  low half without its high) before tokenizing; a valid astral pair is one name
+  and stays accepted.
+- **The oracle checks names, not only width.** `projectionNames` is exported
+  for the test (the package entry does not re-export it) and the corpus/fuzz
+  oracle compares the folded name lists. The corpus tables gain INTEGER PRIMARY
+  KEY shapes (plain `id`, numeric `"0"`, mixed-case `"Id"`) and rowid/oid/
+  _rowid_ references; the fuzz draws aliases from a Unicode pool (ASCII, BMP,
+  astral pairs, lone surrogates, digits-only, `__proto__`, case variants) and
+  adds rowid atoms and FROM tails. Its SELECT loop now draws 2500 statements
+  instead of 2000 (the extra tables lower the valid share); the `> 1000` valid
+  assertion is unchanged.
+
+Red (da40159): 6 of 79 cost tests failed, and every corpus/fuzz name mismatch
+was rowid-family or lone-surrogate-family. Green: 79/79 cost tests, the full
+suite 155 files / 2699 tests, `pnpm test:parity` 35 of 35. Sizes: 6133 corpus
+statements; 1177 of 2500 SELECT draws and 633 of 1000 RETURNING draws valid in
+SQLite. Mutations, each restored after failing: dropping the rowid refusal
+fails both rowid tests and the three oracle tests; dropping the surrogate
+refusal fails the surrogate test and both fuzz oracles; with the rowid refusal
+dropped, a width-only oracle passes the three oracle tests while the name
+oracle fails them on the rowid mismatches.

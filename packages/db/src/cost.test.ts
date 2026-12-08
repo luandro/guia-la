@@ -1014,7 +1014,8 @@ describe("the raw() projection scanner against SQLite", () => {
     const next = seeded(0x5eed);
     const disagreements: string[] = [];
     let checked = 0;
-    for (let n = 0; n < 2000; n++) {
+    // Round 8 added rowid tables to the tail pool, so more draws miss SQLite.
+    for (let n = 0; n < 2500; n++) {
       const sql = fuzzStatement(next);
       let names: string[];
       try {

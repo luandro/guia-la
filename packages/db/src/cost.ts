@@ -244,6 +244,29 @@ const isIdentPart = (ch: string | undefined): boolean =>
 const isIdentStart = (ch: string | undefined): boolean =>
   ch !== undefined && (isLetter(ch) || ch === "_" || ch >= "\u0080");
 
+const isHighSurrogate = (ch: string | undefined): boolean =>
+  ch !== undefined && ch >= "\uD800" && ch <= "\uDBFF";
+const isLowSurrogate = (ch: string | undefined): boolean =>
+  ch !== undefined && ch >= "\uDC00" && ch <= "\uDFFF";
+
+/**
+ * True when the text holds a lone surrogate: a high half without its low
+ * half, or a low half without its high one. SQLite takes UTF-8, so Node would
+ * hand it U+FFFD for each lone half and two distinct names could collapse.
+ */
+function hasLoneSurrogate(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (isHighSurrogate(ch)) {
+      if (!isLowSurrogate(text[i + 1])) return true;
+      i++; // a valid pair is consumed whole
+    } else if (isLowSurrogate(ch)) {
+      return true; // a low half not consumed by its high half
+    }
+  }
+  return false;
+}
+
 /** A named refusal: the guard never guesses at a form it cannot read. */
 const cannotRead = (text: string, at: number): Error =>
   new Error(
@@ -447,6 +470,23 @@ function unreadable(token: Token): Error {
   }
 }
 
+/** SQLite's three names for the implicit rowid, folded. */
+const ROWID_NAMES = new Set(["rowid", "oid", "_rowid_"]);
+
+/**
+ * Refuses an unaliased rowid/oid/_rowid_ reference: SQLite names it after the
+ * table's INTEGER PRIMARY KEY column, which the guard cannot see, so the
+ * static name can differ from the real one (or reorder under Object.values).
+ * With `AS "alias"` the alias is the output name, so the reference is safe.
+ */
+function refuseRowid(name: string): void {
+  if (ROWID_NAMES.has(name.toLowerCase())) {
+    throw refused(
+      `the unaliased rowid name ${JSON.stringify(name)}: SQLite may name it after the INTEGER PRIMARY KEY column, so give it an explicit AS alias`,
+    );
+  }
+}
+
 /**
  * One projection item of the closed grammar:
  *
@@ -492,6 +532,8 @@ function parseItem(tokens: Token[], at: number): { name: string; at: number } {
       }
       name = qidentName(alias!);
       i += 2;
+    } else {
+      refuseRowid(name);
     }
     return { name, at: i };
   }
@@ -656,6 +698,14 @@ export function projectionNames(sql: string): string[] {
   // behind a NUL would be planned by the guard but never run. Refuse it whole.
   if (sql.includes("\u0000")) {
     throw new Error("raw() guard cannot read a NUL byte in the SQL text");
+  }
+  // SQLite takes UTF-8: a lone surrogate reaches it as U+FFFD, so two names
+  // the guard reads as distinct could collapse into one key after execution.
+  // Refuse the text whole, before tokenizing.
+  if (hasLoneSurrogate(sql)) {
+    throw new Error(
+      "raw() guard cannot read ill-formed UTF-16: a lone surrogate in the SQL text",
+    );
   }
   const tokens = tokenize(sql);
   const first = tokens[0];
