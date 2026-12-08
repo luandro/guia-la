@@ -887,3 +887,57 @@ and any deploy; the fixture adapter must not run in production as-is;
 result and log; "retries at most three times" is read as 4 attempts; and the
 status row is per source, not per station (one station's success hides another's
 failure under the same source).
+
+## 07-12 as built: tenant A/B finalization, deliberate failure, cost per destination
+
+Built on `3d0e511` (07-6b + 07-9 merged). HEAD counts: 155 test files and
+2629 tests pass (was 152 / 2553); `pnpm test:parity` passes 35 of 35 on
+workerd (was 34; the new case meters a mapped read and a batch write). The
+route table has 15 operations, 14 of them scoped, 9 protected.
+
+- **Storage.** No migration and no table. `packages/db/src/cost.ts` holds a
+  bounded in-memory ledger per isolate (32 days, 5000 rows), fed only by a
+  metered D1 handle that `forDestination` builds. The answer says
+  `scope: "isolate"` and `collecting_since`; a durable store is owner item O1.
+- **Meter.** One meter per request, created in `apps/api/src/app.ts`; the
+  context it puts on `c` forwards it to every `forDestination`. `metered()`
+  counts `all()`/`run()` with their `meta`, answers `raw()` through `all()`
+  (D1 raw rows carry no metadata and drizzle maps selects through it), and
+  counts a `batch()` as one query with the sum of its results' meta. The
+  scheduled entry meters its dispatch the same way and records it as
+  `SCHEDULED <cron>`.
+- **What counts.** Only statements run through a destination handle. The
+  slug and role lookups before it (at most two queries), 401/403 refusals,
+  unmatched paths and the cost route itself count nothing; a request with no
+  scoped statement records no row.
+- **Route.** `GET /v1/admin/destinations/:slug/cost`, admin role for the
+  path's destination, `?from`/`?to` UTC days (default: the last 7 days),
+  `private-no-store`, source `isolate`. It answers rows per day and route
+  pattern, totals, and the collection start. No quotas: D1 quotas are
+  account-wide (O4).
+- **Tenant suite.** A cost A/B case with a second admin fixture for B (both
+  partitions verified positively), an admin-only denial row checked with an
+  editor token, a pinned Worker entry (`fetch`, `scheduled`), and counts of
+  both destinations' rows and audit rows around every denied write.
+- **Deliberate failure.** `tools/tenant-leak-demo` patches `mine(boat)` out of
+  the boat list, runs the tenancy and repository suites, restores the file
+  (also on signals), and exits 0 only when the A/B boats/next case fails and
+  the tree is clean. Run twice: trap fired, file restored, no diff. No
+  production hook.
+
+Deviations from the plan as written:
+- `utcDay` is exported from `@guia-la/db`: the route needs the injected
+  clock's UTC day and the day arithmetic, and a second implementation would
+  drift.
+- `RepositoryContext` gains `costSince()`: the contract carries
+  `collecting_since`, but `Repository.cost.days` returns rows only, and putting
+  `since` on the Repository would add a method the A/B inventory cannot check
+  as tenant data.
+- `since` is the first flush that recorded something, not the first flush of
+  an idle request: a 401 must record nothing.
+- `raw({ columnNames: true })` throws `RangeError` instead of dropping the
+  names.
+- The meter-equivalence test normalizes generated UUIDs (writes generate ids)
+  but covers every `CASES` method.
+- The spec section went in with the route commit; this note and the owner items
+  are the docs commit.
