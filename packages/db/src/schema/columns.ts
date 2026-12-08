@@ -42,11 +42,14 @@ export const isInstant = (c: SQLiteColumn): SQL =>
  * the API validates with z.url().
  */
 export const isHttpUrl = (c: SQLiteColumn): SQL => {
+  // Trailing spaces are harmless (z.url() accepts them); drop them from the
+  // WHOLE url first, so a space before "/", "?" or "#" still lands inside the
+  // authority below and is rejected as a host space.
+  const url = sql`rtrim(lower(${c}), ' ')`;
   // Authority = text after "//" up to the first "/", "?" or "#".
-  const rest = sql`substr(lower(${c}), instr(lower(${c}), '//') + 2)`;
+  const rest = sql`substr(${url}, instr(${url}, '//') + 2)`;
   const flat = sql`replace(replace(${rest}, '?', '/'), '#', '/')`;
-  // Trailing spaces are harmless (z.url() accepts them); drop them first.
-  const authority = sql`rtrim(substr(${flat}, 1, instr(${flat} || '/', '/') - 1), ' ')`;
+  const authority = sql`substr(${flat}, 1, instr(${flat} || '/', '/') - 1)`;
   // Drop optional userinfo (up to the first "@"); the rest is host[:port].
   const hostPort = sql`substr(${authority}, instr(${authority}, '@') + 1)`;
   // Bracketed host: inner text between "[" and the first "]", then the tail.
@@ -58,7 +61,7 @@ export const isHttpUrl = (c: SQLiteColumn): SQL => {
   const control = sql`'*[' || char(1) || '-' || char(32) || char(127) || ']*'`;
   // Same without space: userinfo may hold spaces, as z.url() accepts them.
   const controlNoSpace = sql`'*[' || char(1) || '-' || char(31) || char(127) || ']*'`;
-  return sql`((lower(${c}) GLOB 'http://*' OR lower(${c}) GLOB 'https://*') AND (${hostPort} GLOB '[^]:/?#[@.-]*' OR ${bracketed}) AND ${hostPort} NOT GLOB '*@*' AND ${authority} NOT GLOB ${controlNoSpace} AND ${hostPort} NOT GLOB ${control})`;
+  return sql`((${url} GLOB 'http://*' OR ${url} GLOB 'https://*') AND (${hostPort} GLOB '[^]:/?#[@.-]*' OR ${bracketed}) AND ${hostPort} NOT GLOB '*@*' AND ${authority} NOT GLOB ${controlNoSpace} AND ${hostPort} NOT GLOB ${control})`;
 };
 
 /** Required provenance (spec requirement 1): the database rejects a row without it. */
