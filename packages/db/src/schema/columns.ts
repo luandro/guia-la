@@ -33,7 +33,7 @@ export const isInstant = (c: SQLiteColumn): SQL =>
 
 /**
  * http(s) scheme (case-insensitive) whose authority holds a non-empty host
- * (after optional userinfo@) starting with an alphanumeric, or a bracketed IPv6 literal.
+ * (after optional userinfo@) not starting with one of : / ? # [ ] @ . - (IDN and percent-encoded hosts pass), or a non-empty bracketed IPv6 literal.
  */
 export const isHttpUrl = (c: SQLiteColumn): SQL => {
   // Authority = text after "//" up to the first "/", "?" or "#".
@@ -42,7 +42,7 @@ export const isHttpUrl = (c: SQLiteColumn): SQL => {
   const authority = sql`substr(${flat}, 1, instr(${flat} || '/', '/') - 1)`;
   // Drop optional userinfo (up to the first "@"); the rest is host[:port].
   const hostPort = sql`substr(${authority}, instr(${authority}, '@') + 1)`;
-  return sql`((lower(${c}) GLOB 'http://*' OR lower(${c}) GLOB 'https://*') AND (${hostPort} GLOB '[a-z0-9]*' OR ${hostPort} GLOB '[[]*]*') AND ${hostPort} NOT GLOB '*@*')`;
+  return sql`((lower(${c}) GLOB 'http://*' OR lower(${c}) GLOB 'https://*') AND (${hostPort} GLOB '[^]:/?#[@.-]*' OR ${hostPort} GLOB '[[]?*]*') AND ${hostPort} NOT GLOB '*@*')`;
 };
 
 /** Required provenance (spec requirement 1): the database rejects a row without it. */
