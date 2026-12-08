@@ -529,6 +529,15 @@ round-1 details where they differ:
   directory after the pre-check to exercise the rename-failure branch; the
   test asserts the sentinel survives and no `.backup-*.tmp` entry remains.
 
+**07-10 round 3 as built (2026-12-08).** The production CLI no longer reads a
+clock from the environment: `exportD1` takes `now` only as an API option, and
+the CLI always passes the real clock. The CLI collision test pins its clock with
+a test-only `node --import` preload (`scripts/test-support/fixed-clock.mjs`,
+imported only by tests) whose `Date` subclass fixes `new Date()` and
+`Date.now()`; its assertions are unchanged. A test sets `EXPORT_D1_NOW` in the
+child env and asserts the directory stamp and `createdAt` are the real current
+time, so a reintroduced env seam fails.
+
 Deviations from this plan, and why:
 - The red test helper `exportSrc` used one out dir and a fixed clock, and one
   test exports twice; the second export hit the documented overwrite refusal.

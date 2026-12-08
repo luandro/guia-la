@@ -143,12 +143,9 @@ function main(argv) {
     else return usage("unknown argument " + arg);
   }
   if (!opts.db || !opts.outDir) return usage("--db and --out are required");
-  // Test-only clock override: the CLI collision test needs two runs in the
-  // same UTC second, which wall time cannot guarantee.
-  const stamp = process.env.EXPORT_D1_NOW;
-  const now = stamp ? () => new Date(stamp) : undefined;
+  // The CLI always uses the real clock; `now` is an API option for tests.
   try {
-    const result = exportD1({ ...opts, now });
+    const result = exportD1(opts);
     console.log("export-d1: wrote " + result.dumpPath);
     console.log("export-d1: wrote " + result.manifestPath);
     return 0;

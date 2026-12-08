@@ -92,11 +92,23 @@ const cleanDrill = (opts: Partial<DrillOptions> = {}) =>
 const scratchDirs = () =>
   new Set(readdirSync(tmpdir()).filter((n) => n.startsWith("restore-drill-")));
 
-const runCli = (args: string[], env: NodeJS.ProcessEnv = process.env) =>
-  spawnSync(process.execPath, ["--import", hook, ...args], {
-    encoding: "utf8",
-    env,
-  });
+const fixedClock = join(here, "test-support", "fixed-clock.mjs");
+
+const runCli = (
+  args: string[],
+  env: NodeJS.ProcessEnv = process.env,
+  preloads: string[] = [],
+) =>
+  spawnSync(
+    process.execPath,
+    [
+      ...preloads.flatMap((preload) => ["--import", preload]),
+      "--import",
+      hook,
+      ...args,
+    ],
+    { encoding: "utf8", env },
+  );
 
 /** Every .sql under dir, at any depth (the backup is one directory). */
 const findSql = (dir: string): string[] =>
@@ -242,12 +254,13 @@ describe("export-d1", () => {
     const outCli = join(dir, "out-atomic-cli");
     const args = [exportCli, "--db", src, "--out", outCli];
     // A fixed stamp through the CLI: two runs in different wall-clock seconds
-    // would get different names and the second would not collide.
-    const env = { ...process.env, EXPORT_D1_NOW: NOW.toISOString() };
-    expect(runCli(args, env).status).toBe(0);
+    // would get different names and the second would not collide. The clock is
+    // pinned by a test-only preload, not by the production CLI.
+    const env = { ...process.env, FIXED_CLOCK_NOW: NOW.toISOString() };
+    expect(runCli(args, env, [fixedClock]).status).toBe(0);
     expect(readdirSync(outCli)).toEqual(["backup-20261206T120000Z"]);
     const entries = readdirSync(outCli);
-    const second = runCli(args, env);
+    const second = runCli(args, env, [fixedClock]);
     expect(second.status).toBe(2);
     expect(second.stderr).toMatch(/refusing to overwrite/);
     expect(readdirSync(outCli)).toEqual(entries);
