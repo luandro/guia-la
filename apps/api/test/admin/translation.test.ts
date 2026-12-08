@@ -74,8 +74,37 @@ describe("translation review", () => {
     expect(res.status).toBe(200);
     expect(await flags(w, id)).toEqual({ en: false, "pt-BR": false });
     expect((await auditRows(w)).at(-1)).toMatchObject({
-      after_summary: '{"version":2,"changed":["content"],"reviewed":["pt-BR"]}',
+      after_summary:
+        '{"version":2,"changed":["content"],"locales":["pt-BR"],"reviewed":["pt-BR"]}',
     });
+  });
+
+  it("an edit of one locale and a review of another records both flags and locale codes", async () => {
+    const w = await world();
+    const id = await seedTranslated(w);
+    const res = await adminPatch(w, "cotijuba", id, EDITORS.a, {
+      version: 1,
+      content: { en: entry("NEW BASE") },
+      reviewed: ["pt-BR"],
+    });
+    expect(res.status).toBe(200);
+    expect(await flags(w, id)).toEqual({ en: false, "pt-BR": false });
+    expect((await auditRows(w)).at(-1)).toMatchObject({
+      after_summary:
+        '{"version":2,"changed":["content"],"locales":["en","pt-BR"],"reviewed":["pt-BR"]}',
+    });
+  });
+
+  it("reviewed names a locale neither stored nor sent: 400 and nothing written", async () => {
+    const w = await world();
+    const id = await seedTranslated(w);
+    const res = await adminPatch(w, "cotijuba", id, EDITORS.a, {
+      version: 1,
+      reviewed: ["es"],
+    });
+    expect(res.status).toBe(400);
+    expect(await flags(w, id)).toEqual({ en: false, "pt-BR": true });
+    expect(await auditRows(w)).toHaveLength(0);
   });
 
   it("a locale sent machine translated and reviewed at once is 400", async () => {

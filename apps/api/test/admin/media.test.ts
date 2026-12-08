@@ -79,6 +79,14 @@ describe("POST .../places/:placeId/media", () => {
       ["an NBSP attribution", mediaBody({ attribution: "\u00a0" })],
       ["a blank rights note", mediaBody({ rights_note: "\t" })],
       ["a blank source", mediaBody({ source: "\u00a0" })],
+      [
+        "an all-whitespace attribution past the length cap",
+        mediaBody({ attribution: " ".repeat(501) }),
+      ],
+      [
+        "an all-whitespace license past the length cap",
+        mediaBody({ license: "\t".repeat(501) }),
+      ],
     ] as const) {
       const res = await adminMedia(
         w,
@@ -103,6 +111,8 @@ describe("POST .../places/:placeId/media", () => {
         { "pt-BR": { text: "a praia", machineTranslated: false } },
       ],
       ["blank text", { en: { text: "  ", machineTranslated: false } }],
+      ["an empty text", { en: { text: "", machineTranslated: false } }],
+      ["an empty alt map", {}],
       [
         "machine translated",
         { en: { text: "the beach", machineTranslated: true } },
@@ -166,6 +176,15 @@ describe("POST .../places/:placeId/media", () => {
         mediaBody({ storage_key: "photos/../c.jpg" }),
       ],
       ["a storage key with a double slash", mediaBody({ storage_key: "a//b" })],
+      [
+        "a storage key with a trailing slash",
+        mediaBody({ storage_key: "photos/" }),
+      ],
+      ["a storage key with a dot segment", mediaBody({ storage_key: "a/./b" })],
+      [
+        "a storage key ending in a dot segment",
+        mediaBody({ storage_key: "a/." }),
+      ],
       ["a storage key that is a URL", mediaBody({ storage_key: "https://x" })],
       ["an upper-case storage key", mediaBody({ storage_key: "Upper.jpg" })],
       [

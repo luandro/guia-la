@@ -197,6 +197,63 @@ describe("POST .../places/:placeId/publish and .../unpublish", () => {
     await expectUnchanged(w, id);
   });
 
+  it("a repeat publish of an unpresentable published row is 404 and writes nothing", async () => {
+    const w = await world();
+    // The URL passes the column CHECK but the response contract refuses it.
+    const id = await seedDraft(w, {
+      status: "published",
+      sourceUrl: "http://a b",
+    });
+    const res = await adminPublish(w, "cotijuba", id, EDITORS.adminA, {
+      version: 1,
+    });
+    expect(res.status).toBe(404);
+    expect(await code(res)).toBe("not_found");
+    expect(await placeState(w, id)).toEqual({
+      status: "published",
+      version: 1,
+    });
+    expect(await auditRows(w)).toHaveLength(0);
+  });
+
+  it("unpublish of an unpresentable draft is 404, and publishing it is 422", async () => {
+    const w = await world();
+    const id = await seedDraft(w, {
+      content: { en: { ...entry("SEED-A"), summary: "" } },
+    });
+    const unpublish = await adminUnpublish(w, "cotijuba", id, EDITORS.adminA, {
+      version: 1,
+    });
+    expect(unpublish.status).toBe(404);
+    expect(await code(unpublish)).toBe("not_found");
+    expect(await placeState(w, id)).toEqual({ status: "draft", version: 1 });
+    expect(await auditRows(w)).toHaveLength(0);
+    // The publish precondition is checked first: the same row is 422.
+    const publish = await adminPublish(w, "cotijuba", id, EDITORS.adminA, {
+      version: 1,
+    });
+    expect(publish.status).toBe(422);
+    expect(await code(publish)).toBe("unprocessable");
+    expect(await placeState(w, id)).toEqual({ status: "draft", version: 1 });
+    expect(await auditRows(w)).toHaveLength(0);
+  });
+
+  it("a stale version wins over an incomplete draft: 409", async () => {
+    const w = await world();
+    // v2 holds no default-locale entry: eligibility alone would be 422.
+    const id = await seedDraft(w, {
+      version: 2,
+      content: { "pt-BR": entry("SEED-A PT") },
+    });
+    const res = await adminPublish(w, "cotijuba", id, EDITORS.adminA, {
+      version: 1,
+    });
+    expect(res.status).toBe(409);
+    expect(await code(res)).toBe("conflict");
+    expect(await placeState(w, id)).toEqual({ status: "draft", version: 2 });
+    expect(await auditRows(w)).toHaveLength(0);
+  });
+
   it("a stale version is 409, a place of another destination is 404", async () => {
     const w = await world();
     await seedAdminPlaces(w);

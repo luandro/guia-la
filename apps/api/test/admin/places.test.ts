@@ -793,7 +793,8 @@ describe("PATCH /v1/admin/destinations/:slug/places/:placeId", () => {
       route: "PATCH /v1/admin/destinations/:slug/places/:placeId",
       occurred_at: FIXED_NOW.getTime(),
       before_summary: '{"version":1}',
-      after_summary: '{"version":2,"changed":["lat","content"]}',
+      after_summary:
+        '{"version":2,"changed":["lat","content"],"locales":["pt-BR"]}',
     });
     // Names and versions only: no value, no address.
     const logged = JSON.stringify(rows);

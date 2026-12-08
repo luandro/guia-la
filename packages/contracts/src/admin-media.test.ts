@@ -57,6 +57,9 @@ describe("media registration", () => {
       ["a storage key climbing out", { storage_key: "../x" }],
       ["a storage key with a dot dot", { storage_key: "photos/../c.jpg" }],
       ["a storage key with a double slash", { storage_key: "a//b" }],
+      ["a storage key with a trailing slash", { storage_key: "photos/" }],
+      ["a storage key with a dot segment", { storage_key: "a/./b" }],
+      ["a storage key ending in a dot segment", { storage_key: "a/." }],
       ["a storage key that is a URL", { storage_key: "https://x" }],
       ["an upper-case storage key", { storage_key: "Upper.jpg" }],
       ["a 256-character storage key", { storage_key: "a".repeat(256) }],
@@ -76,6 +79,38 @@ describe("media registration", () => {
         source: "\u00a0",
       }),
     ).toBe(true);
+  });
+
+  it("admits structurally valid blank values for the route to refuse with 422", () => {
+    const body = byName("adminMediaCreateBodySchema");
+    // The route answers 422 for these; the schema must not answer 400 first.
+    expect(accepts(body, { ...MEDIA, alt: {} })).toBe(true);
+    expect(
+      accepts(body, {
+        ...MEDIA,
+        alt: { en: { text: "", machineTranslated: false } },
+      }),
+    ).toBe(true);
+    expect(
+      accepts(body, {
+        ...MEDIA,
+        attribution: " ".repeat(501),
+        license: "\t".repeat(501),
+      }),
+    ).toBe(true);
+    // A non-blank value keeps the 500-character cap.
+    expect(accepts(body, { ...MEDIA, attribution: "a".repeat(501) })).toBe(
+      false,
+    );
+    // Stored and response schemas stay strict.
+    const row = byName("adminMediaDataSchema");
+    expect(accepts(row, { ...ROW, alt: {} })).toBe(false);
+    expect(
+      accepts(row, {
+        ...ROW,
+        alt: { en: { text: "", machineTranslated: false } },
+      }),
+    ).toBe(false);
   });
 
   it("serves a registered row: uuid ids, the metadata and a draft status", () => {

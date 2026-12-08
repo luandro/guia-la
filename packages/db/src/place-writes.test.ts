@@ -271,7 +271,8 @@ describe("places.update", () => {
       route: ACTOR.route,
       occurred_at: AB_NOW,
       before_summary: '{"version":1}',
-      after_summary: '{"version":2,"changed":["lat","content"]}',
+      after_summary:
+        '{"version":2,"changed":["lat","content"],"locales":["pt-BR"]}',
     });
     // Names and versions only: no value before or after, no identity.
     const text = JSON.stringify(row);
@@ -461,7 +462,8 @@ describe("the row an update is merged from", () => {
     // Only the other writer is audited.
     expect(await audit(PLACE)).toHaveLength(1);
     expect((await audit(PLACE))[0]).toMatchObject({
-      after_summary: '{"version":2,"changed":["lat","content"]}',
+      after_summary:
+        '{"version":2,"changed":["lat","content"],"locales":["pt-BR"]}',
     });
   });
 
@@ -660,7 +662,8 @@ describe("translation review (07-6b)", () => {
     });
     // The audit says which locale was reviewed, and keeps no identity.
     expect((await audit(id)).at(-1)).toMatchObject({
-      after_summary: '{"version":2,"changed":["content"],"reviewed":["pt-BR"]}',
+      after_summary:
+        '{"version":2,"changed":["content"],"locales":["pt-BR"],"reviewed":["pt-BR"]}',
     });
   });
 
@@ -710,9 +713,34 @@ describe("translation review (07-6b)", () => {
     });
     const row = (await audit(id)).at(-1);
     expect(row).toMatchObject({
-      after_summary: '{"version":2,"changed":["content"],"reviewed":["pt-BR"]}',
+      after_summary:
+        '{"version":2,"changed":["content"],"locales":["pt-BR"],"reviewed":["pt-BR"]}',
     });
     expect(JSON.stringify(row)).not.toContain("TRANS");
+  });
+
+  it("the audit names the locale codes a patch changed, never their text", async () => {
+    const id = await seed();
+    await expect(
+      repoA.places.update(id, 1, { content: { es: entry("SPANISH") } }, ACTOR),
+    ).resolves.toMatchObject({ ok: true });
+    const row = (await audit(id)).at(-1);
+    expect(row).toMatchObject({
+      after_summary: '{"version":2,"changed":["content"],"locales":["es"]}',
+    });
+    expect(JSON.stringify(row)).not.toContain("SPANISH");
+  });
+
+  it("refuses a reviewed locale outside the supported set", async () => {
+    const id = await seed();
+    const before = (await audit(id)).length;
+    await expect(repoA.places.update(id, 1, {}, ACTOR, ["xx"])).rejects.toThrow(
+      RangeError,
+    );
+    expect(await contentOf(id)).toMatchObject({
+      "pt-BR": { machineTranslated: true },
+    });
+    expect(await audit(id)).toHaveLength(before);
   });
 
   it("refuses a locale both sent machine translated and reviewed", async () => {
