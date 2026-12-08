@@ -253,6 +253,29 @@ describe("export-d1", () => {
     expect(readdirSync(outCli)).toEqual(entries);
   });
 
+  it("ignores EXPORT_D1_NOW: the CLI stamp is the real clock", () => {
+    const outDir = join(dir, "out-env-clock");
+    // An instant no wall clock can produce: if the CLI read the env var, the
+    // directory name and createdAt would both be this one.
+    const envStamp = "2000-01-01T00:00:00Z";
+    const before = Date.now();
+    const cli = runCli([exportCli, "--db", src, "--out", outDir], {
+      ...process.env,
+      EXPORT_D1_NOW: envStamp,
+    });
+    const after = Date.now();
+    expect(cli.status, cli.stderr).toBe(0);
+
+    const [base = ""] = readdirSync(outDir);
+    expect(base).not.toBe("backup-20000101T000000Z");
+    const manifest = JSON.parse(
+      readFileSync(join(outDir, base, base + ".manifest.json"), "utf8"),
+    );
+    const createdAt = Date.parse(manifest.createdAt);
+    expect(createdAt).toBeGreaterThanOrEqual(Math.floor(before / 1000) * 1000);
+    expect(createdAt).toBeLessThanOrEqual(after);
+  });
+
   it("a rename-time collision keeps the existing directory and removes the temp", () => {
     const learn = exportD1({
       db: src,
