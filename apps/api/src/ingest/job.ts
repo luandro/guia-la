@@ -9,7 +9,7 @@ import type { Clock } from "../clock";
 import {
   CRON_WALL_BUDGET_MS,
   PLAN_LIMITS,
-  STATION_DISPATCH_BOUND_MS,
+  STATION_BOUND_MS,
   readPlan,
 } from "../plan";
 import type { CfPlan } from "../plan";
@@ -68,7 +68,8 @@ export type TargetOutcome =
       kind: "skipped";
       reason: "unknown_destination" | "unknown_provider";
     }
-  // Not looked at: the dispatch-wide wall budget has no room for it.
+  // Not looked at: the dispatch-wide wall budget has no room for it. Its
+  // day is skipped, not retried.
   | { target: IngestTarget; kind: "deferred"; reason: "wall_budget" }
   | { target: IngestTarget; kind: "error" };
 
@@ -218,7 +219,21 @@ export async function ingestStation(
   return { kind: "failed", attempts: MAX_ATTEMPTS, reason: "provider_error" };
 }
 
-/** Every target in sequence; one target's failure never stops the next. */
+/**
+ * Every target in sequence; one target's failure never stops the next.
+ *
+ * Targets are processed in a rotated order that starts at the UTC day number
+ * of `at` modulo the target count, wrapping around, so a deferred tail is not
+ * always the same targets. The outcomes are returned in processing order,
+ * not in the order of `targets`.
+ *
+ * A target deferred by the wall-budget check skips its day: the next run is
+ * the next day's dispatch, so the skipped day is not retried. Residual
+ * accepted risk: a single D1 call that hangs is not bounded by this code,
+ * because a D1 await cannot be cancelled. Cloudflare ends the invocation at
+ * the 15-minute wall limit; the targets not reached are then lost for that
+ * day, as with a deferral.
+ */
 export async function runIngest(
   ctx: RepositoryContext,
   targets: readonly IngestTarget[],
@@ -232,19 +247,25 @@ export async function runIngest(
   // One sample for the whole dispatch: the wall-time check measures from
   // when the run started, not from when the next target did.
   const start = deps.now().getTime();
+  // One rotation step per UTC day of the run's instant.
+  const day = Math.floor(at.getTime() / 86_400_000);
+  const first =
+    targets.length === 0
+      ? 0
+      : ((day % targets.length) + targets.length) % targets.length;
   const out: TargetOutcome[] = [];
   let deferred = 0;
   let wallBudgetSpent = false;
-  for (const target of targets) {
+  for (let i = 0; i < targets.length; i++) {
+    const target = targets[(first + i) % targets.length]!;
     if (!wallBudgetSpent) {
-      // A station that starts now may still run for
-      // STATION_DISPATCH_BOUND_MS (its run budget plus one in-flight attempt,
-      // see plan.ts). D1 reads and writes sit outside RUN_BUDGET_MS, so the
-      // count cap alone cannot keep the dispatch inside the Cron Trigger's
-      // wall time. Once one target no longer fits, no later one starts.
+      // A station that starts now may still run for STATION_BOUND_MS: its
+      // worst case (every attempt to its deadline, every backoff) plus an
+      // allowance for its D1 reads and writes, see plan.ts. The count cap
+      // uses the same bound, so it cannot admit a target this refuses.
+      // Once one target no longer fits, no later one starts.
       wallBudgetSpent =
-        deps.now().getTime() - start + STATION_DISPATCH_BOUND_MS >
-        CRON_WALL_BUDGET_MS;
+        deps.now().getTime() - start + STATION_BOUND_MS > CRON_WALL_BUDGET_MS;
     }
     if (wallBudgetSpent) {
       out.push({ target, kind: "deferred", reason: "wall_budget" });

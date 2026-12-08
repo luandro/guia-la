@@ -1403,8 +1403,8 @@ Limits (primary docs, fetched 2026-12-08):
 Files:
 - `apps/api/src/plan.ts` (new): `CfPlan`, `readPlan`, `PLAN_LIMITS`,
   `QUERIES_PER_TARGET` (6), `SUBREQUESTS_PER_TARGET` (4),
-  `STATION_WORST_MS`, `STATION_DISPATCH_BOUND_MS`, `CRON_WALL_BUDGET_MS`,
-  `rateLimitEnabled`.
+  `STATION_WORST_MS`, `D1_ALLOWANCE_MS`, `STATION_BOUND_MS`,
+  `CRON_WALL_BUDGET_MS`, `rateLimitEnabled`.
 - `apps/api/src/ingest/budget.ts` (new): the attempt and run-budget constants,
   shared by `job.ts` and `plan.ts` so the cap can be derived without an import
   cycle (`job.ts` re-exports them unchanged).
@@ -1423,29 +1423,43 @@ Decisions:
 - `readPlan` answers `paid` only for the exact string; `undefined`, `""`,
   `"PAID"`, `"pro"`, `1` and objects all read `free`.
 - `ingestMaxTargets` is the smallest of three bounds:
-  `min(floor(d1Queries / 6), floor(subrequests / 4), floor(CRON_WALL_BUDGET_MS / STATION_WORST_MS))`.
-  Free: `min(8, 12, 12) = 8` (the old `MAX_TARGETS`, still exported with that
-  value); Paid: `min(166, 2500, 12) = 12`. One target is 2 destination reads
-  plus at most 4 provider attempts, and each attempt is at most one provider
-  fetch. The third term is the wall-time bound: a Cron Trigger invocation is
-  limited to 15 minutes on both plans
+  `min(floor(d1Queries / 6), floor(subrequests / 4), floor(CRON_WALL_BUDGET_MS / STATION_BOUND_MS))`.
+  `STATION_BOUND_MS = STATION_WORST_MS + D1_ALLOWANCE_MS` = 77 s.
+  `STATION_WORST_MS = MAX_ATTEMPTS * ATTEMPT_TIMEOUT_MS + sum(BACKOFF_MS)` =
+  67 s, derived from the job constants: `job.ts` arms each attempt with
+  `min(ATTEMPT_TIMEOUT_MS, budget)` and `MAX_ATTEMPTS` caps the attempts, so
+  one station's attempt time can never exceed it. `D1_ALLOWANCE_MS` (10 s)
+  covers one station's destination reads and the writes after each attempt;
+  it is an allowance, not a measurement, and staging measurement is an owner
+  to-do under D-04. Free: `min(8, 12, 10) = 8` (the old `MAX_TARGETS`, still
+  exported with that value); Paid: `min(166, 2500, 10) = 10`. One target is 2
+  destination reads plus at most 4 provider attempts, and each attempt is at
+  most one provider fetch. The third term is the wall-time bound: a Cron
+  Trigger invocation is limited to 15 minutes on both plans
   ([limits](https://developers.cloudflare.com/workers/platform/limits/)),
-  `RUN_BUDGET_MS` only bounds one station, and `runIngest` runs targets one
-  after another. `STATION_WORST_MS = MAX_ATTEMPTS * ATTEMPT_TIMEOUT_MS + sum(BACKOFF_MS)`
-  = 67 s, derived from the job constants; `CRON_WALL_BUDGET_MS` is 15 min
-  minus a 60 s margin for setup, destination reads and the meter flush.
+  `RUN_BUDGET_MS` only bounds one station's attempts, and `runIngest` runs
+  targets one after another. `CRON_WALL_BUDGET_MS` is 15 min minus a 60 s
+  margin for setup and the meter flush.
 - The count cap is not the whole wall-time story: a station also awaits D1
   reads and writes (the failure write included), which `RUN_BUDGET_MS` does
-  not count. `runIngest` therefore samples the run start once from
-  `deps.now()` and, before starting a target, refuses it when
-  `elapsed + STATION_DISPATCH_BOUND_MS > CRON_WALL_BUDGET_MS`.
-  `STATION_DISPATCH_BOUND_MS = RUN_BUDGET_MS + ATTEMPT_TIMEOUT_MS` (135 s):
-  the run budget covers attempts and backoff, and an attempt that starts
-  just under it may still run its full deadline. The refused target and
-  every later one are reported as `{ kind: "deferred", reason: "wall_budget" }`
-  without resolving, fetching or writing anything, and one
-  `ingest_deferred` log event carries the count only (no destination or
-  station). Fast stations never trip it, so the free path is unchanged.
+  not count. `runIngest` samples the run start once from `deps.now()` and,
+  before starting a target, refuses it when
+  `elapsed + STATION_BOUND_MS > CRON_WALL_BUDGET_MS`. It uses the same bound
+  as the cap, so the cap cannot admit a target the deadline then defers. The
+  refused target and every later one are reported as
+  `{ kind: "deferred", reason: "wall_budget" }` without resolving, fetching
+  or writing anything, and one `ingest_deferred` log event carries the count
+  only (no destination or station). A deferred target's day is skipped, not
+  retried: the next dispatch is for the next day. Fast stations never trip
+  it, so the free path is unchanged.
+- Targets are processed in a rotated order: the run starts at
+  `(UTC day number of at) mod targets.length` and wraps around, so a deferred
+  tail is not always the same targets. Outcomes are returned in processing
+  order, not in the targets' original order.
+- Residual accepted risk: a single D1 call that hangs is not bounded by this
+  code, because a D1 await cannot be cancelled. Cloudflare ends the
+  invocation at the 15-minute wall limit; the targets not reached are then
+  lost for that day, as with a deferral.
 - The cache classes stay plan-independent: `middleware/cache.ts` keeps its
   own `CACHE_CONTROL` table and there is no `plan` request variable. A Worker
   runs before any CDN cache and has no Cache API here, so `max-age` only
@@ -1488,6 +1502,13 @@ Tests and evidence:
   deferred nothing, the destructuring default was flagged, the nested member
   write was not, and `STATION_DISPATCH_BOUND_MS` was undefined. Green:
   `./scripts/check.sh` OK (2759 tests, 159 files); `pnpm test:workerd` 5/5.
+- Third review fix round (red saved to `.state/closeout/fix14c-red.txt`,
+  8 failing of 52 in the two touched suites): one per-station bound for the
+  cap and the deadline, the paid cap of 10, the day rotation and a D1-write
+  allowance each had a failing test first. The full check then found one
+  older assertion of the 12-target cap in `scheduled-plan.test.ts`, updated
+  to 10. Green: `./scripts/check.sh` OK (2761 tests, 159 files);
+  `pnpm test:workerd` 5/5.
 
 Human items ([docs/human-todo.md](../../human-todo.md)): set
 `CF_PLAN = "paid"` and add the `RATE_LIMITER` binding only after the account

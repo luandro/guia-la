@@ -16,12 +16,7 @@
 // - Rate Limiting binding
 //   https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/ :
 //   Free-plan availability is not stated, so it is treated as paid-only.
-import {
-  ATTEMPT_TIMEOUT_MS,
-  BACKOFF_MS,
-  MAX_ATTEMPTS,
-  RUN_BUDGET_MS,
-} from "./ingest/budget";
+import { ATTEMPT_TIMEOUT_MS, BACKOFF_MS, MAX_ATTEMPTS } from "./ingest/budget";
 
 export type CfPlan = "free" | "paid";
 
@@ -48,23 +43,27 @@ export const STATION_WORST_MS =
   BACKOFF_MS.reduce((sum, ms) => sum + ms, 0);
 
 /**
+ * An allowance for one station's D1 work: the destination reads before the
+ * attempts plus the writes after each one (failure and success). It is an
+ * allowance, not a measurement; staging measurement is an owner to-do under
+ * D-04.
+ */
+export const D1_ALLOWANCE_MS = 10_000;
+
+/**
+ * The wall time one station may take: its worst case plus the D1 allowance.
+ * The target cap and runIngest's admission check both use this one bound, so
+ * the cap cannot admit targets the deadline then defers.
+ */
+export const STATION_BOUND_MS = STATION_WORST_MS + D1_ALLOWANCE_MS;
+
+/**
  * The wall time one Cron Trigger invocation may use:
  * https://developers.cloudflare.com/workers/platform/limits/ gives 15 minutes
  * on both plans. 60 s of margin is kept for the rest of the dispatch (setup,
  * destination reads, the meter flush), so the ingest itself plans to 14 min.
  */
 export const CRON_WALL_BUDGET_MS = 15 * 60_000 - 60_000;
-
-/**
- * What one station may still burn after a dispatch decides to start it. The
- * station's own RUN_BUDGET_MS bounds its provider attempts and backoff, but
- * the last attempt may start just under that budget and then run its full
- * ATTEMPT_TIMEOUT_MS, so the budget plus one attempt is the widest bound the
- * job's constants can promise. D1 reads and writes are not counted by
- * RUN_BUDGET_MS at all; they are the reason runIngest needs a separate
- * dispatch-wide check instead of trusting the target cap alone.
- */
-export const STATION_DISPATCH_BOUND_MS = RUN_BUDGET_MS + ATTEMPT_TIMEOUT_MS;
 
 export interface PlanLimits {
   /** D1 queries one Worker invocation may run. */
@@ -78,9 +77,10 @@ export interface PlanLimits {
 /**
  * One plan's limits. Targets are capped by three independent budgets: each
  * needs QUERIES_PER_TARGET D1 queries, can make SUBREQUESTS_PER_TARGET
- * fetches, and can burn STATION_WORST_MS of wall time. RUN_BUDGET_MS bounds
- * one station only, and runIngest runs targets one after another, so the
- * Cron Trigger's wall time is what the third term protects.
+ * fetches, and can burn STATION_BOUND_MS of wall time (its worst case plus
+ * the D1 allowance). RUN_BUDGET_MS bounds one station's attempts only, and
+ * runIngest runs targets one after another, so the Cron Trigger's wall time
+ * is what the third term protects.
  */
 function limits(
   d1QueriesPerInvocation: number,
@@ -92,7 +92,7 @@ function limits(
     ingestMaxTargets: Math.min(
       Math.floor(d1QueriesPerInvocation / QUERIES_PER_TARGET),
       Math.floor(subrequestsPerInvocation / SUBREQUESTS_PER_TARGET),
-      Math.floor(CRON_WALL_BUDGET_MS / STATION_WORST_MS),
+      Math.floor(CRON_WALL_BUDGET_MS / STATION_BOUND_MS),
     ),
   };
 }
