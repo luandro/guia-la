@@ -366,6 +366,8 @@ describe("source_url host: bracketed content and non-ASCII-leading hosts", () =>
     "https://" + ws(32) + ":443",
     "https://user@" + ws(32),
     "https://example" + ws(32) + ".org",
+    "https://example.org" + ws(32) + "/path",
+    "https://[::1]" + ws(32) + "?x",
     "https://" + ws(9) + "example.org",
     "https://example.org" + ws(13),
     "https://" + ws(10) + "example.org",
