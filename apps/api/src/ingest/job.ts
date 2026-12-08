@@ -8,17 +8,23 @@ import { endOfLocalDay, startOfLocalDay } from "../boats";
 import type { Clock } from "../clock";
 import { PLAN_LIMITS, readPlan } from "../plan";
 import type { CfPlan } from "../plan";
+import {
+  ATTEMPT_TIMEOUT_MS,
+  BACKOFF_MS,
+  MAX_ATTEMPTS,
+  RUN_BUDGET_MS,
+} from "./budget";
 import { validateSeries } from "./provider";
 import type { ProviderFailure, TideProvider, TideWindow } from "./provider";
 
-/** 1 attempt + at most 3 retries (spec §8: "retries at most three times"). */
-export const MAX_ATTEMPTS = 4;
-/** Delay before attempt 2, 3 and 4. */
-export const BACKOFF_MS = [1_000, 2_000, 4_000] as const;
-/** One attempt may take this long before it counts as a timeout. */
-export const ATTEMPT_TIMEOUT_MS = 15_000;
-/** Backoff and attempts of one run stop after this much clock time. */
-export const RUN_BUDGET_MS = 120_000;
+// Re-exported: the job's callers and tests keep reading them from here.
+export {
+  ATTEMPT_TIMEOUT_MS,
+  BACKOFF_MS,
+  MAX_ATTEMPTS,
+  RUN_BUDGET_MS,
+} from "./budget";
+
 /**
  * The free plan's cap: 8 targets x (2 reads + 4 attempts) = 48 <= 50 D1
  * queries per invocation. The scheduled run uses its plan's cap (07-14).

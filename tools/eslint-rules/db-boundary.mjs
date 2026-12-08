@@ -20,8 +20,8 @@
 // And one more (07-14): in the entry file, a fixed read of the plan bindings,
 // env.CF_PLAN or env.RATE_LIMITER, is allowed. The Worker entry reads them
 // once per invocation and hands the plan and the binding's value to
-// createApp; no other binding joins the list, and a computed key or an
-// alias of env is still rejected.
+// createApp; no other binding joins the list, a write to either member is
+// still rejected, and a computed key or an alias of env is still rejected.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -435,6 +435,46 @@ const rule = {
     const memberKey = (m) =>
       m.computed ? staticText(m.property) : String(m.property.name ?? "");
 
+    /**
+     * Is this expression written to? Assignment (and its compound and
+     * destructuring forms), update, delete and a for-in/of head all write;
+     * the entry's plan-binding exception allows reads only.
+     */
+    const writtenTo = (node) => {
+      let child = node;
+      for (let p = node.parent; p; child = p, p = p.parent) {
+        switch (p.type) {
+          case "TSAsExpression":
+          case "TSNonNullExpression":
+          case "TSSatisfiesExpression":
+          case "TSTypeAssertion":
+          case "ChainExpression":
+          case "RestElement":
+          case "ObjectPattern":
+          case "ArrayPattern":
+            continue;
+          case "AssignmentExpression":
+            return p.left === child;
+          case "UpdateExpression":
+            return p.argument === child;
+          case "UnaryExpression":
+            return p.operator === "delete";
+          case "ForOfStatement":
+          case "ForInStatement":
+            return p.left === child;
+          case "AssignmentPattern":
+            return true;
+          case "Property":
+            // A property inside a destructuring target is still a write.
+            if (p.parent.type === "ObjectPattern") continue;
+            return false;
+          default:
+            return false;
+        }
+      }
+      return false;
+    };
+
     const envIdentifier = (n) => {
       const p = n.parent;
       if (p.type === "MemberExpression" && p.property === n && !p.computed)
@@ -471,12 +511,13 @@ const rule = {
         )
           return;
         // The plan bindings (07-14): a fixed member read only, never a
-        // computed key or an alias of env.
+        // computed key, an alias of env, or a write to the member.
         if (
           p.type === "MemberExpression" &&
           p.object === n &&
           !p.computed &&
-          ENTRY_BINDINGS.has(memberKey(p))
+          ENTRY_BINDINGS.has(memberKey(p)) &&
+          !writtenTo(p)
         )
           return;
       }

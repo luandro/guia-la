@@ -1402,42 +1402,59 @@ Limits (primary docs, fetched 2026-12-08):
 
 Files:
 - `apps/api/src/plan.ts` (new): `CfPlan`, `readPlan`, `PLAN_LIMITS`,
-  `QUERIES_PER_TARGET` (6), `SUBREQUESTS_PER_TARGET` (4), `rateLimitEnabled`.
+  `QUERIES_PER_TARGET` (6), `SUBREQUESTS_PER_TARGET` (4),
+  `STATION_WORST_MS`, `CRON_WALL_BUDGET_MS`, `rateLimitEnabled`.
+- `apps/api/src/ingest/budget.ts` (new): the attempt and run-budget constants,
+  shared by `job.ts` and `plan.ts` so the cap can be derived without an import
+  cycle (`job.ts` re-exports them unchanged).
 - `apps/api/src/middleware/rate-limit.ts` (new): the admin write limit.
 - `apps/api/src/{index,app}.ts`, `src/ingest/job.ts`,
-  `src/routes/v1/admin/whoami.ts`, `src/middleware/cache.ts`: the wiring.
+  `src/routes/v1/admin/whoami.ts`: the wiring.
 - `tools/eslint-rules/db-boundary.mjs`: the entry exception.
-- Tests: `apps/api/test/plan.test.ts` and `rate-limit.test.ts` (new), a
-  `plan-sized ingest` block in `ingest-job.test.ts`, a block in
-  `db-boundary.policy.test.ts`, and the `world()` options in
-  `seed.test-helper.ts`.
+- Tests: `apps/api/test/plan.test.ts`, `rate-limit.test.ts` and
+  `scheduled-plan.test.ts` (new), a `plan-sized ingest` block in
+  `ingest-job.test.ts`, the entry blocks in `entry.test.ts` and
+  `auth/entry.test.ts`, a block in `db-boundary.policy.test.ts`, and the
+  `world()` options in `seed.test-helper.ts`.
 
 Decisions:
 - `readPlan` answers `paid` only for the exact string; `undefined`, `""`,
   `"PAID"`, `"pro"`, `1` and objects all read `free`.
-- `ingestMaxTargets` is the smaller of the D1 bound and the subrequest bound:
-  `min(floor(d1Queries / 6), floor(subrequests / 4))`. Free: `min(8, 12) = 8`
-  (the old `MAX_TARGETS`, still exported with that value); Paid:
-  `min(166, 2500) = 166`. One target is 2 destination reads plus at most 4
-  provider attempts, and each attempt is at most one provider fetch.
-- The cache classes are the same on both plans for now: a Worker runs before
-  any CDN cache and has no Cache API here, so `max-age` only affects clients
-  (and a proxy in front). `cache()` reads the table of the running plan
-  (`ApiEnv` now carries `plan`), so a plan-specific class is a one-line change.
+- `ingestMaxTargets` is the smallest of three bounds:
+  `min(floor(d1Queries / 6), floor(subrequests / 4), floor(CRON_WALL_BUDGET_MS / STATION_WORST_MS))`.
+  Free: `min(8, 12, 12) = 8` (the old `MAX_TARGETS`, still exported with that
+  value); Paid: `min(166, 2500, 12) = 12`. One target is 2 destination reads
+  plus at most 4 provider attempts, and each attempt is at most one provider
+  fetch. The third term is the wall-time bound: a Cron Trigger invocation is
+  limited to 15 minutes on both plans
+  ([limits](https://developers.cloudflare.com/workers/platform/limits/)),
+  `RUN_BUDGET_MS` only bounds one station, and `runIngest` runs targets one
+  after another. `STATION_WORST_MS = MAX_ATTEMPTS * ATTEMPT_TIMEOUT_MS + sum(BACKOFF_MS)`
+  = 67 s, derived from the job constants; `CRON_WALL_BUDGET_MS` is 15 min
+  minus a 60 s margin for setup, destination reads and the meter flush.
+- The cache classes stay plan-independent: `middleware/cache.ts` keeps its
+  own `CACHE_CONTROL` table and there is no `plan` request variable. A Worker
+  runs before any CDN cache and has no Cache API here, so `max-age` only
+  affects clients (and a proxy in front).
 - Rate limiting is on only for `paid` AND a binding whose `limit` is a
   function. It is mounted on `/v1/admin` after the Access token check (a 401
   is never rate limited) and only checks write methods (POST, PATCH, PUT,
-  DELETE). Key: `cf-connecting-ip`, else `"unknown"`. A refusal is the 429
-  `rate_limited` envelope; the code already existed, so the contract did not
-  change. A binding error is logged (`category: "rate_limit"`) and lets the
-  request through: it is an abuse control, not the authorization check.
+  DELETE). Key: `"editor:" + hex SHA-256` of the verified Access email
+  (`crypto.subtle`, via `authenticatedEmailOf`), so neither the raw email nor
+  the caller's IP leaves as a key, and there is no shared `"unknown"` bucket.
+  With no verified identity (which cannot happen after `accessAuth`) it skips
+  the limit. A refusal is the 429 `rate_limited` envelope; the code already
+  existed, so the contract did not change. A binding error is logged
+  (`category: "rate_limit"`, never the email or key) and lets the request
+  through: it is an abuse control, not the authorization check.
 - The Worker entry reads `env.CF_PLAN` once per invocation and passes the plan
-  to `createApp` (fetch) or to `dispatchScheduled` (scheduled; its deps are now
-  a partial, so the entry passes only the plan and the real clock, timers and
-  log fill the rest). `CF_PLAN` and `RATE_LIMITER` are the only env members the
-  entry may read directly; the db-boundary rule keeps `env.ACCESS_*`,
-  `env.DB`, `env["CF_PLAN"]` and an alias of env rejected, and its tests prove
-  all of that.
+  to `createApp` (fetch) or to `dispatchScheduled` (scheduled). `dispatchScheduled`
+  merges its defaults per key with `??`, so an explicit `undefined` never
+  replaces the real clock, timers or log. `CF_PLAN` and `RATE_LIMITER` are the
+  only env members the entry may read directly, and only as reads: the
+  db-boundary rule keeps `env.ACCESS_*`, `env.DB`, `env["CF_PLAN"]`, an alias
+  of env and any write to the two members rejected, and its tests prove all of
+  that.
 
 Tests and evidence:
 - Red run (tests first, saved to `.state/closeout/p07-14-red.txt`): the two
@@ -1447,6 +1464,11 @@ Tests and evidence:
 - Green: `pnpm exec vitest run apps/api` 801 passed (34 files); the four
   touched suites 120 passed; `pnpm test:workerd` 5/5 with no `CF_PLAN` set;
   `pnpm check` all green (2741 tests, 158 files).
+- Review fixes (red saved to `.state/closeout/fix14-red.txt`, 11 failing):
+  the wall-time cap, the identity key, the read-only binding exception, the
+  scheduled plan pass-through and the `??` defaults each had a failing test
+  first. Green: `./scripts/check.sh` OK (2754 tests, 159 files);
+  `pnpm test:workerd` 5/5.
 
 Human items ([docs/human-todo.md](../../human-todo.md)): set
 `CF_PLAN = "paid"` and add the `RATE_LIMITER` binding only after the account

@@ -2,15 +2,13 @@ import type { CacheClass } from "@guia-la/contracts";
 import type { MiddlewareHandler } from "hono";
 
 import type { ApiEnv } from "../app";
-import { PLAN_LIMITS } from "../plan";
 
-/**
- * The classes of the free plan. Both plans are identical today (see plan.ts);
- * the middleware reads the running plan's table, this export is for callers
- * that only need the default.
- */
-export const CACHE_CONTROL: Record<CacheClass, string> =
-  PLAN_LIMITS.free.cacheClasses;
+export const CACHE_CONTROL: Record<CacheClass, string> = {
+  "public-short": "public, max-age=60",
+  "public-static": "public, max-age=86400",
+  "no-store": "no-store",
+  "private-no-store": "private, no-store",
+};
 const CREDENTIALS = ["authorization", "cookie", "cf-access-jwt-assertion"];
 
 /**
@@ -32,10 +30,7 @@ export const cache =
     c.res.headers.set(
       "Cache-Control",
       ok
-        ? freshControl(
-            PLAN_LIMITS[c.get("plan") ?? "free"].cacheClasses[effective],
-            c.get("maxAgeCap"),
-          )
+        ? freshControl(CACHE_CONTROL[effective], c.get("maxAgeCap"))
         : "no-store",
     );
     // Credentialed requests are served no-store, so a shared cache must never

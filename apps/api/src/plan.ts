@@ -7,7 +7,8 @@
 // - Workers https://developers.cloudflare.com/workers/platform/limits/ :
 //   Free 100,000 requests/day, 10 ms CPU per request, 50 subrequests per
 //   request, 5 cron triggers per account; Paid 30 s CPU default (up to 5 min),
-//   10,000 subrequests, 1,000 cron triggers.
+//   10,000 subrequests, 1,000 cron triggers. A Cron Trigger invocation has a
+//   15-minute wall-time limit on both plans.
 // - D1 https://developers.cloudflare.com/d1/platform/limits/ : 50 queries per
 //   Worker invocation (Free), 1000 (Paid); 500 MB (Free) / 10 GB (Paid) max DB.
 // - D1 pricing https://developers.cloudflare.com/d1/platform/pricing/ :
@@ -15,7 +16,7 @@
 // - Rate Limiting binding
 //   https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/ :
 //   Free-plan availability is not stated, so it is treated as paid-only.
-import type { CacheClass } from "@guia-la/contracts";
+import { ATTEMPT_TIMEOUT_MS, BACKOFF_MS, MAX_ATTEMPTS } from "./ingest/budget";
 
 export type CfPlan = "free" | "paid";
 
@@ -32,6 +33,23 @@ export const QUERIES_PER_TARGET = 6;
 /** One target may make a provider fetch per attempt: at most 4 subrequests. */
 export const SUBREQUESTS_PER_TARGET = 4;
 
+/**
+ * One station's worst case: every attempt runs to its deadline and every
+ * backoff runs. Derived from the job's constants, never spelled out, so a
+ * change to either moves the target cap with it.
+ */
+export const STATION_WORST_MS =
+  MAX_ATTEMPTS * ATTEMPT_TIMEOUT_MS +
+  BACKOFF_MS.reduce((sum, ms) => sum + ms, 0);
+
+/**
+ * The wall time one Cron Trigger invocation may use:
+ * https://developers.cloudflare.com/workers/platform/limits/ gives 15 minutes
+ * on both plans. 60 s of margin is kept for the rest of the dispatch (setup,
+ * destination reads, the meter flush), so the ingest itself plans to 14 min.
+ */
+export const CRON_WALL_BUDGET_MS = 15 * 60_000 - 60_000;
+
 export interface PlanLimits {
   /** D1 queries one Worker invocation may run. */
   d1QueriesPerInvocation: number;
@@ -39,26 +57,14 @@ export interface PlanLimits {
   subrequestsPerInvocation: number;
   /** Ingest targets one scheduled run may take. */
   ingestMaxTargets: number;
-  /** Response freshness per cache class. */
-  cacheClasses: Record<CacheClass, string>;
 }
 
 /**
- * The cache classes do not differ by plan yet: a Worker runs before any CDN
- * cache and this one has no Cache API, so max-age only tells clients (and any
- * proxy in front) how long an answer stays fresh. The table is per plan
- * anyway, so a plan-specific class is a one-line change when it matters.
- */
-const CACHE_CLASSES: Record<CacheClass, string> = {
-  "public-short": "public, max-age=60",
-  "public-static": "public, max-age=86400",
-  "no-store": "no-store",
-  "private-no-store": "private, no-store",
-};
-
-/**
- * One plan's limits. Targets are capped by both budgets: each needs
- * QUERIES_PER_TARGET D1 queries and can make SUBREQUESTS_PER_TARGET fetches.
+ * One plan's limits. Targets are capped by three independent budgets: each
+ * needs QUERIES_PER_TARGET D1 queries, can make SUBREQUESTS_PER_TARGET
+ * fetches, and can burn STATION_WORST_MS of wall time. RUN_BUDGET_MS bounds
+ * one station only, and runIngest runs targets one after another, so the
+ * Cron Trigger's wall time is what the third term protects.
  */
 function limits(
   d1QueriesPerInvocation: number,
@@ -70,8 +76,8 @@ function limits(
     ingestMaxTargets: Math.min(
       Math.floor(d1QueriesPerInvocation / QUERIES_PER_TARGET),
       Math.floor(subrequestsPerInvocation / SUBREQUESTS_PER_TARGET),
+      Math.floor(CRON_WALL_BUDGET_MS / STATION_WORST_MS),
     ),
-    cacheClasses: CACHE_CLASSES,
   };
 }
 

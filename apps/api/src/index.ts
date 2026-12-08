@@ -93,12 +93,14 @@ export async function dispatchScheduled(
   deps: Partial<IngestDeps> = {},
 ): Promise<TargetOutcome[]> {
   // The entry passes only what it knows (the plan); a test passes its own
-  // clock, timers and log, and the rest is the real one.
+  // clock, timers and log. Each key falls back with ??, so an explicit
+  // undefined never replaces a real default.
   const runDeps: IngestDeps = {
-    now: systemClock,
-    ...realTimers,
-    log: jsonLog,
-    ...deps,
+    now: deps.now ?? systemClock,
+    sleep: deps.sleep ?? realTimers.sleep,
+    timeout: deps.timeout ?? realTimers.timeout,
+    log: deps.log ?? jsonLog,
+    plan: deps.plan,
   };
   // One meter for the whole dispatch: every destination the run writes for
   // is counted under the cron's route, never a requested path.

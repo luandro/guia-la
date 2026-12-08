@@ -29,8 +29,6 @@ export interface ApiEnv {
      * expires). The cache middleware never sends a larger max-age.
      */
     maxAgeCap?: number;
-    /** The Cloudflare plan this deployment runs under (07-14). */
-    plan: CfPlan;
   };
 }
 
@@ -59,7 +57,6 @@ export function createApp(opts: AppOptions = {}) {
   app.use("*", defaultNoStore());
   app.use("*", async (c, next) => {
     c.set("now", now);
-    c.set("plan", opts.plan ?? "free");
     if (opts.repo === undefined) return next();
     const repo = opts.repo;
     // One meter per request: the context is shared between requests in

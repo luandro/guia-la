@@ -48,6 +48,15 @@ export function principalOf(c: Context<ApiEnv>): Readonly<Principal> {
   return principal;
 }
 
+/**
+ * The email accessAuth verified for this request, before requireRole turns it
+ * into a principal. The rate limit keys on it; handlers should read
+ * principalOf instead.
+ */
+export function authenticatedEmailOf(c: Context<ApiEnv>): string | undefined {
+  return authenticated.get(c);
+}
+
 /** An admin satisfies a route that asks for an editor; not the other way round. */
 const granted = (role: EditorRole, required: EditorRole): boolean =>
   required === "editor" || role === "admin";
