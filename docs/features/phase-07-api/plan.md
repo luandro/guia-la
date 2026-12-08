@@ -462,11 +462,16 @@ migration, no schema change, no `wrangler.toml`, no provider URL or key, and no
   is `0 3 * * *` (UTC). `dailyUtcCron` samples the zone's offset at noon UTC on
   the 1st and 15th of every month over the given years and throws for a DST
   zone (Europe/Lisbon); `dailyFireTimes` proves the mapping over
-  2026-01-01..2030-12-31. The owner confirms the local time (human-todo).
+  2026-01-01..2030-12-31. `TIDE_INGEST_CRON` is the hardcoded `"0 3 * * *"` so a
+  cold start pays no `Intl` cost, and a test asserts
+  `dailyUtcCron(TIDE_INGEST_LOCAL, 2026, 2030)` equals it. The owner confirms
+  the local time (human-todo).
 - **Window.** The local day, in the destination row's zone, of
   `event.scheduledTime` - not of `now()` - so a delayed dispatch or retry
   ingests the day it was meant for: `[startOfLocalDay, endOfLocalDay)`.
-  `WINDOW_DAYS` (a two-day window) from the earlier draft is dropped.
+  `WINDOW_DAYS` (a two-day window) from the earlier draft is dropped. A
+  `handleScheduled` test with a fake clock on day D+1 and `scheduledTime` on
+  day D asserts the stored `validFrom` is D's local midnight.
 - **Fixture adapter.** `source` is `"fixture"`. Only the fixture points inside
   the requested window are returned, unchanged: no shifting, filling or
   interpolation. `validFrom`/`validUntil` are the requested bounds
@@ -482,26 +487,46 @@ migration, no schema change, no `wrangler.toml`, no provider URL or key, and no
   only `WHERE excluded.fetched_at > stored fetched_at AND destination matches`,
   `RETURNING id`. Empty RETURNING is `"superseded"`. There is no
   read-then-write. A random UUID id keeps a rerun from aborting on the primary
-  key before reaching the series conflict.
+  key before reaching the series conflict. The newer-series lookup is scoped
+  to the destination: a test seeds another destination with a strictly newer
+  fetch on the same station and A still stores, with B unchanged. The status
+  statement is gated on `changes() = 1` (the series statement runs first in
+  the same batch), so a superseded late retry or an equal replay writes no
+  status: a test snapshots both tables and a shared parity case proves it on
+  workerd.
 - **Status.** Monotonic upserts guarded on `last_attempt_at`; a success wins a
   tie and a failure needs a strictly newer attempt, so an older result never
-  rewinds. The success series and its `ok` status are one D1 batch (atomic:
-  a failing status statement rolls the series back). A failure is one status
-  statement and never touches `tide_observations`; `last_success_at` is kept.
+  rewinds. The success series and its `ok` status are one D1 batch; a test
+  forces the status statement to fail after the series statement and asserts
+  the rejection plus both tables unchanged from their snapshots. A failure is
+  one status statement and never touches `tide_observations`; `last_success_at`
+  is kept.
 - **Retries.** 4 attempts total (1 + at most 3 retries), backoff
   1000/2000/4000 ms, a 15 s per-attempt deadline and a 120 s run budget, all on
   the injected clock/sleep/timeout. Each failure is persisted before sleeping.
-  `no_data` and `invalid_output` are terminal; `provider_error` and `timeout`
-  retry. The provider's message is never stored, only a fixed reason code.
+  The budget is rechecked after each sleep and an attempt's deadline is capped
+  at the remaining budget (tests: the oversleep case makes exactly one provider
+  call; the second deadline is 1 s when 1 s remains). The provider call sits in
+  a promise chain, so a non-async adapter that throws synchronously is recorded
+  as `provider_error` and retried (tested). Each attempt gets an `AbortSignal`,
+  aborted on timeout (tested); `realTimers.timeout` clears its timer when the
+  attempt settles (tested). `invalid_output` is terminal (tested); `no_data` is
+  terminal in the job (provider-level tests only); `provider_error` and
+  `timeout` retry. The provider's message is never stored, only a fixed reason
+  code.
 - **Validation.** Strict object; station equals the request; positive safe
-  integer instants; ordered window of at most `MAX_VALIDITY_MS`; overlap with
-  the requested window; 1..5000 strictly increasing points with finite heights,
-  each inside the series window. The repository re-validates with
-  `tidePointsSchema` as a second layer.
-- **Tests.** A/B matrix cases for both write methods, a shared parity write case
-  (destination A's write leaves B's rows and status untouched), and the
-  ingest-write, provider, job and cron suites. `pnpm test:parity` is required
-  evidence for a write path and is run by the orchestrator.
+  integer instants; ordered window of at most `MAX_VALIDITY_MS`; the series
+  inside the requested window (`validFrom >= from`, `validUntil < to`);
+  1..5000 strictly increasing points with finite heights, each inside the
+  series window and in `[from, to)`. Tests cover a series starting before the
+  request, one ending at its end, and a point inside the series but outside the
+  request (invalid_output at the job, no write). The repository re-validates
+  with `tidePointsSchema` as a second layer.
+- **Tests.** A/B matrix cases for both write methods, shared parity cases (a
+  write leaves B's rows and status untouched; a superseded write leaves both
+  tables unchanged), and the ingest-write, provider, job and cron suites.
+  `pnpm test:parity` is required evidence for a write path and is run by the
+  orchestrator (19 cases passed on workerd for this round).
 
 Deviations from the earlier plan:
 - `TideProvider.fetch` is `fetchSeries`: the db-boundary lint rule reads any
@@ -512,6 +537,10 @@ Deviations from the earlier plan:
   run would lose the monotonic status guard and leave `failed` with fresh data.
 - `ingestStation` and `runIngest` take the event instant, so the window comes
   from `scheduledTime` rather than the clock.
+- `IngestDeps.timeout(ms, signal)` takes a signal that aborts when the attempt
+  settles, and `TideProvider.fetchSeries` takes an optional `AbortSignal`
+  aborted on timeout: this lets `realTimers.timeout` clear its timer and lets a
+  timed-out request be cancelled. The fixture provider ignores the signal.
 - One red test was corrected: the different-`valid_from` supersession case
   wrote points outside its own first window, which the repository rightly
   rejected. The fixture input was fixed; the assertion was kept.
