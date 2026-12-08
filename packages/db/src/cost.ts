@@ -552,20 +552,34 @@ function parseItems(
   }
 }
 
+/** A canonical JS array index as a string: JS reorders such object keys. */
+const ARRAY_INDEX_RE = /^(0|[1-9]\d{0,9})$/;
+/** Indices are below 2^32-1; 2^32-1 itself is not an array index. */
+const MAX_ARRAY_INDEX = 2 ** 32 - 1;
+
 /**
- * The width of a projection, refusing two items that would share a key:
- * all() rows are plain objects keyed by output name, and object keys are
- * case-sensitive, so names are compared exactly.
+ * The width of a projection, refusing two items that would share a key and
+ * any name whose key JS would reorder: all() rows are plain objects keyed by
+ * output name. Object keys are case-sensitive, but SQLite names an unaliased
+ * column by its declared name, so `"id"` and `"ID"` are one key `id`; and JS
+ * enumerates integer-like keys first, in numeric order, whatever the
+ * projection order, so a canonical array index is refused too.
  */
 function widthOf(names: string[]): number {
   const seen = new Set<string>();
   for (const name of names) {
-    if (seen.has(name)) {
+    if (ARRAY_INDEX_RE.test(name) && Number(name) < MAX_ARRAY_INDEX) {
+      throw new Error(
+        `raw() guard: output name ${JSON.stringify(name)} is an array index and Object.values would reorder it`,
+      );
+    }
+    const key = name.toLowerCase();
+    if (seen.has(key)) {
       throw new Error(
         `raw() guard: duplicate output name ${JSON.stringify(name)} needs an explicit alias`,
       );
     }
-    seen.add(name);
+    seen.add(key);
   }
   return names.length;
 }
@@ -637,6 +651,12 @@ function refuseCompound(tokens: Token[], start: number): void {
  * not re-export it.
  */
 export function projectionWidth(sql: string): number {
+  // SQLite stops reading at an embedded NUL, so the rest of this text would be
+  // invisible to it while the tokenizer still read it: a RETURNING hidden
+  // behind a NUL would be planned by the guard but never run. Refuse it whole.
+  if (sql.includes("\u0000")) {
+    throw new Error("raw() guard cannot read a NUL byte in the SQL text");
+  }
   const tokens = tokenize(sql);
   const first = tokens[0];
   const lead = first?.kind === "id" ? first.text.toLowerCase() : undefined;

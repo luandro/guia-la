@@ -1162,3 +1162,41 @@ qident    := a double-quoted identifier ("..." with "" escapes)
   refusals; dropping the static duplicate check fails the static-duplicate,
   window-alias and bind-parameter tests; dropping the trailing `;` rule fails
   the grammar-forms test.
+
+### Round-7 review (Opus: changes; sol: changes)
+
+Three `raw()` guard holes, each reproduced through the metered handle before
+the fix. The round-6 sentence "object keys are case-sensitive, so names are
+compared exactly" is superseded. None reaches a production statement: the
+round-6 survey's output names are distinct lowercase column names, no SQL text
+carries a NUL, and no name is an array index.
+
+- **NUL byte.** SQLite stops reading at an embedded NUL, so
+  `UPDATE ... SET x = 99 /* \0 */ RETURNING "id"` ran the update and answered
+  no columns while the tokenizer read the RETURNING. `projectionWidth` now
+  refuses any SQL text containing U+0000 before tokenizing; the update leaves
+  the row unchanged.
+- **Case-variant output names.** SQLite names an unaliased column by its
+  declared name, whatever the case of the quoted reference: `SELECT "id", "ID"`
+  is one key `id`, and `UPDATE ... RETURNING "id", "ID"` committed before the
+  runtime fewer-keys check fired. `widthOf` compares folded (lowercase) names,
+  so both are refused statically. The test at `cost.test.ts:189` that asserted
+  width 2 against a made-up `{id, ID}` row was wrong and is rewritten to expect
+  the static refusal on a real table.
+- **Array-index output names.** `Object.values` enumerates integer-like keys
+  first, in numeric order, so `SELECT "name" AS "b", "id" AS "1"` answered
+  `[id, name]` with the right key count. `widthOf` refuses canonical array
+  indices (`/^(0|[1-9]\d{0,9})$/` below 2^32-1); leading zeroes and 2^32-1 stay
+  ordinary names.
+- **Window-alias coverage.** The regression aliased the middle item as `id`, so
+  it still refused when the final item was dropped. It now reads
+  `SELECT "id", "x" AS "window", "id"` on a real table; the mutation that drops
+  the last projection item fails it, and the old form passed that mutation.
+
+Red (b50fcf4): 3 of 76 cost tests failed. The NUL UPDATE left `x = 99`; the
+case-variant UPDATE left `x = 99` before the runtime error; the array-index
+projection was accepted at width 2. Green: 76/76, full suite 155 files / 2696
+tests, `pnpm test:parity` green. Mutations, each restored after failing exactly
+its test: removing the NUL refusal fails the NUL test; comparing names exactly
+fails the case-variant test; removing the array-index refusal fails the
+array-index test; dropping the last projection item fails the window test.
