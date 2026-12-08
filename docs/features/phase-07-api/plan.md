@@ -700,3 +700,53 @@ optimistic version and an audit row.
 **07-6a round 3 (after the third senior review).** The batch guard is keyed by a per-write token, not by a version: `places.write_token` and `content_audit.write_token` (both nullable, added to 0002) carry a fresh server-generated id on every create and update, and the guard fails only when the place holds this batch's token and no audit row does. A non-auditing writer (a future importer) that advances the version now loses the race to a 409, never a 500, and a historical audit row naming the new version no longer stands in for a suppressed audit insert; `assertAudited` stays. The draft cursor decodes with `ignoreBOM`, so an id starting with U+FEFF round-trips. The id bound (200 characters, at most 600 bytes: `places.id` has no CHECK) is shared by the read and the write end, and a stored id outside it is a logged 500, never an unreplayable cursor. The empty page is validated against the strict list response in its test.
 
 Round-4 evidence note (07-6a): in red commit e9872b6 the test "matches this write's audit row" failed on its assertion form (it expected a row, but a guard refusal is an error), so that red run did not demonstrate the round-3 scoping defect; green cbdd5a7 rewrote it to assert a rejection for each out-of-scope row and an empty result for the matching one. Both seniors ruled the rewritten test stronger, not weaker.
+
+**07-6b as built (2026-12-07).** Publish state, media registration, the contact guard and translation review.
+
+- **Routes and operations.** `POST /v1/admin/destinations/:slug/places/:placeId/publish`
+  and `.../unpublish` take `{ version }`; `POST .../media` registers metadata.
+  Operations `publishAdminPlace`, `unpublishAdminPlace`, `createAdminMedia`
+  (201); three route-table rows and three A/B cases, so 13 scoped routes. The
+  admin write guards (JSON-only, cross-site refusal, scope, actor, place
+  presentation) moved to `routes/v1/admin/shared.ts`.
+- **Publish.** A transition is the audited batch of an update with the
+  expected status in the WHERE. An editor may change the state of their own
+  place only (its `created_by` equals their `editor_roles.id`); an admin of the
+  destination may change any. A missing, foreign or unservable row is 404;
+  another version or the other status is 409; publish is 422 unless the
+  default-locale entry exists and provenance is non-empty. Unpublish makes the
+  place 404 on the public route at once.
+- **Media.** Metadata only: no upload, presign or R2 until 07-7, so
+  `storage_key` is stored and nothing else. Absent or blank license/attribution
+  is 422 (the contract leaves both optional for that reason). A place id of
+  another destination is 404 at the route and impossible at the composite FK
+  (`unknown_place`). A registration is always a draft, and its audit row
+  (`entity_type` media) is in the same batch. Media has no `write_token`
+  column, so its guard reads the inserted row and the batch's audit token.
+- **Translation review.** The update body gains `reviewed`: locales whose
+  translation the editor checked, each unique and also sent in `content`. The
+  stored flag is monotonic: reviewed clears it, a patch never raises it again,
+  and an edit without reviewed keeps it. Editing the default locale touches no
+  other locale. Audit after summaries name reviewed locale codes only.
+- **created_by.** A create stores the principal's `editor_roles.id`
+  (pseudonymous, linkable); `EditorRole` and `Principal` carry `roleId`. The
+  audit row still holds no identity: the `redacted` marker plus the role.
+  Owner approval is in human-todo.
+- **Contact guard.** `publicContact` is the one rule for phone and email
+  (both flags), applied on every `localServices` read; the row keeps the
+  stored values.
+- **Tests.** `place-publish.test.ts`, `media-writes.test.ts`,
+  `contacts.test.ts`, `admin/publish.test.ts`, `admin/media.test.ts`,
+  `admin/translation.test.ts`, the A/B cases, the contract tests, and the
+  probe/success tables of the operations test. Behaviour-forced updates: the
+  create's `createdBy` expectation, the `EditorRole`/principal key lists, the
+  A/B route count, the OpenAPI body count and update-body field list, the
+  client's operation pins, and the parity helper's actor.
+- **Parity.** 30 passed, 0 failed (Node v22.22.3, this machine's default;
+  re-running on 24.13.0 is a human item). Two shared cases were added: the
+  publish batch and the media batch, each also proving the guard rolls back a
+  suppressed audit row.
+- **Spec mismatch.** Requirement 4 says the API clears `machineTranslated`
+  per field; the stored shape (D-14) has one flag per locale entry, so a review
+  clears the entry, name and summary together. The wording needs the owner's
+  decision; the code cannot clear one field alone without a schema change.
