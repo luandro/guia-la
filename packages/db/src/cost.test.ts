@@ -147,6 +147,54 @@ describe("the metered handle", () => {
     ).rejects.toThrow(/bracket/);
   });
 
+  it.each([
+    "SELECT * FROM w",
+    "SELECT DISTINCT * FROM w JOIN u",
+    "SELECT ALL * FROM w",
+    "SELECT w.* FROM w",
+    "SELECT w . * FROM w",
+    'SELECT "w".* FROM w',
+  ])("refuses a wildcard projection: %s", async (sql) => {
+    await stmt(db, "CREATE TABLE w (id INTEGER)").run();
+    await stmt(db, "CREATE TABLE u (id INTEGER)").run();
+    await expect(stmt(db, sql).raw()).rejects.toThrow(/wildcard/);
+  });
+
+  it("ends the projection at the first top-level clause", async () => {
+    // ORDER BY's list is not a projection: two sort keys, one column.
+    await expect(
+      stmt(db, "SELECT 1 AS id ORDER BY 1, 1").raw(),
+    ).resolves.toEqual([[1]]);
+    await expect(stmt(db, "SELECT 1 AS id WHERE 0").raw()).resolves.toEqual([]);
+    await expect(stmt(db, "SELECT 1 AS id GROUP BY 1").raw()).resolves.toEqual([
+      [1],
+    ]);
+    await expect(
+      stmt(db, "SELECT count(*) AS n HAVING 1").raw(),
+    ).resolves.toEqual([[1]]);
+    await expect(stmt(db, "SELECT 1 AS id LIMIT 1").raw()).resolves.toEqual([
+      [1],
+    ]);
+    await expect(
+      stmt(db, "SELECT 1 AS id WINDOW w AS (ORDER BY 1)").raw(),
+    ).resolves.toEqual([[1]]);
+  });
+
+  it("does not end the projection at a keyword inside quotes, identifiers or parentheses", async () => {
+    await expect(
+      stmt(db, "SELECT 'from, where' AS x ORDER BY 1, 1").raw(),
+    ).resolves.toEqual([["from, where"]]);
+    await expect(
+      stmt(db, "SELECT 1 AS ordered ORDER BY 1").raw(),
+    ).resolves.toEqual([[1]]);
+    await expect(
+      stmt(db, "SELECT count(*) AS n ORDER BY 1, 1").raw(),
+    ).resolves.toEqual([[1]]);
+    await expect(
+      stmt(db, "SELECT (SELECT 1 FROM (SELECT 2)) AS x ORDER BY 1, 1").raw(),
+    ).resolves.toEqual([[1]]);
+  });
+
   it("refuses a duplicate column in RETURNING", async () => {
     await stmt(db, "CREATE TABLE r (id INTEGER)").run();
     // RETURNING projects like SELECT: two columns named id collapse to one.
@@ -387,6 +435,47 @@ describe("the ledger", () => {
     expect(
       readCost(ledger, "d-a", { from: "2026-12-06", to: "2026-12-06" }),
     ).toEqual([]);
+  });
+
+  it("a flush collected earlier than the clock never moves retention backward", async () => {
+    // A dated read advances the collection clock to 12-10.
+    const ledger = createCostLedger({ keepDays: 2 });
+    readCost(
+      ledger,
+      "d-a",
+      { from: "2026-12-10", to: "2026-12-10" },
+      new Date("2026-12-10T12:00:00.000Z"),
+    );
+    // A flush collected on an earlier day cannot bring the window back: with
+    // the clock at 12-10, 12-08 is already past retention.
+    const earlier = new RequestMeter();
+    await run("d-a", earlier);
+    flushMeter(
+      ledger,
+      earlier,
+      "GET /x",
+      new Date("2026-12-08T12:00:00.000Z"),
+      new Date("2026-12-08T12:00:00.000Z"),
+    );
+    expect(
+      readCost(ledger, "d-a", { from: "2026-12-08", to: "2026-12-08" }),
+    ).toEqual([]);
+    expect(readCostSince(ledger, "d-a")).toBeNull();
+    // The clock's own day is still inside the window.
+    const current = new RequestMeter();
+    await run("d-a", current);
+    flushMeter(
+      ledger,
+      current,
+      "GET /y",
+      new Date("2026-12-10T12:00:00.000Z"),
+      new Date("2026-12-10T12:00:00.000Z"),
+    );
+    expect(
+      readCost(ledger, "d-a", { from: "2026-12-10", to: "2026-12-10" }).map(
+        (r) => r.route,
+      ),
+    ).toEqual(["GET /y"]);
   });
 
   it("a first flush whose bucket day is outside retention records nothing", async () => {

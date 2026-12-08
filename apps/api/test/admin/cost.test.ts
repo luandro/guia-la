@@ -213,7 +213,7 @@ describe("GET /v1/admin/destinations/:slug/cost", () => {
     // A fresh ledger: no earlier flush primes either clock.
     const ledger = createCostLedger();
     const ctx = createRepositoryContext({ DB: w.stand }, { ledger });
-    const scheduledTime = Date.parse("2026-12-31T03:00:00Z");
+    const scheduledTime = Date.parse("2026-12-06T03:00:00Z");
     const collected = new Date("2026-12-08T12:00:00.000Z");
     await dispatchScheduled({ cron: TIDE_INGEST_CRON, scheduledTime }, ctx, {
       now: () => collected,
@@ -223,11 +223,11 @@ describe("GET /v1/admin/destinations/:slug/cost", () => {
     });
     const destination = (await ctx.resolveDestination("cotijuba"))!;
     const report = await ctx.forDestination(destination).cost.read({
-      from: "2026-12-31",
-      to: "2026-12-31",
+      from: "2026-12-06",
+      to: "2026-12-06",
     });
     expect(report.rows.map((r) => [r.day, r.route])).toEqual([
-      ["2026-12-31", "SCHEDULED " + TIDE_INGEST_CRON],
+      ["2026-12-06", "SCHEDULED " + TIDE_INGEST_CRON],
     ]);
     // The bucket day is not the collection clock.
     expect(report.since).toEqual(collected);
