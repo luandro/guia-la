@@ -16,6 +16,10 @@ describe("tide ingest cron", () => {
     expect(TIDE_INGEST_CRON).toBe("0 3 * * *");
   });
 
+  it("TIDE_INGEST_CRON is what dailyUtcCron computes for the configured time", () => {
+    expect(dailyUtcCron(TIDE_INGEST_LOCAL, 2026, 2030)).toBe(TIDE_INGEST_CRON);
+  });
+
   it("every fire time over 2026-01-01..2030-12-31 reads 00:00 in America/Belem", () => {
     const days = Math.round(
       (Date.UTC(2031, 0, 1) - Date.UTC(2026, 0, 1)) / 86_400_000,

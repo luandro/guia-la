@@ -25,6 +25,7 @@ export const parityCaseNames: string[] = [
   "repository: a list under destination A returns only A rows",
   "repository: another destination's id is not found, like a missing id",
   "repository: a tide ingest write stays in its destination",
+  "repository: a superseded tide write leaves both tables unchanged",
 ];
 
 export const repositoryParityCases: {
@@ -82,6 +83,49 @@ export const repositoryParityCases: {
         (await b.tideObservations.window(AB_NOW, AB_NOW + 1000, 10)).length ===
           1,
         "B's tide rows changed",
+      );
+    },
+  },
+  {
+    // Proves on workerd too that the status statement is gated on the series
+    // statement actually writing (changes() inside a batch).
+    name: "repository: a superseded tide write leaves both tables unchanged",
+    async run(db) {
+      const { a } = await setup(db);
+      const newer = await a.tideIngest.storeSeries({
+        stationId: "st",
+        source: "prov",
+        fetchedAt: AB_NOW + 10_000,
+        attemptedAt: AB_NOW + 10_000,
+        validFrom: AB_NOW + 10_000,
+        validUntil: AB_NOW + 10_000 + 86_400_000,
+        points: [{ at: AB_NOW + 11_000, height_m: 2 }],
+      });
+      check(newer === "stored", "the newer write was not stored");
+      const seriesBefore = JSON.stringify(
+        await a.tideObservations.window(1, 8.64e15, 100),
+      );
+      const statusBefore = JSON.stringify(await a.tideFetchStatus.list());
+      // Older fetch, later successful attempt: superseded, and neither the
+      // series nor the status may move.
+      const late = await a.tideIngest.storeSeries({
+        stationId: "st",
+        source: "prov",
+        fetchedAt: AB_NOW + 1,
+        attemptedAt: AB_NOW + 20_000,
+        validFrom: AB_NOW + 1,
+        validUntil: AB_NOW + 1 + 86_400_000,
+        points: [{ at: AB_NOW + 1001, height_m: 1 }],
+      });
+      check(late === "superseded", "the late write was not superseded");
+      check(
+        JSON.stringify(await a.tideObservations.window(1, 8.64e15, 100)) ===
+          seriesBefore,
+        "the superseded write changed tide_observations",
+      );
+      check(
+        JSON.stringify(await a.tideFetchStatus.list()) === statusBefore,
+        "the superseded write changed tide_fetch_status",
       );
     },
   },

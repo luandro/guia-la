@@ -3,10 +3,12 @@
 // retries are bounded by the injected clock, and a late older result loses.
 import type { RepositoryContext } from "@guia-la/db";
 import { seedDestination, seedRows } from "@guia-la/db/test-support";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../src/app";
+import { startOfLocalDay } from "../src/boats";
 import type { Clock } from "../src/clock";
+import { TIDE_INGEST_CRON } from "../src/ingest/cron";
 import { FixtureTideProvider } from "../src/ingest/fixture-provider";
 import {
   BACKOFF_MS,
@@ -22,6 +24,7 @@ import type {
   TideProvider,
   TideWindow,
 } from "../src/ingest/provider";
+import { handleScheduled, realTimers } from "../src/scheduled";
 import { testBindings } from "./helpers.test-helper";
 
 const STATION = "Cotijuba synthetic station";
@@ -69,6 +72,24 @@ class Scripted implements TideProvider {
 
 const failing = (): Promise<ProviderResult> =>
   Promise.reject(new Error("boom secret"));
+
+/** A provider that throws before returning a promise, like a non-async adapter. */
+class SyncThrower implements TideProvider {
+  readonly source = "prov";
+  calls = 0;
+  fetchSeries(): Promise<ProviderResult> {
+    this.calls += 1;
+    throw new Error("sync boom");
+  }
+}
+
+/** A provider that answers with a series spanning whatever window it is given. */
+const windowSeries = (heightM = 1.5): TideProvider => ({
+  source: "prov",
+  async fetchSeries(_stationId, window) {
+    return { ok: true, series: validSeries(window, heightM) };
+  },
+});
 
 const validSeries = (window: TideWindow, heightM = 1.5) => ({
   stationId: STATION,
@@ -242,6 +263,32 @@ describe("ingestStation", () => {
     expect(JSON.stringify(status)).not.toContain("boom");
   });
 
+  it("a provider that throws synchronously records provider_error and retries", async () => {
+    await seedPriorSeries();
+    const provider = new SyncThrower();
+    const { deps } = depsOf(fakeClock(T0));
+    // The defect escapes ingestStation; map that to an outcome so the red run
+    // fails on the assertion, not on the throw.
+    const out = await ingestStation(
+      scoped(),
+      ZONE,
+      provider,
+      STATION,
+      new Date(AT),
+      deps,
+    ).catch(() => ({ kind: "escaped" as const }));
+    expect(out).toMatchObject({
+      kind: "failed",
+      reason: "provider_error",
+      attempts: MAX_ATTEMPTS,
+    });
+    expect(provider.calls).toBe(MAX_ATTEMPTS);
+    expect(await scoped().tideFetchStatus.bySource("prov")).toMatchObject({
+      status: "failed",
+      failureReason: "provider_error",
+    });
+  });
+
   it("no copy or interpolation on failure", async () => {
     await seedPriorSeries();
     const { deps } = depsOf(fakeClock(T0));
@@ -345,7 +392,64 @@ describe("ingestStation", () => {
       deps,
     );
     expect(out).toMatchObject({ kind: "failed" });
-    expect(provider.calls).toBeLessThan(MAX_ATTEMPTS);
+    // The sleep overshoots the whole budget: no further attempt may start.
+    expect(provider.calls).toBe(1);
+  });
+
+  it("an attempt's deadline never exceeds the remaining run budget", async () => {
+    const now = fakeClock(T0);
+    const timeouts: number[] = [];
+    const { deps } = depsOf(now, {
+      sleep: async () => {
+        now.advance(RUN_BUDGET_MS - 1_000);
+      },
+      timeout: (ms) => {
+        timeouts.push(ms);
+        return Promise.resolve();
+      },
+    });
+    const out = await ingestStation(
+      scoped(),
+      ZONE,
+      new Scripted([failing]),
+      STATION,
+      new Date(AT),
+      deps,
+    );
+    expect(out).toMatchObject({ kind: "failed" });
+    // First attempt gets the full deadline; after the sleep only 1 s is left.
+    expect(timeouts).toEqual([15_000, 1_000]);
+  });
+
+  it("a point inside the series but outside the request is invalid_output", async () => {
+    const window = tideWindowOf(new Date(AT), ZONE);
+    const provider = new Scripted([
+      async () => ({
+        ok: true,
+        series: {
+          stationId: STATION,
+          validFrom: window.from - 1000,
+          validUntil: window.to - 1000,
+          points: [{ at: window.from - 500, heightM: 1 }],
+        },
+      }),
+    ]);
+    const { deps } = depsOf(fakeClock(T0));
+    const out = await ingestStation(
+      scoped(),
+      ZONE,
+      provider,
+      STATION,
+      new Date(AT),
+      deps,
+    );
+    expect(out).toMatchObject({
+      kind: "failed",
+      attempts: 1,
+      reason: "invalid_output",
+    });
+    expect(provider.calls).toBe(1);
+    expect(await allRows()).toHaveLength(0);
   });
 
   it("timeout counts as a failed attempt", async () => {
@@ -371,6 +475,49 @@ describe("ingestStation", () => {
     });
     const status = await scoped().tideFetchStatus.bySource("prov");
     expect(status?.failureReason).toBe("timeout");
+  });
+
+  it("a timed-out attempt aborts the provider request", async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const provider: TideProvider = {
+      source: "prov",
+      fetchSeries: (
+        _stationId: string,
+        _window: TideWindow,
+        signal?: AbortSignal,
+      ) => {
+        signals.push(signal);
+        return new Promise<ProviderResult>(() => {});
+      },
+    };
+    const { deps } = depsOf(fakeClock(T0), {
+      timeout: () => Promise.resolve(),
+    });
+    await ingestStation(scoped(), ZONE, provider, STATION, new Date(AT), deps);
+    expect(signals).toHaveLength(MAX_ATTEMPTS);
+    for (const signal of signals) {
+      expect(signal).toBeDefined();
+      expect(signal?.aborted).toBe(true);
+    }
+  });
+
+  it("realTimers.timeout clears its timer when the attempt settles", async () => {
+    vi.useFakeTimers();
+    try {
+      const { deps } = depsOf(fakeClock(T0), { timeout: realTimers.timeout });
+      const out = await ingestStation(
+        scoped(),
+        ZONE,
+        new Scripted([okSeries()]),
+        STATION,
+        new Date(AT),
+        deps,
+      );
+      expect(out).toMatchObject({ kind: "stored" });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("older late result never overwrites a newer series", async () => {
@@ -456,5 +603,29 @@ describe("ingestStation", () => {
       reason: "provider_failed",
     });
     expect(body.data.points).toBeUndefined();
+  });
+});
+
+describe("handleScheduled", () => {
+  it("uses the scheduled day, not now(), for the window", async () => {
+    const scheduledTime = AT;
+    // now() is the next day: a window taken from it would ingest the wrong day.
+    const { deps } = depsOf(fakeClock(AT + 86_400_000));
+    const out = await handleScheduled(
+      { cron: TIDE_INGEST_CRON, scheduledTime },
+      ctx,
+      {
+        deps,
+        providers: { prov: windowSeries() },
+        targets: [
+          { destinationSlug: "cotijuba", stationId: STATION, provider: "prov" },
+        ],
+      },
+    );
+    expect(out[0]).toMatchObject({ kind: "stored" });
+    const [row] = await allRows();
+    expect(row?.validFrom.getTime()).toBe(
+      startOfLocalDay(new Date(scheduledTime), ZONE).getTime(),
+    );
   });
 });

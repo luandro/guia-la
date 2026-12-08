@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { applyMigrations } from "./migrate";
 import { forDestination } from "./repository";
-import type { Repository } from "./repository";
+import type { D1Like, Repository } from "./repository";
 import { seedDestination, seedRows } from "./test-support";
 
 const H = 3_600_000;
@@ -138,6 +138,81 @@ describe("tideIngest.storeSeries", () => {
     ).toBe("superseded");
     expect(await allSeries()).toHaveLength(1);
   });
+
+  it("a superseded late retry leaves both tables byte-identical", async () => {
+    const T2 = T0 + 10_000;
+    await repo.tideIngest.storeSeries(
+      input({ fetchedAt: T2, attemptedAt: T2 }),
+    );
+    const seriesBefore = JSON.stringify(await allSeries());
+    const statusBefore = JSON.stringify(await repo.tideFetchStatus.list());
+    // Run A is older but its successful attempt is later than B's: the series
+    // is superseded, so its status must not move either.
+    expect(
+      await repo.tideIngest.storeSeries(
+        input({ fetchedAt: T0, attemptedAt: T2 + 30_000 }),
+      ),
+    ).toBe("superseded");
+    expect(JSON.stringify(await allSeries())).toBe(seriesBefore);
+    expect(JSON.stringify(await repo.tideFetchStatus.list())).toBe(
+      statusBefore,
+    );
+  });
+
+  it("an equal replay does not clear a failure at the same timestamp", async () => {
+    await repo.tideIngest.storeSeries(input());
+    await repo.tideIngest.recordFailure({
+      source: "prov",
+      attemptAt: T0 + 5_000,
+      reason: "provider_error",
+    });
+    const statusBefore = JSON.stringify(
+      await repo.tideFetchStatus.bySource("prov"),
+    );
+    expect(
+      await repo.tideIngest.storeSeries(input({ attemptedAt: T0 + 5_000 })),
+    ).toBe("superseded");
+    expect(JSON.stringify(await repo.tideFetchStatus.bySource("prov"))).toBe(
+      statusBefore,
+    );
+  });
+
+  it("a failing status statement rolls the series back", async () => {
+    // The batch runs the real series statement, then a status statement the
+    // ok_has_success CHECK rejects: the series must not survive.
+    const failing: D1Like = {
+      prepare: (sql) => d1.prepare(sql),
+      batch: async (statements: never[]) => {
+        const [series] = statements;
+        return d1.batch([
+          series as never,
+          d1.prepare(
+            "INSERT INTO tide_fetch_status (destination_id, source, last_attempt_at, status) VALUES ('d-rb', 'prov', 1, 'ok')",
+          ),
+        ]);
+      },
+    };
+    const d = await seedDestination(failing, {
+      id: "d-rb",
+      slug: "rollback",
+      name: "Rollback",
+      defaultLocale: "en",
+      locales: ["en"],
+      timeZone: "America/Belem",
+    });
+    const repoRb = forDestination(failing, d);
+    const seriesBefore = JSON.stringify(
+      await repoRb.tideObservations.window(1, 8.64e15, 100),
+    );
+    const statusBefore = JSON.stringify(await repoRb.tideFetchStatus.list());
+    await expect(repoRb.tideIngest.storeSeries(input())).rejects.toThrow();
+    expect(
+      JSON.stringify(await repoRb.tideObservations.window(1, 8.64e15, 100)),
+    ).toBe(seriesBefore);
+    expect(JSON.stringify(await repoRb.tideFetchStatus.list())).toBe(
+      statusBefore,
+    );
+  });
 });
 
 describe("tideIngest status", () => {
@@ -227,6 +302,50 @@ describe("tideIngest status", () => {
     });
 
     expect(await allSeries()).toHaveLength(1);
+    expect(
+      JSON.stringify(await repoB.tideObservations.window(1, 8.64e15, 100)),
+    ).toBe(seriesB);
+    expect(JSON.stringify(await repoB.tideFetchStatus.list())).toBe(statusB);
+  });
+
+  it("a newer fetch in another destination never supersedes A", async () => {
+    const b = await seedDestination(d1, {
+      id: "d-b",
+      slug: "serra",
+      name: "Serra",
+      defaultLocale: "en",
+      locales: ["en"],
+      timeZone: "America/Belem",
+    });
+    const newer = T0 + 100_000;
+    await seedRows(d1, b, "tideObservations", [
+      {
+        id: "t-b",
+        stationId: "st",
+        source: "prov-b",
+        fetchedAt: new Date(newer),
+        validFrom: new Date(newer),
+        validUntil: new Date(newer + 24 * H),
+        points: [{ at: newer + 1000, height_m: 2 }],
+      },
+    ]);
+    await seedRows(d1, b, "tideFetchStatus", [
+      {
+        source: "prov",
+        lastAttemptAt: new Date(newer),
+        lastSuccessAt: new Date(newer),
+        status: "ok",
+        failureReason: null,
+      },
+    ]);
+    const repoB = forDestination(d1, b);
+    const seriesB = JSON.stringify(
+      await repoB.tideObservations.window(1, 8.64e15, 100),
+    );
+    const statusB = JSON.stringify(await repoB.tideFetchStatus.list());
+
+    // B's fetch is strictly newer on the same station: A must still store.
+    expect(await repo.tideIngest.storeSeries(input())).toBe("stored");
     expect(
       JSON.stringify(await repoB.tideObservations.window(1, 8.64e15, 100)),
     ).toBe(seriesB);

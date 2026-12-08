@@ -97,6 +97,18 @@ describe("validateSeries", () => {
       "a window that does not overlap the request",
       valid({ validFrom: DAY.to + 1, validUntil: DAY.to + 1000 }),
     ],
+    [
+      "a series starting before the request",
+      valid({ validFrom: DAY.from - 1000 }),
+    ],
+    ["a series ending at the request's end", valid({ validUntil: DAY.to })],
+    [
+      "a point inside the series but outside the request",
+      valid({
+        validFrom: DAY.from - 1000,
+        points: [{ at: DAY.from - 500, heightM: 1 }],
+      }),
+    ],
     ["empty points", valid({ points: [] })],
     [
       "more than MAX_POINTS points",
