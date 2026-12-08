@@ -18,7 +18,7 @@
    `javascript-typescript` on every PR and push to main. Every push to main
    also runs `pnpm test:parity` and `pnpm deps:check`; on a PR both are
    path-filtered. Parity runs when D1 paths, SQL, the lockfile,
-   `pnpm-workspace.yaml` (workerd's `allowBuilds`), a CI workflow or a
+   `pnpm-workspace.yaml` (workerd's `allowBuilds`), `ci.yml` or `scheduled.yml`, or a
    `package.json` with a `workerd`, `miniflare` or `wrangler` dependency key
    changed; `deps:check` runs when a `package.json`, `pnpm-lock.yaml` or
    `pnpm-workspace.yaml` changed. The Fast gate needs the secret scan, docs,

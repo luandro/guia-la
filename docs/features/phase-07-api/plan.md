@@ -202,7 +202,7 @@ The phase page names `.github/workflows/api-tests.yml`
 owner approval. The units run under the existing `pnpm test` and `pnpm lint`
 in the Fast gate. The owner approved the CI gates on 2026-12-08: `pnpm
 test:parity` is now a path-filtered step in `ci.yml` (every push to main; on a
-PR only when D1 paths, SQL, the lockfile or workspace file, a CI workflow or a
+PR only when D1 paths, SQL, the lockfile or workspace file, `ci.yml` or `scheduled.yml`, or a
 `package.json` pinning a workerd runtime changes), and `scheduled.yml` runs it
 weekly on main together with `pnpm backup:drill:demo` (which arrived with PR
 #77) and runs `pnpm deps:check` daily. Merging migrations, isolation or

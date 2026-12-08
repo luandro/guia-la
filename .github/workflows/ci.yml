@@ -80,16 +80,19 @@ jobs:
               # pins <ref> <path>: true when that side's package.json has a
               # workerd, miniflare or wrangler key under dependencies,
               # devDependencies, optionalDependencies or peerDependencies.
-              # A missing file has no keys; a jq parse failure fails open.
+              # A missing file has no keys; anything but exactly one JSON object
+              # (a parse error, an empty file, two values) fails open.
               # jq reads all input, so the pipeline is pipefail-safe.
               pins() {
                 local json result
                 if ! json=$(git show "$1:$2" 2>/dev/null); then
                   return 1
                 fi
-                if ! result=$(printf '%s\n' "$json" | jq -r '
-                      [.dependencies, .devDependencies,
-                       .optionalDependencies, .peerDependencies]
+                if ! result=$(printf '%s\n' "$json" | jq -rs '
+                      if length != 1 or (.[0] | type) != "object"
+                      then error("not exactly one JSON object") else .[0] end
+                      | [.dependencies, .devDependencies,
+                         .optionalDependencies, .peerDependencies]
                       | map(select(type == "object") | keys[])
                       | any(. == "workerd" or . == "miniflare" or . == "wrangler")'); then
                   echo "::warning::cannot parse $2 at $1; running the parity gate"
@@ -157,7 +160,7 @@ jobs:
       - name: D1 parity on workerd
         # Real-workerd D1 against the shared case set. Runs on every push to
         # main and on a PR only when the diff touches D1 paths, the lockfile
-        # or workspace file, a CI workflow or a package.json that pins a
+        # or workspace file, ci.yml or scheduled.yml, or a package.json that pins a
         # workerd runtime (see Changed paths).
         if: steps.changed.outputs.parity == 'true'
         run: pnpm test:parity
