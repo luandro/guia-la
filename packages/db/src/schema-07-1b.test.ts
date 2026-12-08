@@ -469,6 +469,9 @@ describe("07-1b source_url needs a real host (mirrors the 0000 table in round2.t
         "https://%65xample.org",
         "https://[2001:db8::1]:443/x",
         "https://[2001:DB8::1]",
+        // Owner ruling 2026-12-08: spaces in userinfo and trailing space pass.
+        "https://user name@example.org",
+        "https://example.org ",
       ]) {
         await run(`DELETE FROM ${n}`);
         await ins(good);
