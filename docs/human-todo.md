@@ -77,4 +77,4 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [ ] 07-12 O2: approve a per-request cost log line for Workers Logs (telemetry, approval-list item 13). Not built.
 - [ ] 07-12 O3: a platform-wide cost view needs a separate platform role (roles are per destination). Not built.
 - [ ] 07-12 O4: confirm the D1 Free daily quotas before any quota comparison is shown; the cost route shows none.
-- [ ] 07-12 O5: `planning/src/phases/phase-07.md:84` says `/v1/meta/cost`; built as `GET /v1/admin/destinations/:slug/cost`, admin-scoped, per the owner's direction.
+- [ ] 07-12 O5: `planning/src/phases/phase-07.md:84` says `/v1/meta/cost`; built as `GET /v1/admin/destinations/:slug/cost`, admin-scoped, because `requireRole` reads `:slug` (07-12 plan). Confirm the route, or ask for a platform-level one (see O3).
