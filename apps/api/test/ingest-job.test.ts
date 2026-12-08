@@ -11,7 +11,6 @@ import type { Clock } from "../src/clock";
 import { TIDE_INGEST_CRON } from "../src/ingest/cron";
 import { FixtureTideProvider } from "../src/ingest/fixture-provider";
 import {
-  ATTEMPT_TIMEOUT_MS,
   BACKOFF_MS,
   MAX_ATTEMPTS,
   RUN_BUDGET_MS,
@@ -20,7 +19,11 @@ import {
   tideWindowOf,
 } from "../src/ingest/job";
 import type { IngestDeps, IngestTarget } from "../src/ingest/job";
-import { CRON_WALL_BUDGET_MS } from "../src/plan";
+import {
+  CRON_WALL_BUDGET_MS,
+  STATION_BOUND_MS,
+  STATION_WORST_MS,
+} from "../src/plan";
 import type {
   ProviderResult,
   TideProvider,
@@ -297,7 +300,46 @@ describe("dispatch wall deadline", () => {
     provider: "bad",
   });
 
-  it("defers every target it can no longer fit, and starts none of them", async () => {
+  it("admits 10 paid targets that all time out, with D1 writes inside the allowance", async () => {
+    // The stand-in enforces D1's Free 50-query limit by default; one paid
+    // dispatch may run 1000.
+    const bindings = await testBindings({ maxQueriesPerInvocation: 1000 });
+    await seedDestination(bindings.stand, {
+      id: "d-a",
+      slug: "cotijuba",
+      name: "Cotijuba",
+      defaultLocale: "en",
+      locales: ["en"],
+      timeZone: ZONE,
+    });
+    bindings.stand.resetInvocation();
+    const now = fakeClock(T0);
+    // Every attempt burns its full deadline on the fake clock.
+    const { deps } = depsOf(now, {
+      plan: "paid",
+      timeout: async (ms) => {
+        now.advance(ms);
+      },
+    });
+    // 1 s per failure write: 4 writes per station, inside the 10 s allowance.
+    const slow = slowFailureWrites(bindings.repo, now, 1_000);
+    const out = await runIngest(
+      slow.context,
+      Array.from({ length: 10 }, target),
+      { bad: new Scripted([failing]) },
+      deps,
+      new Date(AT),
+    );
+    expect(out).toHaveLength(10);
+    expect(out.some((o) => o.kind === "deferred")).toBe(false);
+    expect(slow.state.failures).toBe(10 * MAX_ATTEMPTS);
+    // 10 x (67 s worst case + 4 s of D1 writes) fits both the 77 s bound
+    // and the 840 s wall budget.
+    expect(now.at() - T0).toBe(10 * (STATION_WORST_MS + 4_000));
+    expect(now.at() - T0).toBeLessThanOrEqual(10 * STATION_BOUND_MS);
+  });
+
+  it("defers the tail when D1 writes are slow, before the wall budget", async () => {
     const now = fakeClock(T0);
     const logs: { event: string; [k: string]: unknown }[] = [];
     const { deps } = depsOf(now, { plan: "paid", log: (e) => logs.push(e) });
@@ -306,12 +348,12 @@ describe("dispatch wall deadline", () => {
     const provider = new Scripted([failing]);
     const out = await runIngest(
       slow.context,
-      Array.from({ length: 12 }, target),
+      Array.from({ length: 10 }, target),
       { bad: provider },
       deps,
       new Date(AT),
     );
-    expect(out).toHaveLength(12);
+    expect(out).toHaveLength(10);
     const firstDeferred = out.findIndex((o) => o.kind === "deferred");
     expect(firstDeferred).toBeGreaterThan(0);
     // From the first deferral on, every target is deferred, never started.
@@ -325,23 +367,42 @@ describe("dispatch wall deadline", () => {
     });
     expect(provider.calls).toBe(firstDeferred);
     expect(slow.state.failures).toBe(firstDeferred);
-    // The decision the run made: the last started station fitted, the next
-    // one's worst case did not.
+    // The decision the run made: the last started station fitted the
+    // bound, the next one did not.
     expect(
-      (firstDeferred - 1) * RUN_BUDGET_MS +
-        (RUN_BUDGET_MS + ATTEMPT_TIMEOUT_MS),
+      (firstDeferred - 1) * RUN_BUDGET_MS + STATION_BOUND_MS,
     ).toBeLessThanOrEqual(CRON_WALL_BUDGET_MS);
-    expect(
-      firstDeferred * RUN_BUDGET_MS + (RUN_BUDGET_MS + ATTEMPT_TIMEOUT_MS),
-    ).toBeGreaterThan(CRON_WALL_BUDGET_MS);
+    expect(firstDeferred * RUN_BUDGET_MS + STATION_BOUND_MS).toBeGreaterThan(
+      CRON_WALL_BUDGET_MS,
+    );
     // One event for the whole run, with a count and no target details.
     expect(logs.filter((e) => e.event === "ingest_deferred")).toEqual([
       {
         event: "ingest_deferred",
         reason: "wall_budget",
-        count: 12 - firstDeferred,
+        count: 10 - firstDeferred,
       },
     ]);
+  });
+
+  it("starts at the UTC day's index and wraps, so consecutive days differ", async () => {
+    // Unknown slugs skip after one read each: cheap stand-ins that still
+    // come back in processing order.
+    const list: IngestTarget[] = Array.from({ length: 5 }, (_, i) => ({
+      destinationSlug: "nowhere",
+      stationId: "st-" + i,
+      provider: "fixture",
+    }));
+    const order = async (at: number) =>
+      (
+        await runIngest(ctx, list, {}, depsOf(fakeClock(T0)).deps, new Date(at))
+      ).map((o) => o.target.stationId);
+    const day = Math.floor(AT / 86_400_000);
+    const expected = (d: number) =>
+      Array.from({ length: 5 }, (_, i) => "st-" + ((d + i) % 5));
+    expect(await order(AT)).toEqual(expected(day));
+    expect(await order(AT + 86_400_000)).toEqual(expected(day + 1));
+    expect(await order(AT)).not.toEqual(await order(AT + 86_400_000));
   });
 
   it("fast stations never trip it: the free path is unchanged", async () => {
@@ -809,15 +870,15 @@ describe("plan-sized ingest", () => {
     ).rejects.toThrow(RangeError);
   });
 
-  it("the paid plan admits 9 to 12 targets and refuses 13", async () => {
+  it("the paid plan admits 9 to 10 targets and refuses 11", async () => {
     const { deps } = depsOf(fakeClock(T0), { plan: "paid" });
-    for (const n of [9, 12]) {
+    for (const n of [9, 10]) {
       expect(
         await runIngest(ctx, targets(n), {}, deps, new Date(AT)),
       ).toHaveLength(n);
     }
     await expect(
-      runIngest(ctx, targets(13), {}, deps, new Date(AT)),
+      runIngest(ctx, targets(11), {}, deps, new Date(AT)),
     ).rejects.toThrow(RangeError);
   });
 
@@ -830,7 +891,7 @@ describe("plan-sized ingest", () => {
 
   it("caps real seeded targets under a controlled clock", async () => {
     const { deps } = depsOf(fakeClock(T0), { plan: "paid" });
-    const real = Array.from({ length: 12 }, () => ({
+    const real = Array.from({ length: 10 }, () => ({
       destinationSlug: "cotijuba",
       stationId: STATION,
       provider: "fixture",
@@ -842,11 +903,11 @@ describe("plan-sized ingest", () => {
       deps,
       new Date(AT),
     );
-    expect(out).toHaveLength(12);
+    expect(out).toHaveLength(10);
     expect(
       out.every((o) => o.kind === "stored" || o.kind === "superseded"),
     ).toBe(true);
-    // The 13th is refused before any provider call or write.
+    // The 11th is refused before any provider call or write.
     stand.resetInvocation();
     await expect(
       runIngest(
@@ -869,9 +930,9 @@ describe("handleScheduled", () => {
       provider: "fixture",
     }));
 
-  it("hands the plan to runIngest: paid admits 9 and 12, free refuses 9", async () => {
+  it("hands the plan to runIngest: paid admits 9 and 10, free refuses 9", async () => {
     const paid = depsOf(fakeClock(T0), { plan: "paid" }).deps;
-    for (const n of [9, 12]) {
+    for (const n of [9, 10]) {
       const out = await handleScheduled(event, ctx, {
         deps: paid,
         targets: targets(n),

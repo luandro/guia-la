@@ -43,12 +43,12 @@ async function run(bindings: Record<string, unknown>) {
 }
 
 describe("the scheduled entry and the plan flag", () => {
-  it("CF_PLAN paid admits 9 and 12 targets and refuses 13", async () => {
+  it("CF_PLAN paid admits 9 and 10 targets and refuses 11", async () => {
     state.targets = 9;
     expect(await run({ CF_PLAN: "paid" })).toHaveLength(9);
-    state.targets = 12;
-    expect(await run({ CF_PLAN: "paid" })).toHaveLength(12);
-    state.targets = 13;
+    state.targets = 10;
+    expect(await run({ CF_PLAN: "paid" })).toHaveLength(10);
+    state.targets = 11;
     await expect(run({ CF_PLAN: "paid" })).rejects.toThrow(RangeError);
   });
 

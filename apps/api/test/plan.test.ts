@@ -8,13 +8,13 @@ import {
   BACKOFF_MS,
   MAX_ATTEMPTS,
   MAX_TARGETS,
-  RUN_BUDGET_MS,
 } from "../src/ingest/job";
 import {
   CRON_WALL_BUDGET_MS,
+  D1_ALLOWANCE_MS,
   PLAN_LIMITS,
   QUERIES_PER_TARGET,
-  STATION_DISPATCH_BOUND_MS,
+  STATION_BOUND_MS,
   STATION_WORST_MS,
   SUBREQUESTS_PER_TARGET,
   rateLimitEnabled,
@@ -66,17 +66,19 @@ describe("PLAN_LIMITS", () => {
     expect(CRON_WALL_BUDGET_MS).toBe(15 * 60_000 - 60_000);
   });
 
-  it("bounds a starting station by its run budget plus one attempt", () => {
-    // The station's own budget covers attempts and backoff; an attempt that
-    // starts just under it may still run its full deadline.
-    expect(STATION_DISPATCH_BOUND_MS).toBe(RUN_BUDGET_MS + ATTEMPT_TIMEOUT_MS);
+  it("bounds one station by its worst case plus one D1 allowance", () => {
+    // The allowance covers the destination reads and the writes after each
+    // attempt. It is an allowance, not a measurement: staging measurement is
+    // an owner to-do under D-04.
+    expect(D1_ALLOWANCE_MS).toBe(10_000);
+    expect(STATION_BOUND_MS).toBe(STATION_WORST_MS + D1_ALLOWANCE_MS);
   });
 
-  it("sizes the ingest to 12 targets on paid: wall time is the smallest bound", () => {
+  it("sizes the ingest to 10 targets on paid: wall time is the smallest bound", () => {
     // floor(1000 / 6) = 166 D1 queries, floor(10000 / 4) = 2500 subrequests,
-    // floor(840000 / 67000) = 12 stations in one Cron Trigger invocation.
-    expect(Math.floor(CRON_WALL_BUDGET_MS / STATION_WORST_MS)).toBe(12);
-    expect(PLAN_LIMITS.paid.ingestMaxTargets).toBe(12);
+    // floor(840000 / 77000) = 10 stations in one Cron Trigger invocation.
+    expect(Math.floor(CRON_WALL_BUDGET_MS / STATION_BOUND_MS)).toBe(10);
+    expect(PLAN_LIMITS.paid.ingestMaxTargets).toBe(10);
   });
 
   it("never exceeds any per-invocation bound", () => {
@@ -88,7 +90,7 @@ describe("PLAN_LIMITS", () => {
       expect(
         limits.ingestMaxTargets * SUBREQUESTS_PER_TARGET,
       ).toBeLessThanOrEqual(limits.subrequestsPerInvocation);
-      expect(limits.ingestMaxTargets * STATION_WORST_MS).toBeLessThanOrEqual(
+      expect(limits.ingestMaxTargets * STATION_BOUND_MS).toBeLessThanOrEqual(
         CRON_WALL_BUDGET_MS,
       );
     }
