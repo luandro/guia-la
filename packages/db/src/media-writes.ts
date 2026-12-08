@@ -5,11 +5,12 @@
 // presign or R2 exists until 07-7. The (destination_id, place_id) composite
 // foreign key keeps a media row in its place's destination even if code is
 // wrong; the route checks the place first, so a foreign id is a plain 404.
+import { isBlank } from "@guia-la/core";
 import { and, eq, sql } from "drizzle-orm";
 
 import { errorText, str } from "./d1";
 import type { Orm } from "./d1";
-import { assertAudited, auditActor } from "./place-audit";
+import { assertAudited, auditActor, instantOf } from "./place-audit";
 import type { StatementReport } from "./place-audit";
 import type {
   MediaCreateInput,
@@ -24,9 +25,9 @@ type MediaRow = Row<typeof s.media>;
 
 const bad = (what: string) => new RangeError("invalid " + what);
 
-/** Non-empty once SQLite's trim() (spaces only) is applied: the column CHECK's own rule. */
+/** Non-empty once every Unicode whitespace is trimmed (the API's rule, stricter than the column CHECK's). */
 function nonBlank(value: unknown, what: string): string {
-  if (typeof value !== "string" || value.replace(/^ +| +$/g, "") === "") {
+  if (typeof value !== "string" || isBlank(value)) {
     throw bad(what);
   }
   return value;
@@ -40,16 +41,18 @@ function httpUrl(value: unknown, what: string): string {
   return value;
 }
 
-/** A Date after the epoch: the column stores a positive integer of milliseconds. */
-function instantOf(value: unknown, what: string): number {
-  if (
-    !(value instanceof Date) ||
-    !Number.isSafeInteger(value.getTime()) ||
-    value.getTime() <= 0
-  ) {
-    throw bad(what);
+/**
+ * The storage key shape (07-6b round 1): a lowercase relative key, never a
+ * URL, never a path that climbs out or collapses a segment. The contract
+ * checks the same rule on the wire; this is the data layer's own gate.
+ */
+const STORAGE_KEY = /^[a-z0-9][a-z0-9._/-]{0,254}$/;
+function storageKeyOf(value: unknown): string {
+  const key = str(value, "storageKey", 255);
+  if (!STORAGE_KEY.test(key) || key.includes("..") || key.includes("//")) {
+    throw bad("storageKey");
   }
-  return value.getTime();
+  return key;
 }
 
 /** The per-locale shape the column's CHECK cannot judge (validators.ts). */
@@ -82,7 +85,7 @@ function inputOf(input: MediaCreateInput) {
   }
   return {
     placeId: str(input.placeId, "placeId"),
-    storageKey: str(input.storageKey, "storageKey", 1000),
+    storageKey: storageKeyOf(input.storageKey),
     attribution: nonBlank(input.attribution, "attribution"),
     rightsNote: nonBlank(input.rightsNote, "rightsNote"),
     alt: altOf(input.alt),
@@ -109,13 +112,18 @@ export function mediaWrites(o: Orm, owner: string) {
         written = (await o.batch([
           o
             .insert(s.media)
-            .values({
-              id,
-              destinationId: owner,
-              ...values,
-              // 07-7 publishes media; until then every registration is a draft.
-              status: "draft",
-            })
+            .select(
+              sql`
+              SELECT ${id}, ${s.places.destinationId}, ${s.places.id},
+                     ${values.storageKey}, ${values.attribution},
+                     ${values.rightsNote}, ${JSON.stringify(values.alt)},
+                     ${values.source}, ${values.sourceUrl},
+                     ${values.checkedAt.getTime()}, ${values.license}, 'draft'
+                FROM ${s.places}
+               WHERE ${s.places.destinationId} = ${owner}
+                 AND ${s.places.id} = ${values.placeId}
+            `,
+            )
             .returning(),
           o.insert(s.contentAudit).select(sql`
             SELECT ${sql`null`}, ${s.media.destinationId}, 'redacted', 'https://redacted.invalid', ${
@@ -148,15 +156,22 @@ export function mediaWrites(o: Orm, owner: string) {
             ),
         ] as never)) as never;
       } catch (error) {
+        const text = errorText(error);
         // The place is not one of this destination's: the composite key.
-        if (/FOREIGN KEY constraint failed/i.test(errorText(error))) {
+        if (/FOREIGN KEY constraint failed/i.test(text)) {
           return { ok: false, reason: "unknown_place" };
+        }
+        // The URL passed the contract but not the column's own CHECK.
+        if (/CHECK constraint failed: \w*source_url/i.test(text)) {
+          return { ok: false, reason: "invalid_source_url" };
         }
         throw error;
       }
       const [rows, audit] = written;
       const row = rows[0];
-      if (row === undefined) throw new Error("a media create returned no row");
+      // The insert selects from the place: an absent or foreign one writes
+      // no row at all, without waiting for the foreign key to refuse it.
+      if (row === undefined) return { ok: false, reason: "unknown_place" };
       assertAudited(audit);
       return { ok: true, row };
     },

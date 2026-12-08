@@ -5,6 +5,7 @@
 // cannot exist without its write. destination_id, id, status and version are
 // never input: the destination is the repository's own, the id and the first
 // version are made here, and every later version comes from the row.
+import { isBlank } from "@guia-la/core";
 import { and, eq, or, sql } from "drizzle-orm";
 
 import { errorText, int, str } from "./d1";
@@ -59,9 +60,9 @@ const bad = (what: string) => new RangeError("invalid " + what);
 /** A bounded id: the same rule the read side applies. */
 const idOf = (value: unknown) => str(value, "id");
 
-/** Non-empty once SQLite's trim() (spaces only) is applied: the column CHECK's own rule. */
+/** Non-empty once every Unicode whitespace is trimmed (the API's rule, stricter than the column CHECK's). */
 function nonBlank(value: unknown, what: string): string {
-  if (typeof value !== "string" || value.replace(/^ +| +$/g, "") === "") {
+  if (typeof value !== "string" || isBlank(value)) {
     throw bad(what);
   }
   return value;
@@ -149,51 +150,56 @@ function inputOf(input: PlaceCreateInput): Values {
 }
 
 function patchOf(patch: PlacePatch): Partial<Values> {
-  const fields = fieldsOf(patch, "patch");
-  if (Object.keys(fields).length === 0) {
-    throw new RangeError("a patch sets no field");
-  }
-  return fields;
+  return fieldsOf(patch, "patch");
 }
 
 /**
- * The content after a patch (07-6b): the patch's locales are merged onto the
- * stored entries, field by field. A locale's machine_translated flag is
- * cleared only when the editor reviewed it, and a patch never raises it
- * again: a reviewed translation stays reviewed, a machine one stays flagged
- * until reviewed.
+ * The content after a patch (07-6b round 1): a sent locale stores its own
+ * explicit machine_translated flag (true raises it, false clears it), and a
+ * reviewed locale the patch does not send is cleared. A locale neither sent
+ * nor reviewed is unchanged.
  */
 function contentAfter(
   before: PlaceRow["content"],
   patch: PlaceRow["content"] | undefined,
   reviewed: ReadonlySet<string>,
 ): PlaceRow["content"] {
-  if (patch === undefined) return before;
   const out = { ...before };
-  for (const [locale, entry] of Object.entries(patch)) {
+  for (const [locale, entry] of Object.entries(patch ?? {})) {
+    const key = locale as keyof typeof out;
+    out[key] = {
+      ...out[key],
+      ...entry,
+      machineTranslated: entry.machineTranslated,
+    };
+  }
+  for (const locale of reviewed) {
+    if (patch !== undefined && Object.hasOwn(patch, locale)) continue;
     const key = locale as keyof typeof out;
     const stored = out[key];
-    out[key] = {
-      ...stored,
-      ...entry,
-      machineTranslated: reviewed.has(locale)
-        ? false
-        : (stored?.machineTranslated ?? entry.machineTranslated),
-    };
+    if (stored !== undefined) {
+      out[key] = { ...stored, machineTranslated: false };
+    }
   }
   return out;
 }
 
-/** The reviewed locales: each one a locale the patch sends, once. */
+/**
+ * The reviewed locales: each one once, and none sent machine translated (a
+ * locale cannot be both claimed as reviewed and marked as a translation).
+ */
 function reviewedOf(
   reviewed: readonly string[],
   patch: PlaceRow["content"] | undefined,
 ): Set<string> {
   if (!Array.isArray(reviewed)) throw bad("reviewed");
-  const sent = new Set(patch === undefined ? [] : Object.keys(patch));
   const out = new Set<string>();
   for (const locale of reviewed) {
-    if (typeof locale !== "string" || !sent.has(locale) || out.has(locale)) {
+    if (
+      typeof locale !== "string" ||
+      out.has(locale) ||
+      patch?.[locale as keyof typeof patch]?.machineTranslated === true
+    ) {
       throw bad("reviewed");
     }
     out.add(locale);
@@ -202,10 +208,15 @@ function reviewedOf(
 }
 
 /**
- * A status transition (07-6b): the same audited batch as an update, with the
- * expected status in the WHERE. A row at another version is stale, a row in
- * the other state is wrong_status, and a missing (or another destination's)
- * row is not_found, exactly like an update.
+ * A status transition (07-6b, round 1): the same audited batch as an update,
+ * with the version, the expected source status and the actor's ownership all
+ * in the WHERE. An editor may change only a place they created (created_by is
+ * their editor_roles.id; a NULL owner is nobody's), an admin any.
+ *
+ * Zero rows are classified from one destination-scoped read: a missing row is
+ * not_found, a non-owner not_owner, another version stale, and the requested
+ * state at the current version a no-op (the row as it is, no version bump, no
+ * audit row, no guard row). Only a row in neither state is wrong_status.
  */
 async function transition(
   o: Orm,
@@ -226,6 +237,8 @@ async function transition(
   const who = auditActor(actor);
   const from = action === "publish" ? "draft" : "published";
   const to = action === "publish" ? "published" : "draft";
+  const mine =
+    actor.role === "admin" ? undefined : eq(s.places.createdBy, actor.actorId);
   const token = crypto.randomUUID();
   let written: Written;
   try {
@@ -243,6 +256,7 @@ async function transition(
             eq(s.places.id, placeId),
             eq(s.places.version, version),
             eq(s.places.status, from),
+            mine,
           ),
         )
         .returning(),
@@ -274,9 +288,12 @@ async function transition(
   }
   const current = await find(placeId);
   if (current === null) return { ok: false, reason: "not_found" };
-  return current.version !== version
-    ? { ok: false, reason: "stale" }
-    : { ok: false, reason: "wrong_status" };
+  if (actor.role !== "admin" && current.createdBy !== actor.actorId) {
+    return { ok: false, reason: "not_owner" };
+  }
+  if (current.version !== version) return { ok: false, reason: "stale" };
+  if (current.status === to) return { ok: true, row: current, changed: [] };
+  return { ok: false, reason: "wrong_status" };
 }
 
 /** The writable values of a stored row. */
@@ -323,9 +340,10 @@ function differsFrom(next: Values) {
 
 /**
  * Why the database refused a write, when it is a refusal a caller can act
- * on: a UNIQUE index (the slug is taken in this destination) or a FOREIGN KEY
- * (the category belongs to another destination). Anything else is a fault and
- * is thrown on.
+ * on: a UNIQUE index (the slug is taken in this destination), a FOREIGN KEY
+ * (the category belongs to another destination), or the source_url CHECK
+ * (the contract took the URL but the column's own rule did not). Anything
+ * else is a fault and is thrown on.
  */
 function refused(error: unknown): { ok: false; reason: PlaceWriteFailure } {
   const text = errorText(error);
@@ -334,6 +352,9 @@ function refused(error: unknown): { ok: false; reason: PlaceWriteFailure } {
   }
   if (/FOREIGN KEY constraint failed/i.test(text)) {
     return { ok: false, reason: "unknown_category" };
+  }
+  if (/CHECK constraint failed: \w*source_url/i.test(text)) {
+    return { ok: false, reason: "invalid_source_url" };
   }
   throw error;
 }
@@ -425,6 +446,9 @@ export function placeWrites(
       );
       const fields = patchOf(patch);
       const review = reviewedOf(reviewed, fields.content);
+      if (Object.keys(fields).length === 0 && review.size === 0) {
+        throw new RangeError("a patch sets no field");
+      }
       const who = auditActor(actor);
       // The row as it is: the patch is merged onto it and the changed names
       // are read off it. The merge must be built from the very version the
@@ -437,9 +461,9 @@ export function placeWrites(
       const next: Values = {
         ...valuesOf(before),
         ...fields,
-        // The merge is per locale (D-14): a patch that sends one locale
-        // merges into that locale's entry and leaves every other one in
-        // place; only a reviewed locale loses its machine-translated flag.
+        // The merge is per locale (D-14): a sent locale stores its own
+        // explicit flag and leaves every other one in place; a reviewed
+        // locale the patch does not send loses its machine-translated flag.
         content: contentAfter(before.content, fields.content, review),
       };
       const changed = WRITABLE.filter(

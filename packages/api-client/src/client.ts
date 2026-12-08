@@ -90,7 +90,7 @@ export type PublishAdminPlaceData = z.infer<
 export type UnpublishAdminPlaceData = z.infer<
   typeof adminPlaceResponseSchema
 >["data"];
-export type CreateAdminMediaData = z.infer<
+export type RegisterAdminMediaData = z.infer<
   typeof adminMediaResponseSchema
 >["data"];
 
@@ -106,7 +106,7 @@ export type GetAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
 export type UpdateAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
 export type PublishAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
 export type UnpublishAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
-export type CreateAdminMediaParams = z.input<typeof adminPlaceParamsSchema>;
+export type RegisterAdminMediaParams = z.input<typeof adminPlaceParamsSchema>;
 
 /**
  * A write body, as the registry declares it: z.input of the operation's body
@@ -135,7 +135,7 @@ export type GetAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
 export type UpdateAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
 export type PublishAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
 export type UnpublishAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
-export type CreateAdminMediaQuery = z.input<typeof adminPlaceQuerySchema>;
+export type RegisterAdminMediaQuery = z.input<typeof adminPlaceQuerySchema>;
 
 export type FetchLike = (
   input: string,
@@ -219,11 +219,11 @@ export interface ApiClient {
     query?: UnpublishAdminPlaceQuery,
   ): Promise<ApiResult<UnpublishAdminPlaceData>>;
   /** POST .../places/:placeId/media: the registered metadata, as a draft (no upload until 07-7). */
-  createAdminMedia(
-    params: CreateAdminMediaParams,
+  registerAdminMedia(
+    params: RegisterAdminMediaParams,
     body: AdminMediaCreateBody,
-    query?: CreateAdminMediaQuery,
-  ): Promise<ApiResult<CreateAdminMediaData>>;
+    query?: RegisterAdminMediaQuery,
+  ): Promise<ApiResult<RegisterAdminMediaData>>;
 }
 
 const INVALID_BODY = "invalid response body";
@@ -370,7 +370,7 @@ export function createClient(options: ClientOptions): ApiClient {
       call<PublishAdminPlaceData>("publishAdminPlace", params, query, body),
     unpublishAdminPlace: (params, body, query = {}) =>
       call<UnpublishAdminPlaceData>("unpublishAdminPlace", params, query, body),
-    createAdminMedia: (params, body, query = {}) =>
-      call<CreateAdminMediaData>("createAdminMedia", params, query, body),
+    registerAdminMedia: (params, body, query = {}) =>
+      call<RegisterAdminMediaData>("registerAdminMedia", params, query, body),
   };
 }

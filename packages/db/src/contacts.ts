@@ -19,12 +19,17 @@ export interface ContactedRow {
 }
 
 /**
- * The contact an editor may publish: nothing unless both flags are true.
+ * The contact an editor may publish: nothing unless the person consented,
+ * the editor chose to publish it, and the service itself is published.
  * `publish_contact` without consent is refused by the table's CHECK too
  * (local_services_contact_consent); this guard is the serving-side half.
  */
 export function publicContact(row: ContactedRow): BusinessContact {
-  if (!row.contactConsent || !row.publishContact) {
+  if (
+    row.contactStatus !== "published" ||
+    !row.contactConsent ||
+    !row.publishContact
+  ) {
     return { phone: null, email: null };
   }
   return { phone: row.contactPhone, email: row.contactEmail };

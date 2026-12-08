@@ -102,21 +102,16 @@ describe("translation review", () => {
     expect(await flags(w, id)).toEqual({ en: false, "pt-BR": true });
   });
 
-  it("a reviewed locale the body does not send is 400 and writes nothing", async () => {
+  it("a duplicate reviewed locale is 400 and writes nothing", async () => {
     const w = await world();
     const id = await seedTranslated(w);
-    for (const body of [
-      { version: 1, reviewed: ["pt-BR"] },
-      { version: 1, content: { en: entry("X") }, reviewed: ["pt-BR"] },
-      {
-        version: 1,
-        content: { en: entry("X") },
-        reviewed: ["en", "en"],
-      },
-    ]) {
-      const res = await adminPatch(w, "cotijuba", id, EDITORS.a, body);
-      expect(res.status, JSON.stringify(body)).toBe(400);
-    }
+    const body = {
+      version: 1,
+      content: { en: entry("X") },
+      reviewed: ["en", "en"],
+    };
+    const res = await adminPatch(w, "cotijuba", id, EDITORS.a, body);
+    expect(res.status, JSON.stringify(body)).toBe(400);
     expect(await flags(w, id)).toEqual({ en: false, "pt-BR": true });
     expect(await auditRows(w)).toHaveLength(0);
   });

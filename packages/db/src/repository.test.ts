@@ -33,9 +33,9 @@ beforeEach(async () => {
 });
 
 type Ids = ReturnType<typeof abIds>;
-/** The 07-6a write calls' actor: a role, a route pattern and an instant, never an identity. */
+/** The 07-6a write calls' actor: a role, a route pattern and an instant, never an identity. The transitions run as an admin so the seeded NULL owner does not matter here; ownership has its own tests. */
 const ACTOR: WriteActor = {
-  role: "editor",
+  role: "admin",
   actorId: "r1",
   route: "PATCH /v1/admin/destinations/:slug/places/:placeId",
   at: new Date(AB_NOW),

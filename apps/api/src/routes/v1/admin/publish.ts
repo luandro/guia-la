@@ -1,6 +1,7 @@
 // Publish state writes under /v1/admin (07-6b): a place goes live or comes
 // back to draft. The transition is one audited batch with a version guard; an
 // editor may change the state of their own place, an admin any place.
+import { isBlank } from "@guia-la/core";
 import { OPERATIONS } from "@guia-la/contracts";
 import type { Locale } from "@guia-la/core";
 import { Hono } from "hono";
@@ -27,18 +28,32 @@ import {
 /**
  * A place may be published only with provenance and default-locale content:
  * the API falls back to that locale (D-14), and a row without it has nothing
- * to serve. The columns are NOT NULL, but a row written outside the API can
- * still hold blank text (the CHECKs trim spaces, so only a blank one fails).
+ * to serve. The default-locale entry must be complete, its name and summary
+ * must carry text (all Unicode whitespace trimmed), it must not be a machine
+ * translation, source and license must carry text, and checked_at may not be
+ * in the future of the injected clock. The columns are NOT NULL, but a row
+ * written outside the API can still hold blank text.
  */
 function publishable(
   row: { content: unknown; source: string; license: string; checkedAt: Date },
   defaultLocale: Locale,
+  now: Date,
 ): boolean {
+  if (!hasDefaultEntry(row.content, defaultLocale)) return false;
+  const entry = (
+    row.content as Record<
+      string,
+      { name: string; summary: string; machineTranslated: boolean }
+    >
+  )[defaultLocale];
+  if (entry === undefined) return false;
   return (
-    hasDefaultEntry(row.content, defaultLocale) &&
-    row.source.trim() !== "" &&
-    row.license.trim() !== "" &&
-    row.checkedAt.getTime() > 0
+    !isBlank(entry.name) &&
+    !isBlank(entry.summary) &&
+    entry.machineTranslated === false &&
+    !isBlank(row.source) &&
+    !isBlank(row.license) &&
+    row.checkedAt.getTime() <= now.getTime()
   );
 }
 
@@ -68,31 +83,46 @@ async function handle(
   if (!body.ok) return fail(c, 400, "bad_request");
   const parsed = operation.body.safeParse(body.value);
   if (!parsed.success) return fail(c, 400, "bad_request");
+  const version = parsed.data.version;
   const placeId = placeIdParam.toLowerCase();
   // Another destination's id is the same 404 as a missing one.
   const stored = await scope.repo.places.byId(placeId);
-  if (stored === null || presentPlace(stored) === null) {
-    return fail(c, 404, "not_found");
-  }
+  if (stored === null) return fail(c, 404, "not_found");
   const principal = principalOf(c);
   // Spec req. 6: an editor may change the publish state of their own place
-  // only; an admin of the destination may change any.
+  // only; an admin of the destination may change any. A NULL created_by is
+  // nobody's.
   if (principal.role !== "admin" && stored.createdBy !== principal.roleId) {
     return denyOwnership(c, scope.destination.slug);
   }
-  const expected = action === "publish" ? "draft" : "published";
-  if (stored.status !== expected) return fail(c, 409, "conflict");
+  // The version the body holds is the row this request reasons about: a
+  // different stored version is answered before any precondition is checked.
+  if (stored.version !== version) return fail(c, 409, "conflict");
+  const target = action === "publish" ? "published" : "draft";
+  // Already there at this version: a 200 no-op, with no write, no audit row
+  // and no version bump (07-6b round 1).
+  if (stored.status === target) {
+    return answerPlace(
+      c,
+      { ok: true, row: stored, changed: [] },
+      metaOf(scope),
+    );
+  }
+  // Publish only: a draft must be publishable. Unpublish has no 422.
   if (
     action === "publish" &&
-    !publishable(stored, scope.destination.defaultLocale)
+    !publishable(stored, scope.destination.defaultLocale, c.get("now")())
   ) {
     return fail(c, 422, "unprocessable");
   }
+  // A stored row the answer cannot present is the same 404 as on GET, and is
+  // refused before anything is written.
+  if (presentPlace(stored) === null) return fail(c, 404, "not_found");
   const actor = actorOf(c);
   const result =
     action === "publish"
-      ? await scope.repo.places.publish(placeId, parsed.data.version, actor)
-      : await scope.repo.places.unpublish(placeId, parsed.data.version, actor);
+      ? await scope.repo.places.publish(placeId, version, actor)
+      : await scope.repo.places.unpublish(placeId, version, actor);
   return answerPlace(c, result, metaOf(scope));
 }
 

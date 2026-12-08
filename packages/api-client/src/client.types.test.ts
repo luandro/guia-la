@@ -81,7 +81,7 @@ type HandWrittenIds =
   | "updateAdminPlace"
   | "publishAdminPlace"
   | "unpublishAdminPlace"
-  | "createAdminMedia";
+  | "registerAdminMedia";
 
 type Success<T> = Extract<T, { ok: true }>;
 type DataOf<K extends keyof ApiClient> = Success<
@@ -212,7 +212,6 @@ describe("client type drift", () => {
     expectTypeOf<keyof typeof operations>().toEqualTypeOf<HandWrittenIds>();
     expectTypeOf<OperationId>().toEqualTypeOf<HandWrittenIds>();
     expect(Object.keys(operations).sort()).toEqual([
-      "createAdminMedia",
       "createAdminPlace",
       "getAdminPlace",
       "getAdminWhoami",
@@ -224,6 +223,7 @@ describe("client type drift", () => {
       "listAdminPlaces",
       "listPlaces",
       "publishAdminPlace",
+      "registerAdminMedia",
       "unpublishAdminPlace",
       "updateAdminPlace",
     ] satisfies HandWrittenIds[]);
@@ -242,7 +242,7 @@ describe("client type drift", () => {
       "updateAdminPlace",
       "publishAdminPlace",
       "unpublishAdminPlace",
-      "createAdminMedia",
+      "registerAdminMedia",
     ]);
     for (const id of secured) {
       expect(registry[id]?.security, id).toBe("cfAccess");

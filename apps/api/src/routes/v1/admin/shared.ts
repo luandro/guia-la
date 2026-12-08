@@ -124,6 +124,8 @@ export function refusedPlace(
       return fail(c, 404, "not_found");
     case "not_owner":
       return fail(c, 403, "forbidden");
+    case "invalid_source_url":
+      return fail(c, 400, "bad_request");
     case "stale":
     case "slug_taken":
     case "wrong_status":

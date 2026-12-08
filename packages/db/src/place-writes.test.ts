@@ -641,7 +641,15 @@ describe("translation review (07-6b)", () => {
       repoA.places.update(
         id,
         1,
-        { content: { "pt-BR": { ...translated, name: "REVIEWED" } } },
+        {
+          content: {
+            "pt-BR": {
+              ...translated,
+              name: "REVIEWED",
+              machineTranslated: false,
+            },
+          },
+        },
         ACTOR,
         ["pt-BR"],
       ),
@@ -694,7 +702,7 @@ describe("translation review (07-6b)", () => {
   it("reviewed clears a locale the patch does not send, and the audit keeps codes only", async () => {
     const id = await seed();
     await expect(
-      repoA.places.update(id, 1, { lat: 1 }, ACTOR, ["pt-BR"]),
+      repoA.places.update(id, 1, {}, ACTOR, ["pt-BR"]),
     ).resolves.toMatchObject({ ok: true });
     expect(await contentOf(id)).toMatchObject({
       en: { machineTranslated: false },
@@ -709,6 +717,7 @@ describe("translation review (07-6b)", () => {
 
   it("refuses a locale both sent machine translated and reviewed", async () => {
     const id = await seed();
+    const before = (await audit(id)).length;
     await expect(
       repoA.places.update(id, 1, { content: { "pt-BR": translated } }, ACTOR, [
         "pt-BR",
@@ -717,7 +726,7 @@ describe("translation review (07-6b)", () => {
     expect(await contentOf(id)).toMatchObject({
       "pt-BR": { machineTranslated: true },
     });
-    expect(await audit(id)).toHaveLength(0);
+    expect(await audit(id)).toHaveLength(before);
   });
 });
 

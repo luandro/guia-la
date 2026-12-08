@@ -1,6 +1,7 @@
 // Media registration under /v1/admin (07-6b): metadata for a photo of a place,
 // registered as a draft. No upload, presign or R2 exists until 07-7, so
 // storage_key is metadata only and nothing here talks to a bucket.
+import { isBlank } from "@guia-la/core";
 import { OPERATIONS, adminMediaDataSchema } from "@guia-la/contracts";
 import { Hono } from "hono";
 import type { Context } from "hono";
@@ -14,23 +15,34 @@ import { parseQuery } from "../../../query";
 import { actorOf, jsonWrite, metaOf, scopeFor } from "./shared";
 
 async function handle(c: Context<ApiEnv>): Promise<Response> {
-  const params = OPERATIONS.createAdminMedia.params.safeParse(c.req.param());
+  const params = OPERATIONS.registerAdminMedia.params.safeParse(c.req.param());
   if (!params.success) return fail(c, 400, "bad_request");
-  const query = parseQuery(c, OPERATIONS.createAdminMedia.query);
+  const query = parseQuery(c, OPERATIONS.registerAdminMedia.query);
   if (query === null || !query.ok) return fail(c, 400, "bad_request");
   const scope = await scopeFor(c, params.data.slug);
   const body = await readJsonBody(c);
   if (!body.ok) return fail(c, 400, "bad_request");
-  const parsed = OPERATIONS.createAdminMedia.body.safeParse(body.value);
+  const parsed = OPERATIONS.registerAdminMedia.body.safeParse(body.value);
   if (!parsed.success) return fail(c, 400, "bad_request");
   const { attribution, license } = parsed.data;
-  // Well formed, but the metadata is missing (absent or blank): 422, never a
-  // 400 shape error.
+  // Well formed, but the rights metadata is missing (absent or only
+  // whitespace, Unicode included): 422, never a 400 shape error.
   if (
     license === undefined ||
     attribution === undefined ||
-    license.trim() === "" ||
-    attribution.trim() === ""
+    [license, attribution, parsed.data.rights_note, parsed.data.source].some(
+      isBlank,
+    )
+  ) {
+    return fail(c, 422, "unprocessable");
+  }
+  // The route knows the destination's default locale, so it is the one that
+  // can require its alt text: present, non-blank, and not a translation.
+  const base = parsed.data.alt[scope.destination.defaultLocale];
+  if (
+    base === undefined ||
+    isBlank(base.text) ||
+    base.machineTranslated !== false
   ) {
     return fail(c, 422, "unprocessable");
   }
@@ -53,7 +65,13 @@ async function handle(c: Context<ApiEnv>): Promise<Response> {
     },
     actorOf(c),
   );
-  if (!result.ok) return fail(c, 404, "not_found");
+  // The insert selects from the place, so a missing one writes no row; a
+  // source_url the column CHECK refused is a bad request, not a server fault.
+  if (!result.ok) {
+    return result.reason === "invalid_source_url"
+      ? fail(c, 400, "bad_request")
+      : fail(c, 404, "not_found");
+  }
   const row = result.row;
   const data = adminMediaDataSchema.safeParse({
     id: row.id,

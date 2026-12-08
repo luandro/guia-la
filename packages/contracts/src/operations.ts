@@ -187,7 +187,7 @@ export const OPERATIONS = {
     errors: [400, 401, 403, 404, 409, 500],
     security: "cfAccess",
   },
-  createAdminMedia: {
+  registerAdminMedia: {
     method: "POST",
     path: "/v1/admin/destinations/:slug/places/:placeId/media",
     params: adminPlaceParamsSchema,

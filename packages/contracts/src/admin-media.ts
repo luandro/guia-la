@@ -11,10 +11,18 @@ import {
 } from "./admin-place";
 import { successEnvelopeSchema } from "./envelope";
 
-/** Non-empty once SQLite's trim() (spaces only) is applied: the column CHECK's own rule. */
-const nonBlank = z
+/**
+ * The storage key (07-6b round 1): a lowercase relative key, never a URL,
+ * never a path that climbs out or collapses a segment. The data layer checks
+ * the same rule; this is the wire's own gate.
+ */
+export const storageKeySchema = z
   .string()
-  .refine((value) => value.replace(/^ +| +$/g, "") !== "", "not blank");
+  .regex(/^[a-z0-9][a-z0-9._/-]{0,254}$/, "a lowercase relative storage key")
+  .refine(
+    (key) => !key.includes("..") && !key.includes("//"),
+    "no . or // segments",
+  );
 
 /** One locale of alt text: the stored shape (text plus its machine-translated flag). */
 export const mediaAltEntrySchema = z.strictObject({
@@ -31,19 +39,18 @@ export const adminMediaAltSchema = z
   .refine((alt) => Object.keys(alt).length > 0, "at least one locale entry");
 
 /**
- * POST .../places/:placeId/media. license and attribution are optional here on
- * purpose: the route answers 422 (unprocessable) for them, not 400, because
- * the body is well formed and the metadata is what is missing.
+ * POST .../places/:placeId/media. license, attribution, rights_note and
+ * source are strings only here on purpose: the route answers 422
+ * (unprocessable) when one is blank, not 400, because the body is well formed
+ * and the metadata is what is missing.
  */
 export const adminMediaCreateBodySchema = z.strictObject({
   /** Metadata only; no upload exists until 07-7. */
-  storage_key: z.string().min(1).max(1000),
-  // Bounded text, not non-blank: a blank one is missing metadata, which the
-  // route answers with 422 (unprocessable), not a 400 shape error.
+  storage_key: storageKeySchema,
   attribution: z.string().max(500).optional(),
-  rights_note: nonBlank,
+  rights_note: z.string(),
   alt: adminMediaAltSchema,
-  source: nonBlank,
+  source: z.string(),
   source_url: httpsUrlSchema,
   checked_at: checkedAtInputSchema,
   license: z.string().max(500).optional(),

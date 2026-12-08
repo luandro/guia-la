@@ -91,7 +91,9 @@ export type PlaceWriteFailure =
   /** The place is not in the state the write needs (already published, still a draft). */
   | "wrong_status"
   /** An editor may change only a place they created; an admin any. */
-  | "not_owner";
+  | "not_owner"
+  /** The URL passed the wire contract but the source_url column CHECK refused it. */
+  | "invalid_source_url";
 
 /** `changed` names the stored columns that differ after the write, by column name. */
 export type PlaceWriteResult =
@@ -114,8 +116,10 @@ export interface MediaCreateInput {
 }
 
 export type MediaWriteFailure =
-  /** The place is not one of this destination's (composite FK). */
-  "unknown_place";
+  /** The place is not one of this destination's (INSERT ... SELECT found none). */
+  | "unknown_place"
+  /** The URL passed the wire contract but the source_url column CHECK refused it. */
+  | "invalid_source_url";
 
 export type MediaWriteResult =
   | { ok: true; row: Row<typeof s.media> }

@@ -593,7 +593,7 @@ const PROBES: Record<string, Probe[]> = {
       app: "database down",
     },
   ],
-  createAdminMedia: [
+  registerAdminMedia: [
     { status: 401, path: MEDIA, method: "POST", body: mediaBody() },
     {
       status: 400,
@@ -790,7 +790,7 @@ describe("operations", () => {
         ],
       ],
       ["admin/publish.ts", ["publishAdminPlace", "unpublishAdminPlace"]],
-      ["admin/media.ts", ["createAdminMedia"]],
+      ["admin/media.ts", ["registerAdminMedia"]],
     ];
     for (const [file, ids] of routes) {
       const text = readRoute(file);
