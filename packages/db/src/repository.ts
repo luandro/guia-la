@@ -458,16 +458,24 @@ export function forDestination(
             ),
           })
           .returning({ id: tide.id });
+        // Gated on the series statement, which runs first in the same batch:
+        // changes() is its own row count, so a superseded write (or an equal
+        // replay) writes no status at all. There is no read-then-write.
         const status = o
           .insert(fetch)
-          .values({
-            destinationId: owner,
-            source,
-            lastAttemptAt: new Date(attemptedAt),
-            lastSuccessAt: new Date(attemptedAt),
-            status: "ok",
-            failureReason: null,
-          })
+          .select(
+            o
+              .select({
+                destinationId: sql`${owner}`.as("destination_id"),
+                source: sql`${source}`.as("source"),
+                lastAttemptAt: sql`${attemptedAt}`.as("last_attempt_at"),
+                lastSuccessAt: sql`${attemptedAt}`.as("last_success_at"),
+                status: sql`'ok'`.as("status"),
+                failureReason: sql`NULL`.as("failure_reason"),
+              })
+              .from(sql`(SELECT 1)`)
+              .where(sql`changes() = 1`),
+          )
           .onConflictDoUpdate({
             target: [fetch.destinationId, fetch.source],
             set: {

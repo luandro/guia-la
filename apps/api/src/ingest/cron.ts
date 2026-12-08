@@ -67,11 +67,9 @@ export function dailyUtcCron(
   return `${utcMinutes % 60} ${Math.floor(utcMinutes / 60)} * * *`;
 }
 
-export const TIDE_INGEST_CRON: string = dailyUtcCron(
-  TIDE_INGEST_LOCAL,
-  2026,
-  2030,
-);
+// Hardcoded so a cold start that only serves HTTP pays no Intl cost; the
+// dailyUtcCron test above is the guard that this stays the computed value.
+export const TIDE_INGEST_CRON = "0 3 * * *";
 
 /** The UTC fire instants of a "M H * * *" expression over N days (test aid). */
 export function dailyFireTimes(

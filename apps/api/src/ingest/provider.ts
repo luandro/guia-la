@@ -32,7 +32,12 @@ export type ProviderResult =
 export interface TideProvider {
   /** Stored as tide_observations.source and tide_fetch_status.source. */
   readonly source: string;
-  fetchSeries(stationId: string, window: TideWindow): Promise<ProviderResult>;
+  fetchSeries(
+    stationId: string,
+    window: TideWindow,
+    /** Aborted when the attempt times out or settles. */
+    signal?: AbortSignal,
+  ): Promise<ProviderResult>;
 }
 
 /** Longest series window accepted: a month is already more than a tide day. */
@@ -59,9 +64,9 @@ export const providerSeriesSchema = z.strictObject({
 
 /**
  * A provider answer becomes a series or is rejected (invalid_output, never
- * retried: a deterministic answer cannot change). The window must overlap the
- * requested one, the points must lie inside it, and nothing is invented:
- * points are kept exactly as given.
+ * retried: a deterministic answer cannot change). The series must lie inside
+ * the requested window, every point must lie inside that window too, and
+ * nothing is invented: points are kept exactly as given.
  */
 export function validateSeries(
   raw: unknown,
@@ -76,14 +81,18 @@ export function validateSeries(
   if (series.validUntil - series.validFrom > MAX_VALIDITY_MS) {
     return { ok: false };
   }
-  // validUntil is inclusive, so a series ending exactly at window.from still
-  // holds that instant: overlap, not containment.
-  if (series.validFrom >= window.to || series.validUntil < window.from) {
+  // Containment, not overlap: a series from another day must not reach the
+  // upsert keyed on its own valid_from. validUntil is inclusive.
+  if (series.validFrom < window.from || series.validUntil >= window.to) {
     return { ok: false };
   }
   for (let i = 0; i < series.points.length; i++) {
     const point = series.points[i] as ProviderPoint;
     if (point.at < series.validFrom || point.at > series.validUntil) {
+      return { ok: false };
+    }
+    // The request's window is half-open [from, to).
+    if (point.at < window.from || point.at >= window.to) {
       return { ok: false };
     }
     if (i > 0 && point.at <= (series.points[i - 1] as ProviderPoint).at) {

@@ -24,8 +24,12 @@ export interface IngestDeps {
   now: Clock;
   /** Backoff between attempts (tests advance a fake clock here). */
   sleep(ms: number): Promise<void>;
-  /** Per-attempt deadline: resolves when the attempt took too long. */
-  timeout(ms: number): Promise<void>;
+  /**
+   * Per-attempt deadline: resolves when the attempt took too long. `signal`
+   * aborts when the attempt settles, so a timer-backed deadline can clear its
+   * timer instead of leaving it armed.
+   */
+  timeout(ms: number, signal: AbortSignal): Promise<void>;
   log?(event: { event: string; [k: string]: unknown }): void;
 }
 
@@ -66,9 +70,14 @@ async function attemptOnce(
   stationId: string,
   window: TideWindow,
   deps: IngestDeps,
+  timeoutMs: number,
 ): Promise<Attempt> {
-  const fetched = provider
-    .fetchSeries(stationId, window)
+  const request = new AbortController();
+  const deadline = new AbortController();
+  // The call sits inside the chain: a non-async adapter that throws before
+  // returning a promise is a provider_error like a rejected one.
+  const fetched = Promise.resolve()
+    .then(() => provider.fetchSeries(stationId, window, request.signal))
     .then((r): Attempt =>
       r.ok
         ? { kind: "series", series: r.series }
@@ -77,9 +86,18 @@ async function attemptOnce(
     // The provider's message is never stored: only a fixed reason code.
     .catch((): Attempt => ({ kind: "failure", reason: "provider_error" }));
   const timedOut = deps
-    .timeout(ATTEMPT_TIMEOUT_MS)
-    .then((): Attempt => ({ kind: "failure", reason: "timeout" }));
-  return Promise.race([fetched, timedOut]);
+    .timeout(timeoutMs, deadline.signal)
+    .then((): Attempt => {
+      request.abort();
+      return { kind: "failure", reason: "timeout" };
+    });
+  try {
+    return await Promise.race([fetched, timedOut]);
+  } finally {
+    // Settled either way: clear the deadline's timer. The request itself is
+    // aborted only by the timeout branch above.
+    deadline.abort();
+  }
 }
 
 /** One station's bounded fetch/validate/write loop. */
@@ -94,12 +112,28 @@ export async function ingestStation(
   const window = tideWindowOf(at, zone);
   const source = provider.source;
   const start = deps.now().getTime();
+  const remaining = () => RUN_BUDGET_MS - (deps.now().getTime() - start);
   // Frozen before the first provider await and shared by every retry: a
   // delayed or retried run still orders by when it started.
   const fetchedAt = start;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    // The deadline never outlives the run budget, even after a long sleep.
+    const budget = remaining();
+    if (budget <= 0) {
+      return {
+        kind: "failed",
+        attempts: attempt - 1,
+        reason: "provider_error",
+      };
+    }
     const attemptAt = deps.now().getTime();
-    const result = await attemptOnce(provider, stationId, window, deps);
+    const result = await attemptOnce(
+      provider,
+      stationId,
+      window,
+      deps,
+      Math.min(ATTEMPT_TIMEOUT_MS, budget),
+    );
     if (result.kind === "series") {
       const checked = validateSeries(result.series, stationId, window);
       if (!checked.ok) {
@@ -148,11 +182,15 @@ export async function ingestStation(
     if (
       attempt === MAX_ATTEMPTS ||
       backoff === undefined ||
-      deps.now().getTime() - start + backoff > RUN_BUDGET_MS
+      remaining() < backoff
     ) {
       return { kind: "failed", attempts: attempt, reason: result.reason };
     }
     await deps.sleep(backoff);
+    // The sleep may have overshot the budget: no further attempt then.
+    if (remaining() <= 0) {
+      return { kind: "failed", attempts: attempt, reason: result.reason };
+    }
   }
   return { kind: "failed", attempts: MAX_ATTEMPTS, reason: "provider_error" };
 }

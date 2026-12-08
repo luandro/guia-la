@@ -17,6 +17,7 @@ export class FixtureTideProvider implements TideProvider {
       loadTides("cotijuba"),
   ) {}
 
+  // The optional AbortSignal is ignored: a local fixture has nothing to abort.
   async fetchSeries(
     stationId: string,
     window: TideWindow,

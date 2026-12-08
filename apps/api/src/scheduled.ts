@@ -63,13 +63,15 @@ export async function handleScheduled(
 /** setTimeout-backed sleep and per-attempt deadline for a real run. */
 export const realTimers: Pick<IngestDeps, "sleep" | "timeout"> = {
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  timeout: (ms) =>
+  timeout: (ms, signal) =>
     new Promise((resolve) => {
-      const timer = setTimeout(resolve, ms) as unknown as {
-        unref?: () => void;
-      };
+      const timer = setTimeout(resolve, ms);
       // A pending deadline must not keep the process (or a test) alive.
-      timer.unref?.();
+      (timer as unknown as { unref?: () => void }).unref?.();
+      // The attempt settled: clear the deadline instead of leaving it armed.
+      signal.addEventListener("abort", () => clearTimeout(timer), {
+        once: true,
+      });
     }),
 };
 
