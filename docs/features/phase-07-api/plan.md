@@ -451,3 +451,74 @@ retargeted from `packages/core`; guard active). Decisions:
   they now take an optional query object that no key can go in.
 
 Round 4 (07-4d): the client type guard compares the full `Parameters<ApiClient[K]>` tuple with the params-then-query tuple derived from `OPERATIONS` (arity, optionality and extra elements are caught; three drift tests prove it). The db-boundary rule reads `TSImportType.source` before the deprecated `argument`.
+
+**07-9 as built (2026-12-07).** Scheduled tide ingestion: `tideIngest.storeSeries`
+and `tideIngest.recordFailure` in `packages/db`, the provider boundary and its
+validation in `apps/api/src/ingest/provider.ts`, the fixture adapter, the
+bounded job, the cron-offset helper and the Worker's `scheduled` handler. No
+migration, no schema change, no `wrangler.toml`, no provider URL or key, and no
+`WeatherProvider` (the feature spec excludes weather). Decisions:
+- **Cron.** `TIDE_INGEST_LOCAL` is 00:00 America/Belem, so `TIDE_INGEST_CRON`
+  is `0 3 * * *` (UTC). `dailyUtcCron` samples the zone's offset at noon UTC on
+  the 1st and 15th of every month over the given years and throws for a DST
+  zone (Europe/Lisbon); `dailyFireTimes` proves the mapping over
+  2026-01-01..2030-12-31. The owner confirms the local time (human-todo).
+- **Window.** The local day, in the destination row's zone, of
+  `event.scheduledTime` - not of `now()` - so a delayed dispatch or retry
+  ingests the day it was meant for: `[startOfLocalDay, endOfLocalDay)`.
+  `WINDOW_DAYS` (a two-day window) from the earlier draft is dropped.
+- **Fixture adapter.** `source` is `"fixture"`. Only the fixture points inside
+  the requested window are returned, unchanged: no shifting, filling or
+  interpolation. `validFrom`/`validUntil` are the requested bounds
+  (`validUntil = to - 1000`, inclusive at second precision). No point is
+  `no_data`.
+- **Ordering.** `fetched_at` is frozen at the start of the run, before the
+  first provider await, and shared by every retry. Each failure status row uses
+  a fresh per-attempt instant, and a successful attempt uses its own instant
+  for `last_attempt_at`/`last_success_at` (the `attemptedAt` input).
+- **Supersession in SQL.** The series insert is `INSERT ... SELECT ... WHERE
+  NOT EXISTS` (a newer `fetched_at` for the same destination and station skips
+  it), then `ON CONFLICT (destination_id, station_id, valid_from) DO UPDATE`
+  only `WHERE excluded.fetched_at > stored fetched_at AND destination matches`,
+  `RETURNING id`. Empty RETURNING is `"superseded"`. There is no
+  read-then-write. A random UUID id keeps a rerun from aborting on the primary
+  key before reaching the series conflict.
+- **Status.** Monotonic upserts guarded on `last_attempt_at`; a success wins a
+  tie and a failure needs a strictly newer attempt, so an older result never
+  rewinds. The success series and its `ok` status are one D1 batch (atomic:
+  a failing status statement rolls the series back). A failure is one status
+  statement and never touches `tide_observations`; `last_success_at` is kept.
+- **Retries.** 4 attempts total (1 + at most 3 retries), backoff
+  1000/2000/4000 ms, a 15 s per-attempt deadline and a 120 s run budget, all on
+  the injected clock/sleep/timeout. Each failure is persisted before sleeping.
+  `no_data` and `invalid_output` are terminal; `provider_error` and `timeout`
+  retry. The provider's message is never stored, only a fixed reason code.
+- **Validation.** Strict object; station equals the request; positive safe
+  integer instants; ordered window of at most `MAX_VALIDITY_MS`; overlap with
+  the requested window; 1..5000 strictly increasing points with finite heights,
+  each inside the series window. The repository re-validates with
+  `tidePointsSchema` as a second layer.
+- **Tests.** A/B matrix cases for both write methods, a shared parity write case
+  (destination A's write leaves B's rows and status untouched), and the
+  ingest-write, provider, job and cron suites. `pnpm test:parity` is required
+  evidence for a write path and is run by the orchestrator.
+
+Deviations from the earlier plan:
+- `TideProvider.fetch` is `fetchSeries`: the db-boundary lint rule reads any
+  two-parameter method named `fetch` outside the Worker entry as a Worker
+  handler.
+- `storeSeries` takes `attemptedAt` besides `fetchedAt` (see Ordering). With
+  only the frozen run-start instant, a success after failed retries in the same
+  run would lose the monotonic status guard and leave `failed` with fresh data.
+- `ingestStation` and `runIngest` take the event instant, so the window comes
+  from `scheduledTime` rather than the clock.
+- One red test was corrected: the different-`valid_from` supersession case
+  wrote points outside its own first window, which the repository rightly
+  rejected. The fixture input was fixed; the assertion was kept.
+
+Owner items (also in human-todo): the local run time; the cron trigger entry
+and any deploy; the fixture adapter must not run in production as-is;
+`"superseded"` is not a `tide_fetch_status` value, so it lives only in the job
+result and log; "retries at most three times" is read as 4 attempts; and the
+status row is per source, not per station (one station's success hides another's
+failure under the same source).
