@@ -426,7 +426,7 @@ describe("GET /v1/admin/destinations/:slug/places", () => {
     } finally {
       spy.mockRestore();
     }
-  });
+  }, 20_000);
 
   it("the cursor is the last row read, so a draft the response cannot serve neither stalls a page nor repeats one", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});

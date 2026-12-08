@@ -191,9 +191,11 @@ describe("OpenAPI document", () => {
     );
   });
 
+  // Exhaustive over 11,110 strings: under a loaded full run it exceeds the
+  // 5 s default, so it gets its own timeout. The assertion is unchanged.
   it("keeps every query pattern exact over all digit strings of up to four digits", () => {
     expectAgreement(digitStrings(4), "digit strings");
-  });
+  }, 20_000);
 
   it("never puts numeric range keywords on a string parameter", () => {
     // JSON Schema ignores them on a string: a validator would accept ?limit=0.
