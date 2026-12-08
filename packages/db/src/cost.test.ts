@@ -11,6 +11,7 @@ import {
   createCostLedger,
   flushMeter,
   metered,
+  projectionNames,
   projectionWidth,
   readCost,
   readCostSince,
@@ -200,6 +201,56 @@ describe("the metered handle", () => {
     expect(await stmt(db, 'SELECT "id", "x" FROM "t"').raw()).toEqual([[1, 1]]);
   });
 
+  it("refuses an unaliased rowid by name before the statement runs", async () => {
+    await stmt(
+      db,
+      'CREATE TABLE "t" ("id" INTEGER PRIMARY KEY, "name" TEXT, "x" TEXT)',
+    ).run();
+    await stmt(db, `INSERT INTO "t" VALUES (5, 'n', 'X')`).run();
+    // SQLite names an unaliased rowid, oid or _rowid_ after the INTEGER
+    // PRIMARY KEY column, whatever text was written: the guard cannot see the
+    // schema, so it refuses the reference by name instead of guessing.
+    for (const sql of [
+      'SELECT "rowid", "id" FROM "t"',
+      'SELECT "_rowid_", "id" FROM "t"',
+      'SELECT "ROWID", "id" FROM "t"',
+      'SELECT "t"."rowid", "t"."id" FROM "t"',
+      'SELECT "oid", "name" AS "id" FROM "t"',
+    ]) {
+      await expect(stmt(db, sql).raw()).rejects.toThrow(/rowid/);
+    }
+    // A write with RETURNING is refused before it runs: the row is unchanged.
+    await expect(
+      stmt(db, `UPDATE "t" SET "x" = 'Y' RETURNING "rowid", "id"`).raw(),
+    ).rejects.toThrow(/rowid/);
+    expect(await stmt(db, 'SELECT "x" FROM "t"').raw()).toEqual([["X"]]);
+    // An explicit alias is the output name, so these are accepted and return
+    // the right row: the alias hides the resolved rowid name.
+    expect(
+      await stmt(db, 'SELECT "rowid" AS "r", "id" FROM "t"').raw(),
+    ).toEqual([[5, 5]]);
+    expect(await stmt(db, 'SELECT "id" AS "rowid" FROM "t"').raw()).toEqual([
+      [5],
+    ]);
+  });
+
+  it("refuses rowid when the INTEGER PRIMARY KEY has a numeric name", async () => {
+    await stmt(
+      db,
+      'CREATE TABLE "z" ("0" INTEGER PRIMARY KEY, "b" TEXT)',
+    ).run();
+    await stmt(db, `INSERT INTO "z" VALUES (9, 'q')`).run();
+    // SQLite names this rowid "0": an accepted projection would answer the
+    // columns in the wrong order (Object.values puts "0" first), so the
+    // reference is refused by name.
+    await expect(
+      stmt(db, 'SELECT "b", "rowid" FROM "z"').raw(),
+    ).rejects.toThrow(/rowid/);
+    expect(await stmt(db, 'SELECT "b", "rowid" AS "r" FROM "z"').raw()).toEqual(
+      [["q", 9]],
+    );
+  });
+
   it("refuses array-index output names that Object.values would reorder", () => {
     // JS enumerates integer-like keys first, in numeric order, whatever the
     // projection order: SELECT "name" AS "b", "id" AS "1" would come back as
@@ -240,6 +291,20 @@ describe("the metered handle", () => {
     const sql = 'UPDATE "t" SET "x" = 99 /* \u0000 */ RETURNING "id"';
     await expect(stmt(db, sql).raw()).rejects.toThrow(/NUL/);
     expect(await stmt(db, 'SELECT "x" FROM "t"').raw()).toEqual([[1]]);
+  });
+
+  it("refuses ill-formed UTF-16 before tokenizing", async () => {
+    await stmt(db, 'CREATE TABLE "t" ("id" INTEGER, "x" INTEGER)').run();
+    await stmt(db, 'INSERT INTO "t" VALUES (1, 1)').run();
+    // SQLite takes UTF-8, so a lone surrogate arrives as U+FFFD: both aliases
+    // collapse to one column name and the write would commit before the
+    // runtime check. The SQL text is refused whole, before tokenizing.
+    const sql =
+      'UPDATE "t" SET "x" = 99 RETURNING "id" AS "\uD800", "x" AS "\uDC00"';
+    await expect(stmt(db, sql).raw()).rejects.toThrow(/surrogate/);
+    expect(await stmt(db, 'SELECT "x" FROM "t"').raw()).toEqual([[1]]);
+    // A well-formed pair is one name, not two lone halves: accepted.
+    expect(await stmt(db, 'SELECT "id" AS "😀" FROM "t"').raw()).toEqual([[1]]);
   });
 
   it("refuses an unsupported projection form by name", async () => {
@@ -468,9 +533,17 @@ const CORPUS_SCHEMA = [
   'CREATE TABLE t (id INTEGER, window INTEGER, ordered INTEGER, a INTEGER, b INTEGER, c INTEGER, x TEXT, "x$union" INTEGER)',
   "CREATE TABLE u (id INTEGER, window INTEGER, x TEXT)",
   "CREATE TABLE d (id INTEGER, window INTEGER)",
+  // Round 8: every INTEGER PRIMARY KEY shape SQLite can name rowid after,
+  // a plain name, a numeric (array-index) name and a mixed-case one.
+  "CREATE TABLE r (id INTEGER PRIMARY KEY, name TEXT, x TEXT)",
+  'CREATE TABLE rnum ("0" INTEGER PRIMARY KEY, b TEXT)',
+  'CREATE TABLE rmixed ("Id" INTEGER PRIMARY KEY, y INTEGER)',
   "INSERT INTO t VALUES (1, 2, 3, 4, 5, 6, 't', 7)",
   "INSERT INTO u VALUES (7, 8, 'u')",
   "INSERT INTO d VALUES (1, 2)",
+  "INSERT INTO r VALUES (5, 'n', 'X')",
+  "INSERT INTO rnum VALUES (9, 'q')",
+  "INSERT INTO rmixed VALUES (3, 4)",
 ];
 
 /** Column names SQLite really returns, duplicate names included. */
@@ -482,13 +555,24 @@ function columnNames(sqlite: DatabaseSync, sql: string): string[] {
 }
 
 /**
- * Null when the guard agrees with SQLite's real column count, else why not:
- * a different number, or a refusal that does not name itself as `raw()`.
+ * Null when the guard agrees with SQLite's real column names in order, else
+ * why not: a different name or order, or a refusal that does not name itself
+ * as `raw()`. Names are folded (lowercase) exactly as the duplicate check
+ * folds them, because SQLite names an unaliased column by its declared name
+ * whatever the case of the reference.
  */
-function guardDisagreement(sql: string, width: number): string | null {
+function guardDisagreement(sql: string, names: string[]): string | null {
+  const fold = (list: string[]): string[] =>
+    list.map((name) => name.toLowerCase());
   try {
-    const guard = projectionWidth(sql);
-    return guard === width ? null : `guard ${guard}, SQLite ${width}`;
+    const guard = fold(projectionNames(sql));
+    const real = fold(names);
+    const same =
+      guard.length === real.length &&
+      guard.every((name, i) => name === real[i]);
+    return same
+      ? null
+      : `guard ${JSON.stringify(guard)}, SQLite ${JSON.stringify(real)}`;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return message.startsWith("raw()")
@@ -710,6 +794,25 @@ function projectionCorpus(sqlite: DatabaseSync): string[] {
   must("UPDATE d SET id = 3 RETURNING id, *;");
   must("DELETE FROM d WHERE id = 998 RETURNING *;");
 
+  // Round 8: rowid, oid and _rowid_ are named by SQLite after the INTEGER
+  // PRIMARY KEY column, which the guard cannot see. An unaliased reference is
+  // refused by name; an explicit alias is the output name and is accepted.
+  must('SELECT "rowid" FROM r');
+  must('SELECT "oid" FROM r');
+  must('SELECT "_rowid_" FROM r');
+  must('SELECT "ROWID" FROM r');
+  must('SELECT "r"."rowid" FROM r');
+  must('SELECT "b", "rowid" FROM rnum');
+  must('SELECT "y", "_rowid_" FROM rmixed');
+  must('UPDATE r SET "x" = \'Y\' RETURNING "rowid", "id"');
+  must('INSERT INTO r ("id") VALUES (20) RETURNING "oid"');
+  must('SELECT "rowid" AS "r" FROM r');
+  must('SELECT "rowid" AS "r", "id" FROM r');
+  must('SELECT "id" AS "rowid" FROM r');
+  must('SELECT "b", "rowid" AS "r" FROM rnum');
+  must('SELECT "ID" FROM rmixed');
+  must('SELECT "rowid" AS "r", "ID" FROM rmixed');
+
   for (const sql of COLLAPSING) must(sql);
   return corpus;
 }
@@ -760,6 +863,13 @@ const FUZZ_ATOMS = [
   "ordered",
   "t.id",
   "u.x",
+  // Round 8: references SQLite may rename to the INTEGER PRIMARY KEY.
+  '"rowid"',
+  '"oid"',
+  '"_rowid_"',
+  '"ROWID"',
+  '"r"."rowid"',
+  '"rnum"."oid"',
   '"a,b"',
   '"from"',
   "`window`",
@@ -776,6 +886,12 @@ const FUZZ_ATOMS = [
   "1 IS NOT DISTINCT FROM 2",
 ];
 
+/**
+ * Round 8: aliases from a Unicode pool, ASCII, non-ASCII BMP, astral pairs,
+ * lone surrogates, digits-only, __proto__ and case variants. A lone surrogate
+ * and a digits-only name are refused by the guard, which the oracle allows
+ * (a named refusal); the rest must match SQLite's real name.
+ */
 const FUZZ_ALIASES = [
   "",
   "",
@@ -787,6 +903,23 @@ const FUZZ_ALIASES = [
   " window",
   " AS x",
   " AS ordered",
+  ' AS "x"',
+  ' AS "X"',
+  ' AS "é"',
+  ' AS "É"',
+  ' AS "名"',
+  ' AS "Ω"',
+  ' AS "😀"',
+  ' AS "😀x"',
+  ' AS "\uD800"',
+  ' AS "\uDC00"',
+  ' AS "a\uD800b"',
+  ' AS "123"',
+  ' AS "0"',
+  ' AS "__proto__"',
+  ' AS "constructor"',
+  ' AS "ID"',
+  ' AS "Id"',
 ];
 
 const FUZZ_SEPARATORS = [
@@ -803,6 +936,9 @@ const FUZZ_TAILS = [
   "",
   "",
   " FROM t",
+  " FROM r",
+  " FROM rnum",
+  " FROM rmixed",
   " WHERE id = 1",
   " ORDER BY 1",
   " LIMIT 1",
@@ -863,7 +999,7 @@ describe("the raw() projection scanner against SQLite", () => {
         disagreements.push(`${sql}\n  SQLite rejected the corpus: ${message}`);
         continue;
       }
-      const why = guardDisagreement(sql, names.length);
+      const why = guardDisagreement(sql, names);
       if (why !== null) disagreements.push(`${sql}\n  ${why}`);
     }
     expect({ corpus: corpus.length, disagreements }).toEqual({
@@ -887,7 +1023,7 @@ describe("the raw() projection scanner against SQLite", () => {
         continue; // the generator can produce invalid SQL: not a case
       }
       checked++;
-      const why = guardDisagreement(sql, names.length);
+      const why = guardDisagreement(sql, names);
       if (why !== null) disagreements.push(`${sql}\n  ${why}`);
     }
     expect(disagreements).toEqual([]);
@@ -910,7 +1046,7 @@ describe("the raw() projection scanner against SQLite", () => {
         continue; // the generator can produce invalid SQL: not a case
       }
       checked++;
-      const why = guardDisagreement(sql, names.length);
+      const why = guardDisagreement(sql, names);
       if (why !== null) disagreements.push(`${sql}\n  ${why}`);
     }
     expect(disagreements).toEqual([]);

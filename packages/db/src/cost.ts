@@ -558,14 +558,14 @@ const ARRAY_INDEX_RE = /^(0|[1-9]\d{0,9})$/;
 const MAX_ARRAY_INDEX = 2 ** 32 - 1;
 
 /**
- * The width of a projection, refusing two items that would share a key and
- * any name whose key JS would reorder: all() rows are plain objects keyed by
- * output name. Object keys are case-sensitive, but SQLite names an unaliased
- * column by its declared name, so `"id"` and `"ID"` are one key `id`; and JS
- * enumerates integer-like keys first, in numeric order, whatever the
- * projection order, so a canonical array index is refused too.
+ * The output names of a projection, refusing two items that would share a key
+ * and any name whose key JS would reorder: all() rows are plain objects keyed
+ * by output name. Object keys are case-sensitive, but SQLite names an
+ * unaliased column by its declared name, so `"id"` and `"ID"` are one key
+ * `id`; and JS enumerates integer-like keys first, in numeric order, whatever
+ * the projection order, so a canonical array index is refused too.
  */
-function widthOf(names: string[]): number {
+function checkedNames(names: string[]): string[] {
   const seen = new Set<string>();
   for (const name of names) {
     if (ARRAY_INDEX_RE.test(name) && Number(name) < MAX_ARRAY_INDEX) {
@@ -581,7 +581,7 @@ function widthOf(names: string[]): number {
     }
     seen.add(key);
   }
-  return names.length;
+  return names;
 }
 
 /**
@@ -629,7 +629,7 @@ function refuseCompound(tokens: Token[], start: number): void {
 }
 
 /**
- * How many values a statement projects, or a loud refusal for anything
+ * The output names a statement projects, or a loud refusal for anything
  * outside a closed grammar. all() rows are objects keyed by column name: two
  * projected columns that share a name collapse into one key, and the
  * positional raw() mapping would be short.
@@ -650,7 +650,7 @@ function refuseCompound(tokens: Token[], start: number): void {
  * Exported for the differential test in cost.test.ts; the package entry does
  * not re-export it.
  */
-export function projectionWidth(sql: string): number {
+export function projectionNames(sql: string): string[] {
   // SQLite stops reading at an embedded NUL, so the rest of this text would be
   // invisible to it while the tokenizer still read it: a RETURNING hidden
   // behind a NUL would be planned by the guard but never run. Refuse it whole.
@@ -675,7 +675,7 @@ export function projectionWidth(sql: string): number {
       throw unreadable(next);
     }
     refuseCompound(tokens, after + 1);
-    return widthOf(names);
+    return checkedNames(names);
   }
   if (lead === "insert" || lead === "update" || lead === "delete") {
     const returning = findTopLevelWord(tokens, "returning", 1);
@@ -693,12 +693,17 @@ export function projectionWidth(sql: string): number {
         throw refused("tokens after the RETURNING projection");
       }
     }
-    return widthOf(names);
+    return checkedNames(names);
   }
   if (lead === "with") throw refused("WITH queries");
   throw refused(
     lead === undefined ? "this statement" : `${lead.toUpperCase()} statements`,
   );
+}
+
+/** How many values a statement projects; see projectionNames. */
+export function projectionWidth(sql: string): number {
+  return projectionNames(sql).length;
 }
 
 /**
