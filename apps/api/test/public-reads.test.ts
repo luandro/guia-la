@@ -448,7 +448,7 @@ describe("07-4a review round", () => {
     await expectError(await get("vazio"), 404, "not_found");
     const logged = JSON.stringify(spy.mock.calls);
     expect(logged).toContain("contract_violation");
-    expect(logged).not.toMatch(/http:\/\/%|ruim|vazio/);
+    expect(logged).not.toMatch(/http:\/\/%|http:\/\/a(?: |%20|\+)b|ruim|vazio/);
     spy.mockRestore();
   });
 });
