@@ -11,7 +11,8 @@
     "./fixtures": "./src/fixtures.ts",
     "./belem": "./src/belem.ts",
     "./clock": "./src/time.ts",
-    "./render": "./src/render.tsx"
+    "./render": "./src/render.tsx",
+    "./d1": "./src/d1.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
@@ -25,6 +26,7 @@
     "@types/node": "^26.6.6",
     "@types/react": "~19.3.0",
     "@types/react-dom": "19.3.0",
+    "drizzle-orm": "0.45.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
