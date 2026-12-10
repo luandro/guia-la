@@ -26,6 +26,44 @@ what is still left for the owner to do.
 - [ ] #55 — governance approval; decide whether fork PRs upload the test-report artifact.
 - [ ] #56 — review the red/green evidence (partial 05-9 until #54 and #55 land).
 
+## Merge checklist (2026-12-07)
+
+Agent reviews ran on every open PR on 2026-12-07: bot threads answered and
+resolved, then senior delta reviews (Claude Opus 5.5 and gpt-6.2-sol). The
+agent never posts approvals for you. Merge order is fixed by the stacks.
+
+Phase 05 (independent, base `main`):
+
+- [ ] #51, #52, #55, #56 — no open threads. #52 and #54: test-first order for
+      their first commit is missing; fixing it needs a force-push. Approve the
+      exception on the PR or ask for a rewrite.
+- [ ] #54 — also the gitleaks comment and the Dependency graph setting (above).
+
+Phase 07 stack (merge in this order; each base is the previous branch):
+
+- [ ] #60 07-0a → #61 07-0b → #62 07-1a → #63 07-1b → #64 07-2 → #65 07-3 →
+      #66 07-4a → #67 07-4b → #68 07-4c → #69 07-4d. After each merge, retarget
+      the next PR to `main` before deleting the merged branch, or GitHub
+      closes it.
+- [ ] #67 — a test expectation changed: the in-horizon boat fixture now
+      expects `nextServiceDate: null` (was `"2026-12-20"`), because day 14
+      falls inside the 14-day listing horizon (plan.md). Approval-list item 12:
+      approve or reject on the PR.
+- [ ] #69 — the ReDoS regression test (2663a64) came after the fix (044b872);
+      approve the test-first exception. Dismiss CodeQL alert 16
+      (`js/bad-code-sanitization` in `tools/eslint-rules/package-boundary.test.ts:65`)
+      as a false positive: the string is a hard-coded lint fixture passed to
+      ESLint's `lintText`, never evaluated.
+- [ ] #64 — the `.cjs` fixture case has no red-before-fix run (no bug to
+      reproduce); approve the exception.
+
+Instruction and workflow files (governance):
+
+- [ ] #70 goal tracker rules (AGENTS.md, `.claude/`), then #71 software-factory
+      orchestration (CLAUDE.md, stacked on #70: retarget #71 to `main` before
+      merging #70 with `--delete-branch`).
+- [ ] #58 setup-node 7.1.0 → 7.2.0 (workflow files; release notes summarized on the PR).
+
 ## Decisions
 
 - [ ] Keep `pnpm deps:check` as a per-PR gate, or move it to a scheduled job. Expo patch releases broke it on every branch for three days.
