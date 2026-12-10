@@ -26,7 +26,7 @@ On any conflict, the register wins.
 | [ADR-0016](ADR-0016-d14-i18n.md) | D-14 | Internationalization from day one | approved — owner, 2026-11-22; library chosen by a Phase 02 spike |
 | [ADR-0017](ADR-0017-d15-guardrails-tdd.md) | D-15 | Guardrails first, TDD, AI-native SDLC | approved — owner, 2026-11-22 |
 | [ADR-0018](ADR-0018-d16-phase-04-pipeline.md) | D-16 | Phase 04 pipeline choices | approved — owner, 2026-12-01 |
-| [ADR-0019](ADR-0019-d17-auto-merge.md) | D-17 | Auto-merge policy for routine PRs | proposed |
+| [ADR-0026](ADR-0026-d24-auto-merge.md) | D-24 | Auto-merge policy for routine PRs | proposed |
 
 Decisions D-00..D-12 map to register sections; D-13a and D-13b are separate
 records. Phase playbooks live at `planning/src/phases/phase-00..10.md`; the

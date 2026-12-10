@@ -69,7 +69,7 @@ Never use it on a hard PR. Two limits apply:
 
 If a hard PR does not trigger the hunt (step 2), stop: the owner merges it or
 authorizes `SKIP_BUGHUNT=1` for it on the PR. Exception: a PR that passes the
-auto-merge bar in AGENTS.md (D-17) is merged by an agent with
+auto-merge bar in AGENTS.md (D-24) is merged by an agent with
 `SKIP_BUGHUNT=1` and recorded per REVIEW.md. Every hard PR goes
 through, in order:
 

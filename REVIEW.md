@@ -26,11 +26,11 @@ AGENTS.md (or CLAUDE.md) so they stop recurring.
 
 ## Auto-merge record
 
-Posted as a PR comment after a successful auto-merge under D-17. It never
+Posted as a PR comment after a successful auto-merge under D-24. It never
 claims that the owner reviewed or approved the PR.
 
 ```
-Auto-merged under D-17 (standing policy). This is not an owner review of this PR.
+Auto-merged under D-24 (standing policy). This is not an owner review of this PR.
 Head <40-char sha>; base main@<sha>; merge commit <sha>
 Bar: files 4/6, lines 180/250 (non-test 90/120), deps 0, migrations 0, stop-list hits 0
 Senior A <model id> READY @<head sha>: <link> | Senior B <model id> READY @<head sha>: <link>

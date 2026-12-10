@@ -78,21 +78,21 @@ once, record it, and proceed.
   wide/risky diff. Full review cycle (run by the orchestrator, see CLAUDE.md).
 - **Non-hard PR**: docs, setup, config, scaffolding. Self-review; merge with
   `SKIP_BUGHUNT=1 gh pr merge <n> --merge --delete-branch` (the OhMyBug pre-PR
-  hook's escape hatch). Never on a hard PR, except under D-17 (auto-merge).
+  hook's escape hatch). Never on a hard PR, except under D-24 (auto-merge).
 - **Governance files** (`AGENTS.md`, `CLAUDE.md`, `SPEC.md`, `REVIEW.md`,
   `docs/security/`, `planning/decisions.md`, `docs/adr/`, `.github/workflows/`,
   `.claude/`): a recorded owner approval before merge.
-- **Auto-merge** (standing owner approval, D-17): an agent may merge a PR
+- **Auto-merge** (standing owner approval, D-24): an agent may merge a PR
   and clean up after it only when its base is `main` and every condition
   below holds at the exact head commit. This is the only exception to "the
-  owner merges hard PRs": a standing approval under D-17 in
+  owner merges hard PRs": a standing approval under D-24 (Auto-merge policy) in
   `planning/decisions.md` (effective only while its status is `approved`),
   not an owner review of any individual PR. It applies only to PRs opened
-  after D-17's status there reads `approved` (owner, date); earlier stacked
+  after D-24's status there reads `approved` (owner, date); earlier stacked
   PRs stay owner-merged.
   - **Stop list**: never auto-merge a PR that touches a governance or
     architecture file (the list in the bullet above), an approval-list
-    category (other than item 7 as granted by D-17), or a path that controls
+    category (other than item 7 as granted by D-24), or a path that controls
     the checks themselves
     (`scripts/check.sh`, `.pre-commit-config*`, lint/typecheck/test-runner
     configs, `CODEOWNERS`, `wrangler.*`, `app.config.*`, `eas.json`,
