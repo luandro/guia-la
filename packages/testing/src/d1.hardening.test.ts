@@ -183,7 +183,7 @@ describe("exec size limit is per statement", () => {
 describe("edge cases", () => {
   it("rejects an empty batch (inferred D1 behaviour)", async () => {
     await expect(createTestD1().batch([])).rejects.toThrow(
-      /empty|at least one/i,
+      /No SQL statements detected|empty|at least one/i,
     );
   });
 

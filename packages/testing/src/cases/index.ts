@@ -1,0 +1,371 @@
+// Shared D1 case set. Plain async functions: no test-runner import, no
+// relative import, and only erasable TypeScript syntax, so the root Vitest 5
+// project (against the node:sqlite stand-in) and tools/d1-parity (against
+// real workerd D1 through miniflare, run by node) execute the SAME code.
+// A case takes a fresh, empty D1-shaped handle and throws when D1 behaves
+// differently from what the case states.
+
+export interface D1MetaLike {
+  changes: number;
+  rows_read: number;
+}
+
+export interface D1StatementLike {
+  bind(...values: unknown[]): D1StatementLike;
+  first(column?: string): Promise<unknown>;
+  all(): Promise<{ results: unknown[]; meta: D1MetaLike }>;
+  run(): Promise<{ results: unknown[]; meta: D1MetaLike }>;
+}
+
+export interface D1Like {
+  prepare(sql: string): D1StatementLike;
+  batch(statements: D1StatementLike[]): Promise<unknown[]>;
+  exec(sql: string): Promise<unknown>;
+}
+
+export interface D1Case {
+  name: string;
+  run(db: D1Like): Promise<void>;
+}
+
+function check(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+async function rejects(
+  work: () => Promise<unknown>,
+  pattern: RegExp,
+  what: string,
+): Promise<void> {
+  try {
+    await work();
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    const cause =
+      error instanceof Error && error.cause instanceof Error
+        ? error.cause.message
+        : "";
+    check(
+      pattern.test(text) || pattern.test(cause),
+      what + ": rejected with an unexpected message: " + text + " " + cause,
+    );
+    return;
+  }
+  throw new Error(what + ": expected a rejection, but it succeeded");
+}
+
+async function count(db: D1Like, table: string): Promise<number> {
+  const row = (await db
+    .prepare("SELECT COUNT(*) AS n FROM " + table)
+    .first()) as { n: number };
+  return row.n;
+}
+
+/** Asserted by both runners, so a case cannot be dropped silently. */
+export const expectedD1CaseNames: string[] = [
+  "batch rolls back atomically",
+  "foreign keys are enforced",
+  "bound-parameter arity mismatch is an error",
+  "transaction text is rejected",
+  "meta.changes is 0 for an update matching no rows",
+  "run() equals all()",
+  "an empty batch is rejected",
+  "exec creates every statement written on one line",
+];
+
+export const d1Cases: D1Case[] = [
+  {
+    name: "batch rolls back atomically",
+    async run(db) {
+      await db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
+      await db.prepare("INSERT INTO t (id, v) VALUES (1, 'a')").run();
+      // Control: a batch of valid statements commits, so the failure below is
+      // about the duplicate key and nothing else.
+      try {
+        await db.batch([
+          db.prepare("INSERT INTO t (id, v) VALUES (2, 'b')"),
+          db.prepare("INSERT INTO t (id, v) VALUES (3, 'c')"),
+        ]);
+      } catch (error) {
+        throw new Error(
+          "control batch of valid statements failed: " + String(error),
+        );
+      }
+      check((await count(db, "t")) === 3, "control batch: three rows stored");
+      await rejects(
+        () =>
+          db.batch([
+            db.prepare("INSERT INTO t (id, v) VALUES (4, 'd')"),
+            db.prepare("INSERT INTO t (id, v) VALUES (1, 'dup')"),
+          ]),
+        /UNIQUE constraint failed/i,
+        "batch with a duplicate key",
+      );
+      check(
+        (await db.prepare("SELECT v FROM t WHERE id = 1").first("v")) === "a",
+        "the original row must survive the failed batch with its value",
+      );
+      check(
+        (await count(db, "t")) === 3,
+        "the first statement of a failed batch must be rolled back",
+      );
+    },
+  },
+  {
+    name: "foreign keys are enforced",
+    async run(db) {
+      await db.exec(
+        "CREATE TABLE parent (id INTEGER PRIMARY KEY);" +
+          "CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES parent(id));",
+      );
+      await rejects(
+        () =>
+          db.prepare("INSERT INTO child (id, parent_id) VALUES (1, 99)").run(),
+        /FOREIGN KEY/i,
+        "child row with no parent",
+      );
+      check((await count(db, "child")) === 0, "no child row may be stored");
+    },
+  },
+  {
+    name: "bound-parameter arity mismatch is an error",
+    async run(db) {
+      await db.exec("CREATE TABLE t (a TEXT, b TEXT)");
+      // Control: the right number of values works, so the rejections below
+      // are about arity and nothing else.
+      await db
+        .prepare("INSERT INTO t (a, b) VALUES (?, ?)")
+        .bind("x", "y")
+        .run();
+      check((await count(db, "t")) === 1, "valid bind control: one row");
+      await rejects(
+        () => db.prepare("INSERT INTO t (a, b) VALUES (?, ?)").bind("x").run(),
+        /parameter bindings|bound param/i,
+        "two placeholders, one value",
+      );
+      await rejects(
+        () =>
+          db
+            .prepare("INSERT INTO t (a, b) VALUES (?, ?)")
+            .bind("x", "y", "z")
+            .run(),
+        /parameter bindings|bound param/i,
+        "two placeholders, three values",
+      );
+      check((await count(db, "t")) === 1, "only the control row may be stored");
+    },
+  },
+  {
+    name: "transaction text is rejected",
+    async run(db) {
+      await db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY)");
+      for (const text of [
+        "BEGIN TRANSACTION",
+        "BEGIN",
+        "COMMIT",
+        "ROLLBACK",
+        "SAVEPOINT s1",
+        "RELEASE s1",
+      ]) {
+        await rejects(
+          () => db.prepare(text).run(),
+          /transaction|SAVEPOINT/i,
+          "prepare(" + text + ")",
+        );
+      }
+      await rejects(
+        () => db.exec("BEGIN; COMMIT;"),
+        /transaction|SAVEPOINT/i,
+        "exec(BEGIN; COMMIT)",
+      );
+      await rejects(
+        () => db.exec("SAVEPOINT s1; RELEASE s1;"),
+        /transaction|SAVEPOINT/i,
+        "exec(SAVEPOINT s1; RELEASE s1)",
+      );
+    },
+  },
+  {
+    name: "meta.changes is 0 for an update matching no rows",
+    async run(db) {
+      await db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
+      await db.prepare("INSERT INTO t (id, v) VALUES (1, 'a')").run();
+      const miss = await db
+        .prepare("UPDATE t SET v = 'z' WHERE id = ?")
+        .bind(999)
+        .run();
+      check(
+        miss.meta.changes === 0,
+        "changes for a miss: " + miss.meta.changes,
+      );
+      const hit = await db
+        .prepare("UPDATE t SET v = 'z' WHERE id = ?")
+        .bind(1)
+        .run();
+      check(hit.meta.changes === 1, "changes for a hit: " + hit.meta.changes);
+    },
+  },
+  {
+    name: "run() equals all()",
+    // The stand-in defines run() as all(), so on it this case is close to
+    // tautological. The parity run against workerd is the real check.
+    async run(db) {
+      await db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
+      await db.prepare("INSERT INTO t (id, v) VALUES (1, 'a'), (2, 'b')").run();
+      const a = await db.prepare("SELECT id, v FROM t ORDER BY id").all();
+      const r = await db.prepare("SELECT id, v FROM t ORDER BY id").run();
+      check(
+        JSON.stringify(a.results) === JSON.stringify(r.results),
+        "run() and all() results differ",
+      );
+      check(a.results.length === 2, "expected two rows");
+      check(
+        a.meta.changes === r.meta.changes &&
+          a.meta.rows_read === r.meta.rows_read,
+        "run() and all() meta differ",
+      );
+    },
+  },
+  {
+    name: "an empty batch is rejected",
+    async run(db) {
+      await rejects(
+        () => db.batch([]),
+        /No SQL statements detected/i,
+        "batch([])",
+      );
+    },
+  },
+  {
+    name: "exec creates every statement written on one line",
+    async run(db) {
+      await db.exec("CREATE TABLE a (x); CREATE TABLE b (y);");
+      check((await tables(db)).join(",") === "a,b", "tables after exec");
+    },
+  },
+];
+
+// Cases that need no database handle. Each is a self-contained function (no
+// closure, no import) so the parity runner can also run it inside workerd and
+// compare against the Node run.
+export const runtimeCases: { name: string; run(): Promise<void> }[] = [
+  {
+    name: "21:30 on 31 Dec in America/Belem is that local day",
+    async run() {
+      // 21:30 at UTC-3 is 00:30 UTC on 1 Jan: the UTC date is the wrong day.
+      const instant = new Date("2026-01-01T00:30:00Z");
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Belem",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).formatToParts(instant);
+      const get = (type: string) => parts.find((p) => p.type === type)?.value;
+      const day = get("year") + "-" + get("month") + "-" + get("day");
+      if (day !== "2025-12-31") throw new Error("local day was " + day);
+      if (get("hour") + ":" + get("minute") !== "21:30")
+        throw new Error("local time wrong");
+    },
+  },
+];
+
+export interface D1Divergence {
+  name: string;
+  /** A short, stable description of what this engine did. */
+  observe(db: D1Like): Promise<string>;
+  /** Observed on the node:sqlite stand-in. */
+  standIn: string;
+  /** Observed on workerd D1 (miniflare 4.20260730.0, 2026-12-06). */
+  workerd: string;
+}
+
+async function tables(db: D1Like): Promise<string[]> {
+  const r = await db
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' " +
+        "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' " +
+        "AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY name",
+    )
+    .all();
+  return (r.results as { name: string }[]).map((x) => x.name);
+}
+
+/** "rejected" only for the expected error; any other error propagates. */
+async function outcome(
+  work: () => Promise<string>,
+  expected: RegExp,
+): Promise<string> {
+  try {
+    return await work();
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    const cause =
+      error instanceof Error && error.cause instanceof Error
+        ? error.cause.message
+        : "";
+    if (expected.test(text) || expected.test(cause)) return "rejected";
+    throw error;
+  }
+}
+
+// Documented differences, recorded in tools/d1-parity/DIFFERENCES.md. Both
+// runners assert their own column, so the record cannot go stale unnoticed.
+export const d1Divergences: D1Divergence[] = [
+  {
+    name: "exec count for two statements on one line",
+    async observe(db) {
+      const r = (await db.exec("CREATE TABLE a (x); CREATE TABLE b (y);")) as {
+        count: number;
+      };
+      return "count=" + r.count + ";tables=" + (await tables(db)).join(",");
+    },
+    standIn: "count=2;tables=a,b",
+    workerd: "count=1;tables=a,b",
+  },
+  {
+    name: "exec of one statement spanning lines",
+    async observe(db) {
+      const result = await outcome(async () => {
+        const r = (await db.exec(
+          "CREATE TABLE c (\n  x INTEGER,\n  y TEXT\n)",
+        )) as { count: number };
+        return "count=" + r.count;
+      }, /incomplete input/i);
+      // Schema state is read separately, after a rejection too.
+      return result + ";tables=" + (await tables(db)).join(",");
+    },
+    standIn: "count=1;tables=c",
+    workerd: "rejected;tables=",
+  },
+  {
+    name: "PRAGMA foreign_keys=OFF",
+    async observe(db) {
+      await db.exec(
+        "CREATE TABLE p (id INTEGER PRIMARY KEY);" +
+          "CREATE TABLE q (pid INTEGER REFERENCES p(id));",
+      );
+      const pragma = await outcome(async () => {
+        await db.prepare("PRAGMA foreign_keys=OFF").run();
+        return "accepted";
+      }, /PRAGMA/i);
+      const orphan = await outcome(async () => {
+        await db.prepare("INSERT INTO q (pid) VALUES (9)").run();
+        return "not enforced";
+      }, /FOREIGN KEY/i);
+      // A valid child must still insert: enforcement did not break writes.
+      await db.prepare("INSERT INTO p (id) VALUES (1)").run();
+      await db.prepare("INSERT INTO q (pid) VALUES (1)").run();
+      return (
+        pragma +
+        ";" +
+        (orphan === "rejected" ? "enforced" : orphan) +
+        ";valid=ok"
+      );
+    },
+    standIn: "rejected;enforced;valid=ok",
+    workerd: "accepted;enforced;valid=ok",
+  },
+];

@@ -13,6 +13,7 @@
     "format:check": "prettier --check .",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
+    "test:parity": "pnpm --filter @guia-la/d1-parity test:parity",
     "doctor": "cd apps/app && APP_ENV=development APP_VARIANT=flagship pnpm dlx expo-doctor",
     "deps:check": "APP_ENV=development APP_VARIANT=flagship pnpm --dir apps/app exec expo install --check",
     "i18n:check": "node tools/i18n-check/i18n-check.mjs",
