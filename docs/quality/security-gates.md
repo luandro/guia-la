@@ -1,10 +1,11 @@
 # Security and content gates (Phase 05, PR 05-7a and 05-7b)
 
-Two gates that need no workflow. The string rule runs in `pnpm lint` (and so
-in `pnpm check` and the CI lint step). The credential check is a manual
-command today; only its unit tests run in `pnpm test`. CI wiring of the
-credential check is part of PR 05-7b (the workflow PR, owner approval
-required).
+PR 05-7a added two gates that need no workflow change. The string rule runs in
+`pnpm lint` (and so in `pnpm check` and the CI lint step). The credential
+check runs in the CI workspace job after the web export (wired with the
+owner-approved CI gate changes) and by hand; its unit tests run in
+`pnpm test`. PR 05-7b adds the gitleaks and dependency-review jobs described
+under [Security gates](#security-gates).
 
 ## Hardcoded user-facing strings (D-14)
 
@@ -135,7 +136,7 @@ approval (workflow file).
 
 ### Follow-up
 
-`pnpm credentials:check` and the hardcoded-string ESLint rule are PR #53. Wire `credentials:check` into the `workspace` job after #53 merges; that is a second workflow edit and needs its own owner approval.
+`pnpm credentials:check` and the hardcoded-string ESLint rule landed in PR #53, and the CI gate changes already run `credentials:check` in the `workspace` job after the export. Nothing is left to wire.
 
 ### Trust model and limits
 
