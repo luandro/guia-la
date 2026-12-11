@@ -269,3 +269,106 @@ logic in `apps/api/src/boats.ts`, local conversion through
 - Legacy #64: the trap pin moved from `packages/core/src/transport.ts`
   (`nextDeparture`) to `apps/api/src/boats.ts` (`nextDepartures`); the
   guard in `packages/testing/regressions` is active (traps.md).
+
+**07-4c as built (2026-12-06, after the senior review).**
+`GET /v1/destinations/:slug/tides` (the path the spec names; there is no
+`/today` suffix: the day is always the destination's local day from the
+injected clock). No query keys at all: `day`, `at`, `limit` are 400.
+Pure logic is `resolveTideDay` in `apps/api/src/tides.ts` (legacy #62 pin,
+retargeted from `packages/core`; guard active). Decisions:
+- **Local date key.** Points are chosen by their local DATE in the destination
+  zone (`Intl`), checked within 3 h of the day's instants, so a day around a
+  repeated hour (America/St_Johns 2009-11-01 has two midnights) never takes a
+  point of another date. Validity is capped at `nextLocalDateChange`
+  (`boats.ts`): the next local midnight or an earlier UTC-offset change.
+- **Covering.** The window holds the day: `valid_from <=` day start and
+  `valid_until >=` day end - 1000 ms. `valid_until` is inclusive at second
+  precision (a series ending 23:59:59 local covers that day; noted in the db
+  schema and the contract). Only the NEWEST covering fetch is a candidate and
+  an older fetch never replaces it. Rows with `fetched_at` after the response
+  instant are excluded before ranking (also in the repository query).
+- **States.** `provider_failed`: the covering series' source status is
+  `failed` (it is never served as fresh; the owner may later relax this to an
+  available payload carrying `last_fetch_failed: true`), or nothing covers and
+  an involved source is `failed`. `stale`: the covering series' status is
+  `stale`, it was fetched more than 7 days before the response, or it has no
+  point on the local date; with nothing covering, a series that started before
+  the day ended but does not cover it (ended before, ended inside, or starts
+  inside the day, a partial day), or a `stale` status. `series_invalid`: rows
+  were read but every one is malformed (`tidePointsSchema`, more than 5000
+  points, bad window; each is dropped and logged `contract_violation` /
+  `tide_series`). `no_series`: everything else. The spec lists three reasons;
+  `series_invalid` is the fourth, as `schedule_invalid` is for boats. The
+  unavailable payload has no `points` key.
+- **Diagnostics scope.** Statuses come from the sources of the series rows
+  involved, each by `tideFetchStatus.bySource` (never the first 100 listed);
+  only with no series at all is the status list read (any failed status is
+  `provider_failed`). `last_good_fetch_at` is `last_success_at` and is kept
+  in every unavailable branch where one is recorded; a stale series with no
+  status row falls back to its own `fetched_at`.
+- **No series-count outage.** The repository answers `coveringDay` directly
+  (newest 5 fetches, `fetched_at` not in the future); `window` (5) and
+  `endedBefore` are read only when nothing covers, to say why. Cadence
+  assumption: ingest (07-9) writes one series per fetch window, a few per day
+  per station at most, so the newest covering fetch is always among the newest 5.
+- **Clock.** Read to pick the day, after the reads (the answer instant), and
+  after the answer is built (cache lifetime is measured from there). If the
+  local date differs between any two reads the work is redone (3 attempts, else
+  500). Cache: available answers until the earliest of date change, series
+  `valid_until` and the staleness horizon; unavailable at most 15 s.
+  `must-revalidate` is not added: max-age is already bounded by the seconds
+  left, and the cache middleware and every route's tests pin the exact
+  `public, max-age=N` string.
+- `tidePointsSchema` is copied into `apps/api` because `@guia-la/db` exports
+  no validators (its index and export map are pinned by tests); a db test
+  checks the two agree.
+- The world test helper resets the D1 invocation budget per request.
+- No parity runtime case: the logic is pure and uses `Intl` like boats.
+
+**07-4c round 3 as built (2026-12-07).** Senior review follow-up:
+- Only `rows[0]` from `coveringDay` (the newest fetched_at) is a candidate.
+  A malformed newest row answers `series_invalid` with `last_good_fetch_at`
+  and no points; an older valid fetch never replaces it. This supersedes the
+  earlier route test that expected the older row to answer, which was updated
+  with the new rule.
+- `resolveTideDay` accepts a covering series only while
+  `valid_until >= at`. The route re-checks the answer's own `validUntil`
+  (day end, series end, 7-day horizon) at finalization and re-resolves when
+  the clock passed it; an expired series is never served as fresh.
+- `startOfLocalDay`/`endOfLocalDay` derive the local day's first and last
+  instants from the instants whose local date key matches, using UTC-offset
+  segments probed with `Intl` within about +/-27 h. This fixes skipped
+  midnight (Asia/Kathmandu, 1 Jan 1986 starts at 00:15), repeated hours
+  (America/St_Johns, 31 Oct 2009 runs to 1 Nov 03:30Z) and
+  `nextLocalDateChange`, which is now always strictly after the instant.
+- `tideObservations.window` and `endedBefore` take the `fetched_at <= at`
+  cutoff (optional argument, validated like the others), so fallback limits
+  and diagnostic sources come from eligible rows only; future-fetched rows
+  cannot hide an eligible partial series.
+- `tideFetchStatus.bySource` accepts any non-empty source key the schema can
+  store (the CHECK only trims for emptiness), so a stored key over 200
+  characters is served instead of throwing into a 500.
+
+**07-4c round 4 as built (2026-12-07).** Round-3 review follow-up:
+- A malformed newest covering row is `series_invalid` in every case, even
+  when its own fetch status is `failed`: a row that is malformed is a data
+  fault, not a provider one. The route loads the fetch status of `rows[0]`'s
+  own source only when something covers, so older covering rows cannot
+  colour the reason or `last_good_fetch_at`. `resolveTideDay` takes
+  `newestMalformed` to keep the precedence in the pure function. This
+  supersedes the earlier test that expected `provider_failed` for a single
+  malformed covering row with a failed status; it now expects
+  `series_invalid` (still no points, still no fabricated data).
+- Boats `meta.valid_until` starts from `nextLocalDateChange(now, zone)`, not
+  `endOfLocalDay`: a DST fall-back at local midnight (America/Santiago,
+  6 Apr 2025, 00:00 -03 becomes 5 Apr 23:00 -04) repeats an hour of the day,
+  so the day end is later than the first instant the date can differ. A cache
+  deadline past that instant could serve the prior day's list after the date
+  changed.
+- Offset changes in `boats.ts` are located to the second, not the minute:
+  Africa/Monrovia's offset was UTC-00:44:30 until 1972-01-07T00:44:30Z, when
+  the local date changed; the minute-rounded answer was 00:45:00Z.
+- `tideFetchStatus.bySource` now validates like the schema CHECK: only
+  leading/trailing SPACES (U+0020, SQLite's `trim()`) are ignored, and the
+  key is looked up unchanged. A tab-only key is stored and servable; JS
+  `trim()` rejected it and the route answered 500.

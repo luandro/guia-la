@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, lte, gte } from "drizzle-orm";
+import { and, asc, desc, eq, lt, lte, gte } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { int, orm, str } from "./d1";
@@ -55,6 +55,37 @@ export interface Repository {
       at: number,
     ): Promise<Row<typeof s.tideObservations> | null>;
     latest(stationId: string): Promise<Row<typeof s.tideObservations> | null>;
+    /**
+     * Series of the destination whose window overlaps [from, to] (epoch ms),
+     * newest fetch first, at most `limit`; when fetchedBy is given, only rows
+     * fetched at or before it count (the cutoff applies before the limit).
+     */
+    window(
+      from: number,
+      to: number,
+      limit: number,
+      fetchedBy?: number,
+    ): Promise<Row<typeof s.tideObservations>[]>;
+    /**
+     * Series whose window holds the whole day [dayStart, dayEnd) (epoch ms),
+     * fetched at or before fetchedBy, newest fetch first. valid_until is
+     * inclusive at second precision: it covers the day when
+     * valid_until >= dayEnd - 1000. limit 1..100.
+     */
+    coveringDay(
+      dayStart: number,
+      dayEnd: number,
+      fetchedBy: number,
+      limit: number,
+    ): Promise<Row<typeof s.tideObservations>[]>;
+    /**
+     * The series with the latest window end strictly before the instant (epoch
+     * ms); when fetchedBy is given, rows fetched after it are ignored.
+     */
+    endedBefore(
+      at: number,
+      fetchedBy?: number,
+    ): Promise<Row<typeof s.tideObservations> | null>;
   };
   tideFetchStatus: {
     list(): Promise<Row<typeof s.tideFetchStatus>[]>;
@@ -78,6 +109,19 @@ function statusOf(status: unknown): Status | undefined {
     throw new RangeError("invalid status");
   }
   return status;
+}
+
+/**
+ * A source key exactly as the schema can store it: the CHECK only requires a
+ * non-empty string after SQLite's trim(), which strips leading and trailing
+ * SPACES (U+0020) and nothing else — a tab-only key is stored and valid. The
+ * key is returned unchanged: the lookup must match the exact stored value.
+ */
+function sourceOf(source: unknown): string {
+  if (typeof source !== "string" || source.replace(/^ +| +$/g, "") === "") {
+    throw new RangeError("invalid source");
+  }
+  return source;
 }
 
 type SluggedTable =
@@ -242,6 +286,73 @@ export function forDestination(
             .limit(1),
         );
       },
+      async window(from, to, limit, fetchedBy) {
+        const lo = int(from, "from", 1, 8.64e15);
+        const hi = int(to, "to", 1, 8.64e15);
+        if (hi < lo) throw new RangeError("to must not be before from");
+        const n = int(limit, "limit", 1, 100);
+        const by =
+          fetchedBy === undefined
+            ? undefined
+            : int(fetchedBy, "fetchedBy", 1, 8.64e15);
+        return o
+          .select()
+          .from(tide)
+          .where(
+            and(
+              mine(tide),
+              lte(tide.validFrom, new Date(hi)),
+              gte(tide.validUntil, new Date(lo)),
+              by === undefined ? undefined : lte(tide.fetchedAt, new Date(by)),
+            ),
+          )
+          .orderBy(desc(tide.fetchedAt), asc(tide.id))
+          .limit(n);
+      },
+      async coveringDay(dayStart, dayEnd, fetchedBy, limit) {
+        const lo = int(dayStart, "dayStart", 1, 8.64e15);
+        const hi = int(dayEnd, "dayEnd", 1, 8.64e15);
+        if (hi < lo) throw new RangeError("dayEnd must not be before dayStart");
+        const by = int(fetchedBy, "fetchedBy", 1, 8.64e15);
+        const n = int(limit, "limit", 1, 100);
+        return o
+          .select()
+          .from(tide)
+          .where(
+            and(
+              mine(tide),
+              lte(tide.validFrom, new Date(lo)),
+              // valid_until is inclusive at second precision.
+              gte(tide.validUntil, new Date(hi - 1000)),
+              lte(tide.fetchedAt, new Date(by)),
+            ),
+          )
+          .orderBy(desc(tide.fetchedAt), asc(tide.id))
+          .limit(n);
+      },
+      async endedBefore(at, fetchedBy) {
+        const instant = new Date(int(at, "at", 1, 8.64e15));
+        const by =
+          fetchedBy === undefined
+            ? undefined
+            : int(fetchedBy, "fetchedBy", 1, 8.64e15);
+        return first(
+          o
+            .select()
+            .from(tide)
+            .where(
+              and(
+                mine(tide),
+                lt(tide.validUntil, instant),
+                by === undefined
+                  ? undefined
+                  : lte(tide.fetchedAt, new Date(by)),
+              ),
+            )
+            .orderBy(desc(tide.validUntil), desc(tide.fetchedAt), asc(tide.id))
+            .limit(1),
+        );
+      },
     },
     tideFetchStatus: {
       async list() {
@@ -257,7 +368,7 @@ export function forDestination(
           o
             .select()
             .from(fetch)
-            .where(and(mine(fetch), eq(fetch.source, str(source, "source"))))
+            .where(and(mine(fetch), eq(fetch.source, sourceOf(source))))
             .limit(1),
         );
       },

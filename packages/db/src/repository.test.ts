@@ -53,6 +53,19 @@ const CASES: Record<
     false,
   ],
   "tideObservations.latest": [(r) => r.tideObservations.latest("st"), false],
+  "tideObservations.window": [
+    (r) => r.tideObservations.window(AB_NOW, AB_NOW + 1000, 10),
+    false,
+  ],
+  "tideObservations.coveringDay": [
+    (r) =>
+      r.tideObservations.coveringDay(AB_NOW, AB_NOW + 1000, AB_NOW + 10_000, 5),
+    false,
+  ],
+  "tideObservations.endedBefore": [
+    (r) => r.tideObservations.endedBefore(AB_NOW + 3 * 86_400_000),
+    false,
+  ],
   "tideFetchStatus.list": [(r) => r.tideFetchStatus.list(), false],
   "tideFetchStatus.bySource": [
     (r) => r.tideFetchStatus.bySource("prov"),
@@ -359,6 +372,24 @@ describe("input validation before any query", () => {
     ["at Infinity", (r) => r.tideObservations.covering("st", Infinity)],
     ["at negative", (r) => r.tideObservations.covering("st", -1)],
     ["at string", (r) => r.tideObservations.covering("st", "1" as never)],
+    ["window from NaN", (r) => r.tideObservations.window(NaN, 5, 5)],
+    ["window to Infinity", (r) => r.tideObservations.window(1, Infinity, 5)],
+    ["window reversed", (r) => r.tideObservations.window(9, 1, 5)],
+    ["window limit 0", (r) => r.tideObservations.window(1, 2, 0)],
+    ["window limit 101", (r) => r.tideObservations.window(1, 2, 101)],
+    ["coveringDay NaN", (r) => r.tideObservations.coveringDay(NaN, 5, 5, 5)],
+    ["coveringDay reversed", (r) => r.tideObservations.coveringDay(9, 1, 9, 5)],
+    [
+      "coveringDay fetchedBy string",
+      (r) => r.tideObservations.coveringDay(1, 2, "3" as never, 5),
+    ],
+    ["coveringDay limit 0", (r) => r.tideObservations.coveringDay(1, 2, 3, 0)],
+    [
+      "coveringDay limit 101",
+      (r) => r.tideObservations.coveringDay(1, 2, 3, 101),
+    ],
+    ["endedBefore NaN", (r) => r.tideObservations.endedBefore(NaN)],
+    ["endedBefore negative", (r) => r.tideObservations.endedBefore(-1)],
     ["empty slug", (r) => r.places.bySlug("")],
     ["object id", (r) => r.places.byId({} as never)],
     ["undefined id", (r) => r.media.byId(undefined as never)],

@@ -10,6 +10,7 @@ import { destinationRoutes } from "./routes/v1/destinations";
 import { metaRoutes } from "./routes/v1/meta";
 import { boatRoutes } from "./routes/v1/boats";
 import { placeRoutes } from "./routes/v1/places";
+import { tideRoutes } from "./routes/v1/tides";
 
 /** Hono env: per-request variables only. Bindings stay in the Worker entry. */
 export interface ApiEnv {
@@ -53,6 +54,7 @@ export function createApp(opts: AppOptions = {}) {
   app.route("/v1/destinations", destinationRoutes());
   app.route("/v1/destinations/:slug/places", placeRoutes());
   app.route("/v1/destinations/:slug/boats", boatRoutes());
+  app.route("/v1/destinations/:slug/tides", tideRoutes());
   installErrorHandlers(app);
   return app;
 }

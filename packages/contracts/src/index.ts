@@ -23,6 +23,14 @@ export {
 } from "./boats";
 export type { BoatData, DeparturePayload } from "./boats";
 export {
+  tideDataSchema,
+  tideParamsSchema,
+  tidePointSchema,
+  tideQuerySchema,
+  tideResponseSchema,
+} from "./tides";
+export type { TideData, TidePointPayload } from "./tides";
+export {
   localeQuerySchema,
   localizedValueSchema,
   placeDataSchema,
