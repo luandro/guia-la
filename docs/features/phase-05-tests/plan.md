@@ -25,7 +25,7 @@ task rebuilds an existing gate. Each gate names the failure class it catches
 
 ## Implementation notes (05-9, partial)
 
-`docs/quality/red-green-demo.md` archives three of the four demonstrations (type error, canary via `pnpm bundle:scan`, hreflang via `pnpm s1`) plus a local gitleaks preview. Pending: the E2E broken-error-state demo (after #55), the CI gitleaks demo (after #54), and the TDD pair (next feature PR). The local E2E excerpt is labelled as a run on branch `e2e-reports`.
+`docs/quality/red-green-demo.md` archives all four local demonstrations, including the E2E broken-error-state red and green runs on the current tree, plus a local gitleaks preview. Pending: the CI gitleaks demo (after #54) and the TDD pair (next feature PR).
 
 ## Implementation notes (05-1)
 
