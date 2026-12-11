@@ -2,7 +2,9 @@
 
 - **Intent:** [intent.md](intent.md)
 - **Scope:** PR units 06-1 to 06-10 from
-  `planning/src/phases/phase-06.md:69-80`. Each requirement below is
+  `planning/src/phases/phase-06.md:69-80`. Sub-units 06-2a/06-2b and
+  06-4a/06-4b split their parent units. Unit 06-6b is conditional on
+  an owner answer (requirement 8a). Each requirement below is
   observable by a test or a command. Proposed paths may change with
   the implementation, except where the phase page or an approved
   decision fixes them.
@@ -19,18 +21,29 @@
    `places`, `transport`, `tides`, `local-services`, `trails`,
    `guides` (`docs/glossary.md`). Capability values come from the
    closed set `location`, `maps`, `offlineMaps`, `camera`, subject to
-   the open question in intent.md. Type tests pin that a misspelled
+   the open question in intent.md. The field set is also conditional.
+   If the owner requires `stories` and `analyticsEvents`, they become
+   required fields, and the `configSchema` type follows that answer.
+   Schema and type tests then pin those fields too. If the owner
+   keeps the phase schema, the list above stands. This spec does not
+   pick a branch. Type tests pin that a misspelled
    `id` or an unknown capability fails `tsc`. Schema tests pin that
    an invalid manifest fails with the field named.
-2. **Placeholder widgets (06-2).** Six packages exist under
+2. **Placeholder widgets (06-2a, 06-2b).** Six packages exist under
    `packages/widgets/` (new): `places`, `transport`, `tides`,
-   `local-services`, `trails`, `guides`. Each package has one screen,
+   `local-services`, `trails`, `guides`. Package names follow the
+   owner answer in intent.md. This spec pins ids and paths, not final
+   package names. Each package has one screen,
    four states (loading, empty, error, offline), one Storybook story,
    and one sentinel export of the form
    `export const __GUIA_WIDGET_<ID>__ = true`
    (`planning/src/phases/phase-06.md:72,120-122`). Placeholder screens
    make no network call and hold no business logic. Each screen
-   renders through `@guia-la/ui` primitives only. A test per widget
+   renders through `@guia-la/ui` primitives only. The `places` route
+   is conditional (intent.md). If the owner picks replacing the
+   existing journey, that journey is removed or rewired in 06-2a. If
+   the owner picks sitting beside it, the widget uses a different
+   route pattern. No route is shared either way. A test per widget
    asserts the four states and the sentinel value. Stories join the
    existing Storybook globs in `apps/storybook/.storybook/main.ts`
    and `apps/app/.rnstorybook/main.ts`, which today match only
@@ -43,6 +56,12 @@
    the value, on an unknown widget id, a duplicate route pattern or
    an undeclared capability. A manifest that names a widget package
    missing from the workspace fails compose with the package name.
+   Agreement with fixture destination files is conditional
+   (intent.md). If the owner picks fixture files as the source of
+   truth and a fail-on-mismatch rule, a disagreeing manifest id fails
+   compose, naming both files. If the owner picks new manifests as
+   the source of truth, the mismatch outcome follows that answer:
+   error, warning, or no check. Tests pin only the picked branch.
 4. **Build profiles (06-3).** Three profiles exist:
    `cotijuba-web`, `serra-web` and `flagship`. A web profile serves
    one destination. Its widget set is that destination set. The
@@ -51,7 +70,7 @@
    union arithmetic from the two manifests, not from a hand-written
    flagship list. Profile ids match the existing `APP_VARIANT`
    values in `apps/app/src/config/env.ts`.
-5. **Generator (06-4).** `tools/compose` (new) runs as
+5. **Generator (06-4a, 06-4b).** `tools/compose` (new) runs as
    `pnpm compose --profile <id>` for each profile and emits, into
    `apps/app/src/generated/` (new, generated):
    - `registry.ts` with explicit static imports of selected widgets
@@ -64,28 +83,39 @@
    - Composed `app.config.ts` fragments: permissions and config
      plugins derived from selected widgets, from their declared
      `capabilities` and `nativeDeps` only. An undeclared permission
-     or plugin fails compose.
+     or plugin fails compose. How a fragment reaches
+     `apps/app/app.config.ts` is conditional (intent.md). If the
+     owner picks a plain JavaScript fragment beside that file, the
+     loader reads that. If the owner picks inlined output, the
+     generated values are inlined. Importing generated TypeScript
+     from `app.config.ts` is not assumed in either branch.
    - One human-readable manifest JSON per profile, listing profile,
      destinations, included widgets with versions, excluded widgets,
      capabilities, native dependencies and routes.
    - An input checksum, computed from the manifest and profile
      inputs, stamped into the registry output and the manifest JSON.
+   Composing a profile removes registry entries and route stubs that
+   a previous profile left in the same generated tree. After a
+   Cotijuba compose, a Serra compose leaves no Cotijuba-only stub
+   and no Cotijuba-only registry import.
    `pnpm compose --check` regenerates to a temporary location and
    exits non-zero, naming the first differing file, when regeneration
    differs from the output on disk. Nothing outside the generator
    writes to `apps/app/src/generated/` or the route stub directory
    (`planning/src/phases/phase-06.md:86,124`).
-6. **Widget strings and locales (06-1, 06-4).** Every user-facing
-   string in a placeholder widget is an i18n key. No widget screen
-   hardcodes a user-facing literal (D-14). Compose fails, naming the
-   widget, the key and the missing locale, when a declared widget
-   string lacks a translation in any of `en`, `pt-BR`, `es`, `fr`,
-   `nl`, `de`. The six app catalogs in `apps/app/src/i18n/locales/`
-   and the check in `tools/i18n-check/i18n-check.mjs` are the
-   existing completeness mechanism. Where widget translations live
-   is an open question in intent.md. The fail-fast rule here covers
-   UI strings. Content fallback semantics in `SPEC.md` section 10a
-   are not changed by this phase.
+6. **Widget strings and locales (06-2a, 06-2b, 06-4a).** Every
+   user-facing string in a placeholder widget is an i18n key. No
+   widget screen hardcodes a user-facing literal (D-14). Compose
+   fails, naming the widget, the key and the missing locale, when a
+   declared widget string lacks a translation in any of `en`,
+   `pt-BR`, `es`, `fr`, `nl`, `de`. Where widget translations live
+   is conditional (intent.md). If the owner picks the six app
+   catalogs in `apps/app/src/i18n/locales/`, compose checks declared
+   keys against those catalogs. If the owner picks widget-owned
+   records, compose checks the merged records. Either branch fails
+   on a missing locale in the picked source. The fail-fast rule here
+   covers UI strings. Content fallback semantics in `SPEC.md`
+   section 10a are not changed by this phase.
 7. **Boundary enforcement (06-5).** Widget-to-widget imports fail
    lint, including deep imports into another widget package.
    App-to-widget imports fail lint outside
@@ -101,31 +131,73 @@
    intent.md). Red tests plant one widget-to-widget import and one
    app import outside `generated/`; each fails with file and line.
 8. **Runtime flags (06-6).** The app fetches a per-destination flag
-   set through a provider interface, with a fixture provider until
-   Phase 07 serves flags (`planning/src/phases/phase-06.md:76`). The
-   generated registry is the closed set. A flag for an excluded or
-   unknown widget id is logged and ignored. A flag can only hide or
-   reorder widgets already in the registry. A hostile fixture such as
-   `{"tides": true}` served to the serra-web build renders no tides
-   widget and logs the unknown id. This is tested in a unit test and
-   shown in the gate PR.
+   set through a provider interface
+   (`planning/src/phases/phase-06.md:76`). The provider source is
+   conditional (intent.md). If the owner picks a fixture provider
+   for Phase 06, 06-6 ships that provider and defines no endpoint
+   contract. If the owner picks defining the endpoint contract now,
+   06-6 adds that contract and its tests. A fixture may still serve
+   as a test double in either branch. This spec assigns the endpoint
+   to no later phase. The generated registry is the closed set. A
+   flag for an excluded or unknown widget id is logged and ignored.
+   A flag can only hide or reorder widgets already in the registry.
+   A hostile fixture such as `{"tides": true}` served to the
+   serra-web build renders no tides widget and logs the unknown id.
+   This is tested in a unit test and shown in the gate PR. This
+   requirement covers filtering and ordering only. It does not build
+   destination selection, theme changes, or reload persistence.
+8a. **Flagship destination switcher (conditional, 06-6b).** If the
+   owner picks a web-only switcher for this phase and names how the
+   choice persists (intent.md), the flagship web build lets a user
+   switch between Cotijuba and Serra. The switch shows only the
+   selected destination's widgets from the union registry. It
+   applies the selected destination theme. The choice survives a
+   reload by the mechanism the owner names. Unit tests pin
+   selection, theme choice, persistence read-back, and fallback when
+   a persisted value is missing or unknown. A Playwright smoke on
+   the flagship web export switches destination, checks cards and a
+   theme token, reloads, and checks the same selection persists. The
+   smoke runs in a dedicated invocation that serves the flagship
+   scratch export. It is excluded from the default e2e projects,
+   which serve `apps/app/dist`. If the owner defers the switcher,
+   06-6b does not land. The native
+   picker decision stays open. The plan exit row for the switcher
+   is blocked pending the D-07 owner answer in that branch.
 9. **Exclusion assertions (06-7).** `tools/assert-exclusion.mjs`
-   (new) runs per profile against a clean export for that profile and
-   emits a markdown report artifact. It reads the profile manifest
-   JSON from requirement 5 as its expected set, so the expected list
-   is not written twice. For each profile it asserts:
-   - **Bundle:** zero occurrences of each excluded widget sentinel
-     and zero occurrences of each excluded package path in the
-     exported JS chunks and in the external source maps. Each
-     included sentinel occurs at least once in the source maps.
-   - **Routes:** no exported HTML file exists under an excluded
+   (new) runs per profile against a clean export in a separate
+   scratch directory for that profile. It emits a markdown report
+   artifact. The current `export:web` script is unchanged. It writes
+   without source maps to `apps/app/dist` for the S1 and bundle scan
+   steps. Evidence exports use external source maps in scratch
+   directories outside `apps/app/dist`. No source-mapped export
+   writes to `apps/app/dist`.
+   Expected sets come from independent inputs, not from compose
+   output. The script derives included and excluded sets from the
+   authored destination manifests and profile definitions. Tests pin
+   those derived sets to the literal sets in the table under
+   Manifests and profiles. The script also fails if the compose
+   manifest JSON disagrees with the independent sets. A compose
+   change that adds an excluded widget and updates its manifest JSON
+   to match therefore still fails. For each profile it asserts:
+   - **Bundle coverage:** the script enumerates every emitted JS
+     chunk and every external source map in the scratch export.
+     Every emitted JS chunk is in the scanned set. Each such chunk
+     has an external source map in the checked set. An unscanned
+     chunk, a chunk with no checked map, or an unreadable file
+     fails. An empty chunk set or an empty map set fails.
+   - **Bundle contents:** zero occurrences of each excluded widget
+     sentinel and zero occurrences of each excluded package path in
+     every scanned JS chunk and every checked source map. Each
+     included sentinel occurs at least once across the checked maps.
+   - **Route files:** no exported HTML file exists under an excluded
      widget route prefix, for any of the six locale prefixes.
      Exported HTML exists under each included widget route prefix,
-     for each locale. A deep link to an excluded route renders the
-     branded 404 from `apps/app/src/app/+not-found.tsx`.
-   - **Native config:** the composed flagship fragment lists only
-     permissions and plugins implied by selected widgets, and the
-     per-profile manifest JSON lists the same set. Destination web
+     for each locale. Rendered deep link proof is requirement 9a,
+     not this script.
+   - **Native config:** the composed flagship fragment and the
+     per-profile manifest JSON each match the permission and plugin
+     set derived from the authored widget manifests for the included
+     set. Matching each other alone is not enough. Destination web
      profiles claim no native exclusion. That scope is D-06.
    The script exits non-zero and names the profile, widget and file
    on the first failed assertion class, and writes the report either
@@ -133,6 +205,22 @@
    never a pass, following `tools/bundle-scan/bundle-scan.mjs`.
    Tree shaking is never the mechanism. Exclusion comes from not
    importing (`planning/src/phases/phase-06.md:126`).
+   A profile transition proof uses real exports. Compose
+   `cotijuba-web`, export to a clean scratch directory, and assert.
+   Then compose `serra-web` in the same tree with no manual cleanup.
+   Export to a new clean scratch directory and assert again. The
+   Serra pass has trails and guides routes and sentinels. It has no
+   tides, transport, or local-services route or sentinel. This
+   proves stale stubs from the first profile were removed.
+9a. **Rendered excluded-route 404 (06-8).** A Playwright spec added
+   in 06-8 serves each scratch destination export in a dedicated
+   invocation. It is excluded from the default e2e projects, which
+   serve `apps/app/dist`. It visits an excluded widget route in
+   each export: a trails route on `cotijuba-web`, and a tides route
+   on `serra-web`. Each visit shows the branded not-found view from
+   `apps/app/src/app/+not-found.tsx`, with its title, description,
+   and way back. A blank screen or a stuck spinner fails. File
+   checks in requirement 9 do not prove this rendering.
 10. **Native exclusion spike (06-9).** One widget with one native
     dependency is the whole spike. The generator writes
     `expo.autolinking.exclude` for that one module into a generated
@@ -145,19 +233,27 @@
     approval under D-08. If the spike does not run, the record states
     the blocker and what unblocks it.
 11. **CI wiring (06-8).** The fast gate composes all three profiles,
-   runs `compose --check`, exports each web profile to its own clean
-   output directory with external source maps, and runs the exclusion
-   assertions per profile. The report and export logs upload as
-   artifacts on failure. The deliberately broken build from plan.md
-   (DEMO-06-1) turns this gate red, then green after revert, with
-   both runs quoted (`planning/src/phases/phase-06.md:218`).
+   runs `compose --check`, exports each profile to its own clean
+   scratch directory outside `apps/app/dist` with external source
+   maps, and runs the exclusion assertions per profile. It runs the
+   rendered 404 spec (9a) against the scratch destination exports.
+   If 06-6b landed, it also runs the switcher smoke (8a) against the
+   flagship scratch export. The existing S1 step is unchanged:
+   `export:web` without external source maps to `apps/app/dist`,
+   then the bundle scan on that directory. A workflow contract test
+   pins the new steps, their order, the scratch directories, and the
+   unchanged S1 step. That test is committed red first (plan.md
+   06-8). The report and export logs upload as artifacts on failure.
+   The deliberately broken build from plan.md (DEMO-06-1) turns this
+   gate red, then green after revert, with both runs quoted
+   (`planning/src/phases/phase-06.md:218`).
 12. **Documentation (06-10).** `docs/widget-authoring.md` (new) covers
    the contract, boundaries, stories, the sentinel convention, and
    how to opt a widget into a destination. A flagship-versus-dedicated
    build policy note in the same file references D-06 and D-07 by id
    and status. The D-06 evidence entry in `planning/decisions.md`
-   records the spike result or the blocker. No decision status
-   changes in this phase.
+   records the spike result or the blocker, after the 06-9 outcome
+   is known. No decision status changes in this phase.
 
 ## Design
 
@@ -187,6 +283,10 @@ hand. This matches `SPEC.md` section 7.
 | `serra-web` | serra | places, trails, guides | transport, tides, local-services |
 | `flagship` | cotijuba, serra | all six ids | none |
 
+These literal sets pin the expected sets in tests. They are the
+independent expectation for requirement 9. They are not copied from
+generator output at test time.
+
 ### Generator
 
 Inputs: the six widget manifests (discovered through workspace
@@ -201,11 +301,18 @@ route pattern, undeclared capability, missing locale string.
 
 The assertion script is a negative test. It proves absence, not
 presence. Presence checks (included sentinel, included route HTML)
-guard against a vacuous pass on an empty or wrong export. Each
-profile export goes to its own clean directory, because the current
+guard against a vacuous pass on an empty or wrong export. Expected
+sets come from authored inputs. Tests pin them to the literal table
+above. The script must scan every emitted JS chunk and its external
+source map. A partial map set is a failure. The Cotijuba to Serra
+transition proof in requirement 9 uses the same generated tree for
+both real exports. Each source-mapped profile export goes to its
+own clean scratch directory outside `apps/app/dist`. The current
 root scripts `export:web` and `export:web:serra` both write
-`apps/app/dist`. The Atlas file from `EXPO_ATLAS=true` inlines env
-values and is a secret artifact. It is never uploaded
+`apps/app/dist`. They stay unchanged. CI runs the S1 export and the
+bundle scan on that directory, and the scan rejects `.map` files.
+The Atlas file from `EXPO_ATLAS=true` inlines env values and is a
+secret artifact. It is never uploaded
 (`planning/src/phases/phase-06.md:135,192`).
 
 ## Contradictions
@@ -233,7 +340,9 @@ Flagged for the owner. None of these is resolved by this spec.
   `packages/core/src/domain.ts` allows only `cotijuba` and `serra`.
   The phase QA journeys also require a flagship destination switcher
   that the current single-destination `flagship` mapping cannot
-  express.
+  express. Requirement 3 tests only the mismatch branch the owner
+  picks. Requirement 8a stays conditional and blocked pending the
+  D-07 answer if the owner defers it.
 - **Composed app config.** Requirement 5 composes fragments into app
   config. `apps/app/app.config.ts` states it is self-contained
   because the Expo config loader transpiles only that file, and
@@ -255,7 +364,8 @@ Flagged for the owner. None of these is resolved by this spec.
   exists in this tree, and no flag endpoint exists in
   `packages/contracts`. The handoff at
   `planning/src/phases/phase-06.md:253` to Phase 07 does not match
-  the tree.
+  the tree. Requirement 8 is conditional on the owner answer in
+  intent.md. It assigns the endpoint to no phase.
 - **Export mechanics.** The phase assertions assume per-profile
   source-mapped exports (`planning/src/phases/phase-06.md:190-191`).
   The current root scripts export without `-s external` and share
@@ -264,7 +374,12 @@ Flagged for the owner. None of these is resolved by this spec.
   route. The phase positive test that each included sentinel appears
   exactly once per export (`planning/src/phases/phase-06.md:197`)
   is therefore not a stable criterion. Requirement 9 asserts at
-  least one occurrence in source maps instead.
+  least one occurrence in source maps instead. Adding `-s external`
+  to the shared `export:web` script is not an option. CI runs the S1
+  export and then the bundle scan on `apps/app/dist`. The scan
+  rejects `.map` files. Source-mapped evidence exports therefore use
+  scratch directories outside `apps/app/dist`. Requirement 11 pins
+  that split in CI.
 - **Decision status.** The phase prerequisites treat the SDK 58
   stack and the flagship model as settled
   (`planning/src/phases/phase-06.md:18`). D-02 and D-07 are
@@ -298,3 +413,7 @@ Flagged for the owner. None of these is resolved by this spec.
   `planning/src/phases/phase-06.md:130-133`).
 - New destinations beyond Cotijuba and Serra. Store builds, deploys
   and cloud resources. Any paid tier (D-08).
+- A native destination picker. Requirement 8a covers a web switcher
+  only if the owner picks it. The native picker decision stays open.
+- Picking an owner question from intent.md. Conditional requirements
+  implement only the branch the owner picks.
