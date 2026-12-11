@@ -351,8 +351,10 @@
    06-8 PR branch as its base. That run turns the Fast gate red
    in the workspace job at the lint step, which names the
    planted import, with no check suppressed. The assertion
-   failure is proved without suppression by a local forced run
-   on a real Serra export (never pushed) and by the committed
+   failure is proved without suppression by a local direct run
+   on a real Serra export (compose, export, and assertion
+   invoked directly on the scratch tree with the lint rule
+   intact; never pushed) and by the committed
    06-7 assertion tests, which CI runs in the workspace job.
    The assertion steps passing in the green run, with the same
    arguments pinned by the contract test, prove the wiring in

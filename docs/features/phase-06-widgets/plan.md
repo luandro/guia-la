@@ -233,21 +233,31 @@ file imports the generated registry.
   only as the branch source provides it.
   - Committed branch: the clean tree already has the committed
     generated output, so a missing-module case proves nothing
-    here. First commit a failing regression test for drift in
-    the check chain, alone and before any `package.json` edit:
+    here. First capture the baseline on the parent revision,
+    before adding the red test: plant stale output as supporting
+    behavioral evidence (hand edit one committed generated file,
+    or change one input without regenerating the committed
+    output), then run `pnpm check` there, with no
+    `compose --check` step in the chain yet and before
+    `tools/compose/check-chain.test.ts` exists. It passes lint,
+    typecheck, and tests on the stale output. Quote it as
+    supporting evidence only. That ordering matters: once the
+    test exists, the workspace discovers it under
+    `tools/**/*.{test,spec}.ts` (`vitest.config.ts:45`) and
+    `pnpm check` runs `pnpm test` (`package.json:41`), so
+    `pnpm check` would fail on the red test rather than pass.
+    Revert the stale plant, then commit a failing regression
+    test for drift in the check chain, alone and before any
+    `package.json` edit:
     `tools/compose/check-chain.test.ts` asserts that the root
     `check` script starts with `compose --check` for the default
     cotijuba-web profile, before lint, typecheck, and tests and
     before any compose write in the chain. Run it on the
     unchanged chain. It fails naming the missing first step.
-    Quote that red run; a passing `pnpm check` is never called
-    the red test. Then plant stale output as supporting
-    behavioral evidence: hand edit one committed generated file
-    (or change one input without regenerating the committed
-    output). Run `pnpm check` with no `compose --check` step in
-    the chain yet. It passes lint, typecheck, and tests on the
-    stale output. Quote it as supporting evidence only. Then
-    add the home import work and the check-first step. The
+    Quote that red run; the baseline passing `pnpm check` on
+    the parent revision is never called the red test. Then
+    re-plant the same stale output, add the home import work
+    and the check-first step. The
     regression test turns green, and the same stale tree run
     now fails at `compose --check`, naming the first differing
     file, before lint, typecheck, and tests. Quote the hash or
@@ -605,12 +615,16 @@ deferred, the switcher exit row stays blocked pending D-07.
   workflow steps. No workflow file changes on a scratch branch.
   - Local supporting runs first: on a scratch branch, run
     `pnpm lint:bounds`. It must fail naming that import (spec
-    requirement 7, unit 06-5). Then, locally only and never
-    pushed, add a scratch-only eslint disable comment for that
-    one line, compose `serra-web`, export with source maps to a
-    scratch directory, and run the assertion script with the
-    same arguments the workflow step uses. It must fail naming
-    the tides sentinel or package path.
+    requirement 7, unit 06-5). Quote that lint failure. Then,
+    on the same scratch tree and never pushed, invoke compose
+    `serra-web`, export with source maps to a scratch directory,
+    and the assertion script directly, with the same arguments
+    the workflow step uses and with the lint rule intact: no
+    eslint disable comment anywhere. Approval-list item 7
+    (`docs/security/APPROVAL-LIST.md:16`) covers weakening a
+    required check and gives no local-only exception. The
+    assertion must fail naming the tides sentinel or package
+    path.
   - CI run A (lint step): open a throwaway pull request from a
     scratch branch with the import and no disable comment. CI
     must fail the Fast gate. The workspace job must fail at its
@@ -618,10 +632,11 @@ deferred, the switcher exit row stays blocked pending D-07.
     the run identifier, the job name, the step name, and the
     failure excerpt. A red run in any other job only, or at any
     other step, is not this proof.
-  - CI assertion evidence, with no suppression: no CI run adds
-    the eslint disable comment, so no required check is weakened
-    in CI. The assertion failure is proved by the local forced
-    run above on a real Serra export and by the committed 06-7
+  - CI assertion evidence, with no suppression: no run, local
+    or CI, adds an eslint disable comment, so no required check
+    is weakened anywhere. The assertion failure is proved by
+    the local direct run above, with the lint rule intact, on a
+    real Serra export and by the committed 06-7
     assertion tests (a sentinel in a JS chunk or source map
     fails), which CI runs under `pnpm test` in the workspace job
     check step on every pull request. The assertion wiring in
@@ -686,7 +701,7 @@ deferred, the switcher exit row stays blocked pending D-07.
   fails naming the first missing step. Quote that red run. Then
   edit the workflow. The same test turns green. A declared step
   is not a proved step: DEMO-06-1 CI run A supplies the failure
-  proof for the lint step, the local forced run and the
+  proof for the lint step, the local direct run and the
   committed 06-7 tests in CI supply the assertion failure
   proof, and the green run supplies the pass proof.
 - **Green proof:** the workflow contract test and the
@@ -805,7 +820,7 @@ not at phase start.
 | Flagship destination switcher works in preview | 06-6b, conditional | Unit tests for selection, theme, persistence. Playwright smoke with a direct reload at the post-switch URL, served as that unit specifies. Blocked pending the D-07 owner answer if 06-6b was deferred. Not claimed by 06-6 |
 | Runtime flags cannot surface an excluded widget | 06-6, 06-8 | Hostile fixture unit test in 06-6, run in CI. Screenshot collected from the Serra scratch export as gate evidence in 06-8 |
 | Boundary lint fails on widget-to-widget and app imports | 06-5 | Rule tests, quoted red runs |
-| Deliberate excluded import turns the fast gate red | 06-8 | DEMO-06-1 CI run A on a throwaway pull request (workspace job, check step, no check suppressed), then a green rerun on the unmodified head after the throwaway pull request is closed and its scratch branch deleted. Assertion failure proved without suppression by the local forced run and the committed 06-7 tests in CI. Every run quoted by identifier. Local and contract runs are supporting only |
+| Deliberate excluded import turns the fast gate red | 06-8 | DEMO-06-1 CI run A on a throwaway pull request (workspace job, check step, no check suppressed), then a green rerun on the unmodified head after the throwaway pull request is closed and its scratch branch deleted. Assertion failure proved without suppression by the local direct run (lint rule intact) and the committed 06-7 tests in CI. Every run quoted by identifier. Local and contract runs are supporting only |
 | Compose fails on a string missing any of six locales | 06-4a | Generator test naming widget, key, locale, in the source branch the owner picks |
 | S5 spike evidence recorded against D-06, or blocked | 06-9 | `docs/spikes/S5-native-exclusion.md` |
 | Authoring doc and policy note merged; D-06 evidence updated | 06-10 | `docs/widget-authoring.md`, register entry after the 06-9 outcome |
