@@ -6,5 +6,9 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["parity.run.ts", "../../packages/testing/src/cases"]
+  "include": [
+    "parity.run.ts",
+    "workerd-http.run.ts",
+    "../../packages/testing/src/cases"
+  ]
 }

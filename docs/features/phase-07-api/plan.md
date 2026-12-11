@@ -1280,3 +1280,101 @@ restored: accepting writes again (the round-8 RETURNING branch, DQS rule kept)
 fails 7 tests including the write test, the wildcard RETURNING test and the
 parity case; dropping the leading-quote rule fails the DQS test and the parity
 case.
+
+## 07-13 as built: workerd HTTP smoke of the real Worker entry
+
+Goal: give D-04 (Workers + D1 runtime) evidence that the Hono Worker really
+serves HTTP inside workerd. The gating tests exercise the app on the
+`node:sqlite` D1 stand-in, and `pnpm test:parity` runs the shared D1 cases in
+workerd, but neither ever loads `apps/api/src/index.ts` as a Worker. This unit
+adds that run; it is local-only and offline, with no account and no deploy.
+
+Files:
+- `tools/d1-parity/workerd-http.run.ts` (new): bundles the real entry with
+  esbuild (exact pin `0.28.2`, already in the lockfile through Vite; workerd
+  cannot load TypeScript or extensionless workspace imports), serves it in
+  Miniflare's workerd with a local D1, and asserts over the Worker's own
+  `fetch`.
+- `tools/d1-parity/{package.json,tsconfig.json,README.md}`: the
+  `test:workerd` script, the file in typecheck, and a short README section.
+- `package.json`: root `pnpm test:workerd`. `pnpm test:parity` is unchanged.
+- `apps/api/test/security/route-gates.test.ts` (new): the D-13b route asserts.
+
+The smoke's D1 gets the repo migrations through `applyMigrations`
+(`packages/db/src/migrate.ts`) and a Cotijuba seed through the destination-
+scoped `@guia-la/db/test-support` helpers (destination, categories, published
+and draft places, a boat schedule, a tide series and status, one editor role).
+`ACCESS_TEAM_DOMAIN`/`ACCESS_AUD` are dummy values with the real shapes
+(`https://guia-la-smoke.cloudflareaccess.com`, a 64-character tag). Outbound
+fetch from the isolate is intercepted and answered 503, so a keyset refresh
+fails closed instead of reaching the network or hanging.
+
+Tests that prove it (`pnpm test:workerd`, 5 tests, a few seconds):
+- every public GET route in `ROUTE_TABLE` answers 200 for the seeded
+  destination with the shared meta contract; `meta.cache` is the row's class,
+  and `Cache-Control` is the exact class header (boats/tides are capped at
+  what is left of the answer, so a public max-age of 1-60).
+- an unknown destination is the 404 `not_found` envelope, `no-store`.
+- every protected route in the table answers 401 `unauthorized` with no token
+  and with a garbage token; an unknown `/v1/admin` path is 401, not 404.
+- valid place writes: a create body (the shape `apps/api/test/admin/places.test-helper.ts`
+  `placeBody` builds) and a versioned PATCH of a seeded UUID row, each without a
+  token and with a garbage one, answer 401 `unauthorized`; the proposed new slug
+  row is absent, and the target row and the destination's `content_audit` rows
+  are deep-equal to their snapshot.
+- a well-formed token (RS256 header, real issuer/audience) makes the keyset
+  fetch; it is intercepted, and the answer is still 401 `unauthorized`.
+
+D-13b (`apps/api/test/security/route-gates.test.ts`, 5 tests, all in
+`pnpm exec vitest run apps/api`): the endpoints are enumerated from
+`mountedRoutes(createApp())`, never a hand list. (a) every non-GET route is an
+admin route, 401 without a token (accessAuth) and 403 for a valid token with no
+role (a 500 there would mean requireRole ran without accessAuth, so the 403
+proves both and their order). (b) no path outside `/v1/admin` has a segment
+named `login|logout|signup|register|session|account|password|oauth|callback|me|profile`
+- a guard on path names, a heuristic, not a proof that no visitor account route
+exists; the admin prefix is matched on a segment boundary
+(`/v1/administer/login` is not under `/v1/admin`), and a planted-route self-test
+proves the check bites. (c) only `/v1/admin` treats `cf-access-jwt-assertion` as
+a credential: with a token of the role the table classifies (editor, or admin
+for the cost route) every admin GET answers 200 with the success envelope, a
+verified token with no role answers 403 with the forbidden body, and a public
+GET answers 200 with no token and with a garbage one, bodies equal except the
+mandated `meta.cache` downgrade.
+
+Mutation evidence (each change restored exactly; the tree is clean):
+- dropping `requireRole` from `POST /v1/admin/destinations/:slug/places`:
+  `(a) every non-GET route is behind accessAuth and requireRole` failed with
+  `AssertionError: /v1/admin/destinations/:slug/places: expected 400 to be 403`.
+- adding `app.get("/login", ...)` to `app.ts`:
+  `(b) no visitor account path outside /v1/admin (a path-name guard)` failed
+  with
+  `AssertionError: a visitor account route would need a recorded D-13b change: expected [ '/login' ] to deeply equal []`.
+- changing `CACHE_CONTROL["public-short"]` to `public, max-age=61`:
+  `serves every public GET route of the route table with its cache class`
+  failed with
+  `AssertionError [ERR_ASSERTION]: /v1/destinations/cotijuba/boats/next max-age public, max-age=61`.
+- dropping `r.use("*", accessAuth(opts))` from the admin mount:
+  `answers every admin route 401 without the Access token, and with garbage`
+  failed with `actual: 500, expected: 401`, and so did the writes and
+  fail-closed tests.
+- round 2 (the review findings):
+  - dropping `requireRole` from `PATCH /v1/admin/destinations/:slug/places/:placeId`:
+    `(a) every non-GET route is behind accessAuth and requireRole` failed with
+    `AssertionError: /v1/admin/destinations/:slug/places/:placeId: expected 400 to be 403`.
+  - deleting the `whoami` GET registration:
+    `(c) only /v1/admin reads the Access token header as a credential` failed
+    with `AssertionError: /v1/admin/destinations/:slug/whoami: expected false to be true`.
+  - mounting an unauthenticated `POST /v1/x` in `app.ts`:
+    `(a) every non-GET route is behind accessAuth and requireRole` failed with
+    `AssertionError: /v1/x: expected '/v1/x' to match /^\/v1\/admin\//`.
+
+Risks: the smoke runs the real clock (the entry injects none), so boats/tides
+max-age is asserted as a public value within the class, not an exact one; it
+covers refusal paths only, not a valid admin token over workerd (the D-13b
+suite covers those roles on the stand-in); and local D1 is not staging. The
+esbuild pin is the version already in the lockfile; no new package is
+downloaded.
+
+D-04 can move to accepted on owner approval; staging CPU and D1 limit
+measurements remain pending.
