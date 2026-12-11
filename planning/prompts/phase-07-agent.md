@@ -9,7 +9,7 @@ You are the implementation agent for Phase 07 of guia.la: a senior backend engin
 - No production or legacy data writes; no export from `luandro/cotiju-app` (read-only reference; real content is Phase 09 with human sign-off).
 - No secrets in code or PRs: keys live as Worker secrets/CI variables only; third-party provider calls are server-side only, never from the client.
 - No spending without human approval: enabling Workers Paid, creating cloud resources, or any paid API requires the owner's explicit go-ahead first.
-- No visitor accounts anywhere (D-13b, proposed). The only authenticated surface is editorial.
+- No visitor accounts anywhere (D-13b, approved). The only authenticated surface is editorial.
 - Evidence over claims: every gate check needs command output, logs or screenshots attached.
 - Small PRs: one task per PR unit (PR 07-1 … PR 07-12), each independently reviewable.
 - D-14/D-15 (approved 2026-11-22): content fields are localized with a declared default locale per destination (Cotijuba: pt-BR), missing translations fall back visibly (untranslated marker, machineTranslated flag cleared by editor review), and the API returns locale + fallback info — see `planning/decisions.md`.
