@@ -73,7 +73,8 @@ export function rowsFrom(report, quarantine = []) {
       }
       return (
         typeof record.name === "string" &&
-        (test.fullName ?? test.title) === record.name
+        typeof test.fullName === "string" &&
+        test.fullName === record.name
       );
     });
     if (matches.length === 1 && !records.has(matches[0])) {
