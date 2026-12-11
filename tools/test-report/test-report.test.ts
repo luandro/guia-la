@@ -258,6 +258,19 @@ describe("test-report", () => {
     ]);
   });
 
+  it("does not match a legacy name against a test with no full name", () => {
+    const input = {
+      testResults: [
+        {
+          name: "/x/a.test.ts",
+          assertionResults: [{ title: "retry", status: "skipped" }],
+        },
+      ],
+    };
+    const result: Row[] = rowsFrom(input, [{ name: "retry" }]);
+    expect(result[0].label).toBe("skipped — no quarantine record");
+  });
+
   it("matches a unique legacy name across the report", () => {
     const input = {
       testResults: [
