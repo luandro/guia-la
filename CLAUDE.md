@@ -37,10 +37,15 @@ This repo overrides the skill in three places:
 
 Delegation ladder (cheapest that fits the job):
 
-1. **Free junior** (default for all implementation):
-   `~/.software-factory/bin/sf-junior <worktree> .state/briefs/<task>.md`.
-   It runs the roster's free chain, then its fallback chain, and logs to
-   `~/.software-factory/logs/`. Read only the log tail it prints.
+1. **Free junior** (default for all implementation): pick the first
+   `roles.junior.chain_free` entry in `roster.json` whose `status` is not
+   unavailable, and run only that entry:
+   `~/.software-factory/bin/sf-junior --only <id> <worktree> .state/briefs/<task>.md`.
+   The launcher ignores `status`, and without `--only` it falls through to
+   `chain_fallback`, whose `agy` entry runs with
+   `--dangerously-skip-permissions`; do not run the fallback chain until its
+   tool boundary is verified. It logs to `~/.software-factory/logs/`; read
+   only the log tail it prints.
 2. **Hard junior** — glm-5.4, for multi-file src logic, races, transactions
    and migrations, or after a free junior failed twice on the same brief:
    `~/.software-factory/bin/sf-junior --tier hard <worktree> <brief>`.
@@ -48,7 +53,7 @@ Delegation ladder (cheapest that fits the job):
    `SF_GLM_EXTRA_TOOLS` adds more.
 3. **A model fails** (quota, "Model unavailable", bad output twice): record
    the date and reason in `roster.json` (`status`, or move it to `dead`)
-   and go on with the next one in the chain.
+   and go on with the next `chain_free` id via `--only`.
 4. **codex lower senior** — `gpt-6.1-terra`: scoped implementation a junior
    attempt got wrong, or a second implementer when juniors are busy.
    Run: `codex exec -m gpt-6.1-terra "<brief>"`
