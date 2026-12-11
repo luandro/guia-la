@@ -12,7 +12,7 @@ Drive a pull request through local preflight checks and GitHub RevEngine review 
 - **PR target**: existing PR number (`gh pr view`) or create a PR from the current task worktree branch (`.worktrees/<slug>`).
 - **Merge policy**:
   - `needs-human-review` (**default**): label and summarize for a human merge decision once reviews converge (or immediately when a human gate triggers).
-  - `auto-merge`: merge only when **explicitly authorized** for the PR/task, all convergence checks pass at the exact `headRefOid`, and **zero** hard human-review gates fire.
+  - `auto-merge`: merge only when **explicitly authorized** for the PR/task, or when every D-24 condition in AGENTS.md holds at the exact `headRefOid` (D-24 is the standing authorization; its stop list is a hard human-review gate), all convergence checks pass, and **zero** hard human-review gates fire.
 - **Review mode**:
   - `/review` (**default**, `human` mode): inline comments on high/medium findings (up to 10), collapsed details, project-fit assessment, and merge advice.
   - `/review agent` (`agent` mode): single summary comment listing up to 80 findings across severities with no fit check (note: `RB_CONFIG_ENGINE=claude-code` disables RevEngine's swarm, so agent mode produces the single-comment agent format from Claude). If `auto-merge` is requested and a fit check is required, always run a final `/review` (`human` mode) round before merging.
@@ -176,19 +176,17 @@ For every open finding:
 
 ### Option A: `auto-merge`
 
-Only allowed when **explicitly authorized** for the PR/task, converged at the exact `headRefOid`, and **no hard human-review gate** applies:
+Only allowed when **explicitly authorized** for the PR/task or under D-24 (every AGENTS.md condition at the exact `headRefOid`, none of its stop list touched), converged at that head, and **no hard human-review gate** applies:
 
 1. Re-verify current state immediately before merging:
    ```bash
    gh pr view "$PR" --json headRefOid,isDraft,mergeable,mergeStateStatus,statusCheckRollup
    ```
-2. Merge (note: GitHub rejects `--auto` on repos without blocking branch protections or pending required checks, so branch on pending checks):
+2. Merge only once every check is green and `mergeStateStatus` is CLEAN at the reviewed head; never queue `--auto` with checks pending. Pin the head:
    ```bash
-   # If required checks are currently pending:
-   gh pr merge "$PR" --auto --squash --delete-branch
-   # If all checks are already green and PR is cleanly mergeable:
-   gh pr merge "$PR" --squash --delete-branch
+   gh pr merge "$PR" --merge --delete-branch --match-head-commit "$HEAD_SHA"
    ```
+   Under D-24, then post the merge record per REVIEW.md.
 3. Sync local `main`, remove `.worktrees/<task-slug>`, update `.state/goal.md`, and set the corresponding `tsk` task to `review` (only the user sets `done`).
 
 ### Option B: `needs-human-review` (default)

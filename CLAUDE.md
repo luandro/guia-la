@@ -68,9 +68,10 @@ For a hard PR, use it only after the review cycle under D-24 or with owner autho
   [docs/security/APPROVAL-LIST.md](docs/security/APPROVAL-LIST.md) item 9 is
   the only list.
 
-If a hard PR does not trigger the hunt (step 2), stop: the owner merges it or
-authorizes `SKIP_BUGHUNT=1` for it on the PR. Under D-24, an agent may merge a qualifying PR with `SKIP_BUGHUNT=1`
-after the review cycle and record it per REVIEW.md. Every hard PR goes
+If a hard PR does not trigger the hunt (step 2), stop unless D-24 applies:
+the owner merges it or authorizes `SKIP_BUGHUNT=1` for it on the PR. Under
+D-24, an agent merges a qualifying PR with `SKIP_BUGHUNT=1` after the review
+cycle and records it per REVIEW.md. Every hard PR goes
 through, in order:
 
 1. **codex review** — `codex review` (config already pins `gpt-6.2-sol`,
