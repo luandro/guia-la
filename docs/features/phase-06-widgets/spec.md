@@ -100,9 +100,19 @@
    and no Cotijuba-only registry import.
    `pnpm compose --check` regenerates to a temporary location and
    exits non-zero, naming the first differing file, when regeneration
-   differs from the output on disk. Nothing outside the generator
-   writes to `apps/app/src/generated/` or the route stub directory
-   (`planning/src/phases/phase-06.md:86,124`).
+   differs from the output on disk. What on disk means, and the
+   order of compose and check, depends on the generated output
+   branch picked in plan.md 06-4b. In the committed output branch,
+   the check runs before any step that writes generated output, so
+   it compares fresh regeneration with the committed files a clean
+   checkout received. A compose write never runs before that check
+   in the same chain. In the git-ignored branch, no committed output
+   exists to compare, so the check only proves that regeneration
+   matches output just written in the same tree. That branch proves
+   a clean tree builds because compose runs first. It does not
+   prove drift against committed files. Nothing outside the
+   generator writes to `apps/app/src/generated/` or the route stub
+   directory (`planning/src/phases/phase-06.md:86,124`).
 6. **Widget strings and locales (06-2a, 06-2b, 06-4a).** Every
    user-facing string in a placeholder widget is an i18n key. No
    widget screen hardcodes a user-facing literal (D-14). Compose
@@ -159,7 +169,16 @@
    theme token, reloads, and checks the same selection persists. The
    smoke runs in a dedicated invocation that serves the flagship
    scratch export. It is excluded from the default e2e projects,
-   which serve `apps/app/dist`. If the owner defers the switcher,
+   which serve `apps/app/dist`. The reload in that smoke is a direct
+   load of the URL the picker leaves in the address bar. Unit 06-6b
+   names that URL before coding. The smoke passes only if a direct
+   load or reload of that exact URL on the flagship scratch export
+   renders the selected destination. If no exported HTML file
+   exists for that URL, 06-6b lands the serving change it needs in
+   that unit, with a red test at that URL, and enables it in its
+   dedicated invocation. In that case the serving change lands in
+   06-6b, not in 06-8. In-app navigation alone is not reload proof.
+   If the owner defers the switcher,
    06-6b does not land. The native
    picker decision stays open. The plan exit row for the switcher
    is blocked pending the D-07 owner answer in that branch.
@@ -212,15 +231,61 @@
    Serra pass has trails and guides routes and sentinels. It has no
    tides, transport, or local-services route or sentinel. This
    proves stale stubs from the first profile were removed.
-9a. **Rendered excluded-route 404 (06-8).** A Playwright spec added
-   in 06-8 serves each scratch destination export in a dedicated
-   invocation. It is excluded from the default e2e projects, which
-   serve `apps/app/dist`. It visits an excluded widget route in
-   each export: a trails route on `cotijuba-web`, and a tides route
-   on `serra-web`. Each visit shows the branded not-found view from
-   `apps/app/src/app/+not-found.tsx`, with its title, description,
-   and way back. A blank screen or a stuck spinner fails. File
-   checks in requirement 9 do not prove this rendering.
+9a. **Rendered excluded-route 404 (06-8, serving owned here).**
+   06-8 owns serving the branded fallback and the tests that prove
+   it. The serving change edits
+   `tools/story-server/story-server.mjs` and
+   `tools/story-server/story-server.test.ts`, committed red first.
+   Today that server returns plain text `not found` for a route
+   with no HTML file
+   (`tools/story-server/story-server.mjs:80-82`), and requirement 9
+   requires that no HTML file exists under an excluded route
+   prefix. Changing the export root alone therefore leaves the
+   deep link with the plain response. The fix is a server fallback,
+   named here. In-app navigation from another page is not accepted
+   as a substitute, because it never loads the requested URL.
+   The fallback is opt-in. Only the dedicated scratch invocations
+   in this requirement (and 06-6b in the case in requirement 8a)
+   enable it. Default serving for every other consumer is
+   unchanged. Serving order is: an exported file or directory
+   index wins first. Next, an extensionless route with a matching
+   exported `.html` file wins, as today
+   (`tools/story-server/story-server.mjs:68-75`). Only then, when
+   neither exists, the requested path has no filename extension,
+   and the export root has `+not-found.html`, the server returns
+   that file at the requested URL with status 404 and an HTML
+   content type. The URL does not change. There is no redirect to
+   `/+not-found`. A missing path with a filename extension still
+   returns the plain 404. If the root has no `+not-found.html`,
+   the plain 404 stands, and this requirement fails for that
+   export. The existing containment checks apply to the fallback
+   file. The root `+not-found.html` file is not HTML under an
+   excluded widget route prefix, so the requirement 9 file checks
+   still pass.
+   A Playwright spec added in 06-8 serves each scratch destination
+   export in a dedicated invocation with the fallback enabled. It
+   is excluded from the default e2e projects, which serve
+   `apps/app/dist`. It loads an excluded widget route URL directly
+   in each export: a trails route on `cotijuba-web`, and a tides
+   route on `serra-web`. It asserts the address bar still shows
+   that requested URL. Each load shows the branded not-found view
+   from `apps/app/src/app/+not-found.tsx`, with its title,
+   description, and way back. A blank screen or a stuck spinner
+   fails. File checks in requirement 9 do not prove this
+   rendering.
+   Sweep of the other direct loads: the existing unknown-route
+   journey visits `/+not-found`
+   (`apps/app/e2e/journeys.spec.ts:67-76`). That URL resolves
+   through the existing extensionless mapping to its exported
+   file. It stays unchanged in the default e2e projects and does
+   not count as proof for this requirement, because its file
+   exists. Direct loads of included routes (home, locale lists,
+   and place details in `journeys.spec.ts`, `no-js.spec.ts` and
+   `backend-down.spec.ts`, and the app a11y pages) keep their
+   exported HTML by the serving order above, with the fallback
+   disabled or never reached. No other journey in this phase
+   loads a URL with no exported HTML file, except the 06-6b
+   reload case in requirement 8a.
 10. **Native exclusion spike (06-9).** One widget with one native
     dependency is the whole spike. The generator writes
     `expo.autolinking.exclude` for that one module into a generated
@@ -232,21 +297,65 @@
     exclusion mechanism lands. No cloud build runs without owner
     approval under D-08. If the spike does not run, the record states
     the blocker and what unblocks it.
-11. **CI wiring (06-8).** The fast gate composes all three profiles,
-   runs `compose --check`, exports each profile to its own clean
-   scratch directory outside `apps/app/dist` with external source
-   maps, and runs the exclusion assertions per profile. It runs the
-   rendered 404 spec (9a) against the scratch destination exports.
-   If 06-6b landed, it also runs the switcher smoke (8a) against the
-   flagship scratch export. The existing S1 step is unchanged:
+11. **CI wiring (06-8).** The workspace job is the chosen gate job
+   for the new steps. It is already in the Fast gate `needs` list.
+   The a11y job is not in that list, so no required proof lives
+   only there. The workspace job gains Chromium provisioning before
+   any Playwright step: resolve the pinned Playwright version,
+   cache the browser directory, and install Chromium with its
+   system dependencies, as the e2e job does today
+   (`.github/workflows/ci.yml:268-277`). The workspace job has no
+   such steps today (`.github/workflows/ci.yml:42-178`). The
+   contract test in plan.md 06-8 pins the provisioning steps and
+   their place before the first Playwright step. If the measured
+   first run exceeds the workspace job timeout, the steps move to
+   a new job proved in the same PR, with the same Chromium
+   provisioning and a Fast gate `needs` entry in that PR. That
+   measured timeout is the only split trigger.
+   Order follows the branch picked in 06-4b. In the committed
+   branch, `compose --check` for the committed default profile
+   runs first on the clean checkout, before any compose write in
+   the job. Then, per profile in cotijuba, serra, flagship order
+   with no manual cleanup between destination profiles, the job
+   composes, exports to its own clean scratch directory outside
+   `apps/app/dist` with external source maps, and runs the
+   exclusion assertions. In the git-ignored branch, each profile
+   composes first, then exports and asserts, with no pre-write
+   drift check claimed. The job runs the rendered 404 spec (9a)
+   against the scratch destination exports in its dedicated
+   invocations. If 06-6b landed, it also runs the switcher smoke
+   (8a) against the flagship scratch export, under the same
+   Chromium provisioning. The existing S1 step is unchanged:
    `export:web` without external source maps to `apps/app/dist`,
-   then the bundle scan on that directory. A workflow contract test
-   pins the new steps, their order, the scratch directories, and the
-   unchanged S1 step. That test is committed red first (plan.md
-   06-8). The report and export logs upload as artifacts on failure.
-   The deliberately broken build from plan.md (DEMO-06-1) turns this
-   gate red, then green after revert, with both runs quoted
-   (`planning/src/phases/phase-06.md:218`).
+   then the bundle scan on that directory. The new steps run
+   after the existing S1, bundle scan, and credentials steps in
+   the workspace job. Those steps keep reading the default export
+   and the default generated tree exactly as today, and no later
+   step in that job reads the generated tree after the per-profile
+   sequence has run. A workflow contract
+   test pins the new steps, their branch order, the scratch
+   directories, the Chromium provisioning, and the unchanged S1
+   step. That test is committed red first (plan.md 06-8). The
+   report and export logs upload as artifacts on failure.
+   DEMO-06-1 is proved in CI, not only locally. Throwaway scratch
+   branches off the 06-8 head turn the Fast gate red in the
+   workspace job: first at the lint step, which names the planted
+   import, then, past lint on scratch only, at the Serra assertion
+   step, which names the sentinel or package path and uploads its
+   report. A green CI run on the unmodified 06-8 head follows the
+   revert. Each run identifier is quoted in the 06-8 PR evidence,
+   with the job name, the step name, and the exit outcome. Local
+   lint and assertion runs, and the contract test, are supporting
+   evidence only (`planning/src/phases/phase-06.md:218`).
+   The other phase demonstrations (a misspelled widget id, a
+   hostile flag set, a string missing one locale
+   at `planning/src/phases/phase-06.md:201-206`) are proved by
+   committed tests that CI runs in the workspace job: generator
+   tests for the compose failures, and the flags unit test for
+   the hostile set. Each is committed red first and quoted in its
+   unit PR. The hostile flag screenshot is collected in 06-8 from
+   the Serra scratch export and quoted as gate evidence. None of
+   those three is claimed as a separate Fast gate red run.
 12. **Documentation (06-10).** `docs/widget-authoring.md` (new) covers
    the contract, boundaries, stories, the sentinel convention, and
    how to opt a widget into a destination. A flagship-versus-dedicated
@@ -396,7 +505,10 @@ Flagged for the owner. None of these is resolved by this spec.
   no committed output to diff against, only output regenerated
   earlier in the same CI job. Other generated files in this repo,
   such as `packages/contracts/openapi.json`, are committed and
-  snapshot-tested.
+  snapshot-tested. Requirement 5 and plan 06-4b split the check
+  order and the red case by branch, because one order cannot serve
+  both. Committed output is checked before any write. Ignored
+  output is composed before any consumer runs.
 - **Typecheck reach.** Root-level `destination.ts` and profile files
   sit outside every package `tsconfig.json` in this repo. `pnpm
   typecheck` runs `pnpm -r typecheck` per package, so those files
