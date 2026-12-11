@@ -11,3 +11,19 @@
  * `Asia/Tokyo` in a child process.
  */
 process.env.TZ = "UTC";
+
+// The D1 stand-in (packages/testing/src/d1.ts) loads node:sqlite, which prints
+// an ExperimentalWarning once per process. Drop only that warning, matched by
+// type and message, so every other warning and error still reaches the output.
+const emitWarning = process.emitWarning.bind(process);
+process.emitWarning = ((warning: string | Error, ...args: unknown[]) => {
+  const type =
+    typeof warning === "string"
+      ? typeof args[0] === "string"
+        ? args[0]
+        : (args[0] as { type?: string } | undefined)?.type
+      : warning.name;
+  const message = typeof warning === "string" ? warning : warning.message;
+  if (type === "ExperimentalWarning" && /sqlite/i.test(message)) return;
+  (emitWarning as (...a: unknown[]) => void)(warning, ...args);
+}) as typeof process.emitWarning;

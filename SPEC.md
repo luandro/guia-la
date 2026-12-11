@@ -88,10 +88,10 @@ export default defineDestination({
 
 - **Public reads need no account** (D-13a, approved): every public GET endpoint is anonymous and cacheable. Visitors never authenticate.
 - **Editors sign in through Cloudflare Access**, configured with the `cf` CLI (D-09, approved; A5 still validates the editor flow; the magic link stays the fallback).
-- **Writes are tenant-scoped and server-checked**: roles (`editor`, `admin`) scoped to `destinationId`, checked on every write. D1 has no RLS, so isolation lives in one repository layer (D-04, proposed).
+- **Writes are tenant-scoped and server-checked**: roles (`editor`, `admin`) scoped to `destinationId`, checked on every write. D1 has no RLS, so isolation lives in one repository layer (D-04, approved).
 - **Freshness fields on every public entity**: `source`, `sourceUrl`, `checkedAt`, `validFrom`, `validUntil`, `license`, `correctionContact`, plus derived `stale` and `ageSeconds`. No silent stale fallbacks — a stale value is shown as stale.
 - **Explicit error semantics**: every public API response has explicit error and freshness semantics (plan §03 hard constraint).
-- **Upstream calls are server-side** (D-04, proposed): no third-party keys in client bundles; scheduled ingestion for tides and weather, never device-clock schedule math.
+- **Upstream calls are server-side** (D-04, approved): no third-party keys in client bundles; scheduled ingestion for tides and weather, never device-clock schedule math.
 - **Maps** (D-05, approved): MapLibre native and web behind one `@guia-la/map` contract. OSM-derived tiles for now — production and offline packs must not use `tile.openstreetmap.org` directly (the OSMF tile usage policy forbids heavy app use and bulk offline download); use an OSM-based tile provider under its terms or a PMTiles extract, with ODbL attribution. The hosted-tiles-versus-PMTiles question is revisited later; spike S6 still runs.
 
 ## 9. Timezone rule
@@ -123,7 +123,7 @@ Guardrails come first (D-15, approved): each phase lands its gates before or wit
 - **Pre-commit** (every commit, seconds): trufflehog on the commit, formatter, lint on staged files, fast typecheck.
 - **Claude Code hooks**: deny reading `.env*`/`.dev.vars`; block edits to generated paths; block test edits during bug-fix tasks; format after edit.
 
-- **Fast PR gate** (every PR, < 10 min target): `tsc --noEmit`, ESLint + boundary rules, Vitest unit/contract, zod schema checks, compose per profile + widget-exclusion assertions, `expo export -p web` (D-02, proposed), Playwright smoke incl. JS-disabled OG checks (D-03 depends on spike S1), API tests on local D1 incl. tenant A/B (D-04, proposed), i18n key completeness for all six locales, trufflehog secret scan, dependency audit, CodeQL. Dependabot/Renovate keep pins current.
+- **Fast PR gate** (every PR, < 10 min target): `tsc --noEmit`, ESLint + boundary rules, Vitest unit/contract, zod schema checks, compose per profile + widget-exclusion assertions, `expo export -p web` (D-02, proposed), Playwright smoke incl. JS-disabled OG checks (D-03 depends on spike S1), API tests on local D1 incl. tenant A/B (D-04, approved), i18n key completeness for all six locales, trufflehog secret scan, dependency audit, CodeQL. Dependabot/Renovate keep pins current.
 - **Visual gate** (UI/widget PRs): Storybook web build + screenshot diff + axe.
 - **Native gate** (D-08, approved): label/path-filtered builds plus a weekly or manual cadence. Never one per trivial PR. Free tiers only, about 15 Android + 15 iOS EAS builds per month. Any paid upgrade is a new owner decision.
 - **Nightly/RC**: the nightly keeps web/API checks and WebKit Playwright. Native builds are flagship only — destination profiles are web-only (D-06, D-07) — on a weekly or RC/manual cadence inside the free build quota; no nightly and no per-profile native builds. Maestro runs on a GitHub Actions emulator (spike S13; the free Expo plan has no Maestro). Weekly automated restore drill (latest R2 export into a scratch D1) plus a quarterly human-witnessed drill.
@@ -132,7 +132,7 @@ Guardrails come first (D-15, approved): each phase lands its gates before or wit
 
 ## 12. Decision status
 
-As of 2026-11-21, copied verbatim from [planning/decisions.md](planning/decisions.md):
+As of 2026-12-08, copied verbatim from [planning/decisions.md](planning/decisions.md):
 
 - **Approved:** D-00, D-06, D-08, D-13a, D-14 (i18n), D-15 (guardrails first, TDD, AI-native SDLC), and — each with its condition from the register:
   - D-01 — buy `guia.la` before the first store release.
@@ -140,8 +140,11 @@ As of 2026-11-21, copied verbatim from [planning/decisions.md](planning/decision
   - D-05 — approved for the pilot; tile source revisited later; S6 still runs.
   - D-09 — A5 still validates the flow; magic link fallback.
   - D-11 — code only; content license open.
+  - D-04 — owner accepted 2026-12-08; staging CPU/D1 measurements pending.
+  - D-13b — owner accepted 2026-12-08.
+  - D-16 to D-23 — approved; conditions in the register.
 - **D-12:** proposed — owner TODO (tsk #297, outside this repo).
-- **Proposed:** D-02, D-04, D-07, D-10, D-13b.
+- **Proposed:** D-02, D-07, D-10.
 
 Licensing (D-11, approved for code): MIT for code. The content license is separate and still open (Phase 09 rights review).
 

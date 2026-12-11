@@ -1,0 +1,789 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "3970a5ee-107b-4e07-936b-88e5d798bd1a",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "tables": {
+    "content_audit": {
+      "name": "content_audit",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "destination_id": {
+          "name": "destination_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source_url": {
+          "name": "source_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "editor": {
+          "name": "editor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "entity_type": {
+          "name": "entity_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "entity_id": {
+          "name": "entity_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "route": {
+          "name": "route",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "before_summary": {
+          "name": "before_summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "after_summary": {
+          "name": "after_summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "content_audit_destination_checked_idx": {
+          "name": "content_audit_destination_checked_idx",
+          "columns": [
+            "destination_id",
+            "checked_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "content_audit_destination_id_destinations_id_fk": {
+          "name": "content_audit_destination_id_destinations_id_fk",
+          "tableFrom": "content_audit",
+          "tableTo": "destinations",
+          "columnsFrom": [
+            "destination_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "content_audit_actor": {
+          "name": "content_audit_actor",
+          "value": "length(trim(\"content_audit\".\"editor\")) > 0 AND length(trim(\"content_audit\".\"source\")) > 0"
+        },
+        "content_audit_checked_at": {
+          "name": "content_audit_checked_at",
+          "value": "typeof(\"content_audit\".\"checked_at\") = 'integer' AND \"content_audit\".\"checked_at\" > 0"
+        },
+        "content_audit_occurred_at": {
+          "name": "content_audit_occurred_at",
+          "value": "typeof(\"content_audit\".\"occurred_at\") = 'integer' AND \"content_audit\".\"occurred_at\" > 0"
+        },
+        "content_audit_source_url": {
+          "name": "content_audit_source_url",
+          "value": "((rtrim(lower(\"content_audit\".\"source_url\"), ' ') GLOB 'http://*' OR rtrim(lower(\"content_audit\".\"source_url\"), ' ') GLOB 'https://*') AND (substr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1) GLOB '[^]:/?#[@.-]*' OR (substr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1) GLOB '[[]*' AND instr(substr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), ']') > 2 AND substr(substr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), 2, instr(substr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), ']') - 2) NOT GLOB '*[^0-9a-f:.]*' AND (substr(substr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), instr(substr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), ']') + 1) = '' OR (substr(substr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), instr(substr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), ']') + 1) GLOB ':*' AND substr(substr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), instr(substr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), ']') + 1) NOT GLOB ':*[^0-9]*')))) AND substr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1) NOT GLOB '*@*' AND substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1) NOT GLOB '*[' || char(1) || '-' || char(31) || char(127) || ']*' AND substr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), instr(rtrim(lower(\"content_audit\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1) NOT GLOB '*[' || char(1) || '-' || char(32) || char(127) || ']*')"
+        },
+        "content_audit_action": {
+          "name": "content_audit_action",
+          "value": "\"content_audit\".\"action\" IN ('create', 'update', 'publish', 'unpublish', 'delete')"
+        },
+        "content_audit_entity": {
+          "name": "content_audit_entity",
+          "value": "length(trim(\"content_audit\".\"entity_type\")) > 0 AND length(trim(\"content_audit\".\"entity_id\")) > 0"
+        }
+      }
+    },
+    "editor_roles": {
+      "name": "editor_roles",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "destination_id": {
+          "name": "destination_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "editor_roles_email_idx": {
+          "name": "editor_roles_email_idx",
+          "columns": [
+            "email"
+          ],
+          "isUnique": false
+        },
+        "editor_roles_destination_id_email": {
+          "name": "editor_roles_destination_id_email",
+          "columns": [
+            "destination_id",
+            "email"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "editor_roles_destination_id_destinations_id_fk": {
+          "name": "editor_roles_destination_id_destinations_id_fk",
+          "tableFrom": "editor_roles",
+          "tableTo": "destinations",
+          "columnsFrom": [
+            "destination_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "editor_roles_role": {
+          "name": "editor_roles_role",
+          "value": "\"editor_roles\".\"role\" IN ('editor', 'admin')"
+        },
+        "editor_roles_email_lower": {
+          "name": "editor_roles_email_lower",
+          "value": "\"editor_roles\".\"email\" = lower(\"editor_roles\".\"email\") AND \"editor_roles\".\"email\" = trim(\"editor_roles\".\"email\") AND length(\"editor_roles\".\"email\") > 0"
+        }
+      }
+    },
+    "migrations_log": {
+      "name": "migrations_log",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "hash": {
+          "name": "hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "applied_at": {
+          "name": "applied_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "migrations_log_name_unique": {
+          "name": "migrations_log_name_unique",
+          "columns": [
+            "name"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "destinations": {
+      "name": "destinations",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "default_locale": {
+          "name": "default_locale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "locales": {
+          "name": "locales",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "time_zone": {
+          "name": "time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "flags": {
+          "name": "flags",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'{}'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(unixepoch() * 1000)"
+        }
+      },
+      "indexes": {
+        "destinations_slug_unique": {
+          "name": "destinations_slug_unique",
+          "columns": [
+            "slug"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "destinations_time_zone_nonempty": {
+          "name": "destinations_time_zone_nonempty",
+          "value": "length(trim(\"destinations\".\"time_zone\")) > 0"
+        },
+        "destinations_flags": {
+          "name": "destinations_flags",
+          "value": "json_valid(\"destinations\".\"flags\") AND json_type(\"destinations\".\"flags\") = 'object'"
+        },
+        "destinations_locales": {
+          "name": "destinations_locales",
+          "value": "json_valid(\"destinations\".\"locales\") AND json_type(\"destinations\".\"locales\") = 'array' AND json_array_length(\"destinations\".\"locales\") > 0"
+        },
+        "destinations_default_locale": {
+          "name": "destinations_default_locale",
+          "value": "\"destinations\".\"default_locale\" IN ('en', 'pt-BR', 'es', 'fr', 'nl', 'de')"
+        },
+        "destinations_default_in_locales": {
+          "name": "destinations_default_in_locales",
+          "value": "instr(\"destinations\".\"locales\", '\"' || \"destinations\".\"default_locale\" || '\"') > 0"
+        }
+      }
+    },
+    "media": {
+      "name": "media",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "destination_id": {
+          "name": "destination_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "place_id": {
+          "name": "place_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "storage_key": {
+          "name": "storage_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "attribution": {
+          "name": "attribution",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "rights_note": {
+          "name": "rights_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "alt": {
+          "name": "alt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source_url": {
+          "name": "source_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "license": {
+          "name": "license",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'draft'"
+        }
+      },
+      "indexes": {
+        "media_destination_place_idx": {
+          "name": "media_destination_place_idx",
+          "columns": [
+            "destination_id",
+            "place_id"
+          ],
+          "isUnique": false
+        },
+        "media_destination_id_id": {
+          "name": "media_destination_id_id",
+          "columns": [
+            "destination_id",
+            "id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "media_destination_id_destinations_id_fk": {
+          "name": "media_destination_id_destinations_id_fk",
+          "tableFrom": "media",
+          "tableTo": "destinations",
+          "columnsFrom": [
+            "destination_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "media_destination_id_place_id_places_destination_id_id_fk": {
+          "name": "media_destination_id_place_id_places_destination_id_id_fk",
+          "tableFrom": "media",
+          "tableTo": "places",
+          "columnsFrom": [
+            "destination_id",
+            "place_id"
+          ],
+          "columnsTo": [
+            "destination_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "media_alt_json": {
+          "name": "media_alt_json",
+          "value": "json_valid(\"media\".\"alt\") AND json_type(\"media\".\"alt\") = 'object'"
+        },
+        "media_provenance_nonempty": {
+          "name": "media_provenance_nonempty",
+          "value": "length(trim(\"media\".\"source\")) > 0 AND length(trim(\"media\".\"license\")) > 0"
+        },
+        "media_source_url": {
+          "name": "media_source_url",
+          "value": "((rtrim(lower(\"media\".\"source_url\"), ' ') GLOB 'http://*' OR rtrim(lower(\"media\".\"source_url\"), ' ') GLOB 'https://*') AND (substr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1) GLOB '[^]:/?#[@.-]*' OR (substr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1) GLOB '[[]*' AND instr(substr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), ']') > 2 AND substr(substr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), 2, instr(substr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), ']') - 2) NOT GLOB '*[^0-9a-f:.]*' AND (substr(substr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), instr(substr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), ']') + 1) = '' OR (substr(substr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), instr(substr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), ']') + 1) GLOB ':*' AND substr(substr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), instr(substr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), ']') + 1) NOT GLOB ':*[^0-9]*')))) AND substr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1) NOT GLOB '*@*' AND substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1) NOT GLOB '*[' || char(1) || '-' || char(31) || char(127) || ']*' AND substr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"media\".\"source_url\"), ' '), instr(rtrim(lower(\"media\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1) NOT GLOB '*[' || char(1) || '-' || char(32) || char(127) || ']*')"
+        },
+        "media_checked_at": {
+          "name": "media_checked_at",
+          "value": "typeof(\"media\".\"checked_at\") = 'integer' AND \"media\".\"checked_at\" > 0"
+        },
+        "media_status": {
+          "name": "media_status",
+          "value": "\"media\".\"status\" IN ('draft', 'published')"
+        }
+      }
+    },
+    "categories": {
+      "name": "categories",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "destination_id": {
+          "name": "destination_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "categories_destination_id_destinations_id_fk": {
+          "name": "categories_destination_id_destinations_id_fk",
+          "tableFrom": "categories",
+          "tableTo": "destinations",
+          "columnsFrom": [
+            "destination_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "categories_destination_id_id_pk": {
+          "columns": [
+            "destination_id",
+            "id"
+          ],
+          "name": "categories_destination_id_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "categories_label_json": {
+          "name": "categories_label_json",
+          "value": "json_valid(\"categories\".\"label\") AND json_type(\"categories\".\"label\") = 'object'"
+        }
+      }
+    },
+    "places": {
+      "name": "places",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "destination_id": {
+          "name": "destination_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "category_id": {
+          "name": "category_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "lat": {
+          "name": "lat",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "lng": {
+          "name": "lng",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "content": {
+          "name": "content",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source_url": {
+          "name": "source_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "license": {
+          "name": "license",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'draft'"
+        }
+      },
+      "indexes": {
+        "places_destination_status_idx": {
+          "name": "places_destination_status_idx",
+          "columns": [
+            "destination_id",
+            "status"
+          ],
+          "isUnique": false
+        },
+        "places_destination_category_idx": {
+          "name": "places_destination_category_idx",
+          "columns": [
+            "destination_id",
+            "category_id"
+          ],
+          "isUnique": false
+        },
+        "places_destination_id_id": {
+          "name": "places_destination_id_id",
+          "columns": [
+            "destination_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "places_destination_id_slug": {
+          "name": "places_destination_id_slug",
+          "columns": [
+            "destination_id",
+            "slug"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "places_destination_id_destinations_id_fk": {
+          "name": "places_destination_id_destinations_id_fk",
+          "tableFrom": "places",
+          "tableTo": "destinations",
+          "columnsFrom": [
+            "destination_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "places_destination_id_category_id_categories_destination_id_id_fk": {
+          "name": "places_destination_id_category_id_categories_destination_id_id_fk",
+          "tableFrom": "places",
+          "tableTo": "categories",
+          "columnsFrom": [
+            "destination_id",
+            "category_id"
+          ],
+          "columnsTo": [
+            "destination_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "places_content_json": {
+          "name": "places_content_json",
+          "value": "json_valid(\"places\".\"content\") AND json_type(\"places\".\"content\") = 'object'"
+        },
+        "places_lat_lng": {
+          "name": "places_lat_lng",
+          "value": "typeof(\"places\".\"lat\") IN ('real', 'integer') AND \"places\".\"lat\" BETWEEN -90 AND 90 AND typeof(\"places\".\"lng\") IN ('real', 'integer') AND \"places\".\"lng\" BETWEEN -180 AND 180"
+        },
+        "places_provenance_nonempty": {
+          "name": "places_provenance_nonempty",
+          "value": "length(trim(\"places\".\"source\")) > 0 AND length(trim(\"places\".\"license\")) > 0"
+        },
+        "places_source_url": {
+          "name": "places_source_url",
+          "value": "((rtrim(lower(\"places\".\"source_url\"), ' ') GLOB 'http://*' OR rtrim(lower(\"places\".\"source_url\"), ' ') GLOB 'https://*') AND (substr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1) GLOB '[^]:/?#[@.-]*' OR (substr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1) GLOB '[[]*' AND instr(substr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), ']') > 2 AND substr(substr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), 2, instr(substr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), ']') - 2) NOT GLOB '*[^0-9a-f:.]*' AND (substr(substr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), instr(substr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), ']') + 1) = '' OR (substr(substr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), instr(substr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), ']') + 1) GLOB ':*' AND substr(substr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), instr(substr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1), ']') + 1) NOT GLOB ':*[^0-9]*')))) AND substr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1) NOT GLOB '*@*' AND substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1) NOT GLOB '*[' || char(1) || '-' || char(31) || char(127) || ']*' AND substr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), instr(substr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/'), 1, instr(replace(replace(substr(rtrim(lower(\"places\".\"source_url\"), ' '), instr(rtrim(lower(\"places\".\"source_url\"), ' '), '//') + 2), '?', '/'), '#', '/') || '/', '/') - 1), '@') + 1) NOT GLOB '*[' || char(1) || '-' || char(32) || char(127) || ']*')"
+        },
+        "places_checked_at": {
+          "name": "places_checked_at",
+          "value": "typeof(\"places\".\"checked_at\") = 'integer' AND \"places\".\"checked_at\" > 0"
+        },
+        "places_status": {
+          "name": "places_status",
+          "value": "\"places\".\"status\" IN ('draft', 'published')"
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}
