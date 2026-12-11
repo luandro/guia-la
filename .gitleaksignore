@@ -1,0 +1,13 @@
+# gitleaks fingerprints that are reviewed false positives (Phase 05 PR 05-7b).
+# Format: <commit>:<file>:<rule>:<line>. Add an entry only with a reason.
+# Test fixture assembled from fragments at runtime (fake("expo", "-token-value-", ...)),
+# not a credential: tools/bundle-scan/bundle-rules.test.ts.
+925f63a19b9beffa63136e255b4f066ba34baeb3:tools/bundle-scan/bundle-rules.test.ts:generic-api-key:132
+# Same fixture file, seen at line 266 in a merge commit (scanned with -m).
+3ddccb033e2562815df08ff5812365a05ad6b7ab:tools/bundle-scan/bundle-rules.test.ts:generic-api-key:266
+# Fake Stripe-shaped key used to test error redaction ("sk_live_FAKE..."),
+# not a credential: apps/api/test/errors.test.ts (Phase 07, via merge 2fc7ea9).
+2fc7ea9cf2640b9329774f3a35052402c454d13d:apps/api/test/errors.test.ts:stripe-access-token:9
+# Sentinel token in a URL query, checked to stay out of writes; not a credential:
+# packages/db/src/place-writes.test.ts (Phase 07, via merge 2fc7ea9).
+2fc7ea9cf2640b9329774f3a35052402c454d13d:packages/db/src/place-writes.test.ts:generic-api-key:199
