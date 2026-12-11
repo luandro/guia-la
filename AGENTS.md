@@ -106,6 +106,10 @@ once, record it, and proceed.
     auto-merge section; and changing any decision status in
     `planning/decisions.md` or `docs/adr/`. New decisions may be proposed as
     `proposed`. Say which item applies and why, then wait for the owner.
+  - **Precedence:** D-24 overrides any older or narrower merge rule in
+    feature intents, specs and plans, READMEs, guides and skills. Where they
+    conflict, D-24 and this section win. Approvals that are not merge gates
+    (for example accepting a new visual baseline) still apply.
 - Review passes and severity are defined in [REVIEW.md](REVIEW.md).
 
 ## Task tracking

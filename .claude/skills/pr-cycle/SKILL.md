@@ -22,7 +22,7 @@ Drive a pull request through local preflight checks and GitHub RevEngine review 
 These rules **override `auto-merge`** and unconditionally require `needs-human-review`:
 
 1. RevEngine summary opens with `**Recommendation: needs a maintainer's decision.**` (fit verdict is `fits_with_concerns`, `does_not_fit`, or `unclear`). Never write a `**Fit: yes.**` or `**Fit: no.**` answer on behalf of a human maintainer.
-2. The PR touches auth, payments, credentials/secrets/permissions, privacy/security boundaries, destructive data/production changes, infra spending, store publication, or unresolved architecture decisions.
+2. The PR touches a D-24 stop-list item (AGENTS.md: approval-list actions 1-6, 8, 10, 11, 13 such as production data, secrets, tenancy/auth/permissions, store, spending, deploys, telemetry or personal data; weakening any check or test; dependency or lockfile changes; the policy itself; a decision status) or an unresolved architecture decision.
 3. Any non-trivial finding is marked `Won't fix:` or `Deferred:` with a product or architecture trade-off.
 4. The loop reaches **5 rounds** without converging, RevEngine fails or skips, or any human reviewer left `CHANGES_REQUESTED` or unresolved comments.
 
@@ -185,13 +185,14 @@ Only allowed when **explicitly authorized** for the PR/task or under D-24 (every
 2. Merge only once every check is green and `mergeStateStatus` is CLEAN at the reviewed head; never queue `--auto` with checks pending. Pin the head:
    ```bash
    gh pr merge "$PR" --merge --delete-branch --match-head-commit "$HEAD_SHA"
+   # Under D-24, once the hard-PR cycle has run, prefix SKIP_BUGHUNT=1 for the OhMyBug hook.
    ```
    Under D-24, then post the merge record per REVIEW.md.
 3. Sync local `main`, remove `.worktrees/<task-slug>`, update `.state/goal.md`, and set the corresponding `tsk` task to `review` (only the user sets `done`).
 
 ### Option B: `needs-human-review` (default)
 
-Used whenever `auto-merge` is not explicitly authorized, any hard human-review gate triggers, or round 5 ends without convergence:
+Used whenever `auto-merge` is neither explicitly authorized nor D-24-qualified, any hard human-review gate triggers, or round 5 ends without convergence:
 
 1. Ensure the `needs-human-review` label exists and apply it:
    ```bash

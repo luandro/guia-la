@@ -98,6 +98,6 @@ prefixes (`Fixed in <sha>:`, `Partly fixed in <sha>:`, `Won't fix:`,
 `Deferred:`, `Wrong:`) and resolve handled threads, re-run `/review` until
 nothing is pending at the current head commit (clean recommendation, zero
 unresolved threads, green checks), and conclude with either `auto-merge` (only
-when explicitly authorized and no human-review gates apply) or
+when explicitly authorized or D-24-qualified, and no human-review gates apply) or
 `needs-human-review` (default, and mandatory on RevEngine fit concerns or
 human-approval boundaries).
