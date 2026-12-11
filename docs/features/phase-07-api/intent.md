@@ -73,7 +73,7 @@
     is inferred as the pnpm 12 default; see Open questions.
   - D-04 (Workers, Hono, D1, R2, pinned Drizzle) and D-13b were `proposed`
     when written (both approved by the owner on 2026-12-08), D-09 (Cloudflare Access) and D-14 are `approved`
-    ([decisions.md:55-62,87-91,108-110,112-123](../../../planning/decisions.md#L55)).
+    ([decisions.md](../../../planning/decisions.md): D-04 at line 63, D-09, D-13b at line 117, D-14).
     This feature builds on D-04 and D-13b without upgrading them.
   - TDD: the failing test is committed first and its red run is quoted
     ([AGENTS.md](../../../AGENTS.md)). Each PR stays near 400 changed lines;
@@ -88,13 +88,14 @@
     feature. A new or edited `.github/workflows/` file needs a recorded owner
     approval ([APPROVAL-LIST.md:17](../../security/APPROVAL-LIST.md#L17)).
 - **Open questions:**
-  - **Owner:** confirm D-04 (resolved: approved by the owner on 2026-12-08;
-    staging CPU/D1 measurements pending). Work proceeds on it; a redirect to Neon or Supabase via Hyperdrive
-    would replace `packages/db` internals only, which the repository layer
-    keeps medium-cost ([decisions.md:60-62](../../../planning/decisions.md#L60)).
-  - **Owner:** confirm D-13b (resolved: approved by the owner on 2026-12-08),
-    or accept that this feature adds no visitor surface either way. The API has no visitor route class, so the decision
-    changes no code here.
+  - **Resolved:** D-04 was approved by the owner on 2026-12-08; staging CPU
+    and D1 measurements are pending. A redirect to Neon or Supabase via
+    Hyperdrive would have replaced `packages/db` internals only, which the
+    repository layer keeps medium-cost
+    ([decisions.md:63-70](../../../planning/decisions.md#L63)).
+  - **Resolved:** D-13b was approved by the owner on 2026-12-08
+    ([decisions.md:117-120](../../../planning/decisions.md#L117)). The API has
+    no visitor route class, so the decision changes no code here.
   - **Owner:** decide where roles live. The plan keeps Cloudflare Access as
     authentication only and stores the role and `destinationId` pairing in D1
     (`editor_roles`); Access policies per destination would also work but

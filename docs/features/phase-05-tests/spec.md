@@ -172,8 +172,8 @@ blocker is not evidence
   native deferral.
 - D-13b was `proposed` when written; the owner approved it on 2026-12-08 ([decisions.md:117-121](../../../planning/decisions.md#L117)).
   The no-login check also serves approved D-13a
-  ([SPEC.md:27](../../../SPEC.md#L27)); the owner should confirm the wider
-  claim.
+  ([SPEC.md:27](../../../SPEC.md#L27)); the D-13b register entry cites this
+  check as evidence.
 - The 5 s time-to-useful pattern and the 8 s deadline measure different
   cases: a failing load renders the error at once; a hanging load is bounded
   by the deadline. The E2E budget states which one it asserts.
