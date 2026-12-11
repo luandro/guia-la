@@ -179,6 +179,23 @@ describe("quarantine records", () => {
     expect(record).not.toHaveProperty("fullName");
   });
 
+  it("exports structural suite titles only when every enclosing title is literal", () => {
+    const literal = [
+      "describe('A', () => {",
+      "  describe('nested', () => {",
+      "    // quarantine: #101 since 2026-12-01 until 2026-12-08",
+      "    it.skip('retry', () => {});",
+      "  });",
+      "});",
+    ].join("\n");
+    const dynamic = literal.replace("describe('nested'", "describe(suiteName");
+    const [literalRecord] = quarantineRecords(literal, "a.test.ts", TODAY);
+    const [dynamicRecord] = quarantineRecords(dynamic, "a.test.ts", TODAY);
+    expect(literalRecord.suites).toEqual(["A", "nested"]);
+    expect(dynamicRecord).toBeDefined();
+    expect(dynamicRecord).not.toHaveProperty("suites");
+  });
+
   it("exports only valid, used markers with literal test titles", () => {
     const src = [
       "// quarantine: #101 since 2026-12-01 until 2026-12-08",

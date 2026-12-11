@@ -141,6 +141,98 @@ describe("test-report", () => {
     );
   });
 
+  it("distinguishes suite boundaries when flattened names collide", () => {
+    const input = {
+      testResults: [
+        {
+          name: join(process.cwd(), "a.test.ts"),
+          assertionResults: [
+            {
+              ancestorTitles: ["A B"],
+              title: "retry",
+              fullName: "A B retry",
+              status: "skipped",
+            },
+            {
+              ancestorTitles: ["A"],
+              title: "B retry",
+              fullName: "A B retry",
+              status: "skipped",
+            },
+          ],
+        },
+      ],
+    };
+    const result: Row[] = rowsFrom(input, [
+      {
+        file: "a.test.ts",
+        suites: ["A B"],
+        title: "retry",
+        fullName: "A B retry",
+      },
+    ]);
+    expect(result.map((row) => row.label)).toEqual([
+      "quarantined",
+      "skipped — no quarantine record",
+    ]);
+  });
+
+  it("does not match a title-only record against a title suffix", () => {
+    const input = {
+      testResults: [
+        {
+          name: join(process.cwd(), "a.test.ts"),
+          assertionResults: [
+            {
+              ancestorTitles: ["A"],
+              title: "fast retry",
+              fullName: "A fast retry",
+              status: "skipped",
+            },
+          ],
+        },
+      ],
+    };
+    const result: Row[] = rowsFrom(input, [
+      { file: "a.test.ts", title: "retry" },
+    ]);
+    expect(result[0].label).toBe("skipped — no quarantine record");
+  });
+
+  it.each([{ suites: ["A"], fullName: "A retry" }, {}])(
+    "matches no assertion when a record is ambiguous: %o",
+    (scope) => {
+      const input = {
+        testResults: [
+          {
+            name: join(process.cwd(), "a.test.ts"),
+            assertionResults: [
+              {
+                ancestorTitles: ["A"],
+                title: "retry",
+                fullName: "A retry",
+                status: "skipped",
+              },
+              {
+                ancestorTitles: ["A"],
+                title: "retry",
+                fullName: "A retry",
+                status: "skipped",
+              },
+            ],
+          },
+        ],
+      };
+      const result: Row[] = rowsFrom(input, [
+        { file: "a.test.ts", title: "retry", ...scope },
+      ]);
+      expect(result.map((row) => row.label)).toEqual([
+        "skipped — no quarantine record",
+        "skipped — no quarantine record",
+      ]);
+    },
+  );
+
   it("says so when a quarantine record has no issue", () => {
     const q: Row[] = rowsFrom(report, [
       { name: "flaky one", label: "x", until: "2026-12-09" },
