@@ -1,8 +1,10 @@
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -241,6 +243,47 @@ describe("CLI entry (main-module detection)", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
+
+  // Isolation guard (T320): the symlink scenario must not write the real
+  // catalog. Re-run that single test (name-filtered, so this guard cannot
+  // recurse into itself) with nl.json read-only: a scenario that plants its
+  // missing key in the real file dies with EACCES, while an isolated
+  // temp-tree scenario never touches the real file and passes.
+  it("symlink scenario passes with the real nl catalog read-only", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const root = join(here, "..", "..");
+    const nlPath = join(
+      root,
+      "apps",
+      "app",
+      "src",
+      "i18n",
+      "locales",
+      "nl.json",
+    );
+    const mode = statSync(nlPath).mode & 0o777;
+    try {
+      chmodSync(nlPath, 0o444);
+      const run = spawnSync(
+        process.execPath,
+        [
+          join(root, "node_modules", "vitest", "vitest.mjs"),
+          "run",
+          "tools/i18n-check/i18n-check.test.ts",
+          "-t",
+          "still fails when invoked through a symlinked script path",
+        ],
+        { cwd: root, encoding: "utf8", timeout: 120_000 },
+      );
+      if (run.status !== 0) {
+        throw new Error(
+          `inner symlink test exited ${run.status} (${run.error?.message ?? "no spawn error"}):\n${run.stdout}\n${run.stderr}`,
+        );
+      }
+    } finally {
+      chmodSync(nlPath, mode);
+    }
+  }, 180_000);
 
   // Guard the restore: the planted-catalog test must never leak its edit.
   afterEach(() => {
