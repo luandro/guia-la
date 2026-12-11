@@ -278,8 +278,8 @@ Owner actions, each at the point a PR needs it: approve the two workflow PRs
 a recorded yes on every skip, delete or quarantine; approve the real-device
 smoke list and pick the S13 prototype-or-defer route (05-8); make the a11y
 and visual jobs required checks if desired — the new security jobs are
-already required through the Fast gate's `needs`; confirm D-13b or keep the
-no-login check scoped to D-13a (resolved: D-13b approved 2026-12-08)
+already required through the Fast gate's `needs`. D-13b was approved on
+2026-12-08, so the no-login check serves it with D-13a
 ([decisions.md:117-121](../../../planning/decisions.md#L117)). No paid tool,
 account or plan is activated.
 

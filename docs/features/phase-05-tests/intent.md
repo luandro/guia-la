@@ -50,8 +50,8 @@
   - **Owner:** approve the quality docs, the real-device smoke list, the two
     workflow PRs and any new required check
     ([phase-05.md:233](../../../planning/src/phases/phase-05.md#L233)).
-  - **Owner:** confirm D-13b or keep the no-login check scoped to approved
-    D-13a (resolved: the owner approved D-13b on 2026-12-08) ([decisions.md:117-121](../../../planning/decisions.md#L117)).
+  - **Resolved:** the owner approved D-13b on 2026-12-08, so the no-login
+    check serves D-13a and D-13b ([decisions.md:117-121](../../../planning/decisions.md#L117)).
   - **Owner:** prototype S13 now on a GitHub Actions emulator with a $0
     runner build, which measures the flake rate without `EXPO_TOKEN`
     ([simulators.md:30,39-41,52](../../pipeline/simulators.md#L30)), or keep

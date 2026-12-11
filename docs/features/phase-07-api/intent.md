@@ -117,8 +117,8 @@
     (`pnpm test:parity`) lets a PR that changes migrations, isolation or
     writes merge. The senior decision, and the deviation from the phase
     page's Miniflare-per-PR wording, are in plan.md.
-  - **Owner:** keep D-04 provisional (work proceeds on it, status unchanged)
-    and D-13b limited to this slice (no visitor surface here). Record the D-09
+  - **Resolved:** D-04 and D-13b were approved by the owner on 2026-12-08
+    (D-04 staging measurements pending). **Owner:** record the D-09
     auth and role-scope approval, and approve the audit rows that keep editor
     identity and their retention period; telemetry and personal data are
     approval-list item 13.
