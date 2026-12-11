@@ -176,6 +176,10 @@ function findCalls(sf) {
       line: lineOf(root),
       modLine: lineOf(modNode ?? root),
       title,
+      suites:
+        title !== undefined && suites.every((s) => s !== undefined)
+          ? suites
+          : undefined,
       fullName:
         title !== undefined && suites.every((s) => s !== undefined)
           ? [...suites, title].join(" ")
@@ -356,6 +360,7 @@ function scan(text, file, today) {
         };
         if (call.title !== undefined) record.title = call.title;
         if (call.fullName !== undefined) record.fullName = call.fullName;
+        if (call.suites !== undefined) record.suites = call.suites;
         records.push(record);
       }
     } else {

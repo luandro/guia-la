@@ -120,8 +120,18 @@ describe("test-report", () => {
         {
           name: join(process.cwd(), "a.test.ts"),
           assertionResults: [
-            { title: "retry", fullName: "A retry", status: "skipped" },
-            { title: "retry", fullName: "B retry", status: "skipped" },
+            {
+              ancestorTitles: ["A"],
+              title: "retry",
+              fullName: "A retry",
+              status: "skipped",
+            },
+            {
+              ancestorTitles: ["B"],
+              title: "retry",
+              fullName: "B retry",
+              status: "skipped",
+            },
           ],
         },
       ],
@@ -131,6 +141,7 @@ describe("test-report", () => {
         file: "a.test.ts",
         title: "retry",
         fullName: "A retry",
+        suites: ["A"],
         issue: "#123",
         until: "2026-12-09",
       },

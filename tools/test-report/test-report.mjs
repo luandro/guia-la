@@ -74,25 +74,26 @@ export function rowsFrom(report, quarantine = []) {
         detail = (t.failureMessages ?? []).join("\n") || "no message";
       } else if (t.status === "skipped") {
         // Only "skipped" is a skip; it is quarantined only with a record.
-        const q = quarantine.find(
-          (r) =>
-            r.name === name ||
-            (typeof r.file === "string" &&
-              resolve(root, r.file) === resolve(root, file.name) &&
-              (r.fullName !== undefined
-                ? t.fullName === r.fullName
-                : typeof r.title === "string" &&
-                  results.filter(
-                    (candidate) =>
-                      candidate.status === "skipped" &&
-                      (candidate.title === r.title ||
-                        candidate.fullName === r.title ||
-                        candidate.fullName?.endsWith(` ${r.title}`)),
-                  ).length === 1 &&
-                  (t.title === r.title ||
-                    t.fullName === r.title ||
-                    t.fullName?.endsWith(` ${r.title}`)))),
-        );
+        const q = quarantine.find((r) => {
+          if (r.name === name) return true;
+          if (
+            typeof r.file !== "string" ||
+            typeof r.title !== "string" ||
+            resolve(root, r.file) !== resolve(root, file.name)
+          )
+            return false;
+          const matches = (candidate) =>
+            candidate.status === "skipped" &&
+            candidate.title === r.title &&
+            (r.suites === undefined ||
+              (Array.isArray(r.suites) &&
+                Array.isArray(candidate.ancestorTitles) &&
+                r.suites.length === candidate.ancestorTitles.length &&
+                r.suites.every(
+                  (suite, i) => suite === candidate.ancestorTitles[i],
+                )));
+          return matches(t) && results.filter(matches).length === 1;
+        });
         if (q) {
           label = "quarantined";
           detail = `${q.label ?? "quarantine"} · ${q.issue ? `issue ${q.issue}` : "issue missing"} · expires ${q.until ?? "unknown"}`;

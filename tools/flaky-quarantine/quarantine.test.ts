@@ -216,6 +216,7 @@ describe("quarantine records", () => {
         until: "2026-12-08",
         title: "flaky one",
         fullName: "flaky one",
+        suites: [],
       },
       {
         file: "a.test.ts",
@@ -225,6 +226,7 @@ describe("quarantine records", () => {
         until: "2026-12-09",
         title: "flaky two",
         fullName: "flaky two",
+        suites: [],
       },
       {
         file: "a.test.ts",
