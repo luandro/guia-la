@@ -18,6 +18,13 @@ import {
 import { TOKEN } from "../auth/route.test-helper";
 import { EDITORS, IDS } from "../seed.test-helper";
 import type { World } from "../seed.test-helper";
+import {
+  adminMedia,
+  adminPublish,
+  adminUnpublish,
+  placeState,
+  writeCounts,
+} from "../admin/writes.test-helper";
 
 const text = async (res: Response) => JSON.stringify(await res.json());
 
@@ -350,6 +357,122 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       ...before,
       auditA: before.auditA + 1,
       auditB: before.auditB + 1,
+    });
+  },
+
+  // 07-6b: the publish transitions and the media registration.
+  "POST /v1/admin/destinations/:slug/places/:placeId/publish": async (w) => {
+    await seedAdminPlaces(w);
+    for (const [slug, id] of [
+      ["cotijuba", UUID.a.draft],
+      ["serra", UUID.b.draft],
+    ] as const) {
+      expect((await adminPublish(w, slug, id, undefined)).status, slug).toBe(
+        401,
+      );
+    }
+    for (const [slug, id, email] of [
+      ["cotijuba", UUID.a.draft, EDITORS.b],
+      ["serra", UUID.b.draft, EDITORS.a],
+      ["cotijuba", UUID.a.draft, EDITORS.stranger],
+    ] as const) {
+      expect(
+        (await adminPublish(w, slug, id, email)).status,
+        `${email} on ${slug}`,
+      ).toBe(403);
+    }
+    // A foreign id under the caller's own destination is the same 404 as a miss.
+    expect(
+      (await adminPublish(w, "cotijuba", UUID.b.draft, EDITORS.a)).status,
+    ).toBe(404);
+    // An admin publishes A's draft: A changes, B does not.
+    expect(
+      (await adminPublish(w, "cotijuba", UUID.a.draft, EDITORS.adminA)).status,
+    ).toBe(200);
+    expect(await placeState(w, UUID.a.draft)).toEqual({
+      status: "published",
+      version: 2,
+    });
+    expect(await placeState(w, UUID.b.draft)).toEqual({
+      status: "draft",
+      version: 1,
+    });
+  },
+
+  "POST /v1/admin/destinations/:slug/places/:placeId/unpublish": async (w) => {
+    await seedAdminPlaces(w);
+    for (const [slug, id] of [
+      ["cotijuba", UUID.a.draft],
+      ["serra", UUID.b.draft],
+    ] as const) {
+      expect((await adminUnpublish(w, slug, id, undefined)).status, slug).toBe(
+        401,
+      );
+    }
+    for (const [slug, id, email] of [
+      ["cotijuba", UUID.a.draft, EDITORS.b],
+      ["serra", UUID.b.draft, EDITORS.a],
+      ["cotijuba", UUID.a.draft, EDITORS.stranger],
+    ] as const) {
+      expect(
+        (await adminUnpublish(w, slug, id, email)).status,
+        `${email} on ${slug}`,
+      ).toBe(403);
+    }
+    expect(
+      (await adminUnpublish(w, "cotijuba", UUID.b.draft, EDITORS.a)).status,
+    ).toBe(404);
+    // Publish then unpublish A's draft; B's stays a draft at version 1.
+    expect(
+      (await adminPublish(w, "cotijuba", UUID.a.draft, EDITORS.adminA)).status,
+    ).toBe(200);
+    expect(
+      (
+        await adminUnpublish(w, "cotijuba", UUID.a.draft, EDITORS.adminA, {
+          version: 2,
+        })
+      ).status,
+    ).toBe(200);
+    expect(await placeState(w, UUID.a.draft)).toEqual({
+      status: "draft",
+      version: 3,
+    });
+    expect(await placeState(w, UUID.b.draft)).toEqual({
+      status: "draft",
+      version: 1,
+    });
+  },
+
+  "POST /v1/admin/destinations/:slug/places/:placeId/media": async (w) => {
+    await seedAdminPlaces(w);
+    for (const [slug, id] of [
+      ["cotijuba", UUID.a.draft],
+      ["serra", UUID.b.draft],
+    ] as const) {
+      expect((await adminMedia(w, slug, id, undefined)).status, slug).toBe(401);
+    }
+    for (const [slug, id, email] of [
+      ["cotijuba", UUID.a.draft, EDITORS.b],
+      ["serra", UUID.b.draft, EDITORS.a],
+      ["cotijuba", UUID.a.draft, EDITORS.stranger],
+    ] as const) {
+      expect(
+        (await adminMedia(w, slug, id, email)).status,
+        `${email} on ${slug}`,
+      ).toBe(403);
+    }
+    expect(
+      (await adminMedia(w, "cotijuba", UUID.b.draft, EDITORS.a)).status,
+    ).toBe(404);
+    // A registration lands in A only: one media row and one audit row.
+    const before = await writeCounts(w);
+    expect(
+      (await adminMedia(w, "cotijuba", UUID.a.draft, EDITORS.a)).status,
+    ).toBe(201);
+    expect(await writeCounts(w)).toEqual({
+      ...before,
+      mediaA: before.mediaA + 1,
+      auditA: before.auditA + 1,
     });
   },
 };

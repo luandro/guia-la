@@ -78,7 +78,10 @@ type HandWrittenIds =
   | "listAdminPlaces"
   | "createAdminPlace"
   | "getAdminPlace"
-  | "updateAdminPlace";
+  | "updateAdminPlace"
+  | "publishAdminPlace"
+  | "unpublishAdminPlace"
+  | "registerAdminMedia";
 
 type Success<T> = Extract<T, { ok: true }>;
 type DataOf<K extends keyof ApiClient> = Success<
@@ -219,6 +222,9 @@ describe("client type drift", () => {
       "getTides",
       "listAdminPlaces",
       "listPlaces",
+      "publishAdminPlace",
+      "registerAdminMedia",
+      "unpublishAdminPlace",
       "updateAdminPlace",
     ] satisfies HandWrittenIds[]);
   });
@@ -234,6 +240,9 @@ describe("client type drift", () => {
       "createAdminPlace",
       "getAdminPlace",
       "updateAdminPlace",
+      "publishAdminPlace",
+      "unpublishAdminPlace",
+      "registerAdminMedia",
     ]);
     for (const id of secured) {
       expect(registry[id]?.security, id).toBe("cfAccess");

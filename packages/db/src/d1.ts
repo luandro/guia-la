@@ -30,3 +30,17 @@ export function int(value: unknown, what: string, min: number, max: number) {
   if (n < min || n > max) throw bad(what);
   return n;
 }
+
+/** The message of an error or of what it wraps (a driver wraps the database's). */
+export function errorText(error: unknown): string {
+  let text = "";
+  for (
+    let depth = 0;
+    error !== null && typeof error === "object" && depth < 5;
+    depth++
+  ) {
+    text += ` ${(error as { message?: unknown }).message} `;
+    error = (error as { cause?: unknown }).cause;
+  }
+  return text;
+}

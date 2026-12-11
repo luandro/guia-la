@@ -54,6 +54,20 @@ export const ROUTE_TABLE: RouteRow[] = [
     tenancy: "scoped" as const,
     cacheClass: "private-no-store" as const,
   })),
+  // 07-6b: the publish transitions and the media registration.
+  ...(
+    [
+      ["POST", "/v1/admin/destinations/:slug/places/:placeId/publish"],
+      ["POST", "/v1/admin/destinations/:slug/places/:placeId/unpublish"],
+      ["POST", "/v1/admin/destinations/:slug/places/:placeId/media"],
+    ] as const
+  ).map(([method, path]) => ({
+    method,
+    path,
+    auth: "editor" as const,
+    tenancy: "scoped" as const,
+    cacheClass: "private-no-store" as const,
+  })),
 ];
 
 /**

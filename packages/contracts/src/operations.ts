@@ -14,6 +14,11 @@ import {
   adminPlaceResponseSchema,
   adminPlaceUpdateBodySchema,
 } from "./admin-place";
+import { adminPlaceVersionBodySchema } from "./admin-publish";
+import {
+  adminMediaCreateBodySchema,
+  adminMediaResponseSchema,
+} from "./admin-media";
 import { boatParamsSchema, boatQuerySchema, boatResponseSchema } from "./boats";
 import {
   destinationParamsSchema,
@@ -157,6 +162,41 @@ export const OPERATIONS = {
     response: adminPlaceResponseSchema,
     // 409: the version is stale or the slug is taken. 422: the category is not one of its own.
     errors: [400, 401, 403, 404, 409, 422, 500],
+    security: "cfAccess",
+  },
+  publishAdminPlace: {
+    method: "POST",
+    path: "/v1/admin/destinations/:slug/places/:placeId/publish",
+    params: adminPlaceParamsSchema,
+    query: adminPlaceQuerySchema,
+    body: adminPlaceVersionBodySchema,
+    response: adminPlaceResponseSchema,
+    // 403: an editor may change only their own place's state. 409: stale version or wrong state.
+    // 422: the place is not publishable (no default-locale entry, no provenance).
+    errors: [400, 401, 403, 404, 409, 422, 500],
+    security: "cfAccess",
+  },
+  unpublishAdminPlace: {
+    method: "POST",
+    path: "/v1/admin/destinations/:slug/places/:placeId/unpublish",
+    params: adminPlaceParamsSchema,
+    query: adminPlaceQuerySchema,
+    body: adminPlaceVersionBodySchema,
+    response: adminPlaceResponseSchema,
+    // 403: an editor may change only their own place's state. 409: stale version or wrong state.
+    errors: [400, 401, 403, 404, 409, 500],
+    security: "cfAccess",
+  },
+  registerAdminMedia: {
+    method: "POST",
+    path: "/v1/admin/destinations/:slug/places/:placeId/media",
+    params: adminPlaceParamsSchema,
+    query: adminPlaceQuerySchema,
+    body: adminMediaCreateBodySchema,
+    response: adminMediaResponseSchema,
+    successStatus: 201,
+    // 404: the place is not this destination's. 422: no license or attribution.
+    errors: [400, 401, 403, 404, 422, 500],
     security: "cfAccess",
   },
 } as const satisfies Record<string, Operation>;

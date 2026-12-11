@@ -2,7 +2,7 @@
 // a destination, and the writes on a place. A write never names the
 // destination, the id, the status or the version it creates at: those belong
 // to the path and to the server, so the bodies are strict and refuse them.
-import { contentEntrySchema, localeSchema } from "@guia-la/core";
+import { contentEntrySchema, isBlank, localeSchema } from "@guia-la/core";
 import type { Locale } from "@guia-la/core";
 import { z } from "zod";
 
@@ -20,10 +20,8 @@ export const placeSlugSchema = slugSchema;
 export const latitudeSchema = z.number().min(-90).max(90);
 export const longitudeSchema = z.number().min(-180).max(180);
 
-/** Non-empty once SQLite's trim() (spaces only) is applied: the column CHECK's own rule. */
-const nonBlank = z
-  .string()
-  .refine((value) => value.replace(/^ +| +$/g, "") !== "", "not blank");
+/** Non-empty once every Unicode whitespace is trimmed (the API's rule, stricter than the column CHECK's). */
+const nonBlank = z.string().refine((value) => !isBlank(value), "not blank");
 
 /** What an editor may register as a source: an absolute https URL with a host. */
 export const httpsUrlSchema = z
@@ -68,7 +66,10 @@ export type AdminPlaceCreateInput = z.input<typeof adminPlaceCreateBodySchema>;
 
 /**
  * PATCH /v1/admin/destinations/:slug/places/:placeId: the version the editor
- * holds and at least one field to set.
+ * holds and at least one field to set. `reviewed` names the locales whose
+ * translation the editor checked: a reviewed locale the body does not send
+ * loses its machine_translated flag, and a locale cannot be both reviewed and
+ * sent with machineTranslated true (07-6b round 1).
  */
 export const adminPlaceUpdateBodySchema = z
   .strictObject({
@@ -82,10 +83,23 @@ export const adminPlaceUpdateBodySchema = z
     checked_at: checkedAtInputSchema.optional(),
     license: nonBlank.optional(),
     content: adminPlaceContentSchema.optional(),
+    reviewed: z.array(localeSchema).max(6).optional(),
   })
   .refine(
     (body) => Object.keys(body).some((key) => key !== "version"),
     "a patch sets no field",
+  )
+  .refine(
+    (body) =>
+      body.reviewed === undefined ||
+      (new Set(body.reviewed).size === body.reviewed.length &&
+        body.reviewed.every(
+          (locale) => body.content?.[locale]?.machineTranslated !== true,
+        )),
+    {
+      path: ["reviewed"],
+      message: "reviewed names a locale twice or one sent machine translated",
+    },
   );
 export type AdminPlaceUpdateInput = z.input<typeof adminPlaceUpdateBodySchema>;
 

@@ -17,6 +17,7 @@ import type { PlaceCreateInput, Repository, WriteActor } from "./repository";
 const AT = new Date(AB_NOW);
 const ACTOR: WriteActor = {
   role: "editor",
+  actorId: "r1",
   route: "POST /v1/admin/destinations/:slug/places",
   at: AT,
 };
@@ -96,7 +97,8 @@ describe("places.create", () => {
         categoryId: abIds("a").category,
         status: "draft",
         version: 1,
-        createdBy: null,
+        // The editor_roles.id of the grant that made the write.
+        createdBy: "r1",
       },
     });
     const id = result.ok ? result.row.id : "";
@@ -269,7 +271,8 @@ describe("places.update", () => {
       route: ACTOR.route,
       occurred_at: AB_NOW,
       before_summary: '{"version":1}',
-      after_summary: '{"version":2,"changed":["lat","content"]}',
+      after_summary:
+        '{"version":2,"changed":["lat","content"],"locales":["pt-BR"]}',
     });
     // Names and versions only: no value before or after, no identity.
     const text = JSON.stringify(row);
@@ -459,7 +462,8 @@ describe("the row an update is merged from", () => {
     // Only the other writer is audited.
     expect(await audit(PLACE)).toHaveLength(1);
     expect((await audit(PLACE))[0]).toMatchObject({
-      after_summary: '{"version":2,"changed":["lat","content"]}',
+      after_summary:
+        '{"version":2,"changed":["lat","content"],"locales":["pt-BR"]}',
     });
   });
 
@@ -594,6 +598,193 @@ describe("a write whose audit row is not written", () => {
     expect((await stored(PLACE))[0]).toMatchObject({ version: 1, lat: 0 });
     expect(await audit(PLACE)).toHaveLength(1);
     await run("DROP TRIGGER silence_audit");
+  });
+});
+
+describe("translation review (07-6b)", () => {
+  const translated = {
+    name: "TRANS",
+    summary: "TRANS summary",
+    machineTranslated: true,
+  };
+  const contentOf = async (id: string) =>
+    JSON.parse(
+      String(
+        (await rows("SELECT content FROM places WHERE id = ?", id))[0]!.content,
+      ),
+    ) as Record<string, { machineTranslated: boolean; name: string }>;
+  const seed = async () => {
+    const created = await repoA.places.create(
+      input({ content: { en: entry("BASE"), "pt-BR": translated } }),
+      ACTOR,
+    );
+    if (!created.ok) throw new Error("seed failed");
+    return created.row.id;
+  };
+
+  it("keeps the flag when the patch edits a translation without reviewing it", async () => {
+    const id = await seed();
+    await expect(
+      repoA.places.update(
+        id,
+        1,
+        { content: { "pt-BR": { ...translated, name: "EDITED" } } },
+        ACTOR,
+      ),
+    ).resolves.toMatchObject({ ok: true });
+    expect(await contentOf(id)).toMatchObject({
+      "pt-BR": { name: "EDITED", machineTranslated: true },
+    });
+  });
+
+  it("clears only the locale the request reviewed", async () => {
+    const id = await seed();
+    await expect(
+      repoA.places.update(
+        id,
+        1,
+        {
+          content: {
+            "pt-BR": {
+              ...translated,
+              name: "REVIEWED",
+              machineTranslated: false,
+            },
+          },
+        },
+        ACTOR,
+        ["pt-BR"],
+      ),
+    ).resolves.toMatchObject({ ok: true });
+    expect(await contentOf(id)).toMatchObject({
+      en: { machineTranslated: false },
+      "pt-BR": { name: "REVIEWED", machineTranslated: false },
+    });
+    // The audit says which locale was reviewed, and keeps no identity.
+    expect((await audit(id)).at(-1)).toMatchObject({
+      after_summary:
+        '{"version":2,"changed":["content"],"locales":["pt-BR"],"reviewed":["pt-BR"]}',
+    });
+  });
+
+  it("editing the default locale leaves other locales flagged", async () => {
+    const id = await seed();
+    await expect(
+      repoA.places.update(id, 1, { content: { en: entry("NEW BASE") } }, ACTOR),
+    ).resolves.toMatchObject({ ok: true });
+    expect(await contentOf(id)).toMatchObject({
+      en: { name: "NEW BASE" },
+      "pt-BR": { machineTranslated: true },
+    });
+  });
+
+  it("stores a sent locale's explicit flag: false clears it and true raises it", async () => {
+    const id = await seed();
+    await repoA.places.update(
+      id,
+      1,
+      { content: { "pt-BR": { ...translated, machineTranslated: false } } },
+      ACTOR,
+    );
+    expect(await contentOf(id)).toMatchObject({
+      en: { machineTranslated: false },
+      "pt-BR": { machineTranslated: false },
+    });
+    await repoA.places.update(
+      id,
+      2,
+      { content: { "pt-BR": translated } },
+      ACTOR,
+    );
+    expect(await contentOf(id)).toMatchObject({
+      en: { machineTranslated: false },
+      "pt-BR": { machineTranslated: true },
+    });
+  });
+
+  it("reviewed clears a locale the patch does not send, and the audit keeps codes only", async () => {
+    const id = await seed();
+    await expect(
+      repoA.places.update(id, 1, {}, ACTOR, ["pt-BR"]),
+    ).resolves.toMatchObject({ ok: true });
+    expect(await contentOf(id)).toMatchObject({
+      en: { machineTranslated: false },
+      "pt-BR": { machineTranslated: false },
+    });
+    const row = (await audit(id)).at(-1);
+    expect(row).toMatchObject({
+      after_summary:
+        '{"version":2,"changed":["content"],"locales":["pt-BR"],"reviewed":["pt-BR"]}',
+    });
+    expect(JSON.stringify(row)).not.toContain("TRANS");
+  });
+
+  it("a scalar patch and a review name every changed field and the reviewed locale", async () => {
+    const id = await seed();
+    await expect(
+      repoA.places.update(id, 1, { lat: 1 }, ACTOR, ["pt-BR"]),
+    ).resolves.toMatchObject({ ok: true });
+    expect(
+      (await rows("SELECT lat FROM places WHERE id = ?", id))[0],
+    ).toMatchObject({ lat: 1 });
+    expect(await contentOf(id)).toMatchObject({
+      "pt-BR": { machineTranslated: false },
+    });
+    expect((await audit(id)).at(-1)).toMatchObject({
+      after_summary:
+        '{"version":2,"changed":["lat","content"],"locales":["pt-BR"],"reviewed":["pt-BR"]}',
+    });
+  });
+
+  it("refuses a reviewed locale neither stored nor sent", async () => {
+    const id = await seed();
+    const before = (await audit(id)).length;
+    await expect(repoA.places.update(id, 1, {}, ACTOR, ["es"])).rejects.toThrow(
+      RangeError,
+    );
+    expect(await contentOf(id)).toMatchObject({
+      en: { machineTranslated: false },
+      "pt-BR": { machineTranslated: true },
+    });
+    expect(await audit(id)).toHaveLength(before);
+  });
+
+  it("the audit names the locale codes a patch changed, never their text", async () => {
+    const id = await seed();
+    await expect(
+      repoA.places.update(id, 1, { content: { es: entry("SPANISH") } }, ACTOR),
+    ).resolves.toMatchObject({ ok: true });
+    const row = (await audit(id)).at(-1);
+    expect(row).toMatchObject({
+      after_summary: '{"version":2,"changed":["content"],"locales":["es"]}',
+    });
+    expect(JSON.stringify(row)).not.toContain("SPANISH");
+  });
+
+  it("refuses a reviewed locale outside the supported set", async () => {
+    const id = await seed();
+    const before = (await audit(id)).length;
+    await expect(repoA.places.update(id, 1, {}, ACTOR, ["xx"])).rejects.toThrow(
+      RangeError,
+    );
+    expect(await contentOf(id)).toMatchObject({
+      "pt-BR": { machineTranslated: true },
+    });
+    expect(await audit(id)).toHaveLength(before);
+  });
+
+  it("refuses a locale both sent machine translated and reviewed", async () => {
+    const id = await seed();
+    const before = (await audit(id)).length;
+    await expect(
+      repoA.places.update(id, 1, { content: { "pt-BR": translated } }, ACTOR, [
+        "pt-BR",
+      ]),
+    ).rejects.toThrow(RangeError);
+    expect(await contentOf(id)).toMatchObject({
+      "pt-BR": { machineTranslated: true },
+    });
+    expect(await audit(id)).toHaveLength(before);
   });
 });
 

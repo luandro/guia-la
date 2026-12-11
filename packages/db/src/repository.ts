@@ -3,8 +3,10 @@ import type { SQL } from "drizzle-orm";
 
 import { int, orm, str } from "./d1";
 import type { D1Like, Orm } from "./d1";
+import { publicContact } from "./contacts";
 import { mintDestinationId, unwrapDestinationId } from "./destination-id";
 import type { DestinationId } from "./destination-id";
+import { mediaWrites } from "./media-writes";
 import { placeWrites } from "./place-writes";
 import * as s from "./schema";
 
@@ -69,6 +71,12 @@ export type PlacePatch = Partial<PlaceCreateInput>;
  */
 export interface WriteActor {
   role: "editor" | "admin";
+  /**
+   * The editor_roles.id of the grant: a pseudonymous key, linkable to the
+   * email in that table. It is stored as places.created_by (owner approval
+   * pending) and never written to the audit row.
+   */
+  actorId: string;
   /** The route pattern, never the requested path. */
   route: string;
   /** When the write happened: from the injected clock. */
@@ -76,12 +84,46 @@ export interface WriteActor {
 }
 
 export type PlaceWriteFailure =
-  "not_found" | "stale" | "slug_taken" | "unknown_category";
+  | "not_found"
+  | "stale"
+  | "slug_taken"
+  | "unknown_category"
+  /** The place is not in the state the write needs (already published, still a draft). */
+  | "wrong_status"
+  /** An editor may change only a place they created; an admin any. */
+  | "not_owner"
+  /** The URL passed the wire contract but the source_url column CHECK refused it. */
+  | "invalid_source_url";
 
 /** `changed` names the stored columns that differ after the write, by column name. */
 export type PlaceWriteResult =
   | { ok: true; row: PlaceRow; changed: readonly string[] }
   | { ok: false; reason: PlaceWriteFailure };
+
+/** What an editor may register as media (07-6b). The id, owner and status are the server's. */
+export interface MediaCreateInput {
+  placeId: string;
+  /** Metadata only: no upload or presign exists until 07-7. */
+  storageKey: string;
+  attribution: string;
+  rightsNote: string;
+  /** Per-locale alt text (D-14). */
+  alt: Row<typeof s.media>["alt"];
+  source: string;
+  sourceUrl: string;
+  checkedAt: Date;
+  license: string;
+}
+
+export type MediaWriteFailure =
+  /** The place is not one of this destination's (INSERT ... SELECT found none). */
+  | "unknown_place"
+  /** The URL passed the wire contract but the source_url column CHECK refused it. */
+  | "invalid_source_url";
+
+export type MediaWriteResult =
+  | { ok: true; row: Row<typeof s.media> }
+  | { ok: false; reason: MediaWriteFailure };
 
 interface ById<R> {
   byId(id: string): Promise<R | null>;
@@ -120,16 +162,45 @@ export interface Repository {
      * stale, a missing row (or another destination's) is not_found, and a
      * patch that changes nothing is a no-op: the row, its version and the
      * audit table stay as they are.
+     *
+     * `reviewed` names locales whose translation the editor checked: only
+     * those may clear a stored machine_translated flag (07-6b). A locale not
+     * in the patch's content is invalid.
      */
     update(
       id: string,
       expectedVersion: number,
       patch: PlacePatch,
       actor: WriteActor,
+      reviewed?: readonly string[],
+    ): Promise<PlaceWriteResult>;
+    /**
+     * Publishes a draft at expectedVersion (status published, version + 1)
+     * with its audit row in one batch. A missing row is not_found, another
+     * version is stale, a row that is not a draft is wrong_status.
+     */
+    publish(
+      id: string,
+      expectedVersion: number,
+      actor: WriteActor,
+    ): Promise<PlaceWriteResult>;
+    /** The reverse of publish: a published place becomes a draft again. */
+    unpublish(
+      id: string,
+      expectedVersion: number,
+      actor: WriteActor,
     ): Promise<PlaceWriteResult>;
   };
   media: ById<Row<typeof s.media>> & {
     forPlace(placeId: string): Promise<Row<typeof s.media>[]>;
+    /**
+     * Registers a media row as a draft, with its audit row in one batch. A
+     * place of another destination (or none) is unknown_place.
+     */
+    create(
+      input: MediaCreateInput,
+      actor: WriteActor,
+    ): Promise<MediaWriteResult>;
   };
   boatSchedules: ById<Row<typeof s.boatSchedules>> & {
     list(options?: ListOptions): Promise<Row<typeof s.boatSchedules>[]>;
@@ -269,6 +340,20 @@ export function forDestination(
   const places = slugged(o, s.places, owner);
   // The write methods share this scope and the destination-scoped row read.
   const writes = placeWrites(o, owner, places.byId);
+  const mediaWritesOf = mediaWrites(o, owner);
+  const services = slugged(o, s.localServices, owner);
+  /**
+   * A contact leaves the data layer only when the person consented AND an
+   * editor chose to publish it (spec req. 7): the flags themselves stay, the
+   * phone and email become null otherwise.
+   */
+  const withContact = <R extends Row<typeof s.localServices>>(row: R): R => {
+    const contact = publicContact({
+      ...row,
+      contactStatus: row.status,
+    });
+    return { ...row, contactPhone: contact.phone, contactEmail: contact.email };
+  };
 
   return {
     destination: {
@@ -306,6 +391,8 @@ export function forDestination(
       ...places,
       create: writes.create,
       update: writes.update,
+      publish: writes.publish,
+      unpublish: writes.unpublish,
       async drafts(page: CursorPage = {}) {
         const limit =
           page.limit === undefined ? 50 : int(page.limit, "limit", 1, 100);
@@ -341,6 +428,7 @@ export function forDestination(
           .orderBy(asc(med.id))
           .limit(100);
       },
+      create: mediaWritesOf.create,
     },
     boatSchedules: {
       async list(options = {}) {
@@ -482,13 +570,25 @@ export function forDestination(
         );
       },
     },
-    localServices: slugged(o, s.localServices, owner),
+    localServices: {
+      list: async (options) => (await services.list(options)).map(withContact),
+      bySlug: async (slug) => {
+        const row = await services.bySlug(slug);
+        return row === null ? null : withContact(row);
+      },
+      byId: async (id) => {
+        const row = await services.byId(id);
+        return row === null ? null : withContact(row);
+      },
+    },
     guides: slugged(o, s.guides, owner),
     trails: slugged(o, s.trails, owner),
   };
 }
 
 export interface EditorRole {
+  /** The editor_roles row: pseudonymous, linkable to the email in that table. */
+  roleId: string;
   destinationId: DestinationId;
   destinationSlug: string;
   role: "editor" | "admin";
@@ -507,6 +607,7 @@ function emailOf(email: unknown): string {
 const roleRows = (db: D1Like) =>
   orm(db)
     .select({
+      roleId: s.editorRoles.id,
       id: s.editorRoles.destinationId,
       slug: s.destinations.slug,
       role: s.editorRoles.role,
@@ -519,8 +620,9 @@ const roleRows = (db: D1Like) =>
 
 const toRole = (
   db: D1Like,
-  r: { id: string; slug: string; role: "editor" | "admin" },
+  r: { roleId: string; id: string; slug: string; role: "editor" | "admin" },
 ): EditorRole => ({
+  roleId: r.roleId,
   destinationId: mintDestinationId(db, r.id),
   destinationSlug: r.slug,
   role: r.role,

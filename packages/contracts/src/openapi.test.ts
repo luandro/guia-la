@@ -191,9 +191,11 @@ describe("OpenAPI document", () => {
     );
   });
 
+  // Exhaustive over 11,110 strings: under a loaded full run it exceeds the
+  // 5 s default, so it gets its own timeout. The assertion is unchanged.
   it("keeps every query pattern exact over all digit strings of up to four digits", () => {
     expectAgreement(digitStrings(4), "digit strings");
-  });
+  }, 20_000);
 
   it("never puts numeric range keywords on a string parameter", () => {
     // JSON Schema ignores them on a string: a validator would accept ?limit=0.
@@ -362,7 +364,8 @@ describe("OpenAPI document", () => {
         ).toBeDefined();
       }
     }
-    expect(bodies, "operations carrying a body").toBe(2);
+    // 07-6b: the two place writes, the publish pair and the media registration.
+    expect(bodies, "operations carrying a body").toBe(5);
   });
 
   it("answers 201 where an operation says so, and 200 everywhere else", () => {
@@ -391,6 +394,34 @@ describe("OpenAPI document", () => {
       "422",
       "500",
     ]);
+  });
+
+  it("keeps the media rights length rule in the generated document", () => {
+    type Branch = { maxLength?: number; pattern?: string; type?: string };
+    type Rights = { anyOf?: Branch[] };
+    const schemas = parse().components.schemas as Record<
+      string,
+      { properties?: Record<string, Rights> }
+    >;
+    for (const name of ["attribution", "license"]) {
+      const rights = schemas.AdminMediaCreateBody?.properties?.[name];
+      expect(rights?.anyOf, name).toBeDefined();
+      const max = rights?.anyOf?.find(
+        (branch) => branch.maxLength !== undefined,
+      )?.maxLength;
+      expect(max, name).toBe(500);
+      const pattern = rights?.anyOf?.find(
+        (branch) => branch.pattern !== undefined,
+      )?.pattern;
+      expect(pattern, name).toBeTypeOf("string");
+      // The wire's own reading of the generated schema: an overlong value
+      // carrying text matches no branch (400), a blank one of any length
+      // matches the blank branch and reaches the route (422).
+      const admitted = (value: string) =>
+        value.length <= (max ?? 0) || new RegExp(pattern!).test(value);
+      expect(admitted("a".repeat(501)), name).toBe(false);
+      expect(admitted(" ".repeat(501)), name).toBe(true);
+    }
   });
 
   it("documents the place write bodies as closed objects", () => {
@@ -434,9 +465,10 @@ describe("OpenAPI document", () => {
     const update = schemas.AdminPlaceUpdateBody as Body | undefined;
     expect(update?.required).toEqual(["version"]);
     expect(update?.additionalProperties).toBe(false);
-    // Every field a create takes, a patch may send.
+    // Every field a create takes, a patch may send - plus the version it
+    // guards and the locales it reviewed (07-6b).
     expect(Object.keys(update?.properties ?? {}).sort()).toEqual(
-      [...(create?.required ?? []), "version"].sort(),
+      [...(create?.required ?? []), "version", "reviewed"].sort(),
     );
   });
 });

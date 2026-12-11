@@ -13,6 +13,13 @@ import {
   adminPlaceResponseSchema,
   adminPlaceUpdateBodySchema,
 } from "./admin-place";
+import { adminPlaceVersionBodySchema } from "./admin-publish";
+import {
+  adminMediaAltSchema,
+  adminMediaCreateBodySchema,
+  adminMediaDataSchema,
+  adminMediaResponseSchema,
+} from "./admin-media";
 import { boatDataSchema, boatResponseSchema, departureSchema } from "./boats";
 import {
   destinationDataSchema,
@@ -73,6 +80,12 @@ const COMPONENTS: { id: string; schema: z.ZodType }[] = [
   { id: "AdminPlaceListResponse", schema: adminPlaceListResponseSchema },
   { id: "AdminPlaceCreateBody", schema: adminPlaceCreateBodySchema },
   { id: "AdminPlaceUpdateBody", schema: adminPlaceUpdateBodySchema },
+  // 07-6b: the publish body and the media registration.
+  { id: "AdminPlaceVersionBody", schema: adminPlaceVersionBodySchema },
+  { id: "AdminMediaAlt", schema: adminMediaAltSchema },
+  { id: "AdminMediaCreateBody", schema: adminMediaCreateBodySchema },
+  { id: "AdminMediaData", schema: adminMediaDataSchema },
+  { id: "AdminMediaResponse", schema: adminMediaResponseSchema },
 ];
 
 /**

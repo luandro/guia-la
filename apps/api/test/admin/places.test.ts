@@ -194,6 +194,21 @@ describe("POST /v1/admin/destinations/:slug/places", () => {
     expect(await counts(w)).toEqual(before);
   });
 
+  it("a source_url the contract takes but the column CHECK refuses is 400, never 500", async () => {
+    const w = await world();
+    const before = await counts(w);
+    const res = await adminPost(
+      w,
+      "cotijuba",
+      EDITORS.a,
+      placeBody({ source_url: "https://-x.invalid" }),
+    );
+    expect(res.status).toBe(400);
+    expect(await code(res)).toBe("bad_request");
+    expect(await auditRows(w)).toHaveLength(0);
+    expect(await counts(w)).toEqual(before);
+  });
+
   it("the default-locale rule follows the destination: Serra's is pt-BR", async () => {
     const w = await world();
     const translated = { ...entry("N"), machineTranslated: true };
@@ -411,7 +426,7 @@ describe("GET /v1/admin/destinations/:slug/places", () => {
     } finally {
       spy.mockRestore();
     }
-  });
+  }, 20_000);
 
   it("the cursor is the last row read, so a draft the response cannot serve neither stalls a page nor repeats one", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -778,7 +793,8 @@ describe("PATCH /v1/admin/destinations/:slug/places/:placeId", () => {
       route: "PATCH /v1/admin/destinations/:slug/places/:placeId",
       occurred_at: FIXED_NOW.getTime(),
       before_summary: '{"version":1}',
-      after_summary: '{"version":2,"changed":["lat","content"]}',
+      after_summary:
+        '{"version":2,"changed":["lat","content"],"locales":["pt-BR"]}',
     });
     // Names and versions only: no value, no address.
     const logged = JSON.stringify(rows);

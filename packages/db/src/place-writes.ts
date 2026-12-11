@@ -5,12 +5,20 @@
 // cannot exist without its write. destination_id, id, status and version are
 // never input: the destination is the repository's own, the id and the first
 // version are made here, and every later version comes from the row.
+import { isBlank, UI_LOCALES } from "@guia-la/core";
+import type { Locale } from "@guia-la/core";
 import { and, eq, or, sql } from "drizzle-orm";
 
-import { int, str } from "./d1";
+import { errorText, int, str } from "./d1";
 import type { Orm } from "./d1";
-import { assertAudited, placeAudit, placeAuditGuard } from "./place-audit";
-import type { StatementReport, WriteAudit } from "./place-audit";
+import {
+  assertAudited,
+  auditActor,
+  instantOf,
+  placeAudit,
+  placeAuditGuard,
+} from "./place-audit";
+import type { StatementReport } from "./place-audit";
 import type {
   PlaceCreateInput,
   PlacePatch,
@@ -53,9 +61,9 @@ const bad = (what: string) => new RangeError("invalid " + what);
 /** A bounded id: the same rule the read side applies. */
 const idOf = (value: unknown) => str(value, "id");
 
-/** Non-empty once SQLite's trim() (spaces only) is applied: the column CHECK's own rule. */
+/** Non-empty once every Unicode whitespace is trimmed (the API's rule, stricter than the column CHECK's). */
 function nonBlank(value: unknown, what: string): string {
-  if (typeof value !== "string" || value.replace(/^ +| +$/g, "") === "") {
+  if (typeof value !== "string" || isBlank(value)) {
     throw bad(what);
   }
   return value;
@@ -82,16 +90,6 @@ function coordinate(value: unknown, what: string, limit: number): number {
 }
 
 /** A Date after the epoch: the column stores a positive integer of milliseconds. */
-function instantOf(value: unknown, what: string): number {
-  if (
-    !(value instanceof Date) ||
-    !Number.isSafeInteger(value.getTime()) ||
-    value.getTime() <= 0
-  ) {
-    throw bad(what);
-  }
-  return value.getTime();
-}
 
 /** The per-locale shape the column's CHECK cannot judge (validators.ts). */
 function contentOf(value: unknown): PlaceRow["content"] {
@@ -153,20 +151,171 @@ function inputOf(input: PlaceCreateInput): Values {
 }
 
 function patchOf(patch: PlacePatch): Partial<Values> {
-  const fields = fieldsOf(patch, "patch");
-  if (Object.keys(fields).length === 0) {
-    throw new RangeError("a patch sets no field");
-  }
-  return fields;
+  return fieldsOf(patch, "patch");
 }
 
-function actorOf(actor: WriteActor): WriteAudit {
-  if (actor.role !== "editor" && actor.role !== "admin") throw bad("role");
-  return {
-    role: actor.role,
-    route: str(actor.route, "route"),
-    at: instantOf(actor.at, "at"),
-  };
+/**
+ * The content after a patch (07-6b round 1): a sent locale stores its own
+ * explicit machine_translated flag (true raises it, false clears it), and a
+ * reviewed locale the patch does not send is cleared. A locale neither sent
+ * nor reviewed is unchanged.
+ */
+function contentAfter(
+  before: PlaceRow["content"],
+  patch: PlaceRow["content"] | undefined,
+  reviewed: ReadonlySet<string>,
+): PlaceRow["content"] {
+  const out = { ...before };
+  for (const [locale, entry] of Object.entries(patch ?? {})) {
+    const key = locale as keyof typeof out;
+    out[key] = {
+      ...out[key],
+      ...entry,
+      machineTranslated: entry.machineTranslated,
+    };
+  }
+  for (const locale of reviewed) {
+    if (patch !== undefined && Object.hasOwn(patch, locale)) continue;
+    const key = locale as keyof typeof out;
+    const stored = out[key];
+    if (stored !== undefined) {
+      out[key] = { ...stored, machineTranslated: false };
+    }
+  }
+  return out;
+}
+
+/**
+ * The reviewed locales: each one once, all of them supported, and none sent
+ * machine translated (a locale cannot be both claimed as reviewed and marked
+ * as a translation).
+ */
+function reviewedOf(
+  reviewed: readonly string[],
+  patch: PlaceRow["content"] | undefined,
+): Set<string> {
+  if (!Array.isArray(reviewed)) throw bad("reviewed");
+  const out = new Set<string>();
+  for (const locale of reviewed) {
+    if (
+      typeof locale !== "string" ||
+      !(UI_LOCALES as readonly string[]).includes(locale) ||
+      out.has(locale) ||
+      patch?.[locale as keyof typeof patch]?.machineTranslated === true
+    ) {
+      throw bad("reviewed");
+    }
+    out.add(locale);
+  }
+  return out;
+}
+
+/** The locale codes whose entry changed, compared before and after the merge. */
+function changedLocales(
+  before: PlaceRow["content"],
+  after: PlaceRow["content"],
+): string[] {
+  const codes = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...codes]
+    .filter((code) => {
+      const a = before[code as Locale];
+      const b = after[code as Locale];
+      return (
+        a?.name !== b?.name ||
+        a?.summary !== b?.summary ||
+        a?.machineTranslated !== b?.machineTranslated
+      );
+    })
+    .sort();
+}
+
+/**
+ * A status transition (07-6b, round 1): the same audited batch as an update,
+ * with the version, the expected source status and the actor's ownership all
+ * in the WHERE. An editor may change only a place they created (created_by is
+ * their editor_roles.id; a NULL owner is nobody's), an admin any.
+ *
+ * Zero rows are classified from one destination-scoped read: a missing row is
+ * not_found, a non-owner not_owner, another version stale, and the requested
+ * state at the current version a no-op (the row as it is, no version bump, no
+ * audit row, no guard row). Only a row in neither state is wrong_status.
+ */
+async function transition(
+  o: Orm,
+  owner: string,
+  find: (id: string) => Promise<PlaceRow | null>,
+  action: "publish" | "unpublish",
+  id: string,
+  expectedVersion: number,
+  actor: WriteActor,
+): Promise<PlaceWriteResult> {
+  const placeId = idOf(id);
+  const version = int(
+    expectedVersion,
+    "expectedVersion",
+    1,
+    Number.MAX_SAFE_INTEGER,
+  );
+  const who = auditActor(actor);
+  const from = action === "publish" ? "draft" : "published";
+  const to = action === "publish" ? "published" : "draft";
+  const mine =
+    actor.role === "admin" ? undefined : eq(s.places.createdBy, actor.actorId);
+  const token = crypto.randomUUID();
+  let written: Written;
+  try {
+    written = await runBatch(o, [
+      o
+        .update(s.places)
+        .set({
+          status: to,
+          version: sql`${s.places.version} + 1`,
+          writeToken: token,
+        })
+        .where(
+          and(
+            eq(s.places.destinationId, owner),
+            eq(s.places.id, placeId),
+            eq(s.places.version, version),
+            eq(s.places.status, from),
+            mine,
+          ),
+        )
+        .returning(),
+      placeAudit(
+        o,
+        owner,
+        placeId,
+        version + 1,
+        action,
+        who,
+        JSON.stringify({ version, status: from }),
+        JSON.stringify({
+          version: version + 1,
+          status: to,
+          changed: ["status"],
+        }),
+        token,
+      ),
+      placeAuditGuard(o, owner, placeId, version + 1, token),
+    ]);
+  } catch (error) {
+    return refused(error);
+  }
+  const [rows, audit] = written;
+  const row = rows[0];
+  if (row !== undefined) {
+    assertAudited(audit);
+    return { ok: true, row, changed: ["status"] };
+  }
+  const current = await find(placeId);
+  if (current === null) return { ok: false, reason: "not_found" };
+  if (actor.role !== "admin" && current.createdBy !== actor.actorId) {
+    return { ok: false, reason: "not_owner" };
+  }
+  if (current.version !== version) return { ok: false, reason: "stale" };
+  if (current.status === to) return { ok: true, row: current, changed: [] };
+  return { ok: false, reason: "wrong_status" };
 }
 
 /** The writable values of a stored row. */
@@ -211,33 +360,23 @@ function differsFrom(next: Values) {
   );
 }
 
-/** The message of an error or of what it wraps (a driver wraps the database's). */
-function textOf(error: unknown): string {
-  let text = "";
-  for (
-    let depth = 0;
-    error !== null && typeof error === "object" && depth < 5;
-    depth++
-  ) {
-    text += ` ${(error as { message?: unknown }).message} `;
-    error = (error as { cause?: unknown }).cause;
-  }
-  return text;
-}
-
 /**
  * Why the database refused a write, when it is a refusal a caller can act
- * on: a UNIQUE index (the slug is taken in this destination) or a FOREIGN KEY
- * (the category belongs to another destination). Anything else is a fault and
- * is thrown on.
+ * on: a UNIQUE index (the slug is taken in this destination), a FOREIGN KEY
+ * (the category belongs to another destination), or the source_url CHECK
+ * (the contract took the URL but the column's own rule did not). Anything
+ * else is a fault and is thrown on.
  */
 function refused(error: unknown): { ok: false; reason: PlaceWriteFailure } {
-  const text = textOf(error);
+  const text = errorText(error);
   if (/UNIQUE constraint failed/i.test(text)) {
     return { ok: false, reason: "slug_taken" };
   }
   if (/FOREIGN KEY constraint failed/i.test(text)) {
     return { ok: false, reason: "unknown_category" };
+  }
+  if (/CHECK constraint failed: \w*source_url/i.test(text)) {
+    return { ok: false, reason: "invalid_source_url" };
   }
   throw error;
 }
@@ -268,7 +407,7 @@ export function placeWrites(
       actor: WriteActor,
     ): Promise<PlaceWriteResult> {
       const values = inputOf(input);
-      const who = actorOf(actor);
+      const who = auditActor(actor);
       const id = crypto.randomUUID();
       // The batch's own name (round 3): the place and its audit row carry it,
       // and the guard reads only it.
@@ -284,7 +423,9 @@ export function placeWrites(
               ...values,
               status: "draft",
               version: 1,
-              createdBy: null,
+              // The grant that made the write (07-6b): pseudonymous, and
+              // linkable to the email in editor_roles. Never in the audit row.
+              createdBy: str(actor.actorId, "actorId"),
               writeToken: token,
             })
             .returning(),
@@ -316,6 +457,7 @@ export function placeWrites(
       expectedVersion: number,
       patch: PlacePatch,
       actor: WriteActor,
+      reviewed: readonly string[] = [],
     ): Promise<PlaceWriteResult> {
       const placeId = idOf(id);
       const version = int(
@@ -325,7 +467,11 @@ export function placeWrites(
         Number.MAX_SAFE_INTEGER,
       );
       const fields = patchOf(patch);
-      const who = actorOf(actor);
+      const review = reviewedOf(reviewed, fields.content);
+      if (Object.keys(fields).length === 0 && review.size === 0) {
+        throw new RangeError("a patch sets no field");
+      }
+      const who = auditActor(actor);
       // The row as it is: the patch is merged onto it and the changed names
       // are read off it. The merge must be built from the very version the
       // request expects (round 2): a row that already moved on would carry a
@@ -334,20 +480,37 @@ export function placeWrites(
       const before = await find(placeId);
       if (before === null) return { ok: false, reason: "not_found" };
       if (before.version !== version) return { ok: false, reason: "stale" };
+      // A reviewed locale is one this write can see: stored or sent. Anything
+      // else would be a silent no-op while the audit claims a review (07-6b
+      // round 3); the route answers 400 before it gets here.
+      for (const locale of review) {
+        if (
+          before.content[locale as Locale] === undefined &&
+          fields.content?.[locale as Locale] === undefined
+        ) {
+          throw bad("reviewed");
+        }
+      }
       const next: Values = {
         ...valuesOf(before),
         ...fields,
-        // The merge is per locale (D-14): a patch that sends one locale
-        // replaces that locale's entry and leaves every other one in place.
-        content:
-          fields.content === undefined
-            ? before.content
-            : { ...before.content, ...fields.content },
+        // The merge is per locale (D-14): a sent locale stores its own
+        // explicit flag and leaves every other one in place; a reviewed
+        // locale the patch does not send loses its machine-translated flag.
+        content: contentAfter(before.content, fields.content, review),
       };
       const changed = WRITABLE.filter(
         ([key]) => !same(key, before[key], next[key]),
       ).map(([, column]) => column.name);
-      const summary = JSON.stringify({ version: version + 1, changed });
+      const locales = changedLocales(before.content, next.content);
+      const summary = JSON.stringify({
+        version: version + 1,
+        changed,
+        // Locale codes are not personal data: the audit may say which
+        // translations changed and which a person reviewed. Never their text.
+        ...(locales.length > 0 ? { locales } : {}),
+        ...(review.size > 0 ? { reviewed: [...review].sort() } : {}),
+      });
       // The batch's own name (round 3): the place and its audit row carry it,
       // and the guard reads only it. A write that changes nothing never stores
       // it, so the guard cannot mistake a lost race for a missing audit row.
@@ -401,5 +564,11 @@ export function placeWrites(
         ? { ok: true, row: current, changed: [] }
         : { ok: false, reason: "stale" };
     },
+
+    publish: (id: string, expectedVersion: number, actor: WriteActor) =>
+      transition(o, owner, find, "publish", id, expectedVersion, actor),
+
+    unpublish: (id: string, expectedVersion: number, actor: WriteActor) =>
+      transition(o, owner, find, "unpublish", id, expectedVersion, actor),
   };
 }

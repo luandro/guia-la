@@ -16,6 +16,9 @@ import {
   type adminPlaceQuerySchema,
   type adminPlaceResponseSchema,
   type adminPlaceUpdateBodySchema,
+  type adminPlaceVersionBodySchema,
+  type adminMediaCreateBodySchema,
+  type adminMediaResponseSchema,
   type boatParamsSchema,
   type boatQuerySchema,
   type boatResponseSchema,
@@ -81,6 +84,15 @@ export type GetAdminPlaceData = z.infer<
 export type UpdateAdminPlaceData = z.infer<
   typeof adminPlaceResponseSchema
 >["data"];
+export type PublishAdminPlaceData = z.infer<
+  typeof adminPlaceResponseSchema
+>["data"];
+export type UnpublishAdminPlaceData = z.infer<
+  typeof adminPlaceResponseSchema
+>["data"];
+export type RegisterAdminMediaData = z.infer<
+  typeof adminMediaResponseSchema
+>["data"];
 
 export type GetDestinationParams = z.input<typeof destinationParamsSchema>;
 export type ListPlacesParams = z.input<typeof listPlacesParamsSchema>;
@@ -92,6 +104,9 @@ export type ListAdminPlacesParams = z.input<typeof adminPlaceListParamsSchema>;
 export type CreateAdminPlaceParams = z.input<typeof adminPlaceListParamsSchema>;
 export type GetAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
 export type UpdateAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
+export type PublishAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
+export type UnpublishAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
+export type RegisterAdminMediaParams = z.input<typeof adminPlaceParamsSchema>;
 
 /**
  * A write body, as the registry declares it: z.input of the operation's body
@@ -99,6 +114,8 @@ export type UpdateAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
  */
 export type AdminPlaceCreateBody = z.input<typeof adminPlaceCreateBodySchema>;
 export type AdminPlaceUpdateBody = z.input<typeof adminPlaceUpdateBodySchema>;
+export type AdminPlaceVersionBody = z.input<typeof adminPlaceVersionBodySchema>;
+export type AdminMediaCreateBody = z.input<typeof adminMediaCreateBodySchema>;
 
 /**
  * A method takes a query argument exactly when the operation's registry entry
@@ -116,6 +133,9 @@ export type ListAdminPlacesQuery = z.input<typeof adminPlaceListQuerySchema>;
 export type CreateAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
 export type GetAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
 export type UpdateAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
+export type PublishAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
+export type UnpublishAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
+export type RegisterAdminMediaQuery = z.input<typeof adminPlaceQuerySchema>;
 
 export type FetchLike = (
   input: string,
@@ -186,6 +206,24 @@ export interface ApiClient {
     body: AdminPlaceUpdateBody,
     query?: UpdateAdminPlaceQuery,
   ): Promise<ApiResult<UpdateAdminPlaceData>>;
+  /** POST .../places/:placeId/publish (07-6b): the published row. An editor may only publish their own. */
+  publishAdminPlace(
+    params: PublishAdminPlaceParams,
+    body: AdminPlaceVersionBody,
+    query?: PublishAdminPlaceQuery,
+  ): Promise<ApiResult<PublishAdminPlaceData>>;
+  /** POST .../places/:placeId/unpublish: the row back in draft, and gone from the public routes. */
+  unpublishAdminPlace(
+    params: UnpublishAdminPlaceParams,
+    body: AdminPlaceVersionBody,
+    query?: UnpublishAdminPlaceQuery,
+  ): Promise<ApiResult<UnpublishAdminPlaceData>>;
+  /** POST .../places/:placeId/media: the registered metadata, as a draft (no upload until 07-7). */
+  registerAdminMedia(
+    params: RegisterAdminMediaParams,
+    body: AdminMediaCreateBody,
+    query?: RegisterAdminMediaQuery,
+  ): Promise<ApiResult<RegisterAdminMediaData>>;
 }
 
 const INVALID_BODY = "invalid response body";
@@ -328,5 +366,11 @@ export function createClient(options: ClientOptions): ApiClient {
       call<GetAdminPlaceData>("getAdminPlace", params, query),
     updateAdminPlace: (params, body, query = {}) =>
       call<UpdateAdminPlaceData>("updateAdminPlace", params, query, body),
+    publishAdminPlace: (params, body, query = {}) =>
+      call<PublishAdminPlaceData>("publishAdminPlace", params, query, body),
+    unpublishAdminPlace: (params, body, query = {}) =>
+      call<UnpublishAdminPlaceData>("unpublishAdminPlace", params, query, body),
+    registerAdminMedia: (params, body, query = {}) =>
+      call<RegisterAdminMediaData>("registerAdminMedia", params, query, body),
   };
 }
