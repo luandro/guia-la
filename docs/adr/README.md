@@ -33,6 +33,7 @@ On any conflict, the register wins.
 | [ADR-0023](ADR-0023-d21-serra-demo-data.md) | D-21 | Serra demo destination data | approved (owner, 2026-12-08) |
 | [ADR-0024](ADR-0024-d22-fork-pr-test-report.md) | D-22 | Fork-PR test report artifact | approved (owner, 2026-12-08) |
 | [ADR-0025](ADR-0025-d23-cloudflare-plan-flag.md) | D-23 | Cloudflare plan flag | approved (owner, 2026-12-08) |
+| [ADR-0026](ADR-0026-d24-auto-merge.md) | D-24 | Auto-merge policy for routine PRs | proposed |
 
 Each register entry has one ADR; D-13a and D-13b are separate records. The
 register wins on any conflict. Phase playbooks live at
