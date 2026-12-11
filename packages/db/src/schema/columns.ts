@@ -19,6 +19,14 @@ export const instant = (name: string) =>
 export const isJsonObject = (c: SQLiteColumn): SQL =>
   sql`json_valid(${c}) AND json_type(${c}) = 'object'`;
 
+/** json_valid first, so json_type never sees malformed text. */
+export const isJsonArray = (c: SQLiteColumn): SQL =>
+  sql`json_valid(${c}) AND json_type(${c}) = 'array'`;
+
+/** Local calendar date YYYY-MM-DD; date() rejects 2026-02-30. Text so it compares lexically. */
+export const isLocalDate = (c: SQLiteColumn): SQL =>
+  sql`typeof(${c}) = 'text' AND ${c} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(${c}) IS ${c}`;
+
 /** A stored instant is a positive integer; 'unknown', 0 and 1.5 are not. */
 export const isInstant = (c: SQLiteColumn): SQL =>
   sql`typeof(${c}) = 'integer' AND ${c} > 0`;

@@ -272,7 +272,7 @@ export const d1Cases: D1Case[] = [
   {
     name: "generated migrations enforce tenancy and provenance",
     // Reads drizzle/*.sql and splits it with the shared splitter (the same
-    // function packages/db uses); one prepare().run() per statement, because
+    // function packages/db uses); one prepared statement each in a batch, because
     // workerd exec() rejects multi-line statements.
     async run(db) {
       const fs = await import("node:fs/promises");
@@ -281,9 +281,8 @@ export const d1Cases: D1Case[] = [
       files.sort();
       for (const f of files) {
         const text = await fs.readFile(new URL(f, dir), "utf8");
-        for (const statement of splitStatements(text)) {
-          await db.prepare(statement).run();
-        }
+        // One batch per file, like applyMigrations: a single D1 query.
+        await db.batch(splitStatements(text).map((s) => db.prepare(s)));
       }
       const ins = (sql: string) => db.prepare(sql).run();
       await ins(
@@ -323,6 +322,32 @@ export const d1Cases: D1Case[] = [
         "media pointing at another destination's place",
       );
       check((await count(db, "places")) === 2, "only the two valid places");
+      const prov = "'s', 'https://u.invalid', 1, 'CC0'";
+      await rejects(
+        () =>
+          ins(
+            "INSERT INTO boat_schedules (id, destination_id, route_from, route_to, operator, days_of_week, departures, valid_from, valid_until, source, source_url, checked_at, license) VALUES ('bs', 'a', 'A', 'B', 'O', 31, '[\"07:30\"]', '2026-12-20', '2026-01-05', " +
+              prov +
+              ")",
+          ),
+        /CHECK/i,
+        "boat schedule ending before it starts",
+      );
+      await rejects(
+        () =>
+          ins(
+            "INSERT INTO local_services (id, destination_id, slug, place_id, content, contact_consent, publish_contact, status, source, source_url, checked_at, license) VALUES ('ls', 'a', 's', 'p1', '{}', 0, 1, 'published', " +
+              prov +
+              ")",
+          ),
+        /CHECK/i,
+        "contact shown without consent",
+      );
+      await ins(
+        "INSERT INTO local_services (id, destination_id, slug, place_id, content, contact_consent, publish_contact, status, source, source_url, checked_at, license) VALUES ('ls2', 'a', 's2', 'p1', '{}', 1, 0, 'published', " +
+          prov +
+          ")",
+      );
     },
   },
 ];

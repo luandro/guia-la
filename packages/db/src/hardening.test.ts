@@ -235,20 +235,25 @@ describe("foreign key indexes", () => {
 });
 
 describe("migrations_log", () => {
-  const file =
-    readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql"))[0] ?? "";
+  const files = readdirSync(MIGRATIONS_DIR)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+  const file = files[0] ?? "";
   it("records name and hash, and a second apply is a no-op", async () => {
-    const hash = createHash("sha256")
-      .update(readFileSync(join(MIGRATIONS_DIR, file), "utf8"))
-      .digest("hex");
+    const hashOf = (f: string) =>
+      createHash("sha256")
+        .update(readFileSync(join(MIGRATIONS_DIR, f), "utf8"))
+        .digest("hex");
     const rows = () =>
       db
         .prepare("SELECT name, hash FROM migrations_log")
         .all()
         .then((r) => r.results);
-    expect(await rows()).toEqual([{ name: file.replace(/\.sql$/, ""), hash }]);
+    expect(await rows()).toEqual(
+      files.map((f) => ({ name: f.replace(/\.sql$/, ""), hash: hashOf(f) })),
+    );
     await applyMigrations(db);
-    expect(await rows()).toHaveLength(1);
+    expect(await rows()).toHaveLength(files.length);
   });
   it("fails when a recorded migration file changed", async () => {
     const dir = mkdtempSync(join(tmpdir(), "mig-"));

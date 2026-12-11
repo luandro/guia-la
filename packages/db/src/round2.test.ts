@@ -54,7 +54,10 @@ describe("applyMigrations is atomic per file", () => {
   it("a later file that fails keeps the earlier files and records only them", async () => {
     const dir = mkdtempSync(join(tmpdir(), "atomic-"));
     cpSync(MIGRATIONS_DIR, dir, { recursive: true });
-    const bad = join(dir, "0001_bad.sql");
+    const bad = join(dir, "0099_bad.sql");
+    const existing = readdirSync(MIGRATIONS_DIR).filter((f) =>
+      f.endsWith(".sql"),
+    ).length;
     writeFileSync(
       bad,
       ["CREATE TABLE b (x);", "INSERT INTO nope VALUES (1);"].join(BP),
@@ -63,11 +66,15 @@ describe("applyMigrations is atomic per file", () => {
     await expect(applyMigrations(d, dir)).rejects.toThrow(/no such table/i);
     expect(await names(d)).not.toContain("b");
     const log = () => d.prepare("SELECT name FROM migrations_log").all();
-    expect(((await log()) as { results: unknown[] }).results).toHaveLength(1);
+    expect(((await log()) as { results: unknown[] }).results).toHaveLength(
+      existing,
+    );
     writeFileSync(bad, "CREATE TABLE b (x);");
     await applyMigrations(d, dir);
     expect(await names(d)).toContain("b");
-    expect(((await log()) as { results: unknown[] }).results).toHaveLength(2);
+    expect(((await log()) as { results: unknown[] }).results).toHaveLength(
+      existing + 1,
+    );
   });
 });
 
