@@ -51,11 +51,11 @@ Phase 07 stack (merge in this order; each base is the previous branch):
       expects `nextServiceDate: null` (was `"2026-12-20"`), because day 14
       falls inside the 14-day listing horizon (plan.md). Approval-list item 12:
       approve or reject on the PR. (done 2026-12-11, #67)
-- [x] #69 — the ReDoS regression test (2663a64) came after the fix (044b872);
+- [ ] #69 — the ReDoS regression test (2663a64) came after the fix (044b872);
       approve the test-first exception. Dismiss CodeQL alert 16
       (`js/bad-code-sanitization` in `tools/eslint-rules/package-boundary.test.ts:65`)
       as a false positive: the string is a hard-coded lint fixture passed to
-      ESLint's `lintText`, never evaluated. (done 2026-12-11, #69)
+      ESLint's `lintText`, never evaluated. (#69 merged 2026-12-11; CodeQL alert 16 is still open as of 2026-12-11)
 - [x] #64 — the `.cjs` fixture case has no red-before-fix run (no bug to
       reproduce); approve the exception. (done 2026-12-11, #64)
 
