@@ -20,6 +20,7 @@ export const FAST_JOBS = [
   { id: "codeql", prefix: "CodeQL analyze" },
   { id: "gitleaks", prefix: "Secret scan (gitleaks)" },
   { id: "dependency-review", prefix: "Dependency review" },
+  { id: "e2e", prefix: "E2E (Playwright)" },
   { id: "gate", prefix: "Fast gate" },
 ];
 

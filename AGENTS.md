@@ -78,10 +78,53 @@ once, record it, and proceed.
   wide/risky diff. Full review cycle (run by the orchestrator, see CLAUDE.md).
 - **Non-hard PR**: docs, setup, config, scaffolding. Self-review; merge with
   `SKIP_BUGHUNT=1 gh pr merge <n> --merge --delete-branch` (the OhMyBug pre-PR
-  hook's escape hatch). Never on a hard PR.
+  hook's escape hatch). Never on a hard PR, except under D-24 (auto-merge).
 - **Governance files** (`AGENTS.md`, `CLAUDE.md`, `SPEC.md`, `REVIEW.md`,
   `docs/security/`, `planning/decisions.md`, `docs/adr/`, `.github/workflows/`,
   `.claude/`): a recorded owner approval before merge.
+- **Auto-merge** (standing owner approval, D-24): an agent may merge a PR
+  and clean up after it only when its base is `main` and every condition
+  below holds at the exact head commit. This is the only exception to "the
+  owner merges hard PRs": a standing approval under D-24 (Auto-merge policy) in
+  `planning/decisions.md` (effective only while its status is `approved`),
+  not an owner review of any individual PR. It applies only to PRs opened
+  after D-24's status there reads `approved` (owner, date); earlier stacked
+  PRs stay owner-merged.
+  - **Stop list**: never auto-merge a PR that touches a governance or
+    architecture file (the list in the bullet above), an approval-list
+    category (other than item 7 as granted by D-24), or a path that controls
+    the checks themselves
+    (`scripts/check.sh`, `.pre-commit-config*`, lint/typecheck/test-runner
+    configs, `CODEOWNERS`, `wrangler.*`, `app.config.*`, `eas.json`,
+    `.env*`). When a PR touches the stop list, say explicitly which file
+    and why the change is risky instead of merging.
+  - **The bar**: at most 250 changed lines (at most 120 outside tests), at
+    most 6 files in one workspace package, no dependency or lockfile
+    change, no new env var or binding, no migration/schema/SQL change, no
+    shared API type another package uses; a behaviour change has a test
+    with the red run quoted and no test is deleted, skipped or weakened
+    (approval item 12); two seniors from different model families both
+    READY at the head (any push invalidates both), neither having written
+    or integrated a commit; zero unresolved threads; CI green and
+    `mergeStateStatus` CLEAN; at least one proof artifact at the reviewed
+    head (UI screenshots checked by the `vision_checker` role against
+    `intent.md`/`spec.md`, or backend test/simulation output), quoted in
+    the PR Evidence section or under `docs/features/<slug>/evidence/`; at
+    most 3 auto-merges a day and 2 in a row per feature slug.
+  - **Escalations**: if a senior asks for OhMyBug, RevEngine or Greptile,
+    stop and ask the owner; only the owner runs it (human gate for now).
+  - **Veto**: either senior can write `NEEDS-HUMAN`, which stops the merge
+    regardless of the numbers.
+  - **On any failure**: stop and ask the owner, naming the failed condition
+    and why the PR is risky.
+  - **Cleanup**: through a follow-up PR that meets the same bar, never a
+    direct push to main: retarget stacked children first, delete the head
+    branch only when nothing is stacked on it, remove generated/temporary
+    artifacts, organize new files, update stale docs (goal tracker,
+    handoff, human to-do).
+  - **Record**: after a successful merge, post the record as a PR comment in
+    the format defined in REVIEW.md. Never post an approval on the owner's
+    behalf and never submit an Approve review.
 - Review passes and severity are defined in [REVIEW.md](REVIEW.md).
 
 ## Task tracking

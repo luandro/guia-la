@@ -1485,7 +1485,7 @@ suite covers those roles on the stand-in); and local D1 is not staging. The
 esbuild pin is the version already in the lockfile; no new package is
 downloaded.
 
-D-04 can move to accepted on owner approval; staging CPU and D1 limit
+D-04 was approved by the owner on 2026-12-08; staging CPU and D1 limit
 measurements remain pending.
 
 ## 07-14 as built: a plan flag (Free by default, more on Paid)

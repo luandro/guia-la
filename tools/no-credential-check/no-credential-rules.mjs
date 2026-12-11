@@ -1,5 +1,5 @@
 // Detection rules for the no-credential-prompt check (D-13a approved: no
-// account is required to read public information; D-13b proposed: no visitor
+// account is required to read public information; D-13b approved: no visitor
 // accounts in v1). Pure functions over an HTML string, so they are unit
 // tested on small fixtures; the CLI walks apps/app/dist.
 //

@@ -13,7 +13,7 @@
 4. **Store publication** — any app-store release, listing or metadata change. The owner must own `guia.la` before the first store release (D-01).
 5. **Spending** — any paid plan, paid tool or paid service, and any move off free tiers. This includes any service that needs a payment method on the account (R2 does). Free tiers only for now (D-08): no Workers Paid, no Expo Starter. An upgrade is a new owner decision.
 6. **Domain purchase and DNS** — buy a domain or change a DNS record. This includes `guia.la` and `cotiju.app`.
-7. **Disabling required checks** — no skip of a required CI check, branch protection rule or review gate. Never on a hard PR. (Docs/setup merges: see Standing exceptions below.)
+7. **Disabling required checks** — no skip of a required CI check, branch protection rule or review gate. Never on a hard PR, except under D-24 (auto-merge, see Standing exceptions). (Docs/setup merges: see Standing exceptions below.)
 8. **Legacy production** — any production action on `luandro/cotiju-app`. Access is read-only. Legacy backups and exports are owner-run only, with a backup before any export. Never commit legacy personal data, or media with unverified rights, to git, fixtures, staging or PR artifacts.
 9. **Governance files** — edits to `AGENTS.md`, `CLAUDE.md`, `SPEC.md`, `REVIEW.md`, `docs/security/`, `planning/decisions.md`, `docs/adr/`, `.github/workflows/` or `.claude/` need a recorded owner approval before merge.
 10. **Repository visibility** — never change the repository between private and public.
@@ -23,7 +23,8 @@
 
 ## Standing exceptions
 
-- Docs/setup non-hard PRs merge with `SKIP_BUGHUNT=1` per AGENTS.md. Never on a hard PR.
+- Docs/setup non-hard PRs merge with `SKIP_BUGHUNT=1` per AGENTS.md. Never on a hard PR, except under D-24 (auto-merge).
+- **Auto-merge (D-24)**: a PR that passes the auto-merge bar in AGENTS.md may be merged by an agent, including `SKIP_BUGHUNT=1` for the OhMyBug pre-PR hook on that PR only. This standing yes covers item 7 only for those PRs; never a governance or architecture PR, and never items 1-6 or 8-13.
 - The owner pre-authorizes OhMyBug lite hunts on the AGENTS.md triggers — they run only after codex review, in the order AGENTS.md fixes.
 
 ## Secrets policy

@@ -67,9 +67,9 @@ Instruction and workflow files (governance):
 ## Decisions
 
 - [ ] Keep `pnpm deps:check` as a per-PR gate, or move it to a scheduled job. Expo patch releases broke it on every branch for three days.
-- [ ] D-13b (no visitor accounts) is still `proposed`; does the credential check also serve it?
+- [x] D-13b (no visitor accounts): approved by the owner on 2026-12-08; the credential check serves it with D-13a.
 - [ ] Record in `planning/decisions.md`: negation suppression removed in the credential check (#53); #54 approval by head-SHA comment instead of a label.
-- [ ] D-04 (Workers + Hono + D1 + R2) is still `proposed`. Phase 07 code is built on it; confirm or redirect.
+- [x] D-04 (Workers + Hono + D1 + R2): approved by the owner on 2026-12-08; staging CPU/D1 measurements still pending.
 
 ## Accounts, secrets and settings (Phase 04 and later)
 

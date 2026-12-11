@@ -63,10 +63,14 @@ Never use it on a hard PR. Two limits apply:
   or CI workflow files is a hard PR.
 - A PR that changes governance files (`AGENTS.md`, `SPEC.md`,
   `docs/security/`, `planning/decisions.md`, `docs/adr/`,
-  `.github/workflows/`) needs a recorded owner approval before merge.
+  `.github/workflows/`) needs a recorded owner approval before merge;
+  [docs/security/APPROVAL-LIST.md](docs/security/APPROVAL-LIST.md) item 9 is
+  the only list.
 
 If a hard PR does not trigger the hunt (step 2), stop: the owner merges it or
-authorizes `SKIP_BUGHUNT=1` for it on the PR. Every hard PR goes
+authorizes `SKIP_BUGHUNT=1` for it on the PR. Exception: a PR that passes the
+auto-merge bar in AGENTS.md (D-24) is merged by an agent with
+`SKIP_BUGHUNT=1` and recorded per REVIEW.md. Every hard PR goes
 through, in order:
 
 1. **codex review** — `codex review` (config already pins `gpt-6.2-sol`,

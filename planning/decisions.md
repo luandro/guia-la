@@ -22,6 +22,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 | D-13b | No visitor accounts at all in v1 | approved (owner accepted, 2026-12-08) | 07 |
 | D-14 | i18n from day one: UI in en, pt-BR, es, fr, nl, de; localized content with marked fallback | approved — owner, 2026-11-22; i18n library is chosen by a Phase 02 spike | 02 |
 | D-15 | Guardrails first, TDD, AI-native SDLC artifacts (intent/spec/plan, REVIEW.md, verifier, evals) | approved — owner, 2026-11-22 | 00 |
+| D-16 | Phase 04 pipeline: native build cadence, previews, checks, free-tier spend and owner-controlled secrets | approved — by the owner on 2026-12-01 (Claude Code session, recorded on the PR that adds this entry) | 04 |
 | D-17 | Audit log retention and identity: 24-month retention policy (pruning not built); the editor-identity form is open (Access email or keyed hash) and not implemented (as built: `redacted`); no visitor personal data | approved (owner, 2026-12-08) | 07 |
 | D-18 | Accepted Access auth risks: JWT replay until `exp` + 60 s clock skew; JWKS 5 min cache, 1 h stale grace; 8 h session intended (owner to-do, not set yet) | approved (owner, 2026-12-08) | 07 |
 | D-19 | Test gate: `node:sqlite` per PR; workerd parity per PR by path and weekly with the backup drill; expo `deps:check` daily | approved (owner, 2026-12-08) | 05/07 |
@@ -29,6 +30,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 | D-21 | Serra demo destination: `America/Sao_Paulo`; synthetic mountain fixture, no boats or tides by design | approved (owner, 2026-12-08) | 07 |
 | D-22 | Fork-PR test report: approved (pending #55) that the HTML report uploads on fork PRs too; 7-day retention (set in #55 at `15ea49a`) | approved (owner, 2026-12-08) | 05 |
 | D-23 | Cloudflare plan flag: `CF_PLAN` is `free` (default) or `paid`; paid behavior only when paid and the binding exists; v1 on Free | approved (owner, 2026-12-08) | 07 |
+| D-24 | Auto-merge policy: an agent may merge a routine `main`-based PR that passes the AGENTS.md auto-merge bar; governance, approval-list and architecture paths stay owner-merged | proposed | 00 |
 
 ---
 
@@ -181,3 +183,11 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 - **Status:** approved — by the owner on 2026-12-08; the recorded approval is the owner's comment, naming the approved head SHA, on the PR that adds this entry, posted before it merges
 - **Decision (implementation pending in 07-14, branch `p07-14`):** a Worker var `CF_PLAN` is `"free"` (the default; an unknown value falls back to free) or `"paid"`. Paid-only behavior turns on only when the flag is `"paid"` and the needed binding exists. v1 must work on the Free plan.
 - **Current sizing:** ingest caps at `MAX_TARGETS = 8`, which the code comments as 8 targets x (2 reads + 4 attempts) = 48 <= 50 D1 queries per invocation ([job.ts:20-21](https://github.com/luandro/guia-la/blob/e7e67c7a046a95a09aea2e9f894c538459633f56/apps/api/src/ingest/job.ts#L20)).
+
+## D-24 — Auto-merge policy
+- **Status:** proposed — the owner records approval on the PR that adds this entry; the policy in AGENTS.md is effective only once this line reads `approved`.
+- **Decision:** an agent may merge a `main`-based PR and clean it up when it passes the AGENTS.md auto-merge bar: no governance/architecture or approval-list path (item 7 excepted as granted here), ≤250 changed lines (≤120 outside tests), ≤6 files in one workspace package, no dependency/env/migration/shared-type change, a test with a quoted red run, two seniors from different model families READY at the head, zero unresolved threads, green CI, at least one proof artifact (UI checked by the `vision_checker` role), ≤3 auto-merges a day and 2 in a row per feature slug, and no `NEEDS-HUMAN` veto.
+- **Record:** the merge-comment format in REVIEW.md; the agent never posts an approval on the owner's behalf.
+- **Scope:** PRs opened after approval only; the earlier stacked PRs stay owner-merged.
+- **Precedent:** the Phase 04 standing approval for workflow PRs (D-16).
+- **Reversal cost:** low; revert the policy text and the standing exception.

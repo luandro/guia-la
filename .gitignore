@@ -10,6 +10,7 @@ coverage/
 *.tsbuildinfo
 test-results/
 playwright-report/
+/test-report/
 
 
 # Secrets never committed (matches the .claude/settings.json deny rules)

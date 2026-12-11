@@ -217,6 +217,29 @@ chooses that prototype or the deferral; if the prototype runs, 05-8 still
 lands as a deferral and records the measurement, and wiring the flow follows
 as its own PR once S13 is acceptable.
 
+## 05-4 notes: what the E2E cannot test yet
+
+The app makes no data request: fixtures are bundled and seed the journey
+state synchronously ([use-destination.ts](../../../apps/app/src/hooks/use-destination.ts)),
+so a "backend down" or "hanging load" has nothing to act on. The E2E therefore
+splits honestly ([backend-down.spec.ts](../../../apps/app/e2e/backend-down.spec.ts)):
+
+- "server-rendered list without JS assets": every non-document request fails
+  or hangs through `networkFail`; proves the exported HTML is useful alone
+  (5 s budget). It makes no claim about the 8 s deadline.
+- "hydrated": the JavaScript loads, then the network goes offline; the list
+  stays, the offline hint shows, and after `LOAD_DEADLINE_MS` plus margin no
+  spinner or error view appears. It does not detect an uncleared deadline
+  timer (the reducer drops a late `deadlineExceeded` once loaded); timer
+  clearing is covered by `apps/app/src/hooks/use-destination.test.ts`.
+
+**Pending trap (not a skip):** a load that really hangs and ends in the
+timeout error view at 8 s, end to end in the browser. It needs a
+network-backed source, which Phase 07 adds. Until then only the fake-timer
+trap [legacy-60-spinner.test.ts](../../../packages/testing/regressions/legacy-60-spinner.test.ts)
+covers that path. When Phase 07 lands, add the hydrated hang test here and
+remove this note.
+
 ## Preview-blocked adaptations (05-9, 05-11)
 
 Phase 04's preview tasks (04-2..04-4) need a Cloudflare token that does not
@@ -284,9 +307,9 @@ Owner actions, each at the point a PR needs it: approve the two workflow PRs
 a recorded yes on every skip, delete or quarantine; approve the real-device
 smoke list and pick the S13 prototype-or-defer route (05-8); make the a11y
 and visual jobs required checks if desired — the new security jobs are
-already required through the Fast gate's `needs`; confirm D-13b or keep the
-no-login check scoped to D-13a
-([decisions.md:105-110](../../../planning/decisions.md#L105)). No paid tool,
+already required through the Fast gate's `needs`. D-13b was approved on
+2026-12-08, so the no-login check serves it with D-13a
+([decisions.md:117-121](../../../planning/decisions.md#L117)). No paid tool,
 account or plan is activated.
 
 ## Rejected options
@@ -317,3 +340,10 @@ account or plan is activated.
 - **Measured at $0, no workflow edit.** `pnpm ci:fast-gate-stats` reads
   `gh run list`/`gh run view`; budgets.md quotes the 2026-12-02 numbers.
 - **Needs a recorded owner approval before merge** (the protocol binds agents).
+
+## CI quarantine report follow-up
+
+The quarantine scanner exports its valid, used source markers as JSON for the
+Vitest report. The report matches source records by file and literal title,
+while retaining support for the existing name-based JSON records. The report
+step tolerates scanner findings; the separate quarantine gate remains authoritative.

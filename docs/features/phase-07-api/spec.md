@@ -92,7 +92,7 @@
    guessed value, when they are absent.
 
 4. **Public reads (07-4).** No authentication anywhere on these routes, and no
-   visitor-account surface (D-13a approved, D-13b proposed).
+   visitor-account surface (D-13a approved, D-13b approved).
    - `GET /v1/destinations/:slug`: name, default locale, supported locales,
      timezone.
    - `GET /v1/destinations/:slug/places` and `.../places/:placeSlug`:

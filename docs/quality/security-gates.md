@@ -47,8 +47,7 @@ under [Security gates](#security-gates).
 
 - **Failure class:** an exported public page asks for a password, one-time code,
   login or account. D-13a (approved) promises no account to read public
-  information; D-13b (proposed, no visitor accounts in v1) is served too, so
-  the owner should confirm the wider claim.
+  information; D-13b (approved, no visitor accounts in v1) is served too.
 - **Where it runs:** in CI, in the `ci.yml` workspace job right after the web
   export: `pnpm s1` exports to `apps/app/dist`, then `pnpm credentials:check`
   scans it. It needs the export: with no `apps/app/dist` (or no HTML page) it
