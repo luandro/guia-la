@@ -188,7 +188,7 @@ Only allowed when **explicitly authorized** for the PR/task or under D-24 (every
    # Under D-24, once the hard-PR cycle has run, prefix SKIP_BUGHUNT=1 for the OhMyBug hook.
    ```
    Under D-24, then post the merge record per REVIEW.md.
-3. Leave the goal tracker unchanged while the PR is open. Confirm the merge with `gh pr view "$PR" --json state` showing `MERGED`; if it is still `OPEN`, keep the item in `review` and check again later. Once `MERGED`: sync local `main`, remove `.worktrees/<task-slug>`, update the goal tracker (`goal now rm`, `goal log`, `goal progress`), and set the corresponding `tsk` task to `review` (only the user sets `done`). This applies to an immediate merge too.
+3. While the PR is open, keep status and log lines current (`goal now set`, `goal log`), but do not remove its `now` item or count it in `goal progress`. Confirm the merge with `gh pr view "$PR" --json state` showing `MERGED`; if it is still `OPEN`, keep the item in `review` and check again later. Once `MERGED`: sync local `main`, remove `.worktrees/<task-slug>`, update the goal tracker (`goal now rm`, `goal log`, `goal progress`), and set the corresponding `tsk` task to `review` (only the user sets `done`). This applies to an immediate merge too.
 
 ### Option B: `needs-human-review` (default)
 
