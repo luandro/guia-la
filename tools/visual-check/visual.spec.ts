@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 
 import { storyRenderFailure } from "../a11y-check/story-render.mjs";
+import { settleRendering } from "./capture.mjs";
 
 /**
  * Visual baselines (phase 03, task 9). One test per story, named by story id,
@@ -59,21 +60,6 @@ test("baseline set matches the story set", () => {
   ).toEqual([]);
 });
 
-// Hide scrollbars without changing layout: `display: none` on the scrollbar
-// pseudo-element removes it from the capture, while the content box stays
-// identical to what a reviewer sees.
-const HIDE_SCROLLBARS = `
-  html, body, * {
-    scrollbar-width: none !important;
-    -ms-overflow-style: none !important;
-  }
-  html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar {
-    display: none !important;
-    width: 0 !important;
-    height: 0 !important;
-  }
-`;
-
 for (const id of storyIds) {
   test(id, async ({ page }) => {
     const pageErrors: string[] = [];
@@ -127,17 +113,7 @@ for (const id of storyIds) {
 
     // Determinism: fonts and decoded images must be settled before the
     // screenshot, otherwise the baseline records whichever finished first.
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-      await Promise.all(
-        Array.from(document.images).map((image) =>
-          image.decode().catch(() => {}),
-        ),
-      );
-    });
-
-    await page.addStyleTag({ content: HIDE_SCROLLBARS });
-    await page.mouse.move(0, 0);
+    await settleRendering(page);
 
     await expect(wrapper).toHaveScreenshot(`${id}.png`);
   });

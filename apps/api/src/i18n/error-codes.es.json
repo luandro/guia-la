@@ -1,0 +1,12 @@
+{
+  "bad_request": "La solicitud no es válida.",
+  "unauthorized": "Inicia sesión para continuar.",
+  "forbidden": "No tienes acceso a esto.",
+  "not_found": "No encontramos lo que pediste.",
+  "method_not_allowed": "Esta acción no está disponible aquí.",
+  "conflict": "Esto entra en conflicto con un cambio más reciente. Recarga.",
+  "unprocessable": "No pudimos procesar esta solicitud.",
+  "unsupported_locale": "Este idioma no es compatible.",
+  "rate_limited": "Demasiadas solicitudes. Inténtalo de nuevo en breve.",
+  "internal_error": "Algo salió mal de nuestro lado. Inténtalo de nuevo."
+}

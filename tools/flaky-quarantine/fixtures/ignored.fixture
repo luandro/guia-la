@@ -1,0 +1,7 @@
+import { it } from "vitest";
+
+// it.skip in a comment is not a skip
+const text = "it.skip(\"x\") inside a string";
+const tpl = `describe.only in a template`;
+it.todo("pending");
+it("normal", () => {});

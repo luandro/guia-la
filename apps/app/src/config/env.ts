@@ -26,10 +26,12 @@ export const appVariantSchema = z.enum([
 
 export type AppVariant = z.infer<typeof appVariantSchema>;
 
-export type DestinationId = "cotijuba" | "serra";
+export type FixtureDestinationKey = "cotijuba" | "serra";
 
 /** APP_VARIANT selects the destination fixture set a build serves. */
-export function destinationForVariant(variant: AppVariant): DestinationId {
+export function destinationForVariant(
+  variant: AppVariant,
+): FixtureDestinationKey {
   switch (variant) {
     case "serra-web":
       return "serra";
