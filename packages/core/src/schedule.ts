@@ -10,12 +10,11 @@ import { isCalendarDate } from "./domain";
  * fixture test instead of at a widget. Scheduling and tide *logic* is Phase
  * 08 and lives elsewhere:
  *
- * - `packages/core/src/transport.ts` -> `nextDeparture`
- * - `packages/core/src/tides.ts` -> `resolveTideDay`
+ * - `apps/api/src/boats.ts` -> `nextDepartures` (07-4b)
+ * - `apps/api/src/tides.ts` -> `resolveTideDay` (07-4c)
  *
- * Both are exported by `@guia-la/core` when Phase 08 lands them; the trap
- * index (docs/quality/traps.md) pins that contract, and the absence guards
- * under packages/testing/regressions fail as soon as either export appears.
+ * Both traps are active (docs/quality/traps.md); neither is exported by
+ * `@guia-la/core`.
  */
 
 /** Local weekday names used by a boat schedule's validity mask. */

@@ -25,6 +25,17 @@ export const destinationSchema = z.object({
   id: z.enum(["cotijuba", "serra"]),
   name: z.string().min(1),
   defaultLocale: localeSchema,
+  // IANA zone. cotijuba is America/Belem. serra is America/Sao_Paulo: a
+  // SYNTHETIC ASSUMPTION (the fixture has no real data); owner to confirm
+  // (docs/human-todo.md).
+  timeZone: z.string().refine((zone) => {
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: zone });
+      return true;
+    } catch {
+      return false;
+    }
+  }, "IANA time zone"),
   locales: z.array(localeSchema).min(1),
   source: z.literal("synthetic"),
 });

@@ -78,10 +78,43 @@ once, record it, and proceed.
   wide/risky diff. Full review cycle (run by the orchestrator, see CLAUDE.md).
 - **Non-hard PR**: docs, setup, config, scaffolding. Self-review; merge with
   `SKIP_BUGHUNT=1 gh pr merge <n> --merge --delete-branch` (the OhMyBug pre-PR
-  hook's escape hatch). Never on a hard PR.
+  hook's escape hatch). Never on a hard PR, except under D-24 (auto-merge).
 - **Governance files** (`AGENTS.md`, `CLAUDE.md`, `SPEC.md`, `REVIEW.md`,
   `docs/security/`, `planning/decisions.md`, `docs/adr/`, `.github/workflows/`,
-  `.claude/`): a recorded owner approval before merge.
+  `.claude/`): a recorded owner approval before merge, except under D-24; stop-list files still need it.
+- **Auto-merge** (standing owner approval, D-24): an agent may merge any PR
+  based on `main`, including governance files and `.github/workflows`, open now
+  or later, when all conditions hold at the exact head reviewed after approval:
+  - Two senior reviewers from different model families (today Claude Opus and
+    Codex gpt-6.2-sol) review in fresh sessions that wrote no commit on the PR.
+    Each ends with `VERDICT: MERGE` at that head. Any push invalidates both.
+    Either may veto with `NEEDS-HUMAN`.
+  - CI is green on a run against current `main`, `mergeStateStatus` is CLEAN,
+    and there are zero unresolved review threads.
+  - A behaviour change has a test committed red first, with red and green runs
+    quoted, per TDD above.
+  - A hard PR runs the PR review cycle first: codex review and OhMyBug lite
+    when its triggers fire. `SKIP_BUGHUNT=1` is allowed for the merge after it.
+  - Post the merge record as a PR comment per REVIEW.md. Never post an approval
+    or an “Owner approval” comment on the owner's behalf.
+  - **Stop list:** approval-list actions 1-6, 8, 10, 11 and 13; removing,
+    skipping or weakening any check, gate, hook, required job, review step or
+    test (items 7 and 12), including in `scripts/check.sh`,
+    `.pre-commit-config*`, `.claude/settings*` and hooks, `CODEOWNERS` and
+    branch protection; dependency or lockfile changes, including Dependabot
+    PRs; edits to `docs/security/APPROVAL-LIST.md`, D-24, ADR-0026 or this
+    auto-merge section; and changing any decision status in
+    `planning/decisions.md` or `docs/adr/`. New decisions may be proposed as
+    `proposed`. Say which item applies and why, then wait for the owner.
+  - **Also stops the merge** (part of D-24, not a separate veto): when the
+    `pr-cycle` loop runs, any of its hard human-review gates (a RevEngine fit
+    concern, an unresolved architecture decision, a `Won't fix:`/`Deferred:`
+    trade-off, 5 rounds without converging, a failed or skipped RevEngine run,
+    or a human `CHANGES_REQUESTED`).
+  - **Precedence:** D-24 overrides any older or narrower merge rule in
+    feature intents, specs and plans, READMEs, guides and skills. Where they
+    conflict, D-24 and this section win. Approvals that are not merge gates
+    (for example accepting a new visual baseline) still apply.
 - Review passes and severity are defined in [REVIEW.md](REVIEW.md).
 
 ## Task tracking
@@ -93,7 +126,7 @@ repo's path). Keep `.state/goal.md` in sync with the active task.
 
 - Platform spec, non-goals and vocabulary: [SPEC.md](SPEC.md).
 - Actions that always need a human: [docs/security/APPROVAL-LIST.md](docs/security/APPROVAL-LIST.md). Stop and ask before any of them.
-- Autonomy defaults: without asking, an agent may read anything in scope, edit files in its task worktree, run local builds and tests, open PRs, and merge non-hard, non-governance PRs per the review tiers above. Everything on the approval list needs a recorded owner yes: an owner comment or approval on the GitHub PR or issue, or an entry in `planning/decisions.md`.
+- Autonomy defaults: without asking, an agent may read anything in scope, edit files in its task worktree, run local builds and tests, open PRs, and merge PRs per the review tiers above. Approval-list actions need a recorded owner yes, including the standing D-24 exceptions: an owner comment or approval on the GitHub PR or issue, or an entry in `planning/decisions.md`.
 - Decisions: [planning/decisions.md](planning/decisions.md) is the register; [docs/adr/](docs/adr/) mirrors it. Copy statuses verbatim; never upgrade one.
 - Evidence: every PR fills [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md) per [docs/evidence/PR-EVIDENCE.md](docs/evidence/PR-EVIDENCE.md). Never write "passed", "works" or "verified" unless a run exists; quote its output, with secrets and personal data redacted.
 - Handoffs: [docs/evidence/HANDOFF-STATE.md](docs/evidence/HANDOFF-STATE.md). Terms: [docs/glossary.md](docs/glossary.md).
