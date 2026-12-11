@@ -4,6 +4,17 @@ Items only the owner can do. Agents add rows here and keep working; they do not
 wait. Check a row off when done and note the date. Approvals must be a comment
 or review from the owner on the PR, or an entry in `planning/decisions.md`.
 
+## Owner closeout (answered 2026-12-08)
+
+Owner answers given to the orchestrator in the 2026-12-08 closeout session.
+They are not recorded approvals yet: a decisions PR (not opened yet) drafts
+them for `planning/decisions.md`, and the owner records approval on that PR
+(a comment naming the approved head SHA) before it merges. The rows below are
+what is still left for the owner to do.
+
+- [ ] Approve the two new governance PRs, CI gates and decisions, with a comment
+      naming each approved head SHA. The Phase 05 PRs keep their own rows below.
+
 ## Phase 05 PRs waiting on the owner
 
 - [ ] #51 — approve the 3 new visual baseline PNGs (root, list, detail pages).
@@ -76,10 +87,10 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [ ] Confirm roles live in D1 (`editor_roles`) with Cloudflare Access as authentication only (inside approved D-09). Record the auth and role-scope approval.
 - [ ] Approve audit rows that keep editor identity (approval-list item 13) and a retention period (24 months proposed, inferred).
 - [ ] Provide the Serra timezone; approve the Serra boat/tide fixture choice.
-- [ ] Cloudflare steps, each needing a recorded yes: staging D1 and R2, an Access application and audience tag, `CLOUDFLARE_API_TOKEN`, `wrangler.toml` and any deploy.
+- [ ] Cloudflare steps, each needing a recorded yes: staging D1 and R2 (R2 needs a payment method on the account), an Access application and audience tag with its session duration set to 8 h (limits the accepted JWT-replay risk), `CLOUDFLARE_API_TOKEN`, `wrangler.toml` and any deploy.
 - [ ] Approve a scheduled parity or restore-drill workflow, if wanted (none is added by this feature).
 - [ ] Confirm the declined `allowBuilds` entry `workerd: false` in `pnpm-workspace.yaml` (07-0b; `pnpm test:parity` passes with the workerd install script blocked). Flip it to `true` only if a future install needs the script.
-- [ ] Merge the stacked hard PRs in order: #60, then 07-0b, then the rest. Each is a hard PR: it needs the full review cycle recorded on the PR (both seniors' verdicts are on each PR), and the owner merges them in order. `SKIP_BUGHUNT` is never used on them (APPROVAL-LIST).
+- [ ] Merge the stacked hard PRs in order with `.state/owner/merge-phase07.sh` (machine-local, not committed; it checks each reviewed head SHA, green checks and mergeability, retargets a child only after its parent merged, never deletes branches, and stops at the first surprise): #60 to #69, then #72, #74, #75, #78, #79, #77; #76 needs no merge of its own, because #78 already contains it. Each is a hard PR: it needs the full review cycle recorded on the PR (both seniors' verdicts are on each PR), and the owner merges them in order. `SKIP_BUGHUNT` is never used on them (APPROVAL-LIST).
 - [ ] Decide which table is the source of truth for applied migrations in staging, wrangler `d1_migrations` or our `migrations_log`, before the first deploy (07-1a keeps `migrations_log` for the test runner only).
 - [ ] Approve a CI job that runs `pnpm test:parity`, if wanted (needs a workflow edit; parity is a manual evidence gate until then).
 - [ ] Read the Workers Free daily request and D1 read limits; decide whether public reads need an edge cache rule or rate limit.
