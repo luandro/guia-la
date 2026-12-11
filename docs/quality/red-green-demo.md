@@ -83,7 +83,7 @@ INF no leaks found
 
 Command: `pnpm s1` (`pnpm export:web && ./scripts/s1-assert.sh cotijuba`, static export, no preview).
 
-Change: in `apps/app/src/lib/metadata.ts` `languageAlternates`, the loop became `for (const locale of LOCALES.filter((l) => l !== "es"))`, so the `es` hreflang alternate is dropped from every page. The `languageAlternates` unit test also requires `es` ([metadata.test.ts:46](../../apps/app/src/lib/metadata.test.ts#L46)). The quoted `pnpm s1` run shows the static export completed and its raw-HTML assertion rejected the missing `es` alternate; it does not run the unit test or typecheck.
+Change: in `apps/app/src/lib/metadata.ts` `languageAlternates`, the loop became `for (const locale of LOCALES.filter((l) => l !== "es"))`, so the `es` hreflang alternate is dropped from every page that calls `languageAlternates` (home, locale lists and place details; the not-found route has no alternates). The `languageAlternates` unit test also requires `es` ([metadata.test.ts:46](../../apps/app/src/lib/metadata.test.ts#L46)). The quoted `pnpm s1` run shows the static export completed and its raw-HTML assertion rejected the missing `es` alternate; it does not run the unit test or typecheck.
 
 Red (exit 1):
 
