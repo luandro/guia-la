@@ -43,7 +43,10 @@ for (const cp of [0x10000, 0x1f600, 0x10ffff])
 const hex = (c: string) =>
   "U+" + (c.codePointAt(0) as number).toString(16).padStart(4, "0");
 
-describe("scanner follows the SQLite tokenizer", () => {
+// Each case below probes ~65k code points against real SQLite: about 1 s
+// on an idle 8-core machine, but past vitest's 5 s default under parallel
+// load (T318). The budget changes timing only, never what is asserted.
+describe("scanner follows the SQLite tokenizer", { timeout: 30_000 }, () => {
   it("skips exactly the characters SQLite treats as whitespace", () => {
     // ';' is excluded: it ends a statement either way.
     const wrong = chars
