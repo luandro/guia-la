@@ -315,13 +315,20 @@
    Order follows the branch picked in 06-4b. In the committed
    branch, `compose --check` for the committed default profile
    runs first on the clean checkout, before any compose write in
-   the job. Then, per profile in cotijuba, serra, flagship order
-   with no manual cleanup between destination profiles, the job
-   composes, exports to its own clean scratch directory outside
-   `apps/app/dist` with external source maps, and runs the
-   exclusion assertions. In the git-ignored branch, each profile
-   composes first, then exports and asserts, with no pre-write
-   drift check claimed. The job runs the rendered 404 spec (9a)
+   the job. That pre-write check is the drift proof and is kept
+   as separate evidence. Then, per profile in cotijuba, serra,
+   flagship order with no manual cleanup between destination
+   profiles, the job composes, runs `compose --check` for that
+   profile against the output just written (post-compose check,
+   separate per-profile evidence, not drift proof), exports to
+   its own clean scratch directory outside `apps/app/dist` with
+   external source maps, and runs the exclusion assertions. In
+   the git-ignored branch, each profile composes first, then
+   runs the same post-compose `compose --check` for that
+   profile, then exports and asserts. No pre-write drift check
+   is claimed in that branch. In both branches `compose` and
+   `compose --check` pass for all three profiles
+   (`planning/src/phases/phase-06.md:212`). The job runs the rendered 404 spec (9a)
    against the scratch destination exports in its dedicated
    invocations. If 06-6b landed, it also runs the switcher smoke
    (8a) against the flagship scratch export, under the same
@@ -337,16 +344,29 @@
    directories, the Chromium provisioning, and the unchanged S1
    step. That test is committed red first (plan.md 06-8). The
    report and export logs upload as artifacts on failure.
-   DEMO-06-1 is proved in CI, not only locally. Throwaway scratch
-   branches off the 06-8 head turn the Fast gate red in the
-   workspace job: first at the lint step, which names the planted
-   import, then, past lint on scratch only, at the Serra assertion
-   step, which names the sentinel or package path and uploads its
-   report. A green CI run on the unmodified 06-8 head follows the
-   revert. Each run identifier is quoted in the 06-8 PR evidence,
-   with the job name, the step name, and the exit outcome. Local
-   lint and assertion runs, and the contract test, are supporting
-   evidence only (`planning/src/phases/phase-06.md:218`).
+   DEMO-06-1 is proved in CI, not only locally. CI runs only on
+   pull requests and pushes to main
+   (`.github/workflows/ci.yml:3-6`), so a scratch branch off the
+   06-8 head is opened as a throwaway pull request with the
+   06-8 PR branch as its base. That run turns the Fast gate red
+   in the workspace job at the lint step, which names the
+   planted import, with no check suppressed. The assertion
+   failure is proved without suppression by a local forced run
+   on a real Serra export (never pushed) and by the committed
+   06-7 assertion tests, which CI runs in the workspace job.
+   The assertion steps passing in the green run, with the same
+   arguments pinned by the contract test, prove the wiring in
+   CI. A CI run that suppresses the boundary rule to reach the
+   assertion step is not part of this plan and is not
+   authorized here; it would need recorded owner approval under
+   approval-list item 7 first. After the throwaway pull request
+   is closed and its scratch branch is deleted, a green CI run
+   rerun on the unmodified 06-8 head at the same SHA follows
+   the revert. Each run identifier is quoted in the 06-8 PR
+   evidence, with the job name, the step name, and the exit
+   outcome. Local lint and assertion runs, and the contract
+   test, are supporting evidence only
+   (`planning/src/phases/phase-06.md:218`).
    The other phase demonstrations (a misspelled widget id, a
    hostile flag set, a string missing one locale
    at `planning/src/phases/phase-06.md:201-206`) are proved by
