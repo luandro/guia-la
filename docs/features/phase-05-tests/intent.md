@@ -51,7 +51,7 @@
     workflow PRs and any new required check
     ([phase-05.md:233](../../../planning/src/phases/phase-05.md#L233)).
   - **Owner:** confirm D-13b or keep the no-login check scoped to approved
-    D-13a ([decisions.md:105-110](../../../planning/decisions.md#L105)).
+    D-13a (resolved: the owner approved D-13b on 2026-12-08) ([decisions.md:105-110](../../../planning/decisions.md#L105)).
   - **Owner:** prototype S13 now on a GitHub Actions emulator with a $0
     runner build, which measures the flake rate without `EXPO_TOKEN`
     ([simulators.md:30,39-41,52](../../pipeline/simulators.md#L30)), or keep

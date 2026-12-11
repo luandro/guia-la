@@ -170,7 +170,7 @@ blocker is not evidence
   ([credentials.md:16-17,38](../../pipeline/credentials.md#L16)). This plan
   uses `pnpm s1`, links the report without a preview URL, and records the
   native deferral.
-- D-13b is `proposed` ([decisions.md:108-110](../../../planning/decisions.md#L108)).
+- D-13b was `proposed` when written; the owner approved it on 2026-12-08 ([decisions.md:108-110](../../../planning/decisions.md#L108)).
   The no-login check also serves approved D-13a
   ([SPEC.md:27](../../../SPEC.md#L27)); the owner should confirm the wider
   claim.

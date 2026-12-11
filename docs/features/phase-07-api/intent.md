@@ -71,8 +71,8 @@
     rejected. The value in effect is not stored in the repo
     ([pnpm-workspace.yaml](../../../pnpm-workspace.yaml) has no such key), so it
     is inferred as the pnpm 12 default; see Open questions.
-  - D-04 (Workers, Hono, D1, R2, pinned Drizzle) is `proposed`, D-13b is
-    `proposed`, D-09 (Cloudflare Access) and D-14 are `approved`
+  - D-04 (Workers, Hono, D1, R2, pinned Drizzle) and D-13b were `proposed`
+    when written (both approved by the owner on 2026-12-08), D-09 (Cloudflare Access) and D-14 are `approved`
     ([decisions.md:55-62,87-91,108-110,112-123](../../../planning/decisions.md#L55)).
     This feature builds on D-04 and D-13b without upgrading them.
   - TDD: the failing test is committed first and its red run is quoted
