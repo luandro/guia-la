@@ -5,6 +5,11 @@
 // A case takes a fresh, empty D1-shaped handle and throws when D1 behaves
 // differently from what the case states.
 
+import { splitStatements } from "../sql-split.ts";
+
+/** The parity case splits migrations with the same function as packages/db. */
+export { splitStatements as splitMigrationSql };
+
 export interface D1MetaLike {
   changes: number;
   rows_read: number;
@@ -63,6 +68,7 @@ async function count(db: D1Like, table: string): Promise<number> {
 
 /** Asserted by both runners, so a case cannot be dropped silently. */
 export const expectedD1CaseNames: string[] = [
+  "a failing DDL batch leaves no tables",
   "batch rolls back atomically",
   "foreign keys are enforced",
   "bound-parameter arity mismatch is an error",
@@ -71,9 +77,29 @@ export const expectedD1CaseNames: string[] = [
   "run() equals all()",
   "an empty batch is rejected",
   "exec creates every statement written on one line",
+  "generated migrations enforce tenancy and provenance",
 ];
 
 export const d1Cases: D1Case[] = [
+  {
+    name: "a failing DDL batch leaves no tables",
+    async run(db) {
+      await rejects(
+        () =>
+          db.batch([
+            db.prepare("CREATE TABLE a (x)"),
+            db.prepare("CREATE TABLE b (x)"),
+            db.prepare("CREATE TABLE a (y)"),
+          ]),
+        /already exists/i,
+        "batch with a duplicate CREATE TABLE",
+      );
+      check(
+        (await tables(db)).length === 0,
+        "tables left behind: " + (await tables(db)).join(","),
+      );
+    },
+  },
   {
     name: "batch rolls back atomically",
     async run(db) {
@@ -241,6 +267,62 @@ export const d1Cases: D1Case[] = [
     async run(db) {
       await db.exec("CREATE TABLE a (x); CREATE TABLE b (y);");
       check((await tables(db)).join(",") === "a,b", "tables after exec");
+    },
+  },
+  {
+    name: "generated migrations enforce tenancy and provenance",
+    // Reads drizzle/*.sql and splits it with the shared splitter (the same
+    // function packages/db uses); one prepare().run() per statement, because
+    // workerd exec() rejects multi-line statements.
+    async run(db) {
+      const fs = await import("node:fs/promises");
+      const dir = new URL("../../../db/drizzle/", import.meta.url);
+      const files = (await fs.readdir(dir)).filter((f) => f.endsWith(".sql"));
+      files.sort();
+      for (const f of files) {
+        const text = await fs.readFile(new URL(f, dir), "utf8");
+        for (const statement of splitStatements(text)) {
+          await db.prepare(statement).run();
+        }
+      }
+      const ins = (sql: string) => db.prepare(sql).run();
+      await ins(
+        "INSERT INTO destinations (id, slug, name, default_locale, locales, time_zone) VALUES ('a', 'a', 'A', 'pt-BR', '[\"pt-BR\"]', 'America/Belem'), ('b', 'b', 'B', 'pt-BR', '[\"pt-BR\"]', 'America/Belem')",
+      );
+      await ins(
+        "INSERT INTO categories (id, destination_id, label) VALUES ('beach', 'a', '{}'), ('beach', 'b', '{}')",
+      );
+      const place = (id: string, dest: string, slug: string, license: string) =>
+        "INSERT INTO places (id, destination_id, slug, category_id, lat, lng, content, source, source_url, checked_at, license) VALUES ('" +
+        id +
+        "', '" +
+        dest +
+        "', '" +
+        slug +
+        "', 'beach', 0, 0, '{}', 's', 'https://u.invalid', 1, " +
+        license +
+        ")";
+      await ins(place("p1", "a", "x", "'CC0'"));
+      await ins(place("p2", "b", "x", "'CC0'"));
+      await rejects(
+        () => ins(place("p3", "a", "x", "'CC0'")),
+        /UNIQUE/i,
+        "duplicate slug in one destination",
+      );
+      await rejects(
+        () => ins(place("p4", "a", "y", "NULL")),
+        /NOT NULL/i,
+        "place without license",
+      );
+      await rejects(
+        () =>
+          ins(
+            "INSERT INTO media (id, destination_id, place_id, storage_key, attribution, rights_note, alt, source, source_url, checked_at, license) VALUES ('m', 'b', 'p1', 'k', 'a', 'n', '{}', 's', 'https://u.invalid', 1, 'CC0')",
+          ),
+        /FOREIGN KEY/i,
+        "media pointing at another destination's place",
+      );
+      check((await count(db, "places")) === 2, "only the two valid places");
     },
   },
 ];

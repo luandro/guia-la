@@ -80,6 +80,7 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [ ] Approve a scheduled parity or restore-drill workflow, if wanted (none is added by this feature).
 - [ ] Confirm the declined `allowBuilds` entry `workerd: false` in `pnpm-workspace.yaml` (07-0b; `pnpm test:parity` passes with the workerd install script blocked). Flip it to `true` only if a future install needs the script.
 - [ ] Merge the stacked hard PRs in order: #60, then 07-0b, then the rest. Each is a hard PR: it needs the full review cycle recorded on the PR (both seniors' verdicts are on each PR), and the owner merges them in order. `SKIP_BUGHUNT` is never used on them (APPROVAL-LIST).
+- [ ] Decide which table is the source of truth for applied migrations in staging, wrangler `d1_migrations` or our `migrations_log`, before the first deploy (07-1a keeps `migrations_log` for the test runner only).
 - [ ] Approve a CI job that runs `pnpm test:parity`, if wanted (needs a workflow edit; parity is a manual evidence gate until then).
 - [ ] Read the Workers Free daily request and D1 read limits; decide whether public reads need an edge cache rule or rate limit.
 - [ ] After staging exists: remote D1 smoke run; measure Worker CPU p95.
