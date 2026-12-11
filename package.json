@@ -9,6 +9,7 @@
   },
   "scripts": {
     "lint": "eslint .",
+    "lint:db-boundary": "eslint -c eslint.db-boundary.config.mjs .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "pnpm -r typecheck",

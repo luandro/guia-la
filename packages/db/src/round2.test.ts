@@ -193,7 +193,11 @@ describe("the migration runner is test-only", () => {
     ) as {
       exports: Record<string, string>;
     };
-    expect(Object.keys(pkg.exports)).toEqual([".", "./test-migrate"]);
+    expect(Object.keys(pkg.exports)).toEqual([
+      ".",
+      "./test-migrate",
+      "./test-support",
+    ]);
   });
   it("no production source imports @guia-la/testing or the runner", () => {
     const src = (dir: string): string[] =>

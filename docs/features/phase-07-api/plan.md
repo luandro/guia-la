@@ -123,6 +123,35 @@ before the first data route; each route PR adds its own rows, so no route
 exists without tenancy coverage. Line budgets: each unit about 400 changed
 lines, generated files counted apart.
 
+**07-2 as built (2026-12-06).** `DestinationId` is an opaque interface with a
+unique-symbol key, registered in a WeakMap at runtime (a cast forgery throws).
+`resolveDestination` returns `null` for an unknown slug. Seeding lives in
+`@guia-la/db/test-support` (test-only, destination-scoped), and the A/B
+fixture and parity cases are `*.test-helper.ts` files so the production-source
+guard in `round2.test.ts` still holds. The parity runner loads packages/db
+through `tools/d1-parity/ts-resolve.mjs` (extensionless imports). The lint
+rule covers apps/ and packages/ (not tools/), exempts packages/testing, and
+takes `checkEnv: false` for the Expo app. Review round (2026-12-06): handles
+record the issuing db; `resolveEditorRole` throws past 100 roles and
+`resolveEditorRoleFor(db, email, slug)` is the 07-5 lookup; the rule resolves
+paths against `packages/db` and is deliberately over-strict in apps/**: only
+`apps/api/src/index.ts` may touch `env`, only as the direct argument of a
+`createRepositoryContext` proven (scope analysis) to come from
+`@guia-la/db`; apps receive `{ repo }`.
+
+The lint rule is defense in depth: best-effort static analysis that cannot be
+perfect. The structural guarantee is that the Worker entry creates the
+repository context once and the Hono app only receives `{ repo }` as its
+bindings. Any new route that reads bindings fails review. Round 2 of the review
+added: `.mts`/`.cts` coverage in every lint config, handlers in the entry must
+be inline with plain identifier parameters (a handler referenced by name, a
+rest, destructured or defaulted parameter, or `arguments` is rejected),
+renamed and computed destructuring of `env` and `DB`, and a computed
+non-literal key is rejected when the object is `c`, `ctx`, `context`,
+`bindings`, `env`, `globalThis`, `self`, `window`, any `.env` or `.var`, or the
+target of `Reflect.get/has/set/getOwnPropertyDescriptor`. Ordinary indexing such
+as `rows[i]` is not flagged.
+
 **Binding handoff.** The Worker entry calls `createRepositoryContext(env)`
 exported from `packages/db`, the only module that reads `env.DB`. `apps/api`
 receives the repository context and never the binding, so the lint rule has

@@ -41,7 +41,7 @@ const DATASETS: Record<
   },
 };
 
-export type DestinationId = "cotijuba" | "serra";
+export type FixtureDestinationKey = "cotijuba" | "serra";
 
 /**
  * Load and validate one destination's fixture set. Always returns a Result —

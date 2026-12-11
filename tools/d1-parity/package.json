@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Runs the shared D1 case set against real workerd D1 (miniflare), offline.",
   "scripts": {
-    "test:parity": "node --test --test-reporter=spec parity.run.ts",
+    "test:parity": "node --import ./ts-resolve.mjs --test --test-reporter=spec parity.run.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

@@ -1,0 +1,338 @@
+import { and, asc, desc, eq, lte, gte } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+
+import { int, orm, str } from "./d1";
+import type { D1Like, Orm } from "./d1";
+import { mintDestinationId, unwrapDestinationId } from "./destination-id";
+import type { DestinationId } from "./destination-id";
+import * as s from "./schema";
+
+export type { D1Like };
+
+type Row<T extends { $inferSelect: unknown }> = T["$inferSelect"];
+export type Status = "draft" | "published";
+export interface Page {
+  /** Integer 1..100, default 50. */
+  limit?: number;
+  /** Integer 0..100000, default 0. */
+  offset?: number;
+}
+export interface ListOptions extends Page {
+  status?: Status;
+}
+
+interface ById<R> {
+  byId(id: string): Promise<R | null>;
+}
+interface Slugged<R> extends ById<R> {
+  list(options?: ListOptions): Promise<R[]>;
+  bySlug(slug: string): Promise<R | null>;
+}
+
+/** Every method adds destination_id itself; there is no unscoped query. */
+export interface Repository {
+  destination: { get(): Promise<Row<typeof s.destinations> | null> };
+  categories: ById<Row<typeof s.categories>> & {
+    list(page?: Page): Promise<Row<typeof s.categories>[]>;
+  };
+  places: Slugged<Row<typeof s.places>>;
+  media: ById<Row<typeof s.media>> & {
+    forPlace(placeId: string): Promise<Row<typeof s.media>[]>;
+  };
+  boatSchedules: ById<Row<typeof s.boatSchedules>> & {
+    list(options?: ListOptions): Promise<Row<typeof s.boatSchedules>[]>;
+  };
+  tideObservations: {
+    /** The series of a station whose window holds the instant (epoch ms). */
+    covering(
+      stationId: string,
+      at: number,
+    ): Promise<Row<typeof s.tideObservations> | null>;
+    latest(stationId: string): Promise<Row<typeof s.tideObservations> | null>;
+  };
+  tideFetchStatus: {
+    list(): Promise<Row<typeof s.tideFetchStatus>[]>;
+    bySource(source: string): Promise<Row<typeof s.tideFetchStatus> | null>;
+  };
+  localServices: Slugged<Row<typeof s.localServices>>;
+  guides: Slugged<Row<typeof s.guides>>;
+  trails: Slugged<Row<typeof s.trails>>;
+}
+
+function paging(page: Page = {}) {
+  return {
+    limit: page.limit === undefined ? 50 : int(page.limit, "limit", 1, 100),
+    offset:
+      page.offset === undefined ? 0 : int(page.offset, "offset", 0, 100_000),
+  };
+}
+function statusOf(status: unknown): Status | undefined {
+  if (status === undefined) return undefined;
+  if (status !== "draft" && status !== "published") {
+    throw new RangeError("invalid status");
+  }
+  return status;
+}
+
+type SluggedTable =
+  typeof s.places | typeof s.localServices | typeof s.guides | typeof s.trails;
+
+/** Shared list/bySlug/byId; the owner predicate is added once, in q(). */
+function slugged<T extends SluggedTable>(
+  o: Orm,
+  table: T,
+  owner: string,
+): Slugged<Row<T>> {
+  const t: typeof s.places = table as never;
+  const q = (...more: (SQL | undefined)[]) =>
+    o
+      .select()
+      .from(t)
+      .where(and(eq(t.destinationId, owner), ...more));
+  const one = async (where: SQL) =>
+    ((await q(where).limit(1))[0] ?? null) as Row<T> | null;
+  return {
+    async list(options = {}) {
+      const { limit, offset } = paging(options);
+      const status = statusOf(options.status);
+      const rows = await q(status && eq(t.status, status))
+        .orderBy(asc(t.slug))
+        .limit(limit)
+        .offset(offset);
+      return rows as Row<T>[];
+    },
+    async bySlug(slug) {
+      return one(eq(t.slug, str(slug, "slug")));
+    },
+    async byId(id) {
+      return one(eq(t.id, str(id, "id")));
+    },
+  };
+}
+
+export function forDestination(
+  db: D1Like,
+  destinationId: DestinationId,
+): Repository {
+  const owner = unwrapDestinationId(destinationId, db);
+  const o = orm(db);
+  const first = async <R>(rows: Promise<R[]>) => (await rows)[0] ?? null;
+
+  const cat = s.categories;
+  const med = s.media;
+  const boat = s.boatSchedules;
+  const tide = s.tideObservations;
+  const fetch = s.tideFetchStatus;
+  const mine = (t: { destinationId: Parameters<typeof eq>[0] }) =>
+    eq(t.destinationId, owner);
+
+  return {
+    destination: {
+      get: () =>
+        first(
+          o
+            .select()
+            .from(s.destinations)
+            .where(eq(s.destinations.id, owner))
+            .limit(1),
+        ),
+    },
+    categories: {
+      async list(page) {
+        const { limit, offset } = paging(page);
+        return o
+          .select()
+          .from(cat)
+          .where(mine(cat))
+          .orderBy(asc(cat.id))
+          .limit(limit)
+          .offset(offset);
+      },
+      async byId(id) {
+        return first(
+          o
+            .select()
+            .from(cat)
+            .where(and(mine(cat), eq(cat.id, str(id, "id"))))
+            .limit(1),
+        );
+      },
+    },
+    places: slugged(o, s.places, owner),
+    media: {
+      async byId(id) {
+        return first(
+          o
+            .select()
+            .from(med)
+            .where(and(mine(med), eq(med.id, str(id, "id"))))
+            .limit(1),
+        );
+      },
+      async forPlace(placeId) {
+        return o
+          .select()
+          .from(med)
+          .where(and(mine(med), eq(med.placeId, str(placeId, "placeId"))))
+          .orderBy(asc(med.id))
+          .limit(100);
+      },
+    },
+    boatSchedules: {
+      async list(options = {}) {
+        const { limit, offset } = paging(options);
+        const status = statusOf(options.status);
+        return o
+          .select()
+          .from(boat)
+          .where(and(mine(boat), status && eq(boat.status, status)))
+          .orderBy(asc(boat.id))
+          .limit(limit)
+          .offset(offset);
+      },
+      async byId(id) {
+        return first(
+          o
+            .select()
+            .from(boat)
+            .where(and(mine(boat), eq(boat.id, str(id, "id"))))
+            .limit(1),
+        );
+      },
+    },
+    tideObservations: {
+      async covering(stationId, at) {
+        const instant = new Date(int(at, "at", 1, 8.64e15));
+        return first(
+          o
+            .select()
+            .from(tide)
+            .where(
+              and(
+                mine(tide),
+                eq(tide.stationId, str(stationId, "stationId")),
+                lte(tide.validFrom, instant),
+                gte(tide.validUntil, instant),
+              ),
+            )
+            .orderBy(desc(tide.fetchedAt))
+            .limit(1),
+        );
+      },
+      async latest(stationId) {
+        return first(
+          o
+            .select()
+            .from(tide)
+            .where(
+              and(mine(tide), eq(tide.stationId, str(stationId, "stationId"))),
+            )
+            .orderBy(desc(tide.validFrom))
+            .limit(1),
+        );
+      },
+    },
+    tideFetchStatus: {
+      async list() {
+        return o
+          .select()
+          .from(fetch)
+          .where(mine(fetch))
+          .orderBy(asc(fetch.source))
+          .limit(100);
+      },
+      async bySource(source) {
+        return first(
+          o
+            .select()
+            .from(fetch)
+            .where(and(mine(fetch), eq(fetch.source, str(source, "source"))))
+            .limit(1),
+        );
+      },
+    },
+    localServices: slugged(o, s.localServices, owner),
+    guides: slugged(o, s.guides, owner),
+    trails: slugged(o, s.trails, owner),
+  };
+}
+
+export interface EditorRole {
+  destinationId: DestinationId;
+  destinationSlug: string;
+  role: "editor" | "admin";
+}
+
+const MAX_ROLES = 100;
+
+/** Trim, lowercase, then validate the trimmed value (254 is the SMTP path limit). */
+function emailOf(email: unknown): string {
+  if (typeof email !== "string") throw new RangeError("invalid email");
+  const normal = str(email.trim().toLowerCase(), "email", 254);
+  if (!normal.includes("@")) throw new RangeError("invalid email");
+  return normal;
+}
+
+const roleRows = (db: D1Like) =>
+  orm(db)
+    .select({
+      id: s.editorRoles.destinationId,
+      slug: s.destinations.slug,
+      role: s.editorRoles.role,
+    })
+    .from(s.editorRoles)
+    .innerJoin(
+      s.destinations,
+      eq(s.editorRoles.destinationId, s.destinations.id),
+    );
+
+const toRole = (
+  db: D1Like,
+  r: { id: string; slug: string; role: "editor" | "admin" },
+): EditorRole => ({
+  destinationId: mintDestinationId(db, r.id),
+  destinationSlug: r.slug,
+  role: r.role,
+});
+
+/**
+ * The single audited exception to forDestination: the roles of one email
+ * across destinations. Returns roles only (destination id and slug, role),
+ * never content. It throws past 100 roles rather than truncate; use
+ * resolveEditorRoleFor for one destination.
+ */
+export async function resolveEditorRole(
+  db: D1Like,
+  email: string,
+): Promise<EditorRole[]> {
+  const rows = await roleRows(db)
+    .where(eq(s.editorRoles.email, emailOf(email)))
+    .orderBy(asc(s.destinations.slug))
+    .limit(MAX_ROLES + 1);
+  if (rows.length > MAX_ROLES) {
+    throw new Error(
+      "this email has more than " +
+        MAX_ROLES +
+        " roles: use resolveEditorRoleFor",
+    );
+  }
+  return rows.map((r) => toRole(db, r));
+}
+
+/** The role of one email in one destination (what the auth middleware uses), or null. */
+export async function resolveEditorRoleFor(
+  db: D1Like,
+  email: string,
+  destinationSlug: string,
+): Promise<EditorRole | null> {
+  const slug = str(destinationSlug, "slug");
+  const [row] = await roleRows(db)
+    .where(
+      and(
+        eq(s.editorRoles.email, emailOf(email)),
+        eq(s.destinations.slug, slug),
+      ),
+    )
+    .limit(1);
+  return row ? toRole(db, row) : null;
+}

@@ -67,7 +67,10 @@ export const publishablePlaceSchema = z
 export const destinationRowSchema = z
   .object({
     defaultLocale: localeSchema,
-    locales: z.array(localeSchema).min(1),
+    locales: z
+      .array(localeSchema)
+      .min(1)
+      .refine((l) => new Set(l).size === l.length, "locales must be unique"),
     timeZone: ianaZoneSchema,
     flags: flagsSchema,
   })
