@@ -2,6 +2,7 @@
   "id": "serra",
   "name": "Serra Vidraça",
   "defaultLocale": "pt-BR",
+  "timeZone": "America/Sao_Paulo",
   "locales": ["pt-BR", "en", "es", "fr", "nl", "de"],
   "source": "synthetic"
 }
