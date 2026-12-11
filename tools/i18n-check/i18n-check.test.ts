@@ -1,8 +1,11 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  copyFileSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -209,7 +212,7 @@ describe("CLI entry (main-module detection)", () => {
   it("still fails when invoked through a symlinked script path", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const script = join(here, "i18n-check.mjs");
-    const nlPath = join(
+    const localesDir = join(
       here,
       "..",
       "..",
@@ -218,28 +221,47 @@ describe("CLI entry (main-module detection)", () => {
       "src",
       "i18n",
       "locales",
-      "nl.json",
     );
-    const original = readFileSync(nlPath, "utf8");
     const dir = mkdtempSync(join(tmpdir(), "i18n-check-symlink-"));
     try {
-      const catalog = JSON.parse(original) as Record<
+      // Isolated temp tree mirroring the repo layout (T320): the script
+      // resolves locales from the realpath of its own location, so a copy
+      // at <tmp>/tools/i18n-check/ reads <tmp>/apps/.../locales/. The script
+      // imports only node: builtins, so nothing else needs copying. The
+      // missing key is planted in the temp nl.json only — the real catalogs
+      // are never written, so a crash cannot leak an edit into the checkout.
+      const tmpScriptDir = join(dir, "tools", "i18n-check");
+      const tmpLocalesDir = join(dir, "apps", "app", "src", "i18n", "locales");
+      mkdirSync(tmpScriptDir, { recursive: true });
+      mkdirSync(tmpLocalesDir, { recursive: true });
+      const tmpScript = join(tmpScriptDir, "i18n-check.mjs");
+      copyFileSync(script, tmpScript);
+      for (const file of readdirSync(localesDir)) {
+        if (file.endsWith(".json")) {
+          copyFileSync(join(localesDir, file), join(tmpLocalesDir, file));
+        }
+      }
+
+      const tmpNlPath = join(tmpLocalesDir, "nl.json");
+      const catalog = JSON.parse(readFileSync(tmpNlPath, "utf8")) as Record<
         string,
         Record<string, unknown>
       >;
       const section = Object.keys(catalog)[0];
       const key = Object.keys(catalog[section])[0];
       delete catalog[section][key];
-      writeFileSync(nlPath, `${JSON.stringify(catalog, null, 2)}\n`);
+      // copyFileSync inherits the source mode; the temp copy must be
+      // writable even when the real catalog is read-only (isolation guard).
+      chmodSync(tmpNlPath, 0o644);
+      writeFileSync(tmpNlPath, `${JSON.stringify(catalog, null, 2)}\n`);
 
       const link = join(dir, "i18n-check.mjs");
-      symlinkSync(script, link);
+      symlinkSync(tmpScript, link);
       const run = spawnSync(process.execPath, [link], { encoding: "utf8" });
 
       expect(run.status).not.toBe(0);
       expect(run.stderr).toContain(`missing key ${section}.${key}`);
     } finally {
-      writeFileSync(nlPath, original);
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
@@ -285,7 +307,7 @@ describe("CLI entry (main-module detection)", () => {
     }
   }, 180_000);
 
-  // Guard the restore: the planted-catalog test must never leak its edit.
+  // Guard the real catalog: no test may leak an edit into it; it must parse.
   afterEach(() => {
     const here = dirname(fileURLToPath(import.meta.url));
     const nlPath = join(
