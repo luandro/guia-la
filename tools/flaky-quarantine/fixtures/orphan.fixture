@@ -1,0 +1,4 @@
+import { it } from "vitest";
+
+// quarantine: #107 since 2026-12-01 until 2026-12-08
+it("runs fine", () => {});

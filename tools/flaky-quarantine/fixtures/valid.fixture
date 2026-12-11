@@ -1,0 +1,8 @@
+import { it } from "vitest";
+
+// quarantine: #101 since 2026-12-01 until 2026-12-08
+it.skip("flaky one", () => {});
+
+it.fixme("flaky two", () => {}); // quarantine: #102 since 2026-12-02 until 2026-12-09
+
+it.todo("pending work is not a skip");

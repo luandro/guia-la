@@ -83,6 +83,26 @@ The gate extension needed one shared-tool change the row did not name:
   Storybook addon's busy-retry helper is untouched and remains used only by
   `pnpm a11y`.
 
+## Implementation notes (05-6)
+
+Three choices the 05-6 row leaves open:
+
+- **English pages only (accepted gap).** The story set renders `en`,
+  `pt-BR` and `de` primitives with story fixture copy, not the routed pages, so
+  `es`, `fr` and `nl` page text and date formats are not captured here.
+  Adding a locale is one entry in `tools/visual-check/page-targets.mjs`.
+- **Extensionless route fallback.** The page captures need
+  `/en/places/<slug>` served from its exported `<slug>.html`; 05-5 (#50)
+  already added that fallback to `tools/story-server` with containment
+  checks, so this PR reuses it and does not change the server.
+- **Shared capture helper.** Scrollbar hiding, font/image settling and the
+  mouse park moved to `tools/visual-check/capture.mjs` so stories and pages
+  capture under identical conditions. Rendering is unchanged; the story
+  baselines are untouched.
+
+The page baselines sit under `__screenshots__/pages/`, so the existing story
+orphan check keeps its meaning and this PR's git diff adds only new PNGs.
+
 ## 05-7 split
 
 05-7 is delivered in two PRs so the non-workflow half does not wait for the
@@ -283,3 +303,17 @@ account or plan is activated.
   gates ([phase-05.md:119-124](../../../planning/src/phases/phase-05.md#L119)).
 - Making every new job required in the same PR: branch protection is an owner
   action, not a workflow edit ([decisions.md:133](../../../planning/decisions.md#L133)).
+
+## Implementation notes (05-10)
+
+- **Expiry runs in `pnpm check`, not a new `check.sh` line.** `check.sh` runs
+  `pnpm check` when dependencies are installed, and CI's workspace job runs the
+  same script, so `quarantine:check` joins that chain: one place, same gate.
+- **Marker adds `since`.** `// quarantine: #<issue> since <date> until <date>`;
+  the 7-day cap is enforced as `until - since`, since the tool cannot see git
+  history. It cannot verify the issue or the owner yes; review does.
+- **`it.todo` is not a skip**: no marker needed (pending Phase 08 traps).
+  `.only` always fails.
+- **Measured at $0, no workflow edit.** `pnpm ci:fast-gate-stats` reads
+  `gh run list`/`gh run view`; budgets.md quotes the 2026-12-02 numbers.
+- **Needs a recorded owner approval before merge** (the protocol binds agents).

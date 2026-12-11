@@ -1,0 +1,4 @@
+import { it } from "vitest";
+
+// quarantine: #103 since 2026-11-20 until 2026-11-27
+it.skip("stale", () => {});
