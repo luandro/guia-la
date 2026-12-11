@@ -18,6 +18,7 @@ export const FAST_JOBS = [
   { id: "docs", prefix: "Docs checks" },
   { id: "workspace", prefix: "Workspace checks" },
   { id: "codeql", prefix: "CodeQL analyze" },
+  { id: "e2e", prefix: "E2E (Playwright)" },
   { id: "gate", prefix: "Fast gate" },
 ];
 

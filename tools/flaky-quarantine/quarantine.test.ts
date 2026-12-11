@@ -11,7 +11,12 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { main, scanRoot, scanSource } from "./quarantine.mjs";
+import {
+  main,
+  scanRoot,
+  scanSource,
+  quarantineRecords,
+} from "./quarantine.mjs";
 
 /**
  * Flaky-test quarantine expiry (Phase 05, PR 05-10).
@@ -144,4 +149,92 @@ describe("this repository", () => {
     const today = new Date().toISOString().slice(0, 10);
     expect(scanRoot(root, today)).toEqual([]);
   }, 60_000);
+});
+
+describe("quarantine records", () => {
+  it("includes enclosing literal suite titles in the full name", () => {
+    const src = [
+      "describe('A', () => {",
+      "  describe('nested', () => {",
+      "    // quarantine: #101 since 2026-12-01 until 2026-12-08",
+      "    it.skip('retry', () => {});",
+      "  });",
+      "});",
+    ].join("\n");
+    const [record] = quarantineRecords(src, "a.test.ts", TODAY);
+    expect(record.fullName).toBe("A nested retry");
+  });
+
+  it("omits the full name when an enclosing suite title is not literal", () => {
+    const src = [
+      "describe('A', () => {",
+      "  describe(suiteName, () => {",
+      "    // quarantine: #101 since 2026-12-01 until 2026-12-08",
+      "    it.skip('retry', () => {});",
+      "  });",
+      "});",
+    ].join("\n");
+    const [record] = quarantineRecords(src, "a.test.ts", TODAY);
+    expect(record).toBeDefined();
+    expect(record).not.toHaveProperty("fullName");
+  });
+
+  it("exports structural suite titles only when every enclosing title is literal", () => {
+    const literal = [
+      "describe('A', () => {",
+      "  describe('nested', () => {",
+      "    // quarantine: #101 since 2026-12-01 until 2026-12-08",
+      "    it.skip('retry', () => {});",
+      "  });",
+      "});",
+    ].join("\n");
+    const dynamic = literal.replace("describe('nested'", "describe(suiteName");
+    const [literalRecord] = quarantineRecords(literal, "a.test.ts", TODAY);
+    const [dynamicRecord] = quarantineRecords(dynamic, "a.test.ts", TODAY);
+    expect(literalRecord.suites).toEqual(["A", "nested"]);
+    expect(dynamicRecord).toBeDefined();
+    expect(dynamicRecord).not.toHaveProperty("suites");
+  });
+
+  it("exports only valid, used markers with literal test titles", () => {
+    const src = [
+      "// quarantine: #101 since 2026-12-01 until 2026-12-08",
+      "it.skip('flaky one', () => {});",
+      "it.skip('flaky two', () => {}); // quarantine: #102 since 2026-12-02 until 2026-12-09",
+      "// quarantine: #103 since 2026-11-01 until 2026-11-02",
+      "it.skip('expired', () => {});",
+      "// quarantine: #104 since 2026-12-01 until 2026-12-08",
+      "it.skip(variable, () => {});",
+      "// quarantine: #105 since 2026-12-01 until 2026-12-08",
+    ].join("\n");
+    expect(quarantineRecords(src, "a.test.ts", TODAY)).toEqual([
+      {
+        file: "a.test.ts",
+        line: 2,
+        issue: "#101",
+        since: "2026-12-01",
+        until: "2026-12-08",
+        title: "flaky one",
+        fullName: "flaky one",
+        suites: [],
+      },
+      {
+        file: "a.test.ts",
+        line: 3,
+        issue: "#102",
+        since: "2026-12-02",
+        until: "2026-12-09",
+        title: "flaky two",
+        fullName: "flaky two",
+        suites: [],
+      },
+      {
+        file: "a.test.ts",
+        line: 7,
+        issue: "#104",
+        since: "2026-12-01",
+        until: "2026-12-08",
+      },
+    ]);
+  });
 });
