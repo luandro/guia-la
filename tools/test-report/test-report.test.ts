@@ -68,6 +68,46 @@ describe("test-report", () => {
     expect(row.detail).toBe("flaky-net · issue #123 · expires 2026-12-09");
   });
 
+  it("matches source records by file and literal title within a suite", () => {
+    const input = {
+      testResults: [
+        {
+          name: join(process.cwd(), "a.test.ts"),
+          assertionResults: [
+            {
+              title: "flaky one",
+              fullName: "suite flaky one",
+              status: "skipped",
+            },
+          ],
+        },
+        {
+          name: join(process.cwd(), "b.test.ts"),
+          assertionResults: [
+            {
+              title: "flaky one",
+              fullName: "suite flaky one",
+              status: "skipped",
+            },
+          ],
+        },
+      ],
+    };
+    const result: Row[] = rowsFrom(input, [
+      {
+        file: "a.test.ts",
+        title: "flaky one",
+        issue: "#123",
+        until: "2026-12-09",
+      },
+    ]);
+    expect(result[0].label).toBe("quarantined");
+    expect(result[0].detail).toBe(
+      "quarantine · issue #123 · expires 2026-12-09",
+    );
+    expect(result[1].label).toBe("skipped — no quarantine record");
+  });
+
   it("labels an unquarantined skip as having no quarantine record", () => {
     expect(byName(rows, "flaky one").label).toBe(
       "skipped — no quarantine record",

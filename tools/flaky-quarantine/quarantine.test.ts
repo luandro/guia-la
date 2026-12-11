@@ -11,7 +11,12 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { main, scanRoot, scanSource } from "./quarantine.mjs";
+import {
+  main,
+  scanRoot,
+  scanSource,
+  quarantineRecords,
+} from "./quarantine.mjs";
 
 /**
  * Flaky-test quarantine expiry (Phase 05, PR 05-10).
@@ -144,4 +149,44 @@ describe("this repository", () => {
     const today = new Date().toISOString().slice(0, 10);
     expect(scanRoot(root, today)).toEqual([]);
   }, 60_000);
+});
+
+describe("quarantine records", () => {
+  it("exports only valid, used markers with literal test titles", () => {
+    const src = [
+      "// quarantine: #101 since 2026-12-01 until 2026-12-08",
+      "it.skip('flaky one', () => {});",
+      "it.skip('flaky two', () => {}); // quarantine: #102 since 2026-12-02 until 2026-12-09",
+      "// quarantine: #103 since 2026-11-01 until 2026-11-02",
+      "it.skip('expired', () => {});",
+      "// quarantine: #104 since 2026-12-01 until 2026-12-08",
+      "it.skip(variable, () => {});",
+      "// quarantine: #105 since 2026-12-01 until 2026-12-08",
+    ].join("\n");
+    expect(quarantineRecords(src, "a.test.ts", TODAY)).toEqual([
+      {
+        file: "a.test.ts",
+        line: 2,
+        issue: "#101",
+        since: "2026-12-01",
+        until: "2026-12-08",
+        title: "flaky one",
+      },
+      {
+        file: "a.test.ts",
+        line: 3,
+        issue: "#102",
+        since: "2026-12-02",
+        until: "2026-12-09",
+        title: "flaky two",
+      },
+      {
+        file: "a.test.ts",
+        line: 7,
+        issue: "#104",
+        since: "2026-12-01",
+        until: "2026-12-08",
+      },
+    ]);
+  });
 });

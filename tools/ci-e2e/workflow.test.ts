@@ -136,6 +136,16 @@ describe("ci.yml test report (05-11)", () => {
     expect(steps[summary].if).toMatch(/!cancelled\(\)/);
   });
 
+  it("generates quarantine records and passes them to the Vitest report", () => {
+    const page = steps.find((s) => s.name === "Vitest results page");
+    expect(page?.run).toMatch(
+      /quarantine\.mjs[^\n]*--json\s+test-report\/quarantine\.json/,
+    );
+    expect(page?.run).toMatch(
+      /test-report\.mjs[^\n]*--quarantine\s+test-report\/quarantine\.json/,
+    );
+  });
+
   it("the PR template carries a report link line", () => {
     expect(read(".github", "PULL_REQUEST_TEMPLATE.md")).toMatch(
       /test-report-<sha>/,
