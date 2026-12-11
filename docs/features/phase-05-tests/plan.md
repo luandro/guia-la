@@ -280,7 +280,7 @@ smoke list and pick the S13 prototype-or-defer route (05-8); make the a11y
 and visual jobs required checks if desired — the new security jobs are
 already required through the Fast gate's `needs`; confirm D-13b or keep the
 no-login check scoped to D-13a (resolved: D-13b approved 2026-12-08)
-([decisions.md:105-110](../../../planning/decisions.md#L105)). No paid tool,
+([decisions.md:117-121](../../../planning/decisions.md#L117)). No paid tool,
 account or plan is activated.
 
 ## Rejected options

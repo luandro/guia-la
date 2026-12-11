@@ -88,12 +88,12 @@
     feature. A new or edited `.github/workflows/` file needs a recorded owner
     approval ([APPROVAL-LIST.md:17](../../security/APPROVAL-LIST.md#L17)).
 - **Open questions:**
-  - **Owner:** confirm D-04 (still `proposed`; `docs/human-todo.md` already
-    asks). Work proceeds on it; a redirect to Neon or Supabase via Hyperdrive
+  - **Owner:** confirm D-04 (resolved: approved by the owner on 2026-12-08;
+    staging CPU/D1 measurements pending). Work proceeds on it; a redirect to Neon or Supabase via Hyperdrive
     would replace `packages/db` internals only, which the repository layer
     keeps medium-cost ([decisions.md:60-62](../../../planning/decisions.md#L60)).
-  - **Owner:** confirm D-13b, or accept that this feature adds no visitor
-    surface either way. The API has no visitor route class, so the decision
+  - **Owner:** confirm D-13b (resolved: approved by the owner on 2026-12-08),
+    or accept that this feature adds no visitor surface either way. The API has no visitor route class, so the decision
     changes no code here.
   - **Owner:** decide where roles live. The plan keeps Cloudflare Access as
     authentication only and stores the role and `destinationId` pairing in D1
