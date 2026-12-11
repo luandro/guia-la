@@ -48,6 +48,7 @@ const ROOTS = new Set([
   "test",
   "describe",
   "suite",
+  "context",
   "xit",
   "xtest",
   "xdescribe",
@@ -142,13 +143,42 @@ function findCalls(sf) {
     const key = root.getStart(sf);
     if (seen.has(key)) return;
     seen.add(key);
+    const title =
+      node?.arguments[0] && ts.isStringLiteralLike(node.arguments[0])
+        ? node.arguments[0].text
+        : undefined;
+    const suites = [];
+    for (let parent = node?.parent; parent; parent = parent.parent) {
+      if (!ts.isCallExpression(parent)) continue;
+      const target = chain(parent.expression);
+      if (
+        !target ||
+        !["describe", "suite", "context", "xdescribe", "fdescribe"].includes(
+          target.root.text,
+        )
+      )
+        continue;
+      // Only calls inside the suite callback belong to that suite.
+      if (
+        !parent.arguments.some(
+          (arg) =>
+            (ts.isArrowFunction(arg) || ts.isFunctionExpression(arg)) &&
+            node.pos >= arg.pos &&
+            node.end <= arg.end,
+        )
+      )
+        continue;
+      const arg = parent.arguments[0];
+      suites.unshift(arg && ts.isStringLiteralLike(arg) ? arg.text : undefined);
+    }
     calls.push({
       kind,
       line: lineOf(root),
       modLine: lineOf(modNode ?? root),
-      title:
-        node?.arguments[0] && ts.isStringLiteralLike(node.arguments[0])
-          ? node.arguments[0].text
+      title,
+      fullName:
+        title !== undefined && suites.every((s) => s !== undefined)
+          ? [...suites, title].join(" ")
           : undefined,
     });
   };
@@ -325,6 +355,7 @@ function scan(text, file, today) {
           until: marker.until,
         };
         if (call.title !== undefined) record.title = call.title;
+        if (call.fullName !== undefined) record.fullName = call.fullName;
         records.push(record);
       }
     } else {

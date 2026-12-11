@@ -198,6 +198,7 @@ describe("quarantine records", () => {
         since: "2026-12-01",
         until: "2026-12-08",
         title: "flaky one",
+        fullName: "flaky one",
       },
       {
         file: "a.test.ts",
@@ -206,6 +207,7 @@ describe("quarantine records", () => {
         since: "2026-12-02",
         until: "2026-12-09",
         title: "flaky two",
+        fullName: "flaky two",
       },
       {
         file: "a.test.ts",

@@ -78,11 +78,20 @@ export function rowsFrom(report, quarantine = []) {
           (r) =>
             r.name === name ||
             (typeof r.file === "string" &&
-              typeof r.title === "string" &&
               resolve(root, r.file) === resolve(root, file.name) &&
-              (t.title === r.title ||
-                name === r.title ||
-                name?.endsWith(` ${r.title}`))),
+              (r.fullName !== undefined
+                ? t.fullName === r.fullName
+                : typeof r.title === "string" &&
+                  results.filter(
+                    (candidate) =>
+                      candidate.status === "skipped" &&
+                      (candidate.title === r.title ||
+                        candidate.fullName === r.title ||
+                        candidate.fullName?.endsWith(` ${r.title}`)),
+                  ).length === 1 &&
+                  (t.title === r.title ||
+                    t.fullName === r.title ||
+                    t.fullName?.endsWith(` ${r.title}`)))),
         );
         if (q) {
           label = "quarantined";
