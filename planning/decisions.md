@@ -30,7 +30,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 | D-21 | Serra demo destination: `America/Sao_Paulo`; synthetic mountain fixture, no boats or tides by design | approved (owner, 2026-12-08) | 07 |
 | D-22 | Fork-PR test report: approved (pending #55) that the HTML report uploads on fork PRs too; 7-day retention (set in #55 at `15ea49a`) | approved (owner, 2026-12-08) | 05 |
 | D-23 | Cloudflare plan flag: `CF_PLAN` is `free` (default) or `paid`; paid behavior only when paid and the binding exists; v1 on Free | approved (owner, 2026-12-08) | 07 |
-| D-24 | Auto-merge policy: an agent may merge a routine `main`-based PR that passes the AGENTS.md auto-merge bar; governance, approval-list and architecture paths stay owner-merged | proposed | 00 |
+| D-24 | Auto-merge policy: an agent merges a main-based PR when two seniors from different families say MERGE at the head and CI is green; approval-list actions, weakened gates, dependency changes, the policy itself and decision statuses stay owner-only | approved (owner, 2026-12-11) | 00 |
 
 ---
 
@@ -185,9 +185,10 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 - **Current sizing:** ingest caps at `MAX_TARGETS = 8`, which the code comments as 8 targets x (2 reads + 4 attempts) = 48 <= 50 D1 queries per invocation ([job.ts:20-21](https://github.com/luandro/guia-la/blob/e7e67c7a046a95a09aea2e9f894c538459633f56/apps/api/src/ingest/job.ts#L20)).
 
 ## D-24 — Auto-merge policy
-- **Status:** proposed — the owner records approval on the PR that adds this entry; the policy in AGENTS.md is effective only once this line reads `approved`.
-- **Decision:** an agent may merge a `main`-based PR and clean it up when it passes the AGENTS.md auto-merge bar: no governance/architecture or approval-list path (item 7 excepted as granted here), ≤250 changed lines (≤120 outside tests), ≤6 files in one workspace package, no dependency/env/migration/shared-type change, a test with a quoted red run, two seniors from different model families READY at the head, zero unresolved threads, green CI, at least one proof artifact (UI checked by the `vision_checker` role), ≤3 auto-merges a day and 2 in a row per feature slug, and no `NEEDS-HUMAN` veto.
-- **Record:** the merge-comment format in REVIEW.md; the agent never posts an approval on the owner's behalf.
-- **Scope:** PRs opened after approval only; the earlier stacked PRs stay owner-merged.
-- **Precedent:** the Phase 04 standing approval for workflow PRs (D-16).
+- **Status:** approved — owner, 2026-12-11 (chosen in a Claude Code session; the recorded approval is the owner's comment naming the head SHA on the PR that amends this entry)
+- **Decision:** an agent may merge a PR based on `main`, including governance and workflow files, when all conditions in AGENTS.md hold at the exact head. Two seniors from different model families must each say `VERDICT: MERGE` in fresh sessions that wrote no commit on the PR. Any push invalidates both verdicts; either senior may veto with `NEEDS-HUMAN`. CI must be green on a run against current `main`, mergeStateStatus CLEAN, and review threads resolved. A behaviour change needs a test committed red first and quoted red and green runs. A hard PR runs the PR review cycle first; `SKIP_BUGHUNT=1` is allowed for the merge after that.
+- **Stop list:** approval-list actions 1-6, 8, 10, 11 and 13; removing, skipping or weakening any check, gate, hook, required job, review step or test (items 7 and 12), including in `scripts/check.sh`, `.pre-commit-config*`, `.claude/settings*` and hooks, `CODEOWNERS` and branch protection; dependency or lockfile changes, including Dependabot PRs; edits to the approval list, D-24, ADR-0026 or the AGENTS.md auto-merge section; and changing any decision status in this register or `docs/adr/`. New decisions may be proposed as `proposed`. For a stop-list item, say which item and why, then wait for the owner.
+- **Record:** post the merge record as a PR comment per REVIEW.md, with reviewers, verdicts, head SHA and CI run. Never post an approval or an “Owner approval” comment on the owner's behalf.
+- **Scope:** every open and future `main`-based PR, at a head reviewed after this approval. This replaces the earlier size, file, rate and vision proof limits and the restriction to PRs opened after approval.
+- **Precedent:** D-16 and the MVP merge practice of 2026-12-10: owner SHA comments after both seniors agreed.
 - **Reversal cost:** low; revert the policy text and the standing exception.

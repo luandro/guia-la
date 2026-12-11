@@ -32,11 +32,9 @@ claims that the owner reviewed or approved the PR.
 ```
 Auto-merged under D-24 (standing policy). This is not an owner review of this PR.
 Head <40-char sha>; base main@<sha>; merge commit <sha>
-Bar: files 4/6, lines 180/250 (non-test 90/120), deps 0, migrations 0, stop-list hits 0
-Senior A <model id> READY @<head sha>: <link> | Senior B <model id> READY @<head sha>: <link>
-Threads 0 unresolved | CI <run url> success @<head sha> | Escalations: none requested
-Proof <path> @<head sha>; vision <model id> PASS against the criteria in <intent.md path>
-Branch: deleted | kept (stacked child #m retargeted before merge)
+Senior A <model id> VERDICT: MERGE @<head sha>: <link> | Senior B <model id> VERDICT: MERGE @<head sha>: <link>
+CI <run id and url> success against current main @<head sha> | Threads: 0 unresolved
+Stop list: none touched
 ```
 
 The record never says "verified", "works" or "passed" without a linked run,
