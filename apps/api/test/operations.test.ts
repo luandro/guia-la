@@ -1,0 +1,279 @@
+// Generated-surface guard (07-4d): OPERATIONS, ROUTE_TABLE and the mounted
+// router must describe the same endpoints, every 200 body must satisfy the
+// response schema the operation names, and the error statuses a table of
+// probes observes must equal the statuses the operation declares. Adding a
+// route without an operation (or the reverse) fails here.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createRepositoryContext } from "@guia-la/db";
+import type { Repository } from "@guia-la/db";
+import {
+  OPERATIONS,
+  boatParamsSchema,
+  boatQuerySchema,
+  destinationParamsSchema,
+  destinationQuerySchema,
+  errorEnvelopeSchema,
+  listPlacesParamsSchema,
+  placeListQuerySchema,
+  placeParamsSchema,
+  placeQuerySchema,
+  tideParamsSchema,
+  tideQuerySchema,
+} from "@guia-la/contracts";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { createApp } from "../src/app";
+import { ROUTE_TABLE, mountedRoutes } from "../src/route-table";
+import { world } from "./seed.test-helper";
+import type { World } from "./seed.test-helper";
+
+const key = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
+const unique = (keys: string[]) => [...new Set(keys)].sort();
+
+// Hono lists a sub-app route twice in app.routes; the contract is the SET of
+// endpoints. Duplicate rows and duplicate operation keys have their own test.
+const operationKeys = () => unique(Object.values(OPERATIONS).map(key));
+const routeKeys = () => unique(ROUTE_TABLE.map(key));
+const mountedKeys = () => unique(mountedRoutes(createApp()).map(key));
+
+const SAMPLE: Record<string, string> = {
+  slug: "cotijuba",
+  placeSlug: "praia",
+};
+
+/** The world's seeded slugs make every path concrete. */
+function concrete(path: string): string {
+  return path.replace(/:([A-Za-z0-9_]+)/g, (_match, name: string) => {
+    const value = SAMPLE[name];
+    if (value === undefined) throw new Error(`no sample value for :${name}`);
+    return value;
+  });
+}
+
+/**
+ * A repository whose every method, at any depth, rejects: a database that is
+ * down. Reading any property returns the same stand-in, so
+ * `repo.places.list()` rejects exactly like `repo.destination.get()`.
+ */
+const DATABASE_DOWN = new Proxy<() => Promise<never>>(
+  () => Promise.reject(new Error("injected: database down")),
+  {
+    // Nothing may read a thenable here: awaiting it would never settle.
+    get: (_target, property) =>
+      property === "then" ? undefined : DATABASE_DOWN,
+  },
+) as unknown as Repository;
+
+/** One request and the status it must produce. */
+interface Probe {
+  status: number;
+  path: string;
+  /** The dependency that fails for this request; none means the seeded app. */
+  app?: "database down" | "clock down";
+}
+
+/**
+ * The error probes, written from what each route does and never read from
+ * OPERATIONS[id].errors: the test compares what they observe with that list,
+ * so, for the documented GET method, a declared status nothing reaches, or a
+ * reachable status nothing declares, fails. Another method gets the router's
+ * 405, behaviour outside the documented operations.
+ */
+const PROBES: Record<string, Probe[]> = {
+  getMetaBuild: [
+    // The handler reads nothing but the clock.
+    { status: 500, path: "/v1/meta/build", app: "clock down" },
+  ],
+  getDestination: [
+    { status: 400, path: "/v1/destinations/nowhere?__unknown=1" },
+    { status: 400, path: "/v1/destinations/Not_A_Slug" },
+    { status: 404, path: "/v1/destinations/nowhere" },
+    // Seeded with a name the destination contract rejects.
+    { status: 404, path: "/v1/destinations/vazio" },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba",
+      app: "database down",
+    },
+  ],
+  listPlaces: [
+    { status: 400, path: "/v1/destinations/nowhere/places?__unknown=1" },
+    { status: 400, path: "/v1/destinations/cotijuba/places?limit=0" },
+    { status: 400, path: "/v1/destinations/cotijuba/places?limit=101" },
+    {
+      status: 400,
+      path: "/v1/destinations/cotijuba/places?category=Bad%20Cat",
+    },
+    { status: 400, path: "/v1/destinations/cotijuba/places?locale=xx" },
+    { status: 404, path: "/v1/destinations/nowhere/places" },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba/places",
+      app: "database down",
+    },
+  ],
+  getPlace: [
+    { status: 400, path: "/v1/destinations/nowhere/places/nope?__unknown=1" },
+    { status: 400, path: "/v1/destinations/cotijuba/places/praia?locale=xx" },
+    { status: 404, path: "/v1/destinations/nowhere/places/nope" },
+    { status: 404, path: "/v1/destinations/cotijuba/places/nope" },
+    // A draft, one without default-locale text, one that fails the contract.
+    { status: 404, path: "/v1/destinations/cotijuba/places/rascunho" },
+    { status: 404, path: "/v1/destinations/cotijuba/places/orfa" },
+    { status: 404, path: "/v1/destinations/cotijuba/places/ruim" },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba/places/praia",
+      app: "database down",
+    },
+  ],
+  getNextBoats: [
+    { status: 400, path: "/v1/destinations/nowhere/boats/next?__unknown=1" },
+    { status: 400, path: "/v1/destinations/cotijuba/boats/next?limit=21" },
+    { status: 400, path: "/v1/destinations/cotijuba/boats/next?limit=abc" },
+    { status: 404, path: "/v1/destinations/nowhere/boats/next" },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba/boats/next",
+      app: "database down",
+    },
+  ],
+  getTides: [
+    // The day is the server's to pick: asking for one is an unknown key.
+    { status: 400, path: "/v1/destinations/nowhere/tides?day=2026-12-06" },
+    { status: 404, path: "/v1/destinations/nowhere/tides" },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba/tides",
+      app: "database down",
+    },
+  ],
+};
+
+/**
+ * The app a probe runs against. A failing dependency goes in through the same
+ * option the Worker entry uses for the real one.
+ */
+function appFor(probe: Probe): ReturnType<typeof createApp> {
+  if (probe.app === "clock down") {
+    return createApp({
+      now: () => {
+        throw new Error("injected: clock down");
+      },
+    });
+  }
+  if (probe.app === "database down") {
+    return createApp({
+      repo: {
+        ...createRepositoryContext({ DB: w.stand }),
+        forDestination: () => DATABASE_DOWN,
+      },
+    });
+  }
+  return w.app;
+}
+
+function readRoute(file: string): string {
+  return readFileSync(
+    join(import.meta.dirname, "../src/routes/v1", file),
+    "utf8",
+  );
+}
+
+let w: World;
+beforeEach(async () => {
+  w = await world();
+});
+
+describe("operations", () => {
+  it("names exactly the route-table rows and the mounted routes", () => {
+    expect(operationKeys()).toEqual(routeKeys());
+    expect(operationKeys()).toEqual(mountedKeys());
+    expect(operationKeys().length).toBeGreaterThan(0);
+  });
+
+  it("uses a unique id and a unique METHOD path per operation", () => {
+    const ids = Object.keys(OPERATIONS);
+    expect(new Set(ids).size).toBe(ids.length);
+    const rawKeys = Object.values(OPERATIONS).map(key);
+    expect(new Set(rawKeys).size).toBe(rawKeys.length);
+  });
+
+  it("uses the OPERATIONS params and query schemas, not local copies", () => {
+    expect(destinationParamsSchema).toBe(OPERATIONS.getDestination.params);
+    expect(destinationQuerySchema).toBe(OPERATIONS.getDestination.query);
+    expect(listPlacesParamsSchema).toBe(OPERATIONS.listPlaces.params);
+    expect(placeListQuerySchema).toBe(OPERATIONS.listPlaces.query);
+    expect(placeParamsSchema).toBe(OPERATIONS.getPlace.params);
+    expect(placeQuerySchema).toBe(OPERATIONS.getPlace.query);
+    expect(boatParamsSchema).toBe(OPERATIONS.getNextBoats.params);
+    expect(boatQuerySchema).toBe(OPERATIONS.getNextBoats.query);
+    expect(tideParamsSchema).toBe(OPERATIONS.getTides.params);
+    expect(tideQuerySchema).toBe(OPERATIONS.getTides.query);
+
+    const routes: [string, string[]][] = [
+      ["destinations.ts", ["getDestination"]],
+      ["places.ts", ["listPlaces", "getPlace"]],
+      ["boats.ts", ["getNextBoats"]],
+      ["tides.ts", ["getTides"]],
+    ];
+    for (const [file, ids] of routes) {
+      const text = readRoute(file);
+      expect(text, `${file} keeps a local .pick()`).not.toMatch(/\.pick\(/);
+      for (const id of ids) {
+        expect(text, `${file} ${id} params`).toContain(
+          `OPERATIONS.${id}.params`,
+        );
+        expect(text, `${file} ${id} query`).toContain(`OPERATIONS.${id}.query`);
+      }
+    }
+  });
+
+  it("answers exactly the error statuses it declares, each in the error envelope", async () => {
+    // An operation without probes, or a probe for no operation, is a gap.
+    expect(Object.keys(PROBES).sort(), "probe table").toEqual(
+      Object.keys(OPERATIONS).sort(),
+    );
+    for (const [id, op] of Object.entries(OPERATIONS)) {
+      const observed = new Set<number>();
+      for (const probe of PROBES[id] ?? []) {
+        // Each request is its own invocation, as in production.
+        w.stand.resetInvocation();
+        const res = await appFor(probe).request(probe.path);
+        const text = await res.text();
+        const at = `${id} [${probe.app ?? "seeded"}] ${probe.path}`;
+        expect(res.status, `${at}: ${text}`).toBe(probe.status);
+        expect(
+          errorEnvelopeSchema.safeParse(JSON.parse(text)).success,
+          `${at}: ${text}`,
+        ).toBe(true);
+        observed.add(res.status);
+      }
+      expect([...observed].sort(), `${id}: observed and declared`).toEqual(
+        [...op.errors].sort(),
+      );
+    }
+  });
+
+  it("parses a real 200 body with each operation's response schema", async () => {
+    const byKey = new Map(
+      Object.entries(OPERATIONS).map(
+        ([id, op]) => [key(op), { id, op }] as const,
+      ),
+    );
+    for (const row of ROUTE_TABLE) {
+      const entry = byKey.get(key(row));
+      expect(entry, `${key(row)} has no operation`).toBeDefined();
+      const { id, op } = entry!;
+      const res = await w.get(concrete(row.path));
+      const text = await res.text();
+      expect(res.status, `${id}: ${text}`).toBe(200);
+      const parsed = op.response.safeParse(JSON.parse(text));
+      expect(
+        parsed.success,
+        `${id}: ${parsed.success ? "" : JSON.stringify(parsed.error.issues)}`,
+      ).toBe(true);
+    }
+  });
+});

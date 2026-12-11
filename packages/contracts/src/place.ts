@@ -39,11 +39,19 @@ export const placeParamsSchema = z.strictObject({
   placeSlug: slugSchema,
 });
 
+/** The range `?limit=` accepts; OpenAPI states it in prose. */
+const LIMIT = { minimum: 1, maximum: 100 } as const;
+
+// The wire text is the range itself: one to three digits, leading zeros
+// allowed, so a validator can check exactly what the route accepts. JSON
+// Schema ignores minimum and maximum on a string, and the transform keeps
+// the wire value a string.
 const limitSchema = z
   .string()
-  .regex(/^[0-9]{1,3}$/)
+  .regex(/^(?:0{0,2}[1-9]|0?[1-9][0-9]|100)$/)
   .transform(Number)
-  .pipe(z.int().min(1).max(100));
+  .pipe(z.int().min(LIMIT.minimum).max(LIMIT.maximum))
+  .meta(LIMIT);
 
 /**
  * A well-formed locale tag (BCP 47 shape). Whether the destination supports it

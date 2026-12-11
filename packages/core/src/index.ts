@@ -1,7 +1,7 @@
 // Relative imports are extensionless: Metro (app bundler) does not apply
 // the TypeScript .js -> .ts mapping, while vite/vitest and tsc resolve
 // extensionless sources fine.
-export { isSlug } from "./slug";
+export { SLUG_PATTERN, isSlug } from "./slug";
 export {
   CATEGORY_IDS,
   UI_LOCALES,

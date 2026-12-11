@@ -5,11 +5,19 @@ import { successEnvelopeSchema } from "./envelope";
 
 export const boatParamsSchema = z.strictObject({ slug: slugSchema });
 
+/** The range `?limit=` accepts; OpenAPI states it in prose. */
+const LIMIT = { minimum: 1, maximum: 20 } as const;
+
+// The wire text is the range itself: one or two digits, leading zeros
+// allowed, so a validator can check exactly what the route accepts. JSON
+// Schema ignores minimum and maximum on a string, and the transform keeps
+// the wire value a string.
 const limitSchema = z
   .string()
-  .regex(/^[0-9]{1,2}$/)
+  .regex(/^(?:0?[1-9]|1[0-9]|20)$/)
   .transform(Number)
-  .pipe(z.int().min(1).max(20));
+  .pipe(z.int().min(LIMIT.minimum).max(LIMIT.maximum))
+  .meta(LIMIT);
 
 /**
  * ?limit= is 1..20 (default 5). There is no way to ask for another instant:

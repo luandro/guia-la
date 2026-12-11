@@ -1,8 +1,4 @@
-import {
-  tideDataSchema,
-  tideParamsSchema,
-  tideQuerySchema,
-} from "@guia-la/contracts";
+import { OPERATIONS, tideDataSchema } from "@guia-la/contracts";
 import type { TideData } from "@guia-la/contracts";
 import { Hono } from "hono";
 
@@ -35,9 +31,9 @@ const COVERING_LIMIT = 5;
 export function tideRoutes() {
   const r = new Hono<ApiEnv>();
   r.get("/", cache("public-short"), async (c) => {
-    const params = tideParamsSchema.safeParse(c.req.param());
+    const params = OPERATIONS.getTides.params.safeParse(c.req.param());
     if (!params.success) return fail(c, 400, "bad_request");
-    const query = parseQuery(c, tideQuerySchema);
+    const query = parseQuery(c, OPERATIONS.getTides.query);
     if (query === null || !query.ok) return fail(c, 400, "bad_request");
     const scope = await scopeOf(c, params.data.slug);
     if (scope === null) return fail(c, 404, "not_found");

@@ -372,3 +372,82 @@ retargeted from `packages/core`; guard active). Decisions:
   leading/trailing SPACES (U+0020, SQLite's `trim()`) are ignored, and the
   key is looked up unchanged. A tab-only key is stored and servable; JS
   `trim()` rejected it and the route answered 500.
+
+**07-4d as built (2026-12-07).** Generated OpenAPI and typed client:
+- `packages/contracts/src/operations.ts` is the single operation surface:
+  one entry per mounted public route, keyed by operationId, reusing the route
+  validators and success envelopes. There is no `listDestinations`: the
+  contract has only `GET /v1/destinations/:slug` (getDestination).
+- `buildOpenApi()` is pure (no I/O, clock or network). Named contract schemas
+  are registered under ids in a local `z.registry()` and emitted with
+  `z.toJSONSchema({ target: "draft-2020-12", unrepresentable: "throw" })`;
+  params/query use `io: "input"` so transformed query schemas keep their wire
+  string type. `ErrorEnvelope` carries the `ERROR_CODES` enum. `$schema` and
+  the fragment-shaped `$id` are stripped from `components` (draft 2020-12
+  forbids a non-empty fragment in `$id`); keys are sorted, arrays keep order.
+- The generator is Vitest: `pnpm api:generate` runs the OpenAPI and codegen
+  file snapshots with `-u --no-file-parallelism` (serial so codegen never
+  reads a half-written document). `packages/api-client/src/codegen.ts` renders
+  `operations.gen.ts` (header, per-operation method/path/parameter names).
+  Without `-u`, a hand edit or stale file fails `pnpm test`; an explicit
+  `existsSync` assertion stops a missing file from being silently created.
+- `packages/api-client` exposes `createClient({ baseUrl, fetch? })`: one
+  method per operationId, path params encoded with `encodeURIComponent`,
+  defined query values only, and `{ ok: true, data, meta } | { ok: false,
+  status, error }`. Types are `z.infer` of the response schemas and `z.input`
+  of the param/query schemas, imported type-only from contracts.
+- Boundary: an ESLint `no-restricted-imports` block and
+  `packages/api-client/src/boundary.test.ts` (package.json, tsconfig `types`,
+  value/type-only/dynamic specifiers and triple-slash references) keep both
+  packages out of `packages/db`, `apps/`, `drizzle-orm`, `@cloudflare/*`,
+  `hono` and `wrangler`. Both generated files are in `.prettierignore`.
+
+**07-4d round 2 as built (2026-12-07).** Senior review follow-up:
+- The client reads the body once as text, then `JSON.parse`. A failure is
+  `{ ok: false, status, error }` with the envelope's inner error, validated by
+  `errorEnvelopeSchema`. A non-JSON or empty body (204 included), a body
+  outside the envelope and a fetch rejection (status 0) give a synthesized
+  `internal_error`; the HTTP status is always kept. A 2xx body must pass
+  `OPERATIONS[id].response` before it becomes `data`. A path parameter that is
+  "", "." or ".." throws a `TypeError`; any other value is percent-encoded.
+- `codegen.test.ts` renders `operations.gen.ts` from `buildOpenApi()` in
+  memory; only `openapi.test.ts` checks the committed JSON. `pnpm
+  api:generate` no longer passes `--no-file-parallelism` (this supersedes the
+  note above) and sets `API_GENERATE=1`, which skips the two `existsSync`
+  assertions. It updates with `--update=all`, not a bare `-u`: vitest's
+  update flag takes an optional value and would swallow the first test path,
+  so `openapi.json` stopped being regenerated until a guard in
+  `codegen.test.ts` caught it.
+- Wire constraints: `slugSchema` is a `.regex` of core's exported
+  `SLUG_PATTERN` (a slug starts and ends alphanumeric, so "." and ".." are not
+  slugs), and both `limit` schemas carry `.meta({ minimum, maximum })` for the
+  range the pipe enforces.
+- The routes parse with `OPERATIONS[id].params` and `.query`. The boundary
+  scanner uses the TypeScript compiler API and excludes only its own file by
+  exact path. ESLint adds `no-restricted-syntax` for `require()` and
+  `import()` of the forbidden packages, which `no-restricted-imports` does not
+  read (`tools/eslint-rules/package-boundary.test.ts`).
+
+**07-4d round 3 as built (2026-12-07).** Senior review follow-up:
+- Boundary: the scanner also reads `import()` in a type (`typeof import("m")`,
+  `import("m").T`) and, in a JS file, JSDoc type imports (`@type`, `@param`,
+  `@import ... from`). ESLint adds a `TSImportType` selector and a
+  template-literal spelling (no substitutions) for each `require()`,
+  `import()` and `import()` type selector.
+- Query limits: JSON Schema ignores `minimum` and `maximum` on a string, so
+  the boats and places `limit` wire patterns are now the range itself
+  (`^(?:0?[1-9]|1[0-9]|20)$`, `^(?:0{0,2}[1-9]|0?[1-9][0-9]|100)$`) and the
+  builder moves a string's numeric range keywords into its description
+  ("Integer 1 to 20."). `openapi.test.ts` compares every pattern-carrying
+  query parameter with its zod field over a value set and over all digit
+  strings of up to four digits.
+- Error statuses: `apps/api/test/operations.test.ts` drives an independent
+  probe table per operation (400, 404, and 500 with the repository or the
+  clock injected as failing through the `createApp` options) and requires the
+  statuses observed to equal `OPERATIONS[id].errors`.
+- Client: the query argument is derived over the operation ids. A method takes
+  one exactly when the registry entry declares a query schema, typed as its
+  `z.input`; `getDestination` and `getTides` declare `z.strictObject({})`, so
+  they now take an optional query object that no key can go in.
+
+Round 4 (07-4d): the client type guard compares the full `Parameters<ApiClient[K]>` tuple with the params-then-query tuple derived from `OPERATIONS` (arity, optionality and extra elements are caught; three drift tests prove it). The db-boundary rule reads `TSImportType.source` before the deprecated `argument`.
