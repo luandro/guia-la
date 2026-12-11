@@ -29,8 +29,9 @@ This repo overrides the skill in three places:
 
 - State lives in the goal tracker (`goal` CLI, `.state/goal.json`). There is
   no `~/.software-factory/projects/guia.la/state.json`.
-- Review and merge follow the PR review cycle below, not the skill's
-  two-senior rule. Governance files still need a recorded owner approval.
+- Review and merge follow the PR review cycle below and D-24 (AGENTS.md,
+  auto-merge), not the skill's own two-senior rule. Governance files need
+  a recorded owner approval except where D-24 supplies it.
 - Briefs use this repo's gates (`pnpm`, `./scripts/check.sh`), not the npm
   gates in the skill. Keep brief files in `.state/briefs/`.
 
