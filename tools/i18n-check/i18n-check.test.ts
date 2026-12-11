@@ -1,8 +1,14 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -207,7 +213,7 @@ describe("CLI entry (main-module detection)", () => {
   it("still fails when invoked through a symlinked script path", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const script = join(here, "i18n-check.mjs");
-    const nlPath = join(
+    const localesDir = join(
       here,
       "..",
       "..",
@@ -216,33 +222,153 @@ describe("CLI entry (main-module detection)", () => {
       "src",
       "i18n",
       "locales",
-      "nl.json",
     );
-    const original = readFileSync(nlPath, "utf8");
     const dir = mkdtempSync(join(tmpdir(), "i18n-check-symlink-"));
     try {
-      const catalog = JSON.parse(original) as Record<
+      // Isolated temp tree mirroring the repo layout (T320): the script
+      // resolves locales from the realpath of its own location, so a copy
+      // at <tmp>/tools/i18n-check/ reads <tmp>/apps/.../locales/. The script
+      // imports only node: builtins, so nothing else needs copying. The
+      // missing key is planted in the temp nl.json only — the real catalogs
+      // are never written, so a crash cannot leak an edit into the checkout.
+      const tmpScriptDir = join(dir, "tools", "i18n-check");
+      const tmpLocalesDir = join(dir, "apps", "app", "src", "i18n", "locales");
+      mkdirSync(tmpScriptDir, { recursive: true });
+      mkdirSync(tmpLocalesDir, { recursive: true });
+      const tmpScript = join(tmpScriptDir, "i18n-check.mjs");
+      copyFileSync(script, tmpScript);
+      for (const file of readdirSync(localesDir)) {
+        if (file.endsWith(".json")) {
+          copyFileSync(join(localesDir, file), join(tmpLocalesDir, file));
+        }
+      }
+
+      const tmpNlPath = join(tmpLocalesDir, "nl.json");
+      const catalog = JSON.parse(readFileSync(tmpNlPath, "utf8")) as Record<
         string,
         Record<string, unknown>
       >;
       const section = Object.keys(catalog)[0];
       const key = Object.keys(catalog[section])[0];
       delete catalog[section][key];
-      writeFileSync(nlPath, `${JSON.stringify(catalog, null, 2)}\n`);
+      // copyFileSync inherits the source mode; the temp copy must be
+      // writable even when the real catalog is read-only (isolation guard).
+      chmodSync(tmpNlPath, 0o644);
+      writeFileSync(tmpNlPath, `${JSON.stringify(catalog, null, 2)}\n`);
 
       const link = join(dir, "i18n-check.mjs");
-      symlinkSync(script, link);
+      symlinkSync(tmpScript, link);
       const run = spawnSync(process.execPath, [link], { encoding: "utf8" });
 
       expect(run.status).not.toBe(0);
       expect(run.stderr).toContain(`missing key ${section}.${key}`);
     } finally {
-      writeFileSync(nlPath, original);
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
 
-  // Guard the restore: the planted-catalog test must never leak its edit.
+  // Isolation guard (T320): the symlink scenario must not write the real
+  // catalog. Re-run that single test (name-filtered, so this guard cannot
+  // recurse into itself) against a disposable copy, never the real
+  // checkout: a mkdtemp tree mirrors the repo layout
+  // (tools/i18n-check/{i18n-check.test.ts,i18n-check.mjs} and
+  // apps/app/src/i18n/locales/*.json copied in, node_modules symlinked so
+  // "vitest" resolves), and the real vitest binary runs with cwd/root at
+  // the temp tree and an explicit config placed there, so no repo vitest
+  // config or workspace loads. Assert the temp copy of nl.json is
+  // mtime- and hash-identical afterwards -- a scenario that plants its
+  // missing key rewrites it (then restores the content), so its mtime
+  // changes even though the hash returns -- and that the real nl.json is
+  // untouched too. Containing the child in a disposable tree means a
+  // regressed scenario cannot overwrite the real catalog and strand it
+  // if killed before restoring, and concurrent guard runs cannot capture
+  // and restore each other's modified content.
+  it("symlink scenario never writes the real nl catalog", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const root = join(here, "..", "..");
+    const realNlPath = join(
+      root,
+      "apps",
+      "app",
+      "src",
+      "i18n",
+      "locales",
+      "nl.json",
+    );
+    const hashOf = (path: string) =>
+      createHash("sha256").update(readFileSync(path)).digest("hex");
+    const beforeRealMtimeNs = statSync(realNlPath, { bigint: true }).mtimeNs;
+    const beforeRealHash = hashOf(realNlPath);
+    const dir = mkdtempSync(join(tmpdir(), "i18n-check-guard-"));
+    try {
+      const tmpScriptDir = join(dir, "tools", "i18n-check");
+      const tmpLocalesDir = join(dir, "apps", "app", "src", "i18n", "locales");
+      const localesDir = join(root, "apps", "app", "src", "i18n", "locales");
+      mkdirSync(tmpScriptDir, { recursive: true });
+      mkdirSync(tmpLocalesDir, { recursive: true });
+      copyFileSync(
+        join(here, "i18n-check.test.ts"),
+        join(tmpScriptDir, "i18n-check.test.ts"),
+      );
+      copyFileSync(
+        join(here, "i18n-check.mjs"),
+        join(tmpScriptDir, "i18n-check.mjs"),
+      );
+      for (const file of readdirSync(localesDir)) {
+        if (file.endsWith(".json")) {
+          copyFileSync(join(localesDir, file), join(tmpLocalesDir, file));
+        }
+      }
+      symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
+      writeFileSync(
+        join(dir, "vitest.config.mjs"),
+        'export default { test: { include: ["tools/**/*.{test,spec}.ts"] } };\n',
+      );
+
+      const tmpNlPath = join(tmpLocalesDir, "nl.json");
+      const beforeTmpMtimeNs = statSync(tmpNlPath, { bigint: true }).mtimeNs;
+      const beforeTmpHash = hashOf(tmpNlPath);
+
+      const run = spawnSync(
+        process.execPath,
+        [
+          join(root, "node_modules", "vitest", "vitest.mjs"),
+          "run",
+          "tools/i18n-check/i18n-check.test.ts",
+          "-t",
+          "still fails when invoked through a symlinked script path",
+          "--root",
+          dir,
+          "--config",
+          join(dir, "vitest.config.mjs"),
+        ],
+        { cwd: dir, encoding: "utf8", timeout: 120_000 },
+      );
+      if (run.status !== 0) {
+        throw new Error(
+          `inner symlink test exited ${run.status} (${run.error?.message ?? "no spawn error"}):\n${run.stdout}\n${run.stderr}`,
+        );
+      }
+      const afterTmpMtimeNs = statSync(tmpNlPath, { bigint: true }).mtimeNs;
+      if (afterTmpMtimeNs !== beforeTmpMtimeNs) {
+        throw new Error(
+          `temp nl catalog mtime changed (${beforeTmpMtimeNs} -> ${afterTmpMtimeNs}): the symlink scenario wrote ${tmpNlPath}`,
+        );
+      }
+      expect(hashOf(tmpNlPath)).toBe(beforeTmpHash);
+      const afterRealMtimeNs = statSync(realNlPath, { bigint: true }).mtimeNs;
+      if (afterRealMtimeNs !== beforeRealMtimeNs) {
+        throw new Error(
+          `real nl catalog mtime changed (${beforeRealMtimeNs} -> ${afterRealMtimeNs}): the symlink scenario wrote ${realNlPath}`,
+        );
+      }
+      expect(hashOf(realNlPath)).toBe(beforeRealHash);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 180_000);
+
+  // Guard the real catalog: no test may leak an edit into it; it must parse.
   afterEach(() => {
     const here = dirname(fileURLToPath(import.meta.url));
     const nlPath = join(
