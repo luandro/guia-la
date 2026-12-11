@@ -9,6 +9,7 @@ import { parseQuery } from "../../../query";
 import { adminPlaceRoutes } from "./places";
 import { adminMediaRoutes } from "./media";
 import { adminPublishRoutes } from "./publish";
+import { adminCostRoutes } from "./cost";
 
 /**
  * /v1/admin. Every route here is behind the Access token and a role for the
@@ -54,5 +55,7 @@ export function adminRoutes(opts: AuthOptions | undefined) {
   // 07-6b: the publish transitions and the media registration.
   r.route("/", adminPublishRoutes());
   r.route("/", adminMediaRoutes());
+  // 07-12: the per-destination cost report (admin of the path's destination).
+  r.route("/", adminCostRoutes());
   return r;
 }

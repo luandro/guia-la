@@ -9,6 +9,13 @@ export const operations = {
     query: [],
     body: true,
   },
+  getAdminCost: {
+    method: "GET",
+    path: "/v1/admin/destinations/{slug}/cost",
+    params: ["slug"],
+    query: ["from", "to"],
+    body: false,
+  },
   getAdminPlace: {
     method: "GET",
     path: "/v1/admin/destinations/{slug}/places/{placeId}",

@@ -2,6 +2,13 @@
 // D1-shaped handle: on the node:sqlite stand-in under Vitest and on workerd
 // through tools/d1-parity. Each takes a fresh, empty database.
 import { abIds, AB_NOW, seedAB } from "./ab-fixture.test-helper";
+import {
+  RequestMeter,
+  createCostLedger,
+  flushMeter,
+  metered,
+  readCost,
+} from "./cost";
 import { orm } from "./d1";
 import { resolveDestination, unwrapDestinationId } from "./destination-id";
 import { applyMigrations } from "./migrate";
@@ -90,6 +97,12 @@ export const parityCaseNames: string[] = [
   "repository: drafts page in id order and never skip or repeat a row",
   "repository: a non-audited writer's advance is stale, never a fault",
   "repository: a historical audit row naming the new version does not stand in",
+  "repository: a tide ingest write stays in its destination",
+  "repository: a superseded tide write leaves both tables unchanged",
+  "repository: a same-key refresh clears a seeded failure",
+  "repository: an equal replay preserves a seeded failure",
+  "repository: the cost meter counts a mapped read and a batch write",
+  "repository: raw() refuses a write and a quoted output name before D1 runs them",
 ];
 
 export const repositoryParityCases: {
@@ -515,6 +528,225 @@ export const repositoryParityCases: {
       check(
         (await count(db, "content_audit WHERE entity_id = ?", id)) === 1,
         "the historical audit row did not survive",
+      );
+    },
+  },
+  {
+    name: "repository: a tide ingest write stays in its destination",
+    async run(db) {
+      const { a, b } = await setup(db);
+      const stored = await a.tideIngest.storeSeries({
+        stationId: "st",
+        source: "prov",
+        fetchedAt: AB_NOW + 1,
+        attemptedAt: AB_NOW + 1,
+        validFrom: AB_NOW + 1,
+        validUntil: AB_NOW + 86_400_000,
+        points: [{ at: AB_NOW + 1001, height_m: 1 }],
+      });
+      check(stored === "stored", "the first write was not stored");
+      const status = await a.tideFetchStatus.bySource("prov");
+      check(status?.status === "ok", "A's status is not ok after the write");
+      const bStatus = await b.tideFetchStatus.bySource("prov");
+      check(
+        bStatus?.status === "failed" && bStatus.failureReason === "seed-b",
+        "B's status changed",
+      );
+      check(
+        (await b.tideObservations.window(AB_NOW, AB_NOW + 1000, 10)).length ===
+          1,
+        "B's tide rows changed",
+      );
+    },
+  },
+  {
+    // Proves on workerd too that the status statement is gated on the series
+    // statement actually writing (changes() inside a batch).
+    name: "repository: a superseded tide write leaves both tables unchanged",
+    async run(db) {
+      const { a } = await setup(db);
+      const newer = await a.tideIngest.storeSeries({
+        stationId: "st",
+        source: "prov",
+        fetchedAt: AB_NOW + 10_000,
+        attemptedAt: AB_NOW + 10_000,
+        validFrom: AB_NOW + 10_000,
+        validUntil: AB_NOW + 10_000 + 86_400_000,
+        points: [{ at: AB_NOW + 11_000, height_m: 2 }],
+      });
+      check(newer === "stored", "the newer write was not stored");
+      const seriesBefore = JSON.stringify(
+        await a.tideObservations.window(1, 8.64e15, 100),
+      );
+      const statusBefore = JSON.stringify(await a.tideFetchStatus.list());
+      // Older fetch, later successful attempt: superseded, and neither the
+      // series nor the status may move.
+      const late = await a.tideIngest.storeSeries({
+        stationId: "st",
+        source: "prov",
+        fetchedAt: AB_NOW + 1,
+        attemptedAt: AB_NOW + 20_000,
+        validFrom: AB_NOW + 1,
+        validUntil: AB_NOW + 1 + 86_400_000,
+        points: [{ at: AB_NOW + 1001, height_m: 1 }],
+      });
+      check(late === "superseded", "the late write was not superseded");
+      check(
+        JSON.stringify(await a.tideObservations.window(1, 8.64e15, 100)) ===
+          seriesBefore,
+        "the superseded write changed tide_observations",
+      );
+      check(
+        JSON.stringify(await a.tideFetchStatus.list()) === statusBefore,
+        "the superseded write changed tide_fetch_status",
+      );
+    },
+  },
+  {
+    // Same series key, newer fetch: the series DO UPDATE runs, so the status
+    // statement runs too and its newer attempt clears the seeded failure.
+    name: "repository: a same-key refresh clears a seeded failure",
+    async run(db) {
+      const { b } = await setup(db);
+      const refreshed = await b.tideIngest.storeSeries({
+        stationId: "st",
+        source: "prov",
+        fetchedAt: AB_NOW + 1,
+        attemptedAt: AB_NOW + 1,
+        validFrom: AB_NOW,
+        validUntil: AB_NOW + 86_400_000,
+        points: [{ at: AB_NOW + 1000, height_m: 1 }],
+      });
+      check(refreshed === "stored", "the same-key refresh was not stored");
+      const status = await b.tideFetchStatus.bySource("prov");
+      check(status !== null, "no status row after the refresh");
+      check(status.status === "ok", "the seeded failure was not cleared");
+      check(status.failureReason === null, "the failure reason survived");
+      check(
+        status.lastSuccessAt?.getTime() === AB_NOW + 1,
+        "last_success_at is not the refresh attempt",
+      );
+    },
+  },
+  {
+    // Equal fetched_at: the series statement changes nothing, so the status
+    // statement is gated off and the seeded failure stays.
+    name: "repository: an equal replay preserves a seeded failure",
+    async run(db) {
+      const { b } = await setup(db);
+      const replayed = await b.tideIngest.storeSeries({
+        stationId: "st",
+        source: "prov",
+        fetchedAt: AB_NOW,
+        attemptedAt: AB_NOW + 1,
+        validFrom: AB_NOW,
+        validUntil: AB_NOW + 86_400_000,
+        points: [{ at: AB_NOW + 1000, height_m: 1 }],
+      });
+      check(replayed === "superseded", "the equal replay was not superseded");
+      const status = await b.tideFetchStatus.bySource("prov");
+      check(status !== null, "the seeded status row disappeared");
+      check(
+        status.status === "failed" && status.failureReason === "seed-b",
+        "the equal replay changed the seeded failure",
+      );
+      check(
+        status.lastAttemptAt.getTime() === AB_NOW,
+        "the equal replay moved last_attempt_at",
+      );
+    },
+  },
+  {
+    // 07-12. On workerd this proves the meter's raw() -> all() mapping (a
+    // mapped select) and its batch accounting (an audited write), which the
+    // stand-in cannot show exactly.
+    name: "repository: the cost meter counts a mapped read and a batch write",
+    async run(db) {
+      const { ab } = await setup(db);
+      const ledger = createCostLedger();
+      const meter = new RequestMeter();
+      const a = forDestination(db, ab.a, { meter, ledger });
+      await a.places.list();
+      const created = await a.places.create(INPUT, ACTOR);
+      check(created.ok, "the metered create was refused");
+      flushMeter(
+        ledger,
+        meter,
+        "GET /v1/destinations/:slug/places",
+        new Date(AB_NOW),
+        new Date(AB_NOW),
+      );
+      const rows = readCost(ledger, "d-a", {
+        from: "2026-12-06",
+        to: "2026-12-06",
+      });
+      check(rows.length === 1, "expected one ledger row, got " + rows.length);
+      const row = rows[0]!;
+      check(row.requests === 1, "expected one request, got " + row.requests);
+      check(
+        row.queries >= 2,
+        "expected at least two queries, got " + row.queries,
+      );
+      check(row.rowsRead >= 1, "expected a row read, got " + row.rowsRead);
+      check(
+        row.rowsWritten >= 2,
+        "expected the place and its audit row, got " + row.rowsWritten,
+      );
+    },
+  },
+  {
+    // 07-12 round 9. D1 keeps SQLite's double-quoted-string fallback (DQS):
+    // a double-quoted name that matches no column is a string literal named
+    // with its quotes, so a quoted-looking alias can collapse with it after a
+    // write committed. raw() refuses every write by name and every output
+    // name that begins with a double quote, on workerd and on the stand-in.
+    name: "repository: raw() refuses a write and a quoted output name before D1 runs them",
+    async run(db) {
+      const { ab } = await setup(db);
+      await reads(db)
+        .prepare('CREATE TABLE "dqs" ("id" INTEGER PRIMARY KEY, "x" TEXT)')
+        .bind()
+        .run();
+      await reads(db).prepare(`INSERT INTO "dqs" VALUES (5, 'X')`).bind().run();
+      const handle = metered(
+        db,
+        unwrapDestinationId(ab.a, db),
+        new RequestMeter(),
+      );
+      const raw = (sql: string) =>
+        (
+          handle.prepare(sql) as unknown as {
+            raw(): Promise<unknown[]>;
+          }
+        ).raw();
+      const refused = async (sql: string, why: RegExp) => {
+        let error: unknown = null;
+        try {
+          await raw(sql);
+        } catch (e) {
+          error = e;
+        }
+        check(error !== null, "not refused: " + sql);
+        check(
+          why.test(textOf(error)),
+          "refused for another reason: " + textOf(error),
+        );
+      };
+      // The form from the review: at HEAD the guard accepted it, D1 committed
+      // the update, and only then did the runtime check refuse the row.
+      await refused(
+        `UPDATE "dqs" SET "x" = 'Y' RETURNING "nosuch", "id" AS """nosuch"""`,
+        /writes go through batch/,
+      );
+      const row = await reads(db)
+        .prepare('SELECT "x" FROM "dqs" WHERE "id" = 5')
+        .bind()
+        .first<{ x: string }>();
+      check(row?.x === "X", "the refused update committed: " + row?.x);
+      // The same quoted-name collision without a write.
+      await refused(
+        `SELECT "nosuch", "id" AS """nosuch""" FROM "dqs"`,
+        /double quote/,
       );
     },
   },

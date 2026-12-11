@@ -1,7 +1,9 @@
 import { errorEnvelopeSchema } from "@guia-la/contracts";
+import { seedDestination } from "@guia-la/db/test-support";
 import { describe, expect, it } from "vitest";
 
 import worker from "../src/index";
+import { TIDE_INGEST_CRON } from "../src/ingest/cron";
 import { testBindings } from "./helpers.test-helper";
 
 const ctx = { waitUntil() {}, passThroughOnException() {} } as never;
@@ -32,5 +34,53 @@ describe("worker entry", () => {
     expect(`${code} ${reason} ${message}`).not.toMatch(
       /DB|binding|repository/i,
     );
+  });
+});
+
+describe("worker scheduled entry", () => {
+  const event = (cron: string) => ({
+    cron,
+    scheduledTime: Date.parse("2026-12-31T03:00:00Z"),
+  });
+  const seedCotijuba = async (stand: Parameters<typeof seedDestination>[0]) =>
+    seedDestination(stand, {
+      id: "d-cot",
+      slug: "cotijuba",
+      name: "Cotijuba",
+      defaultLocale: "en",
+      locales: ["en"],
+      timeZone: "America/Belem",
+    });
+
+  it("runs the ingest for the matching cron against env.DB", async () => {
+    const { stand, repo } = await testBindings();
+    const d = await seedCotijuba(stand);
+    stand.resetInvocation();
+    await worker.scheduled(event(TIDE_INGEST_CRON), { DB: stand });
+    const scoped = repo.forDestination(d);
+    expect(await scoped.tideFetchStatus.bySource("fixture")).toMatchObject({
+      status: "ok",
+    });
+    expect(await scoped.tideObservations.window(1, 8.64e15, 10)).toHaveLength(
+      1,
+    );
+  });
+
+  it("rejects cleanly without env.DB", async () => {
+    const error = await worker
+      .scheduled(event(TIDE_INGEST_CRON), {} as never)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).not.toMatch(/binding/i);
+  });
+
+  it("an unknown cron does no work", async () => {
+    const { stand, repo } = await testBindings();
+    const d = await seedCotijuba(stand);
+    stand.resetInvocation();
+    await worker.scheduled(event("0 0 * * *"), { DB: stand });
+    const scoped = repo.forDestination(d);
+    expect(await scoped.tideFetchStatus.list()).toEqual([]);
+    expect(await scoped.tideObservations.window(1, 8.64e15, 10)).toEqual([]);
   });
 });

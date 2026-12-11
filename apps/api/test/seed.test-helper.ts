@@ -286,8 +286,8 @@ export async function world(opts: WorldOptions = {}) {
       ? repo
       : {
           ...repo,
-          forDestination: (id) => {
-            const r = repo.forDestination(id);
+          forDestination: (id, meter) => {
+            const r = repo.forDestination(id, meter);
             return {
               ...r,
               boatSchedules: {
@@ -309,6 +309,8 @@ export async function world(opts: WorldOptions = {}) {
   });
   return {
     app,
+    // The context the app was given: one per world, shared by its requests.
+    repo: reading,
     stand,
     a,
     b,

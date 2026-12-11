@@ -16,6 +16,11 @@ import {
 } from "./admin-place";
 import { adminPlaceVersionBodySchema } from "./admin-publish";
 import {
+  adminCostParamsSchema,
+  adminCostQuerySchema,
+  adminCostResponseSchema,
+} from "./admin-cost";
+import {
   adminMediaCreateBodySchema,
   adminMediaResponseSchema,
 } from "./admin-media";
@@ -197,6 +202,16 @@ export const OPERATIONS = {
     successStatus: 201,
     // 404: the place is not this destination's. 422: no license or attribution.
     errors: [400, 401, 403, 404, 422, 500],
+    security: "cfAccess",
+  },
+  getAdminCost: {
+    method: "GET",
+    path: "/v1/admin/destinations/:slug/cost",
+    params: adminCostParamsSchema,
+    query: adminCostQuerySchema,
+    response: adminCostResponseSchema,
+    // The destination without a role for the caller is 403, never a 404.
+    errors: [400, 401, 403, 500],
     security: "cfAccess",
   },
 } as const satisfies Record<string, Operation>;

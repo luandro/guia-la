@@ -1,8 +1,9 @@
 import type { CacheClass } from "@guia-la/contracts";
-import type { RepositoryContext } from "@guia-la/db";
+import type { RepositoryContext, RequestMeter } from "@guia-la/db";
 
 import { ApiHono } from "./hono";
 import { injectedBuildInfo, parseBuildInfo } from "./build-info";
+import { routeKey, UNMATCHED, UNMETERED_ROUTES } from "./cost-route";
 import { defaultNoStore } from "./middleware/cache";
 import { installErrorHandlers, normalizeThrown } from "./middleware/error";
 import { requestId } from "./middleware/request-id";
@@ -51,8 +52,61 @@ export function createApp(opts: AppOptions = {}) {
   app.use("*", defaultNoStore());
   app.use("*", async (c, next) => {
     c.set("now", now);
-    if (opts.repo !== undefined) c.set("repo", opts.repo);
-    await next();
+    if (opts.repo === undefined) return next();
+    const repo = opts.repo;
+    // One meter per request: the context is shared between requests in
+    // tests, the meter is not. Only this request's handles carry it. A meter
+    // that cannot start never blocks the request: the repository is used
+    // unmetered instead.
+    let meter: RequestMeter | undefined;
+    try {
+      meter = repo.startMeter();
+    } catch {
+      console.error("cost meter setup failed", {
+        category: "cost_meter",
+        requestId: c.get("requestId"),
+      });
+    }
+    const started = meter;
+    c.set(
+      "repo",
+      started === undefined
+        ? repo
+        : {
+            ...repo,
+            forDestination: (id) => repo.forDestination(id, started),
+          },
+    );
+    try {
+      await next();
+    } finally {
+      if (started !== undefined) {
+        try {
+          const route = routeKey(c);
+          // The final answer decides: a refusal (401/403) or an unmatched
+          // path records nothing, even when scoped reads ran to produce it.
+          const status = c.finalized ? c.res.status : 0;
+          if (
+            route !== UNMATCHED &&
+            !UNMETERED_ROUTES.has(route) &&
+            status !== 401 &&
+            status !== 403
+          ) {
+            // HTTP has one clock: the request instant keys the day and is
+            // also the collection instant (retention, collecting_since).
+            const at = now();
+            repo.flushMeter(started, route, at, at);
+          }
+        } catch {
+          // The report is a side effect: a failure to record it never changes
+          // the response the request already produced.
+          console.error("cost meter flush failed", {
+            category: "cost_meter",
+            requestId: c.get("requestId"),
+          });
+        }
+      }
+    }
   });
   app.route(
     "/v1/meta",

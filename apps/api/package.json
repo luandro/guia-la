@@ -11,6 +11,7 @@
     "@guia-la/contracts": "workspace:*",
     "@guia-la/core": "workspace:*",
     "@guia-la/db": "workspace:*",
+    "@guia-la/fixtures": "workspace:*",
     "hono": "4.13.23",
     "zod": "^4.6.7"
   },

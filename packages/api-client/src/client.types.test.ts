@@ -6,6 +6,9 @@ import type { z } from "zod";
 import { OPERATIONS } from "@guia-la/contracts";
 import type { Operation } from "@guia-la/contracts";
 import type {
+  adminCostParamsSchema,
+  adminCostQuerySchema,
+  adminCostResponseSchema,
   adminPlaceCreateBodySchema,
   adminPlaceListParamsSchema,
   adminPlaceListQuerySchema,
@@ -43,6 +46,9 @@ import type {
   CreateAdminPlaceData,
   CreateAdminPlaceParams,
   CreateAdminPlaceQuery,
+  GetAdminCostData,
+  GetAdminCostParams,
+  GetAdminCostQuery,
   GetAdminPlaceData,
   GetAdminPlaceParams,
   GetAdminPlaceQuery,
@@ -81,7 +87,8 @@ type HandWrittenIds =
   | "updateAdminPlace"
   | "publishAdminPlace"
   | "unpublishAdminPlace"
-  | "registerAdminMedia";
+  | "registerAdminMedia"
+  | "getAdminCost";
 
 type Success<T> = Extract<T, { ok: true }>;
 type DataOf<K extends keyof ApiClient> = Success<
@@ -213,6 +220,7 @@ describe("client type drift", () => {
     expectTypeOf<OperationId>().toEqualTypeOf<HandWrittenIds>();
     expect(Object.keys(operations).sort()).toEqual([
       "createAdminPlace",
+      "getAdminCost",
       "getAdminPlace",
       "getAdminWhoami",
       "getDestination",
@@ -243,6 +251,7 @@ describe("client type drift", () => {
       "publishAdminPlace",
       "unpublishAdminPlace",
       "registerAdminMedia",
+      "getAdminCost",
     ]);
     for (const id of secured) {
       expect(registry[id]?.security, id).toBe("cfAccess");
@@ -284,6 +293,13 @@ describe("client type drift", () => {
     >();
     expectTypeOf<GetAdminWhoamiData>().toEqualTypeOf<
       z.infer<typeof whoamiResponseSchema>["data"]
+    >();
+    // 07-12: the cost report.
+    expectTypeOf<DataOf<"getAdminCost">>().toEqualTypeOf<
+      z.infer<typeof adminCostResponseSchema>["data"]
+    >();
+    expectTypeOf<GetAdminCostData>().toEqualTypeOf<
+      z.infer<typeof adminCostResponseSchema>["data"]
     >();
     // 07-6a: the admin place routes.
     expectTypeOf<DataOf<"listAdminPlaces">>().toEqualTypeOf<
@@ -339,6 +355,9 @@ describe("client type drift", () => {
     expectTypeOf<DataOf<"getAdminWhoami">>().toEqualTypeOf<
       z.infer<typeof OPERATIONS.getAdminWhoami.response>["data"]
     >();
+    expectTypeOf<DataOf<"getAdminCost">>().toEqualTypeOf<
+      z.infer<typeof OPERATIONS.getAdminCost.response>["data"]
+    >();
     expectTypeOf<DataOf<"listAdminPlaces">>().toEqualTypeOf<
       z.infer<typeof OPERATIONS.listAdminPlaces.response>["data"]
     >();
@@ -375,6 +394,12 @@ describe("client type drift", () => {
     expectTypeOf<GetAdminWhoamiParams>().toEqualTypeOf<
       z.input<typeof whoamiParamsSchema>
     >();
+    expectTypeOf<ParamsOf<"getAdminCost">>().toEqualTypeOf<
+      z.input<typeof adminCostParamsSchema>
+    >();
+    expectTypeOf<GetAdminCostParams>().toEqualTypeOf<
+      z.input<typeof adminCostParamsSchema>
+    >();
 
     expectTypeOf<QueryOf<"listPlaces">>().toEqualTypeOf<
       z.input<typeof placeListQuerySchema> | undefined
@@ -390,6 +415,12 @@ describe("client type drift", () => {
     >();
     expectTypeOf<GetAdminWhoamiQuery>().toEqualTypeOf<
       z.input<typeof whoamiQuerySchema>
+    >();
+    expectTypeOf<QueryOf<"getAdminCost">>().toEqualTypeOf<
+      z.input<typeof adminCostQuerySchema> | undefined
+    >();
+    expectTypeOf<GetAdminCostQuery>().toEqualTypeOf<
+      z.input<typeof adminCostQuerySchema>
     >();
     // 07-6a: the admin place routes take the slug, and a place its UUID.
     expectTypeOf<ParamsOf<"listAdminPlaces">>().toEqualTypeOf<

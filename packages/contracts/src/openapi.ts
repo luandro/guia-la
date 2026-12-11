@@ -15,6 +15,12 @@ import {
 } from "./admin-place";
 import { adminPlaceVersionBodySchema } from "./admin-publish";
 import {
+  adminCostDataSchema,
+  adminCostResponseSchema,
+  adminCostRowSchema,
+  adminCostTotalsSchema,
+} from "./admin-cost";
+import {
   adminMediaAltSchema,
   adminMediaCreateBodySchema,
   adminMediaDataSchema,
@@ -86,6 +92,11 @@ const COMPONENTS: { id: string; schema: z.ZodType }[] = [
   { id: "AdminMediaCreateBody", schema: adminMediaCreateBodySchema },
   { id: "AdminMediaData", schema: adminMediaDataSchema },
   { id: "AdminMediaResponse", schema: adminMediaResponseSchema },
+  // 07-12: the per-destination cost report.
+  { id: "AdminCostRow", schema: adminCostRowSchema },
+  { id: "AdminCostTotals", schema: adminCostTotalsSchema },
+  { id: "AdminCostData", schema: adminCostDataSchema },
+  { id: "AdminCostResponse", schema: adminCostResponseSchema },
 ];
 
 /**

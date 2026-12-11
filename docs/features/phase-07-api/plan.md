@@ -784,3 +784,499 @@ Round-4 evidence note (07-6a): in red commit e9872b6 the test "matches this writ
 - **Precedence.** Unpublish answers 404 for an unpresentable row before ownership (403) and version (409); publish keeps 409 (stale), then 422 (eligibility), then 404 (unpresentable). PATCH answers a stale version (409) before the reviewed-locale check (400); the repository keeps its version guard for concurrent writes.
 - **Repository boundary.** A reviewed locale neither stored nor sent is a `RangeError` in the data layer too, not only a 400 at the route.
 - **Coverage.** The repository test combining a scalar patch (`lat`) with a review pins the exact after summary (`{"version":2,"changed":["lat","content"],"locales":["pt-BR"],"reviewed":["pt-BR"]}`, `changed` in table order) and the cleared flag. The zero-row UPDATE no-op branch stays read-verified: no stub route test was added (an accepted optional gap), while the new unpresentable tests assert the write counts.
+**07-9 as built (2026-12-07).** Scheduled tide ingestion: `tideIngest.storeSeries`
+and `tideIngest.recordFailure` in `packages/db`, the provider boundary and its
+validation in `apps/api/src/ingest/provider.ts`, the fixture adapter, the
+bounded job, the cron-offset helper and the Worker's `scheduled` handler. No
+migration, no schema change, no `wrangler.toml`, no provider URL or key, and no
+`WeatherProvider` (the feature spec excludes weather). Decisions:
+- **Cron.** `TIDE_INGEST_LOCAL` is 00:00 America/Belem, so `TIDE_INGEST_CRON`
+  is `0 3 * * *` (UTC). `dailyUtcCron` samples the zone's offset at noon UTC on
+  the 1st and 15th of every month over the given years and throws for a DST
+  zone (Europe/Lisbon); `dailyFireTimes` proves the mapping over
+  2026-01-01..2030-12-31. `TIDE_INGEST_CRON` is the hardcoded `"0 3 * * *"` so a
+  cold start pays no `Intl` cost, and a test asserts
+  `dailyUtcCron(TIDE_INGEST_LOCAL, 2026, 2030)` equals it. The owner confirms
+  the local time (human-todo).
+- **Window.** The local day, in the destination row's zone, of
+  `event.scheduledTime` - not of `now()` - so a delayed dispatch or retry
+  ingests the day it was meant for: `[startOfLocalDay, endOfLocalDay)`.
+  `WINDOW_DAYS` (a two-day window) from the earlier draft is dropped. A
+  `handleScheduled` test with a fake clock on day D+1 and `scheduledTime` on
+  day D asserts the stored `validFrom` is D's local midnight.
+- **Fixture adapter.** `source` is `"fixture"`. Only the fixture points inside
+  the requested window are returned, unchanged: no shifting, filling or
+  interpolation. `validFrom`/`validUntil` are the requested bounds
+  (`validUntil = to - 1000`, inclusive at second precision). No point is
+  `no_data`.
+- **Ordering.** `fetched_at` is frozen at the start of the run, before the
+  first provider await, and shared by every retry. Each failure status row uses
+  a fresh per-attempt instant, and a successful attempt uses its own instant
+  for `last_attempt_at`/`last_success_at` (the `attemptedAt` input).
+- **Supersession in SQL.** The series insert is `INSERT ... SELECT ... WHERE
+  NOT EXISTS` (a newer `fetched_at` for the same destination and station skips
+  it), then `ON CONFLICT (destination_id, station_id, valid_from) DO UPDATE`
+  only `WHERE excluded.fetched_at > stored fetched_at AND destination matches`,
+  `RETURNING id`. Empty RETURNING is `"superseded"`. There is no
+  read-then-write. A random UUID id keeps a rerun from aborting on the primary
+  key before reaching the series conflict. The newer-series lookup is scoped
+  to the destination: a test seeds another destination with a strictly newer
+  fetch on the same station and A still stores, with B unchanged. The status
+  statement is gated on `changes() = 1` (the series statement runs first in
+  the same batch), so a superseded late retry or an equal replay writes no
+  status: a test snapshots both tables and a shared parity case proves it on
+  workerd.
+- **Status.** Monotonic upserts guarded on `last_attempt_at`; a success wins a
+  tie and a failure needs a strictly newer attempt, so an older result never
+  rewinds. The success series and its `ok` status are one D1 batch; a test
+  forces the status statement to fail after the series statement and asserts
+  the rejection plus both tables unchanged from their snapshots (the wrapper
+  first asserts the one batch carries exactly two statements, series then
+  status). A failure is one status statement and never touches
+  `tide_observations`; `last_success_at` is kept. A superseded run keeps the
+  failed status rows of its earlier attempts: status is one row per source, so
+  the row shows the newest attempt's outcome, not a per-attempt history.
+- **Retries.** 4 attempts total (1 + at most 3 retries), backoff
+  1000/2000/4000 ms, a 15 s per-attempt deadline and a 120 s run budget, all on
+  the injected clock/sleep/timeout. Each failure is persisted before sleeping.
+  The budget is rechecked after each sleep and an attempt's deadline is capped
+  at the remaining budget (tests: the oversleep case makes exactly one provider
+  call; the second deadline is 1 s when 1 s remains). The provider call sits in
+  a promise chain, so a non-async adapter that throws synchronously is recorded
+  as `provider_error` and retried (tested). Each attempt gets an `AbortSignal`
+  that is aborted on timeout only, not when the attempt settles (tested);
+  `realTimers.timeout` clears its timer when the attempt settles (tested).
+  `invalid_output` is terminal (tested); `no_data` is
+  terminal in the job (provider-level tests only); `provider_error` and
+  `timeout` retry. The provider's message is never stored, only a fixed reason
+  code.
+- **Validation.** Strict object; station equals the request; positive safe
+  integer instants; ordered window of at most `MAX_VALIDITY_MS`; the series
+  inside the requested window (`validFrom >= from`, `validUntil < to`);
+  1..5000 strictly increasing points with finite heights, each inside the
+  series window and in `[from, to)`. Tests cover a series starting before the
+  request, one ending at its end, and a point inside the series but outside the
+  request (invalid_output at the job, no write). The repository re-validates
+  with `tidePointsSchema` as a second layer.
+- **Tests.** A/B matrix cases for both write methods, shared parity cases (a
+  write leaves B's rows and status untouched; a superseded write leaves both
+  tables unchanged), and the ingest-write, provider, job and cron suites.
+  `pnpm test:parity` is required evidence for a write path and is run by the
+  orchestrator (19 cases passed on workerd for this round).
+
+Deviations from the earlier plan:
+- `TideProvider.fetch` is `fetchSeries`: the db-boundary lint rule reads any
+  two-parameter method named `fetch` outside the Worker entry as a Worker
+  handler.
+- `storeSeries` takes `attemptedAt` besides `fetchedAt` (see Ordering). With
+  only the frozen run-start instant, a success after failed retries in the same
+  run would lose the monotonic status guard and leave `failed` with fresh data.
+- `ingestStation` and `runIngest` take the event instant, so the window comes
+  from `scheduledTime` rather than the clock.
+- `IngestDeps.timeout(ms, signal)` takes a signal that aborts when the attempt
+  settles, and `TideProvider.fetchSeries` takes an optional `AbortSignal`
+  aborted on timeout: this lets `realTimers.timeout` clear its timer and lets a
+  timed-out request be cancelled. The fixture provider ignores the signal.
+- One red test was corrected: the different-`valid_from` supersession case
+  wrote points outside its own first window, which the repository rightly
+  rejected. The fixture input was fixed; the assertion was kept.
+
+Owner items (also in human-todo): the local run time; the cron trigger entry
+and any deploy; the fixture adapter must not run in production as-is;
+`"superseded"` is not a `tide_fetch_status` value, so it lives only in the job
+result and log; "retries at most three times" is read as 4 attempts; and the
+status row is per source, not per station (one station's success hides another's
+failure under the same source).
+
+## 07-12 as built: tenant A/B finalization, deliberate failure, cost per destination
+
+Built on `3d0e511` (07-6b + 07-9 merged). HEAD counts: 155 test files and
+2629 tests pass (was 152 / 2553); `pnpm test:parity` passes 35 of 35 on
+workerd (was 34; the new case meters a mapped read and a batch write). The
+route table has 15 operations, 14 of them scoped, 9 protected.
+
+- **Storage.** No migration and no table. `packages/db/src/cost.ts` holds a
+  bounded in-memory ledger per isolate (32 days, 5000 rows), fed only by a
+  metered D1 handle that `forDestination` builds. The answer says
+  `scope: "isolate"` and `collecting_since`; a durable store is owner item O1.
+- **Meter.** One meter per request, created in `apps/api/src/app.ts`; the
+  context it puts on `c` forwards it to every `forDestination`. `metered()`
+  counts `all()`/`run()` with their `meta`, answers `raw()` through `all()`
+  (D1 raw rows carry no metadata and drizzle maps selects through it), and
+  counts a `batch()` as one query with the sum of its results' meta. The
+  scheduled entry meters its dispatch the same way and records it as
+  `SCHEDULED <cron>`.
+- **What counts.** Only statements run through a destination handle. The
+  slug and role lookups before it (at most two queries), 401/403 refusals,
+  unmatched paths and the cost route itself count nothing; a request with no
+  scoped statement records no row.
+- **Route.** `GET /v1/admin/destinations/:slug/cost`, admin role for the
+  path's destination, `?from`/`?to` UTC days (default: the last 7 days),
+  `private-no-store`, source `isolate`. It answers rows per day and route
+  pattern, totals, and the collection start. No quotas: D1 quotas are
+  account-wide (O4).
+- **Tenant suite.** A cost A/B case with a second admin fixture for B (both
+  partitions verified positively), an admin-only denial row checked with an
+  editor token, a pinned Worker entry (`fetch`, `scheduled`), and counts of
+  both destinations' rows and audit rows around every denied write.
+- **Deliberate failure.** `tools/tenant-leak-demo` patches `mine(boat)` out of
+  the boat list, runs the tenancy and repository suites, restores the file
+  (also on signals), and exits 0 only when the A/B boats/next case fails and
+  the tree is clean. Run twice: trap fired, file restored, no diff. No
+  production hook.
+
+Deviations from the plan as written:
+- `utcDay` is exported from `@guia-la/db`: the route needs the injected
+  clock's UTC day and the day arithmetic, and a second implementation would
+  drift.
+- `RepositoryContext` gains `costSince()`: the contract carries
+  `collecting_since`, but `Repository.cost.days` returns rows only, and putting
+  `since` on the Repository would add a method the A/B inventory cannot check
+  as tenant data.
+- `since` is the first flush that recorded something, not the first flush of
+  an idle request: a 401 must record nothing.
+- `raw({ columnNames: true })` throws `RangeError` instead of dropping the
+  names.
+- The meter-equivalence test normalizes generated UUIDs (writes generate ids)
+  but covers every `CASES` method.
+- The spec section went in with the route commit; this note and the owner items
+  are the docs commit.
+
+### Round-1 review (two senior reviews: Opus and sol)
+
+Every finding was fixed; the plan.md decisions above that the reviews
+overruled are superseded as follows.
+
+- **Collection start is per destination.** `collecting_since` comes from
+  `Repository.cost.read(range, at)` (`{ since, rows }`), not from a
+  context-wide `costSince()` (that deviation is withdrawn): the ledger keeps
+  one `since` per owner, set from the collection instant of that owner's
+  first recorded flush, and eviction never moves it. An idle destination
+  reports `rows: []` and `collecting_since: null` however much traffic
+  another one had.
+- **Refusals count nothing.** The flush is skipped when the final answer is
+  401 or 403 (an ownership-denied publish reads the destination and place
+  first, then refuses) and for an unmatched path, not only for the routes
+  the plan listed. Spec section 10 says so.
+- **HEAD is keyed as GET** (Hono answers it through the GET handler), so the
+  cost route does not count a HEAD of itself.
+- **Retention and caps.** The ledger's clock is the newest UTC day seen and
+  never moves backward: a delayed cron flush keeps its scheduled day as the
+  bucket key but records nothing once that day is aged out, and report reads
+  apply retention too. `maxEntries` is per owner and never deletes the
+  current day: one destination's routes cannot evict another's rows, and a
+  new route key is refused when only the current day is left over the cap
+  (existing keys keep counting).
+- **Meter failures never decide an answer.** A `startMeter()` failure falls
+  back to the unmetered repository, and the scheduled flush is guarded: it
+  cannot fail a successful run or replace the ingest error.
+- **The batch statement map is per metered handle**, so two wrappers over one
+  binding refuse each other's statements.
+- **`raw()` guard.** It refuses (RangeError) a result whose object rows hold
+  fewer keys than the SELECT projects, which is what duplicate column names
+  produce; a source scan keeps every join in `repository.ts`,
+  `place-writes.ts`, `media-writes.ts` and `place-audit.ts` under an explicit
+  field object.
+- **Demo verdict.** `trap.mjs` requires a FAIL record for the exact boats
+  case: the verbose reporter prints a passing case's name too, so a name
+  match alone proved nothing. Its tests feed synthetic output where the boats
+  case passes and another fails.
+- **Meter-transparency test.** The twin database is built in `beforeEach`
+  (its setup was the 5 s timeout) and both sides run with injected
+  deterministic ids, instead of normalizing every UUID in the answer.
+- **Denied writes.** Both destinations' place, media and audit rows are
+  snapshotted by content before every denied request (401 probes included)
+  and compared right after; the foreign-id 404 runs in both directions.
+- Test counts after the fixes: 155 files and 2651 tests pass on the stand-in.
+
+### Round-2 review (Opus: merge with nits; sol: changes)
+
+Both defects are fixed; the round-1 wording they correct is superseded.
+
+- **The collection clock is not the bucket day.** `flushMeter` takes the
+  bucket instant and the collection instant separately: a cron event's
+  `scheduledTime` decides the row's day, `deps.now()` is when the isolate
+  collected it, and HTTP passes the request instant for both. Retention's
+  high-water mark and the per-owner `collecting_since` run on the collection
+  clock, so an idle isolate's first flush of an aged-out bucket records
+  nothing and leaves `collecting_since` null, while a delayed in-window
+  bucket is filed under its own day with `collecting_since` at collection
+  time, never the scheduled time. `collecting_since` is when this isolate
+  first recorded work for the destination; a row's day can be earlier (a
+  delayed cron bucket).
+- **The `raw()` projection guard never guesses.** It strips `--` and block
+  comments outside quoted runs, reads a plain `SELECT` and
+  `INSERT`/`UPDATE`/`DELETE ... RETURNING` (the forms the repository issues
+  through `raw()`; every `.returning()` today runs through `batch()`, which
+  does not call `raw()`), and refuses by name, instead of skipping, a `WITH`,
+  a bracket-quoted identifier, a wildcard or a compound `SELECT`. Its error is
+  a plain `Error`, not a `RangeError` (superseding the round-1 note): the
+  routes map `RangeError` to 400/422. A full-suite survey before the change
+  saw 1108 `raw()` calls, all plain `SELECT` with explicit columns, and the
+  meter-transparency parity case stayed green on workerd.
+- Test counts after the fixes: 155 files and 2658 tests pass on the stand-in.
+
+### Round-3 review (Opus: merge with nits; sol: changes)
+
+The two `raw()` guard defects are fixed, and the two nits gained tests.
+
+- **Wildcards are refused however written.** A leading `DISTINCT` or `ALL`
+  modifier is stripped before the projection is scanned, and a qualified
+  wildcard is any item whose last token is `*` after a dot: `t.*`, `t . *`,
+  `"t".*`. `SELECT DISTINCT * FROM t JOIN u` was the dangerous one: two
+  positional values with the same result name collapse to one object key, so
+  the width check passed and a column was silently lost.
+- **The projection ends at its first top-level clause** (`FROM`, `WHERE`,
+  `GROUP`, `HAVING`, `WINDOW`, `ORDER`, `LIMIT`; for `RETURNING`, the end of the
+  statement), so `SELECT 1 AS id ORDER BY 1, 1` has width 1 and is no longer
+  refused as a collision. Keywords inside quotes, identifiers or parentheses
+  never end it: the scan reuses the quoting and depth tracking of the
+  `findKeyword` helper.
+- **The clock's monotonicity has a flush-side test**: a dated read advances the
+  ledger clock to 12-10, then a flush collected on 12-08 records nothing and
+  starts no collection (mutation: assigning the clock unconditionally fails
+  that test).
+- **The API "delayed" test is true to its name**: its bucket (2026-12-06) is
+  now earlier than its collection instant (2026-12-08), with the same
+  assertions (a test-only clarity fix; it passed at red).
+- Mutation checks, each restored after failing: dropping the `DISTINCT`
+  strip fails the `SELECT DISTINCT *`/`SELECT ALL *` cases; limiting the
+  clause set to `FROM` fails the `ORDER BY`/quoted-keyword cases; assigning
+  `clockDay` unconditionally fails the new clock test.
+
+### Round-4 review (Opus: merge with a nit; sol: changes)
+
+Both reviews found the same `raw()` guard defect: `WINDOW` was read as a
+clause wherever it appeared, but SQLite does not reserve it.
+
+- **Only reserved clause words end the projection anywhere.** `projectionEnd`
+  now walks the top level word by word: `FROM`, `WHERE`, `GROUP`, `HAVING`,
+  `ORDER` and `LIMIT` end it anywhere, because SQLite accepts none of them as
+  an unquoted alias or column name (checked against the installed SQLite);
+  `WINDOW` ends it only in clause position, `WINDOW <name> AS (` (the name may
+  be bare or quoted). Otherwise `WINDOW` is a name: `SELECT 1 AS id, 2 AS
+  window, 3 AS id` now has width 3 and is refused as a duplicate-column
+  collapse, where the old scan cut at `window`, computed width 2 and let a
+  value be lost. A name that merely starts with a keyword (`windowé`,
+  `window$w`, `x$union`) is one identifier, not a keyword.
+- **A differential test compares the scanner with SQLite itself.** A
+  931-statement corpus (every SQLite keyword as a bare and an AS alias in
+  first, middle and last position where SQLite accepts it, comments, string
+  literals, quoted identifiers, nested subqueries, function calls,
+  `DISTINCT`/`ALL`, qualified columns, every shape the earlier reviews raised,
+  and `RETURNING` projections) must either compute exactly the real column
+  count from `node:sqlite` or refuse by name; it never computes another
+  number. At red (5312146) 9 cases disagreed, all `WINDOW` read as a clause,
+  and the collapsing duplicate-name projections were not refused at runtime.
+  Mutation: making `WINDOW` end the projection anywhere fails 7 corpus cases.
+
+### Round-5 review (sol: changes; Opus: merge with a minor)
+
+Both reviews found the same `raw()` guard defect: a named bind parameter was
+scanned as a bare word, so `:from` (also `@from`, `$from`) ended the projection
+at `from`. `SELECT 1 AS id, 0 + :from AS x, 3 AS id` projects three columns,
+two named `id`; a width of two let the collapsed `all()` row through with a
+value lost.
+
+- **The scanner is one tokenizer.** `projectionEnd`, `findKeyword`, the comma
+  counter, `stripModifier`, `refuseWildcard` and comment stripping all walk the
+  token list of a single `tokenize()` that mirrors SQLite's token classes
+  (`tokenize.c`): whitespace (form feed included; `\v` only continues a run),
+  `--` and `/* */` comments, `'...'` strings with `''` escapes, `"..."`,
+  `` `...` `` and `[...]` quoted identifiers, `X'...'` blobs,
+  decimal/hex/float/exponent numbers, bind parameters (`?`, `?NNN`, `:name`,
+  `@name`, `#name`, `$name`, including the TCL-style `$a::b(...)` whose commas
+  stay inside the token) and operators/punctuation. Keyword matching (clauses,
+  the `WINDOW <name> AS (` position rule, `DISTINCT`/`ALL`,
+  `UNION`/`INTERSECT`/`EXCEPT`, `RETURNING`) applies only to bare identifier
+  tokens; commas and parentheses count only as punctuation tokens. A run the
+  tokenizer cannot classify is refused by name.
+- **The corpus and a seeded fuzz cover every token class.** Every SQLite
+  keyword names a `:`/`@`/`$`/`#` parameter and a `$a::keyword(1,2)` one in
+  first, middle and last position and inside expressions, calls and
+  subqueries; `?`/`?NNN`, blobs, hex/float numbers, doubled-quote identifiers
+  and form feeds are in the corpus too. The fuzz composes 2000 statements from
+  the same classes with a fixed seed and checks each against `node:sqlite`,
+  skipping statements SQLite rejects.
+- **The oracle is the local `node:sqlite`, an assumption about D1's SQLite.**
+  The corpus and fuzz compare the guard with the SQLite build shipped by this
+  machine's Node (3.51.3 under Node v22, 3.50.4 under v24), not with the SQLite
+  inside D1. Token classes follow `tokenize.c` and are stable, but which
+  keywords are reserved can differ between SQLite versions; a statement one
+  accepts and the other rejects is outside what the test can prove.
+- At red (0d10e56) the corpus had 6096 statements and 90 disagreements, the
+  fuzz 144 of 2000 generated, and the named-parameter regression computed
+  width 2 where SQLite projects 3. Mutation: scanning `:`/`@`/`$`/`#` as
+  punctuation plus bare words again reproduces exactly those failures.
+
+### Round-6 review (Opus: changes; sol: merge)
+
+Six rounds of holes in a general SQL scanner ended the attempt to understand
+all SQL. The tokenizer stays; the guard is now a closed whitelist grammar that
+accepts only what this repository issues through `raw()` and refuses
+everything else by name (`raw() ...`):
+
+```
+statement := SELECT [DISTINCT] items FROM <anything>
+           | (INSERT|UPDATE|DELETE) <anything without a top-level
+             RETURNING before the real one> RETURNING items [';']
+items     := item (',' item)*
+item      := qident ['.' qident] [AS qident]
+           | '(' <balanced tokens> ')' AS qident
+qident    := a double-quoted identifier ("..." with "" escapes)
+```
+
+- **Why closed.** d1-sqlite-output is only ever as wide as the projection, so
+  the grammar reads the projection and nothing else: after FROM the statement
+  is free text (a top-level compound SELECT is still refused, since UNION,
+  INTERSECT and EXCEPT are reserved everywhere). An item is a quoted
+  identifier, optionally qualified and aliased, or one balanced parenthesized
+  run with an explicit quoted alias, which is one column however much SQL it
+  holds. Wildcards, bare words, literals, bind parameters, operators outside
+  parentheses, comments, bracket/backtick quoting, implicit aliases, a SELECT
+  without FROM, WITH, and anything after RETURNING items except one `;` are
+  all refused by name. Width is the item count; two equal output names are
+  refused statically before execution (object keys are case-sensitive, so
+  names are compared exactly), with the runtime fewer-keys check kept as a
+  second line.
+- **Every production `raw()` SQL fits the grammar.** A temporary logger in the
+  meter (outside the commit) collected every statement the metered paths send
+  through `raw()` in the packages and api suites: all are drizzle
+  `select "col", ... from "table" where ... order by ... limit ? offset ?`,
+  `select "id" from "destinations" where ...`, or
+  `select "editor_roles"."id", ... from "editor_roles" inner join ...`.
+  The `select ? as "id" ...` upsert shapes run inside `batch()`, which never
+  calls `raw()`. The meter-transparency suite over every CASES method stays
+  green, so no production path is refused.
+- **The differential corpus and fuzz keep the same oracle** (`node:sqlite`:
+  exact width or a named refusal), now mostly refusals, with
+  `IS [NOT] DISTINCT FROM` atoms, a RETURNING fuzz, Opus's two scenarios and
+  the grammar's own positive forms added. The oracle remains an assumption
+  about D1's SQLite, as in round 5: token classes follow `tokenize.c`, but
+  which keywords are reserved can differ between SQLite versions.
+- At red (caa9c80) 22 of 74 cost tests failed (the old scanner accepted bare
+  words, literals, comments, bind parameters, implicit aliases and trailing
+  tokens, and both SQLite differential tests disagreed); green is 74/74 and
+  the whole suite 155 files / 2694 tests. Mutations, each restored after
+  failing a test: accepting a bare word item fails the bare-word and ALL
+  refusals; dropping the static duplicate check fails the static-duplicate,
+  window-alias and bind-parameter tests; dropping the trailing `;` rule fails
+  the grammar-forms test.
+
+### Round-7 review (Opus: changes; sol: changes)
+
+Three `raw()` guard holes, each reproduced through the metered handle before
+the fix. The round-6 sentence "object keys are case-sensitive, so names are
+compared exactly" is superseded. None reaches a production statement: the
+round-6 survey's output names are distinct lowercase column names, no SQL text
+carries a NUL, and no name is an array index.
+
+- **NUL byte.** SQLite stops reading at an embedded NUL, so
+  `UPDATE ... SET x = 99 /* \0 */ RETURNING "id"` ran the update and answered
+  no columns while the tokenizer read the RETURNING. `projectionWidth` now
+  refuses any SQL text containing U+0000 before tokenizing; the update leaves
+  the row unchanged.
+- **Case-variant output names.** SQLite names an unaliased column by its
+  declared name, whatever the case of the quoted reference: `SELECT "id", "ID"`
+  is one key `id`, and `UPDATE ... RETURNING "id", "ID"` committed before the
+  runtime fewer-keys check fired. `widthOf` compares folded (lowercase) names,
+  so both are refused statically. The test at `cost.test.ts:189` that asserted
+  width 2 against a made-up `{id, ID}` row was wrong and is rewritten to expect
+  the static refusal on a real table.
+- **Array-index output names.** `Object.values` enumerates integer-like keys
+  first, in numeric order, so `SELECT "name" AS "b", "id" AS "1"` answered
+  `[id, name]` with the right key count. `widthOf` refuses canonical array
+  indices (`/^(0|[1-9]\d{0,9})$/` below 2^32-1); leading zeroes and 2^32-1 stay
+  ordinary names.
+- **Window-alias coverage.** The regression aliased the middle item as `id`, so
+  it still refused when the final item was dropped. It now reads
+  `SELECT "id", "x" AS "window", "id"` on a real table; the mutation that drops
+  the last projection item fails it, and the old form passed that mutation.
+
+Red (b50fcf4): 3 of 76 cost tests failed. The NUL UPDATE left `x = 99`; the
+case-variant UPDATE left `x = 99` before the runtime error; the array-index
+projection was accepted at width 2. Green: 76/76, full suite 155 files / 2696
+tests, `pnpm test:parity` green. Mutations, each restored after failing exactly
+its test: removing the NUL refusal fails the NUL test; comparing names exactly
+fails the case-variant test; removing the array-index refusal fails the
+array-index test; dropping the last projection item fails the window test.
+
+### Round-8 review (Opus: changes; sol: changes)
+
+Two more `raw()` guard holes, both reproduced through the metered handle before
+the fix, and the name oracle that closes the class. For every accepted
+statement it now compares the guard's output names with SQLite's real ones
+(`StatementSync.columns()[i].name`), folded as the duplicate check folds them,
+in order, not only the width.
+
+- **Unaliased rowid names.** For a table with an INTEGER PRIMARY KEY, SQLite
+  names an unaliased `rowid`, `oid` or `_rowid_` after the primary-key column,
+  whatever text was written, any case, quoted or bare, qualified or not.
+  `widthOf` used the written text, so `UPDATE t SET x = 'Y' RETURNING "rowid",
+  "id"` passed at width 2, committed, then threw `raw() lost a column`; and
+  `SELECT "b", "rowid" FROM z` with `z("0" INTEGER PRIMARY KEY, b)` answered the
+  row reordered, because `Object.values` puts `"0"` first. `parseItem` now
+  refuses an unaliased reference by name (the three names, folded); `AS
+  "alias"` is the output name and stays accepted. No production SQL references
+  rowid (`git grep`), so no production statement is refused.
+- **Ill-formed UTF-16.** SQLite takes UTF-8, so a lone surrogate alias reached
+  it as U+FFFD: `UPDATE ... RETURNING "id" AS "\uD800", "x" AS "\uDC00"` passed
+  at width 2, committed, then collapsed to one key. `projectionNames` refuses
+  any SQL text with a lone surrogate (a high half without its low half, or a
+  low half without its high) before tokenizing; a valid astral pair is one name
+  and stays accepted.
+- **The oracle checks names, not only width.** `projectionNames` is exported
+  for the test (the package entry does not re-export it) and the corpus/fuzz
+  oracle compares the folded name lists. The corpus tables gain INTEGER PRIMARY
+  KEY shapes (plain `id`, numeric `"0"`, mixed-case `"Id"`) and rowid/oid/
+  _rowid_ references; the fuzz draws aliases from a Unicode pool (ASCII, BMP,
+  astral pairs, lone surrogates, digits-only, `__proto__`, case variants) and
+  adds rowid atoms and FROM tails. Its SELECT loop now draws 2500 statements
+  instead of 2000 (the extra tables lower the valid share); the `> 1000` valid
+  assertion is unchanged.
+
+Red (da40159): 6 failed of 79 cost tests (73 passed), and every corpus/fuzz
+name mismatch was rowid-family or lone-surrogate-family. Green: 79/79 cost
+tests, the full suite 155 files / 2699 tests, `pnpm test:parity` 35 of 35.
+Sizes: 6133 corpus statements; 1177 of 2500 SELECT draws and 633 of 1000
+RETURNING draws valid in SQLite. Mutations, each restored after failing:
+dropping the rowid refusal fails both rowid tests and the three oracle tests;
+dropping the surrogate refusal fails the surrogate test and both fuzz oracles;
+with the rowid refusal dropped, a width-only oracle passes the three oracle
+tests while the name oracle fails them on the rowid mismatches.
+
+### Round-9 review (Opus: changes; sol: merge, one nit)
+
+The write-before-refusal class is closed structurally, not by naming more
+columns. The round-8 red tally is corrected to 6 failed of 79 (73 passed).
+
+- **`raw()` is a read path.** Every write statement (`INSERT`, `UPDATE`,
+  `DELETE`, `REPLACE`), with or without `RETURNING`, is refused by name
+  (`raw() guard does not support write statements: writes go through
+  batch()`) before its projection is read or its SQL runs. A temporary logger
+  in the meter (outside the commit) recorded the packages and api suites: 1275
+  `raw()` calls, 1268 `SELECT`; the 7 others are the guard's own tests, and
+  none of the 70 `RETURNING` statements went through `raw()` - all went
+  through `batch()`. The `RETURNING` branch and `findTopLevelWord` are gone,
+  with the tests that read `RETURNING` projections now expecting the write
+  refusal; the meter-transparency suite over every CASES method stays green.
+- **A double-quoted-string output name is refused.** D1 keeps SQLite's DQS
+  fallback: `RETURNING "nosuch", "id" AS """nosuch"""` passed the guard (names
+  `nosuch` and `"nosuch"`), D1 committed the update, and the runtime
+  fewer-keys check refused the collapsed row afterwards. `checkedNames`
+  refuses any output name that begins with `"` - a DQS literal's name keeps
+  its quotes, and a declared column whose name holds quotes can only be
+  referenced that way - so every collision path has a static name that starts
+  with a quote. The runtime check stays as the second line for `SELECT`.
+- **A workerd D1 parity case** (`repository: raw() refuses a write and a
+  quoted output name before D1 runs them`) shows the UPDATE form above
+  refused with the row unchanged, and the SELECT collision
+  (`SELECT "nosuch", "id" AS """nosuch""" FROM t`) refused.
+
+Red (3a432d5): 8 of 222 tests in the two guard files failed - 7 cost tests and
+the parity case on the stand-in. Green: 78/78 cost tests, full suite 155 files
+/ 2699 tests, `pnpm test:parity` 36 of 36 on workerd D1. Mutations, each
+restored: accepting writes again (the round-8 RETURNING branch, DQS rule kept)
+fails 7 tests including the write test, the wildcard RETURNING test and the
+parity case; dropping the leading-quote rule fails the DQS test and the parity
+case.
