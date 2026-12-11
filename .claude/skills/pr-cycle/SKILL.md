@@ -12,17 +12,17 @@ Drive a pull request through local preflight checks and GitHub RevEngine review 
 - **PR target**: existing PR number (`gh pr view`) or create a PR from the current task worktree branch (`.worktrees/<slug>`).
 - **Merge policy**:
   - `needs-human-review` (**default**): label and summarize for a human merge decision once reviews converge (or immediately when a human gate triggers).
-  - `auto-merge`: merge only when **explicitly authorized** for the PR/task, all convergence checks pass at the exact `headRefOid`, and **zero** hard human-review gates fire.
+  - `auto-merge`: merge only when **explicitly authorized** for the PR/task, or when every D-24 condition in AGENTS.md holds at the exact `headRefOid` (D-24 is the standing authorization; its stop list is a hard human-review gate), all convergence checks pass, and **zero** hard human-review gates fire.
 - **Review mode**:
   - `/review` (**default**, `human` mode): inline comments on high/medium findings (up to 10), collapsed details, project-fit assessment, and merge advice.
   - `/review agent` (`agent` mode): single summary comment listing up to 80 findings across severities with no fit check (note: `RB_CONFIG_ENGINE=claude-code` disables RevEngine's swarm, so agent mode produces the single-comment agent format from Claude). If `auto-merge` is requested and a fit check is required, always run a final `/review` (`human` mode) round before merging.
 
 ## Hard Human-Review Gates
 
-These rules **override `auto-merge`** and unconditionally require `needs-human-review`:
+These rules **override `auto-merge`** and unconditionally require `needs-human-review`. D-24 (AGENTS.md) lists them as its own stop conditions, so a D-24 merge never bypasses them:
 
 1. RevEngine summary opens with `**Recommendation: needs a maintainer's decision.**` (fit verdict is `fits_with_concerns`, `does_not_fit`, or `unclear`). Never write a `**Fit: yes.**` or `**Fit: no.**` answer on behalf of a human maintainer.
-2. The PR touches auth, payments, credentials/secrets/permissions, privacy/security boundaries, destructive data/production changes, infra spending, store publication, or unresolved architecture decisions.
+2. The PR touches a D-24 stop-list item (AGENTS.md: approval-list actions 1-6, 8, 10, 11, 13 such as production data, secrets, tenancy/auth/permissions, store, spending, deploys, telemetry or personal data; weakening any check or test; dependency or lockfile changes; the policy itself; a decision status) or an unresolved architecture decision.
 3. Any non-trivial finding is marked `Won't fix:` or `Deferred:` with a product or architecture trade-off.
 4. The loop reaches **5 rounds** without converging, RevEngine fails or skips, or any human reviewer left `CHANGES_REQUESTED` or unresolved comments.
 
@@ -176,24 +176,23 @@ For every open finding:
 
 ### Option A: `auto-merge`
 
-Only allowed when **explicitly authorized** for the PR/task, converged at the exact `headRefOid`, and **no hard human-review gate** applies:
+Only allowed when **explicitly authorized** for the PR/task or under D-24 (every AGENTS.md condition at the exact `headRefOid`, none of its stop list touched), converged at that head, and **no hard human-review gate** applies:
 
 1. Re-verify current state immediately before merging:
    ```bash
    gh pr view "$PR" --json headRefOid,isDraft,mergeable,mergeStateStatus,statusCheckRollup
    ```
-2. Merge (note: GitHub rejects `--auto` on repos without blocking branch protections or pending required checks, so branch on pending checks):
+2. Merge only once every check is green and `mergeStateStatus` is CLEAN at the reviewed head; never queue `--auto` with checks pending. Pin the head:
    ```bash
-   # If required checks are currently pending:
-   gh pr merge "$PR" --auto --squash --delete-branch
-   # If all checks are already green and PR is cleanly mergeable:
-   gh pr merge "$PR" --squash --delete-branch
+   gh pr merge "$PR" --merge --delete-branch --match-head-commit "$HEAD_SHA"
+   # Under D-24, once the hard-PR cycle has run, prefix SKIP_BUGHUNT=1 for the OhMyBug hook.
    ```
-3. Leave the goal tracker unchanged while the PR is open, including after `gh pr merge --auto` returns (it may only enable a later merge). Confirm the merge with `gh pr view "$PR" --json state` showing `MERGED`; if it is still `OPEN`, keep the item in `review` and check again later. Once `MERGED`: sync local `main`, remove `.worktrees/<task-slug>`, update the goal tracker (`goal now rm`, `goal log`, `goal progress`), and set the corresponding `tsk` task to `review` (only the user sets `done`). This applies to an immediate merge too.
+   Under D-24, then post the merge record per REVIEW.md.
+3. Leave the goal tracker unchanged while the PR is open. Confirm the merge with `gh pr view "$PR" --json state` showing `MERGED`; if it is still `OPEN`, keep the item in `review` and check again later. Once `MERGED`: sync local `main`, remove `.worktrees/<task-slug>`, update the goal tracker (`goal now rm`, `goal log`, `goal progress`), and set the corresponding `tsk` task to `review` (only the user sets `done`). This applies to an immediate merge too.
 
 ### Option B: `needs-human-review` (default)
 
-Used whenever `auto-merge` is not explicitly authorized, any hard human-review gate triggers, or round 5 ends without convergence:
+Used whenever `auto-merge` is neither explicitly authorized nor D-24-qualified, any hard human-review gate triggers, or round 5 ends without convergence:
 
 1. Ensure the `needs-human-review` label exists and apply it:
    ```bash

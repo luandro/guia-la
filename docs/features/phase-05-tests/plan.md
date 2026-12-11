@@ -23,6 +23,10 @@ task rebuilds an existing gate. Each gate names the failure class it catches
 | 05-10 | 05-9 | `review.md` §5 defines the gate table, the under-10-minute target and the quarantine line; `SPEC.md` repeats both; `docs/pipeline/budget.md` holds the spend ceiling and actuals; `docs/pipeline/retention.md` holds artifact retention ([review.md:90-101](../../../planning/review.md#L90), [SPEC.md:126-131](../../../SPEC.md#L126)). `docs/quality/` does not exist. | `docs/quality/budgets.md`: gate composition, the fast-gate time measured from the last 20 CI runs at $0 (p50/p95 from `gh run list`), and trap-class coverage instead of a percentage. `docs/quality/flaky-protocol.md`: quarantine label, linked issue, 7-day expiry that fails the run, and that every skip, delete or quarantine needs a recorded owner yes ([APPROVAL-LIST.md:21](../../security/APPROVAL-LIST.md#L21)). Real-device smoke list for RC. | No workflow; owner approval recorded on the PR, since the protocol binds future agents ([phase-05.md:20,75,233](../../../planning/src/phases/phase-05.md#L75)). Evidence: approval plus the expiry check's own test. Risk: a protocol with no enforcement; the expiry must be scripted, not prose. |
 | 05-11 | 05-4 | The visual job uploads diff images on failure and `docs/pipeline/retention.md` records that artifact; native evidence has its own artifact. No test report reporter or upload exists; Playwright uses the `list` reporter ([ci.yml:133-140](../../../.github/workflows/ci.yml#L133), [playwright.visual.config.ts:20](../../../playwright.visual.config.ts#L20)). | Vitest and Playwright HTML reports, a SHA-named artifact, a job-summary link, and a link line in `.github/PULL_REQUEST_TEMPLATE.md` so every PR carries the report; the demo PR is evidence, not the mechanism. Add a retention row. Pending traps render as “pending — Phase 08”; quarantined tests show label, issue and expiry. Add the preview URL only when 04-2/04-3 land; until then the PR body links the report alone. | Workflow edits are folded into 05-4's single workflow PR, so one owner approval covers both; splitting them adds a second approval. Evidence: the job summary on a real run, and the template line filled on the next PR. Risk: artifact size/retention; fork PR artifact permissions ([phase-05.md:76,152,172](../../../planning/src/phases/phase-05.md#L76)). |
 
+## Implementation notes (05-9, partial)
+
+`docs/quality/red-green-demo.md` archives all four local demonstrations, including the E2E broken-error-state red and green runs on the current tree, plus a local gitleaks preview. Pending: the CI gitleaks demo (after #54) and the TDD pair (next feature PR).
+
 ## Implementation notes (05-1)
 
 Four deliberate divergences from the 05-1 row, all smaller than planned:
@@ -83,6 +87,26 @@ The gate extension needed one shared-tool change the row did not name:
   Storybook addon's busy-retry helper is untouched and remains used only by
   `pnpm a11y`.
 
+## Implementation notes (05-6)
+
+Three choices the 05-6 row leaves open:
+
+- **English pages only (accepted gap).** The story set renders `en`,
+  `pt-BR` and `de` primitives with story fixture copy, not the routed pages, so
+  `es`, `fr` and `nl` page text and date formats are not captured here.
+  Adding a locale is one entry in `tools/visual-check/page-targets.mjs`.
+- **Extensionless route fallback.** The page captures need
+  `/en/places/<slug>` served from its exported `<slug>.html`; 05-5 (#50)
+  already added that fallback to `tools/story-server` with containment
+  checks, so this PR reuses it and does not change the server.
+- **Shared capture helper.** Scrollbar hiding, font/image settling and the
+  mouse park moved to `tools/visual-check/capture.mjs` so stories and pages
+  capture under identical conditions. Rendering is unchanged; the story
+  baselines are untouched.
+
+The page baselines sit under `__screenshots__/pages/`, so the existing story
+orphan check keeps its meaning and this PR's git diff adds only new PNGs.
+
 ## 05-7 split
 
 05-7 is delivered in two PRs so the non-workflow half does not wait for the
@@ -95,8 +119,10 @@ owner approval that the workflow edit needs:
   documented in [security-gates.md](../../quality/security-gates.md)). The
   `d14-hardcoded-string` trap is active.
 - **05-7b (workflow PR, owner approval):** the gitleaks and dependency-review
-  jobs, both added to the Fast gate's `needs`, and the CI step that runs
-  `pnpm export:web && pnpm credentials:check`.
+  jobs, both added to the Fast gate's `needs`. The CI step for the credential
+  check landed with the owner-approved CI gate changes: it runs
+  `pnpm credentials:check` after the S1 export in the workspace job
+  (`pnpm export:web && pnpm credentials:check` remains the manual form).
 
 ## Order and workflow batching
 
@@ -189,6 +215,29 @@ chooses that prototype or the deferral; if the prototype runs, 05-8 still
 lands as a deferral and records the measurement, and wiring the flow follows
 as its own PR once S13 is acceptable.
 
+## 05-4 notes: what the E2E cannot test yet
+
+The app makes no data request: fixtures are bundled and seed the journey
+state synchronously ([use-destination.ts](../../../apps/app/src/hooks/use-destination.ts)),
+so a "backend down" or "hanging load" has nothing to act on. The E2E therefore
+splits honestly ([backend-down.spec.ts](../../../apps/app/e2e/backend-down.spec.ts)):
+
+- "server-rendered list without JS assets": every non-document request fails
+  or hangs through `networkFail`; proves the exported HTML is useful alone
+  (5 s budget). It makes no claim about the 8 s deadline.
+- "hydrated": the JavaScript loads, then the network goes offline; the list
+  stays, the offline hint shows, and after `LOAD_DEADLINE_MS` plus margin no
+  spinner or error view appears. It does not detect an uncleared deadline
+  timer (the reducer drops a late `deadlineExceeded` once loaded); timer
+  clearing is covered by `apps/app/src/hooks/use-destination.test.ts`.
+
+**Pending trap (not a skip):** a load that really hangs and ends in the
+timeout error view at 8 s, end to end in the browser. It needs a
+network-backed source, which Phase 07 adds. Until then only the fake-timer
+trap [legacy-60-spinner.test.ts](../../../packages/testing/regressions/legacy-60-spinner.test.ts)
+covers that path. When Phase 07 lands, add the hydrated hang test here and
+remove this note.
+
 ## Preview-blocked adaptations (05-9, 05-11)
 
 Phase 04's preview tasks (04-2..04-4) need a Cloudflare token that does not
@@ -256,9 +305,9 @@ Owner actions, each at the point a PR needs it: approve the two workflow PRs
 a recorded yes on every skip, delete or quarantine; approve the real-device
 smoke list and pick the S13 prototype-or-defer route (05-8); make the a11y
 and visual jobs required checks if desired — the new security jobs are
-already required through the Fast gate's `needs`; confirm D-13b or keep the
-no-login check scoped to D-13a
-([decisions.md:105-110](../../../planning/decisions.md#L105)). No paid tool,
+already required through the Fast gate's `needs`. D-13b was approved on
+2026-12-08, so the no-login check serves it with D-13a
+([decisions.md:117-121](../../../planning/decisions.md#L117)). No paid tool,
 account or plan is activated.
 
 ## Rejected options
@@ -275,3 +324,24 @@ account or plan is activated.
   gates ([phase-05.md:119-124](../../../planning/src/phases/phase-05.md#L119)).
 - Making every new job required in the same PR: branch protection is an owner
   action, not a workflow edit ([decisions.md:133](../../../planning/decisions.md#L133)).
+
+## Implementation notes (05-10)
+
+- **Expiry runs in `pnpm check`, not a new `check.sh` line.** `check.sh` runs
+  `pnpm check` when dependencies are installed, and CI's workspace job runs the
+  same script, so `quarantine:check` joins that chain: one place, same gate.
+- **Marker adds `since`.** `// quarantine: #<issue> since <date> until <date>`;
+  the 7-day cap is enforced as `until - since`, since the tool cannot see git
+  history. It cannot verify the issue or the owner yes; review does.
+- **`it.todo` is not a skip**: no marker needed (pending Phase 08 traps).
+  `.only` always fails.
+- **Measured at $0, no workflow edit.** `pnpm ci:fast-gate-stats` reads
+  `gh run list`/`gh run view`; budgets.md quotes the 2026-12-02 numbers.
+- **Needs a recorded owner approval before merge** (the protocol binds agents).
+
+## CI quarantine report follow-up
+
+The quarantine scanner exports its valid, used source markers as JSON for the
+Vitest report. The report matches source records by file and literal title,
+while retaining support for the existing name-based JSON records. The report
+step tolerates scanner findings; the separate quarantine gate remains authoritative.

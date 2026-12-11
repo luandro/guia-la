@@ -26,7 +26,7 @@ Phase **07** builds the small backend the platform actually needs: one Cloudflar
 
 The legacy post-mortem says the Cotiju incident (#63/#59) was most plausibly a content-operations failure — empty or filtered tables, a tide table that stopped at 2026-06-08 with no ingestion job, and two live hosts with unclear provenance — not a framework failure ([legacy audit](../research/legacy-cotiju-audit.md); [review R1](../review.md)). A rewrite does not fix that. So this phase makes freshness, provenance and deploy provenance first-class schema and API concerns *before* real content arrives in Phase 09, and it starts the editorial routine on fixtures — proposed in [review §8.6](../review.md).
 
-Three more constraints shape the design. First, D1 has no PostgreSQL-style RLS ([backend research §1](../research/backend-stores-starters.md)), so isolation must come from a single disciplined data-access path — the legacy app's 146 RLS policies are exactly what we are not rebuilding. Second, the value of guia.la is *verified* information (legacy issue #70: source, verified date, rights), so editorial metadata is core schema, not an afterthought. Third, visitors never log in (D-13b, proposed); the only authenticated role is editorial.
+Three more constraints shape the design. First, D1 has no PostgreSQL-style RLS ([backend research §1](../research/backend-stores-starters.md)), so isolation must come from a single disciplined data-access path — the legacy app's 146 RLS policies are exactly what we are not rebuilding. Second, the value of guia.la is *verified* information (legacy issue #70: source, verified date, rights), so editorial metadata is core schema, not an afterthought. Third, visitors never log in (D-13b, approved); the only authenticated role is editorial.
 
 ## Inputs and source references
 
@@ -34,7 +34,7 @@ Three more constraints shape the design. First, D1 has no PostgreSQL-style RLS (
 
 - [Master plan §05 phase 07](../../docs/guia-la-master-plan.html) and §03 architecture (Worker API, server-side authorization, error/freshness semantics).
 - [Review](../review.md) — R1 (content-ops root cause), R4 (D1 tenancy), R5 (secrets server-side), R9/D-09 (editor auth), R11 (timezone correctness), R12 (backups), §8.6 (this phase's scope additions), A3 and A5 spikes.
-- [Decisions](../decisions.md) — D-04 (backend choice), D-09 (editor auth), D-13b (no visitor accounts, proposed), D-03 (static web + rebuild-on-publish, feeds the hook task), D-11 (licensing, pending), D-12 (legacy key rotation, owner action, not this repo).
+- [Decisions](../decisions.md) — D-04 (backend choice), D-09 (editor auth), D-13b (no visitor accounts, approved), D-03 (static web + rebuild-on-publish, feeds the hook task), D-11 (licensing, pending), D-12 (legacy key rotation, owner action, not this repo).
 - [Backend research](../research/backend-stores-starters.md) — D1 limits/pricing, Time Travel, export limitations, Cron UTC behavior, R2 presigned URLs, Drizzle pinning, store-policy context.
 - [Expo stack research](../research/expo-stack.md) — web hosting and publish flow context for the rebuild hook.
 - [Legacy audit](../research/legacy-cotiju-audit.md) — §4 tables/entities (what to shrink from 23 tables), §8 data sources, issues #62 (tide fallback fabrication), #64 (boat validity/timezone), #70 (verified catalogue), PR #39 (the 24-table D1 attempt not to repeat).
