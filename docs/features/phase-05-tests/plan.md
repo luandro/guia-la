@@ -334,3 +334,10 @@ account or plan is activated.
 - **Measured at $0, no workflow edit.** `pnpm ci:fast-gate-stats` reads
   `gh run list`/`gh run view`; budgets.md quotes the 2026-12-02 numbers.
 - **Needs a recorded owner approval before merge** (the protocol binds agents).
+
+## CI quarantine report follow-up
+
+The quarantine scanner exports its valid, used source markers as JSON for the
+Vitest report. The report matches source records by file and literal title,
+while retaining support for the existing name-based JSON records. The report
+step tolerates scanner findings; the separate quarantine gate remains authoritative.

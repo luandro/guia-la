@@ -276,7 +276,9 @@ jobs:
         run: pnpm e2e
       - name: Vitest results page
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: node tools/test-report/test-report.mjs --run
+        run: |
+          node tools/flaky-quarantine/quarantine.mjs --json test-report/quarantine.json || [ "$?" -eq 1 ]
+          node tools/test-report/test-report.mjs --run --quarantine test-report/quarantine.json
       - name: Upload the test report
         id: report
         if: ${{ !cancelled() }}

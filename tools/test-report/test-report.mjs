@@ -16,8 +16,8 @@
 //   - a skipped test shows its quarantine record (label, issue, expiry) when
 //     --quarantine <file> supplies one, else "skipped — no quarantine record",
 //     which is itself a finding to chase. tools/flaky-quarantine (PR 05-10)
-//     is not on main yet; follow-up: have it emit that JSON array of
-//     { name, label, issue, until }.
+//     emits source records with file and title; legacy { name, label, issue, until }
+//     records remain supported.
 // Exit: 0 rendered; with --run, the Vitest exit status after the report is
 // written (a failing run still fails the step); 2 bad input.
 
@@ -74,7 +74,16 @@ export function rowsFrom(report, quarantine = []) {
         detail = (t.failureMessages ?? []).join("\n") || "no message";
       } else if (t.status === "skipped") {
         // Only "skipped" is a skip; it is quarantined only with a record.
-        const q = quarantine.find((r) => r.name === name);
+        const q = quarantine.find(
+          (r) =>
+            r.name === name ||
+            (typeof r.file === "string" &&
+              typeof r.title === "string" &&
+              resolve(root, r.file) === resolve(root, file.name) &&
+              (t.title === r.title ||
+                name === r.title ||
+                name?.endsWith(` ${r.title}`))),
+        );
         if (q) {
           label = "quarantined";
           detail = `${q.label ?? "quarantine"} · ${q.issue ? `issue ${q.issue}` : "issue missing"} · expires ${q.until ?? "unknown"}`;

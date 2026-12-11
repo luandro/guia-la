@@ -27,8 +27,8 @@
 // Usage: node tools/flaky-quarantine/quarantine.mjs [--root dir] [--today YYYY-MM-DD]
 // Exit: 0 clean, 1 findings, 2 bad input.
 
-import { readFileSync, readdirSync } from "node:fs";
-import { join, relative } from "node:path";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import ts from "typescript";
@@ -138,11 +138,19 @@ function findCalls(sf) {
   const seen = new Set();
   const lineOf = (n) =>
     sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
-  const push = (root, modNode, kind) => {
+  const push = (root, modNode, kind, node) => {
     const key = root.getStart(sf);
     if (seen.has(key)) return;
     seen.add(key);
-    calls.push({ kind, line: lineOf(root), modLine: lineOf(modNode ?? root) });
+    calls.push({
+      kind,
+      line: lineOf(root),
+      modLine: lineOf(modNode ?? root),
+      title:
+        node?.arguments[0] && ts.isStringLiteralLike(node.arguments[0])
+          ? node.arguments[0].text
+          : undefined,
+    });
   };
   const visit = (node, ctx) => {
     if (ts.isCallExpression(node)) {
@@ -151,9 +159,9 @@ function findCalls(sf) {
         const only = ch.names.find((n) => n.name === "only");
         const skip = ch.names.find((n) => SKIP_MODS.has(n.name));
         if (FOCUS_ROOTS.has(ch.root.text) || only) {
-          push(ch.root, only?.node, "focused");
+          push(ch.root, only?.node, "focused", node);
         } else if (SKIP_ROOTS.has(ch.root.text) || skip) {
-          push(ch.root, skip?.node, "skip");
+          push(ch.root, skip?.node, "skip", node);
         }
         visit(node.expression, ctx);
         for (const arg of node.arguments) {
@@ -217,7 +225,7 @@ function findComments(sf, text) {
 }
 
 /** Pure scan of one file's text. Returns [{file,line,kind,message}]. */
-export function scanSource(text, file, today) {
+function scan(text, file, today) {
   const now = parseDate(today);
   if (!now)
     throw new Error(
@@ -225,8 +233,9 @@ export function scanSource(text, file, today) {
     );
   // Cheap pre-filter: most test files mention none of these words, and
   // parsing is the slow part.
-  if (!HINT.test(text)) return [];
+  if (!HINT.test(text)) return { findings: [], records: [] };
   const findings = [];
+  const records = [];
   const add = (line, kind, message) =>
     findings.push({ file, line, kind, message });
   const sf = ts.createSourceFile(
@@ -286,9 +295,9 @@ export function scanSource(text, file, today) {
         `quarantine #${issue} expired on ${until}: fix the test or get a recorded owner decision`,
       );
       // The skip stays covered by this marker: report the expiry once.
-      hold(c.line, { issue, used: false, expired: true });
+      hold(c.line, { issue, since, until, used: false, expired: true });
     } else {
-      hold(c.line, { issue, used: false, expired: false });
+      hold(c.line, { issue, since, until, used: false, expired: false });
     }
   }
 
@@ -307,6 +316,17 @@ export function scanSource(text, file, today) {
       .find((m) => !m.used);
     if (marker) {
       marker.used = true;
+      if (!marker.expired) {
+        const record = {
+          file,
+          line: call.line,
+          issue: `#${marker.issue}`,
+          since: marker.since,
+          until: marker.until,
+        };
+        if (call.title !== undefined) record.title = call.title;
+        records.push(record);
+      }
     } else {
       add(
         call.line,
@@ -321,7 +341,15 @@ export function scanSource(text, file, today) {
         add(line, "orphan", `quarantine #${m.issue} marks no skip or fixme`);
     }
   }
-  return findings.sort((a, b) => a.line - b.line);
+  return { findings: findings.sort((a, b) => a.line - b.line), records };
+}
+
+export function scanSource(text, file, today) {
+  return scan(text, file, today).findings;
+}
+
+export function quarantineRecords(text, file, today) {
+  return scan(text, file, today).records;
 }
 
 function* walk(dir) {
@@ -344,7 +372,7 @@ export function scanRoot(root, today) {
   return out;
 }
 
-export function main({ root, today, log = console.log }) {
+export function main({ root, today, json, log = console.log }) {
   if (!parseDate(today)) {
     log(
       `quarantine-check: invalid today date "${today}": expected a real YYYY-MM-DD`,
@@ -352,6 +380,20 @@ export function main({ root, today, log = console.log }) {
     return 2;
   }
   const findings = scanRoot(root, today);
+  if (json) {
+    const records = [];
+    for (const path of walk(root)) {
+      records.push(
+        ...quarantineRecords(
+          readFileSync(path, "utf8"),
+          relative(root, path),
+          today,
+        ),
+      );
+    }
+    mkdirSync(dirname(json), { recursive: true });
+    writeFileSync(json, `${JSON.stringify(records, null, 2)}\n`);
+  }
   for (const f of findings) log(`${f.file}:${f.line}: ${f.kind}: ${f.message}`);
   if (findings.length > 0) {
     log(`quarantine-check: ${findings.length} problem(s)`);
@@ -367,25 +409,25 @@ export function parseArgs(args, defaultToday, defaultRoot = process.cwd()) {
   for (let i = 0; i < args.length; i += 2) {
     const flag = args[i];
     const value = args[i + 1];
-    if (flag !== "--root" && flag !== "--today")
+    if (flag !== "--root" && flag !== "--today" && flag !== "--json")
       throw new Error(`unknown argument "${flag}"`);
     if (value === undefined || value.startsWith("--"))
       throw new Error(`${flag} needs a value`);
     if (flag === "--today" && !parseDate(value)) {
       throw new Error(`--today must be a real YYYY-MM-DD date, got "${value}"`);
     }
-    out[flag === "--root" ? "root" : "today"] = value;
+    out[flag.slice(2)] = value;
   }
   return out;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   try {
-    const { root, today } = parseArgs(
+    const { root, today, json } = parseArgs(
       process.argv.slice(2),
       new Date().toISOString().slice(0, 10),
     );
-    process.exitCode = main({ root, today });
+    process.exitCode = main({ root, today, json });
   } catch (err) {
     console.error(`quarantine-check: ${err.message}`);
     process.exitCode = 2;
