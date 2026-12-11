@@ -1,0 +1,62 @@
+import type { CacheClass } from "@guia-la/contracts";
+
+import { isMiddlewareRoute } from "./hono";
+
+export interface RouteRow {
+  method: string;
+  path: string;
+  auth: "public" | "editor" | "admin";
+  tenancy: "scoped" | "none";
+  cacheClass: CacheClass;
+}
+
+/** Every mounted route, classified. Each route PR adds its rows here. */
+export const ROUTE_TABLE: RouteRow[] = [
+  {
+    method: "GET",
+    path: "/v1/meta/build",
+    auth: "public",
+    tenancy: "none",
+    cacheClass: "public-short",
+  },
+];
+
+/**
+ * The real endpoints of an app, method ALL included. Handlers registered via
+ * app.use() (see ApiHono) are middleware; everything else, including
+ * app.all("/*"), must have a row.
+ */
+export function mountedRoutes(app: {
+  routes: { method: string; path: string; handler?: unknown }[];
+}) {
+  return app.routes
+    .filter((r) => !isMiddlewareRoute(r))
+    .map((r) => ({ method: r.method, path: r.path }));
+}
+
+/** Rows listed more than once (a Set would hide them). */
+export function findDuplicates(table: RouteRow[]): string[] {
+  const seen = new Set<string>();
+  const dup = new Set<string>();
+  for (const r of table) {
+    const k = key(r);
+    if (seen.has(k)) dup.add(k);
+    seen.add(k);
+  }
+  return [...dup].sort();
+}
+
+const key = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
+
+/** missing: mounted without a row; extra: a row with no mounted route. */
+export function diffRouteTable(
+  mounted: { method: string; path: string }[],
+  table: RouteRow[],
+) {
+  const m = new Set(mounted.map(key));
+  const t = new Set(table.map(key));
+  return {
+    missing: [...m].filter((k) => !t.has(k)).sort(),
+    extra: [...t].filter((k) => !m.has(k)).sort(),
+  };
+}

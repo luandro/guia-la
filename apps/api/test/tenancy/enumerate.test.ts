@@ -1,0 +1,101 @@
+// Skeleton of the tenant A/B suite (spec req. 10). Every route PR adds its
+// rows to ROUTE_TABLE; this file fails until it does, so a route cannot ship
+// without tenancy classification. 07-12 adds the per-route A/B assertions.
+import { Hono } from "hono";
+import { describe, expect, it } from "vitest";
+
+import { createApp } from "../../src/app";
+import { CACHE_CONTROL } from "../../src/middleware/cache";
+import {
+  ROUTE_TABLE,
+  diffRouteTable,
+  findDuplicates,
+  mountedRoutes as mounted,
+} from "../../src/route-table";
+import { testBindings } from "../helpers.test-helper";
+
+describe("route table", () => {
+  it("matches the mounted routes exactly", () => {
+    expect(diffRouteTable(mounted(createApp()), ROUTE_TABLE)).toEqual({
+      missing: [],
+      extra: [],
+    });
+    expect(ROUTE_TABLE.length).toBeGreaterThan(0);
+  });
+
+  it("fails when a mounted route has no row", () => {
+    const app = createApp();
+    app.get("/v1/unlisted", (c) => c.text("x"));
+    expect(diffRouteTable(mounted(app), ROUTE_TABLE).missing).toEqual([
+      "GET /v1/unlisted",
+    ]);
+  });
+
+  it("fails when a row has no mounted route", () => {
+    const row = {
+      method: "GET",
+      path: "/v1/ghost",
+      auth: "public",
+      tenancy: "none",
+      cacheClass: "no-store",
+    } as const;
+    expect(
+      diffRouteTable(mounted(createApp()), [...ROUTE_TABLE, row]).extra,
+    ).toEqual(["GET /v1/ghost"]);
+  });
+
+  it("every row's cache class is the exact header the route sends", async () => {
+    const app = createApp();
+    for (const row of ROUTE_TABLE.filter(
+      (r) => r.method === "GET" && !r.path.includes(":"),
+    )) {
+      const res = await app.request(row.path, {}, await testBindings());
+      expect(res.headers.get("cache-control"), row.path).toBe(
+        CACHE_CONTROL[row.cacheClass],
+      );
+    }
+  });
+
+  it("an app.all endpoint needs a row (method ALL is tracked)", () => {
+    const app = createApp();
+    app.all("/v1/any", (c) => c.text("x"));
+    expect(diffRouteTable(mounted(app), ROUTE_TABLE).missing).toEqual([
+      "ALL /v1/any",
+    ]);
+  });
+
+  it("a catch-all app.all endpoint needs a row, unlike middleware", () => {
+    const app = createApp();
+    app.all("/*", (c) => c.text("x"));
+    expect(diffRouteTable(mounted(app), ROUTE_TABLE).missing).toEqual([
+      "ALL /*",
+    ]);
+  });
+
+  it("a handler in a mounted sub-app needs a row", () => {
+    const app = createApp();
+    const sub = new Hono();
+    sub.get("/x", (c) => c.text("x"));
+    sub.post("/y", (c) => c.text("y"));
+    app.route("/v1/sub", sub);
+    expect(diffRouteTable(mounted(app), ROUTE_TABLE).missing).toEqual([
+      "GET /v1/sub/x",
+      "POST /v1/sub/y",
+    ]);
+  });
+
+  it("duplicate rows are reported", () => {
+    expect(findDuplicates(ROUTE_TABLE)).toEqual([]);
+    const row = ROUTE_TABLE[0]!;
+    expect(findDuplicates([...ROUTE_TABLE, row])).toEqual([
+      `${row.method} ${row.path}`,
+    ]);
+  });
+
+  it("every protected row is private-no-store", () => {
+    for (const row of ROUTE_TABLE) {
+      if (row.auth !== "public")
+        expect(row.cacheClass, row.path).toBe("private-no-store");
+    }
+  });
+});

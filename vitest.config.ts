@@ -35,6 +35,12 @@ export default defineConfig({
       },
       {
         test: {
+          name: "api",
+          include: ["apps/api/**/*.{test,spec}.ts"],
+        },
+      },
+      {
+        test: {
           name: "tools",
           include: ["tools/**/*.{test,spec}.ts"],
           // The Playwright visual spec uses @playwright/test's runner; it is
