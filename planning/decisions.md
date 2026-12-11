@@ -22,6 +22,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 | D-13b | No visitor accounts at all in v1 | approved (owner accepted, 2026-12-08) | 07 |
 | D-14 | i18n from day one: UI in en, pt-BR, es, fr, nl, de; localized content with marked fallback | approved — owner, 2026-11-22; i18n library is chosen by a Phase 02 spike | 02 |
 | D-15 | Guardrails first, TDD, AI-native SDLC artifacts (intent/spec/plan, REVIEW.md, verifier, evals) | approved — owner, 2026-11-22 | 00 |
+| D-16 | Phase 04 pipeline: native build cadence, previews, checks, free-tier spend and owner-controlled secrets | approved — by the owner on 2026-12-01 (Claude Code session, recorded on the PR that adds this entry) | 04 |
 | D-17 | Audit log retention and identity: 24-month retention policy (pruning not built); the editor-identity form is open (Access email or keyed hash) and not implemented (as built: `redacted`); no visitor personal data | approved (owner, 2026-12-08) | 07 |
 | D-18 | Accepted Access auth risks: JWT replay until `exp` + 60 s clock skew; JWKS 5 min cache, 1 h stale grace; 8 h session intended (owner to-do, not set yet) | approved (owner, 2026-12-08) | 07 |
 | D-19 | Test gate: `node:sqlite` per PR; workerd parity per PR by path and weekly with the backup drill; expo `deps:check` daily | approved (owner, 2026-12-08) | 05/07 |

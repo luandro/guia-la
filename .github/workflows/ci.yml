@@ -164,6 +164,11 @@ jobs:
         # workerd runtime (see Changed paths).
         if: steps.changed.outputs.parity == 'true'
         run: pnpm test:parity
+      - name: Worker HTTP smoke on workerd
+        # The real Worker entry on workerd (PR #82): routes, envelope and
+        # D-13b gates. Same path filter as the parity step above.
+        if: steps.changed.outputs.parity == 'true'
+        run: pnpm test:workerd
       - name: Expo dependency pin check
         # A new Expo patch release can break expo install --check on every
         # branch, so main also runs it daily in scheduled.yml.
