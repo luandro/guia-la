@@ -1,7 +1,7 @@
 import Constants from "expo-constants";
 
 import type { Result, DestinationData } from "@guia-la/core";
-import { loadDestination, type DestinationId } from "@guia-la/fixtures";
+import { loadDestination, type FixtureDestinationKey } from "@guia-la/fixtures";
 
 import {
   appExtraSchema,
@@ -15,7 +15,7 @@ import {
  * destination this build serves was chosen by APP_VARIANT at config time.
  */
 
-export function currentDestinationId(): DestinationId {
+export function currentFixtureDestinationKey(): FixtureDestinationKey {
   // Primary: whatever app.config.ts computed, baked in via expo.extra.
   const parsed = appExtraSchema.safeParse(Constants.expoConfig?.extra);
   if (parsed.success) {
@@ -33,5 +33,5 @@ export function currentDestinationId(): DestinationId {
 
 /** Load the active destination's fixture set; malformed data never throws. */
 export function getJourneyDataset(): Result<DestinationData> {
-  return loadDestination(currentDestinationId());
+  return loadDestination(currentFixtureDestinationKey());
 }

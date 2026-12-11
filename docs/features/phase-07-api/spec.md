@@ -108,8 +108,10 @@
    - `GET /v1/destinations/:slug/boats/next`: next departures computed on
      the server in the destination's IANA zone (`America/Belem` for
      Cotijuba), honoring the weekday mask, `validFrom`/`validUntil`
-     (inclusive local dates) and schedule exceptions. The query takes an
-     optional `at` instant for tests; production uses the injected clock. At
+     (inclusive local dates) and schedule exceptions. The route takes no
+     instant from the request (an `at` query key is a 400, like any unknown
+     key); time comes only from the injected clock, tests pass it to
+     `createApp({ now })`, and freshness is measured at response time. At
      21:30 local on 31 December the local day is 31 December even when UTC is
      already 1 January, and a departure after midnight local belongs to the
      next local day
@@ -241,21 +243,37 @@
     every public route, a published Serra row never appears in a Cotijuba
     response, and the reverse. Removing the destination filter from one
     repository query must make the suite fail naming the route
-    ([phase-07.md:201](../../../planning/src/phases/phase-07.md#L201)). Cost instrumentation counts requests per route per day and sums
-    `meta.rows_read` and `meta.rows_written` from the D1 result metadata
-    inside the repository
+    ([phase-07.md:201](../../../planning/src/phases/phase-07.md#L201)); 07-12
+    keeps that deliberate-failure demonstration (`tools/tenant-leak-demo`:
+    it patches one query, runs the suite, restores the file and checks the
+    tree is clean, with no production hook). Cost instrumentation counts
+    requests per route per day and sums `meta.rows_read` and
+    `meta.rows_written` from the D1 result metadata inside the repository
     ([D1 metrics](https://developers.cloudflare.com/d1/observability/metrics-analytics/));
     there is no statement log, and the stand-in fills the same fields.
-    `GET /v1/admin/meta/cost` returns only the caller's own destination to an
-    admin of that destination, because roles are per destination; a
-    platform-wide view would need a separate platform role, which is not
-    built here. R2 operation counts are out of scope until 07-7 exists.
+    `GET /v1/admin/destinations/:slug/cost` returns only the caller's own
+    destination to an admin of that destination, because roles are per
+    destination; a platform-wide view would need a separate platform role,
+    which is not built here. The counts live in a bounded in-memory ledger per
+    isolate (`packages/db/src/cost.ts`), so the answer says
+    `scope: "isolate"` with `collecting_since`, which is that destination's own
+    first recorded instant on the collection clock and is never derived from
+    another's traffic; a row's day is the bucket's day (a cron event's
+    scheduled time), so a delayed run can report a row for a day earlier than
+    `collecting_since`, and retention runs on the collection clock, never the
+    bucket. A durable store is an owner item and no table was added for it. A request
+    whose final answer is a refusal (401 or 403) or an unmatched path counts
+    nothing, even when scoped reads ran to produce the refusal; the cost route
+    itself is not counted (a HEAD of it is the GET route's work), and the slug
+    and role lookups that run before a scoped handle are an undercount of at
+    most two queries per request. Quotas are
+    not shown: D1 quotas are account-wide, so a per-destination number would
+    mislead. R2 operation counts are out of scope until 07-7 exists.
     The route enumerator and the suite skeleton land in 07-3, and every route
-    PR adds its own rows, so the suite gates from the first data route; 07-12
-    keeps the deliberate-failure demonstration. The suite also checks
-    same-slug collisions, foreign ids presented under the caller's authorized
-    destination, and that a denied write leaves rows and the audit table
-    unchanged.
+    PR adds its own rows, so the suite gates from the first data route. The
+    suite also checks same-slug collisions, foreign ids presented under the
+    caller's authorized destination, and that a denied write leaves both
+    destinations' rows and the audit table unchanged.
 
 11. **Offline and no network.** No test or script in this feature opens a
     network socket to Cloudflare or any third party, reads a `.dev.vars` or

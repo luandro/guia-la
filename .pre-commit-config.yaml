@@ -40,6 +40,12 @@ repos:
         entry: env CHECK_DOCS_ONLY=1 ./scripts/check.sh
         language: system
         pass_filenames: false
+      - id: migration-guard
+        name: migration guard (virtual table or PRAGMA rebuild in a D1 migration)
+        entry: pnpm check:migrations
+        language: system
+        pass_filenames: false
+        files: ^(packages/db/drizzle/|tools/migration-guard/)
       - id: workspace-check
         name: pnpm check (whole-workspace format, lint, typecheck, unit tests)
         entry: pnpm check

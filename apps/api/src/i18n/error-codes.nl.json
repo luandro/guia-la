@@ -1,0 +1,12 @@
+{
+  "bad_request": "Het verzoek is ongeldig.",
+  "unauthorized": "Log in om door te gaan.",
+  "forbidden": "Je hebt hier geen toegang toe.",
+  "not_found": "We konden niet vinden wat je zocht.",
+  "method_not_allowed": "Deze actie is hier niet beschikbaar.",
+  "conflict": "Dit botst met een nieuwere wijziging. Laad opnieuw.",
+  "unprocessable": "We konden dit verzoek niet verwerken.",
+  "unsupported_locale": "Deze taal wordt niet ondersteund.",
+  "rate_limited": "Te veel verzoeken. Probeer het zo opnieuw.",
+  "internal_error": "Er ging iets mis aan onze kant. Probeer het opnieuw."
+}

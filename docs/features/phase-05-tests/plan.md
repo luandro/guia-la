@@ -95,8 +95,10 @@ owner approval that the workflow edit needs:
   documented in [security-gates.md](../../quality/security-gates.md)). The
   `d14-hardcoded-string` trap is active.
 - **05-7b (workflow PR, owner approval):** the gitleaks and dependency-review
-  jobs, both added to the Fast gate's `needs`, and the CI step that runs
-  `pnpm export:web && pnpm credentials:check`.
+  jobs, both added to the Fast gate's `needs`. The CI step for the credential
+  check landed with the owner-approved CI gate changes: it runs
+  `pnpm credentials:check` after the S1 export in the workspace job
+  (`pnpm export:web && pnpm credentials:check` remains the manual form).
 
 ## Order and workflow batching
 

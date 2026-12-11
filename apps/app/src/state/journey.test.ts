@@ -14,6 +14,7 @@ const data = (places: DestinationData["places"]): DestinationData => ({
     id: "cotijuba",
     name: "Cotijuba",
     defaultLocale: "pt-BR",
+    timeZone: "America/Belem",
     locales: ["pt-BR", "en", "es", "fr", "nl", "de"],
     source: "synthetic",
   },
