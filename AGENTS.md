@@ -106,6 +106,11 @@ once, record it, and proceed.
     auto-merge section; and changing any decision status in
     `planning/decisions.md` or `docs/adr/`. New decisions may be proposed as
     `proposed`. Say which item applies and why, then wait for the owner.
+  - **Also stops the merge** (part of D-24, not a separate veto): when the
+    `pr-cycle` loop runs, any of its hard human-review gates (a RevEngine fit
+    concern, an unresolved architecture decision, a `Won't fix:`/`Deferred:`
+    trade-off, 5 rounds without converging, a failed or skipped RevEngine run,
+    or a human `CHANGES_REQUESTED`).
   - **Precedence:** D-24 overrides any older or narrower merge rule in
     feature intents, specs and plans, READMEs, guides and skills. Where they
     conflict, D-24 and this section win. Approvals that are not merge gates

@@ -19,7 +19,7 @@ Drive a pull request through local preflight checks and GitHub RevEngine review 
 
 ## Hard Human-Review Gates
 
-These rules **override `auto-merge`** and unconditionally require `needs-human-review`:
+These rules **override `auto-merge`** and unconditionally require `needs-human-review`. D-24 (AGENTS.md) lists them as its own stop conditions, so a D-24 merge never bypasses them:
 
 1. RevEngine summary opens with `**Recommendation: needs a maintainer's decision.**` (fit verdict is `fits_with_concerns`, `does_not_fit`, or `unclear`). Never write a `**Fit: yes.**` or `**Fit: no.**` answer on behalf of a human maintainer.
 2. The PR touches a D-24 stop-list item (AGENTS.md: approval-list actions 1-6, 8, 10, 11, 13 such as production data, secrets, tenancy/auth/permissions, store, spending, deploys, telemetry or personal data; weakening any check or test; dependency or lockfile changes; the policy itself; a decision status) or an unresolved architecture decision.
