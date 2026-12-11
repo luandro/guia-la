@@ -1,14 +1,60 @@
-// A/B cases for the public data routes (spec req. 10). Key: "METHOD path" as in
+// A/B cases for every scoped route (spec req. 10). Key: "METHOD path" as in
 // ROUTE_TABLE. Each case seeds the same slugs in destinations A (cotijuba) and
 // B (serra) and asserts A never sees B, a foreign id is 404, a draft is invisible.
 import { expect } from "vitest";
 
-import { IDS } from "../seed.test-helper";
+import { TOKEN } from "../auth/route.test-helper";
+import { EDITORS, IDS } from "../seed.test-helper";
 import type { World } from "../seed.test-helper";
 
 const text = async (res: Response) => JSON.stringify(await res.json());
 
 export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
+  "GET /v1/admin/destinations/:slug/whoami": async (w) => {
+    const whoami = async (
+      slug: string,
+      email: string,
+      extra: Record<string, string> = {},
+    ) =>
+      w.get(`/v1/admin/destinations/${slug}/whoami`, {
+        headers: { [TOKEN]: await w.token(email), ...extra },
+      });
+    // Anonymous is 401 on both destinations, before any row is read.
+    for (const slug of ["cotijuba", "serra"]) {
+      const res = await w.get(`/v1/admin/destinations/${slug}/whoami`);
+      expect(res.status, slug).toBe(401);
+    }
+    // Each editor sees their own principal and their own destination only.
+    const a = await whoami("cotijuba", EDITORS.a);
+    const b = await whoami("serra", EDITORS.b);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    const [ta, tb] = [await text(a), await text(b)];
+    expect(ta).toContain('"destination_slug":"cotijuba"');
+    expect(ta).not.toMatch(/serra|"role":"admin"/);
+    expect(tb).toContain('"destination_slug":"serra"');
+    expect(tb).not.toContain("cotijuba");
+    // A Serra editor on a Cotijuba resource is 403 by slug and by id; and the reverse.
+    for (const [slug, email] of [
+      ["cotijuba", EDITORS.b],
+      ["d-a", EDITORS.b],
+      ["serra", EDITORS.a],
+      ["d-b", EDITORS.a],
+    ] as const) {
+      const res = await whoami(slug, email);
+      expect(res.status, `${email} on ${slug}`).toBe(403);
+      expect(await text(res)).not.toMatch(/SEED-|@|cotijuba|serra/);
+    }
+    // An Access user with no role sees nothing of either.
+    for (const slug of ["cotijuba", "serra"]) {
+      expect((await whoami(slug, EDITORS.stranger)).status, slug).toBe(403);
+    }
+    // A destination the client names never widens the grant.
+    const spoof = await whoami("serra", EDITORS.a, {
+      "x-destination": "cotijuba",
+    });
+    expect(spoof.status).toBe(403);
+  },
   "GET /v1/destinations/:slug": async (w) => {
     const a = await w.get("/v1/destinations/cotijuba");
     const b = await w.get("/v1/destinations/serra");

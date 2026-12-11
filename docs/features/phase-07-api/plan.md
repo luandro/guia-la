@@ -451,3 +451,153 @@ retargeted from `packages/core`; guard active). Decisions:
   they now take an optional query object that no key can go in.
 
 Round 4 (07-4d): the client type guard compares the full `Parameters<ApiClient[K]>` tuple with the params-then-query tuple derived from `OPERATIONS` (arity, optionality and extra elements are caught; three drift tests prove it). The db-boundary rule reads `TSImportType.source` before the deprecated `argument`.
+
+**07-5 as built (2026-12-07).** Cloudflare Access JWT auth on `/v1/admin`.
+WebCrypto only, no new dependency, injected clock and fetch.
+
+- **Files.** `apps/api/src/auth/{access-config,jwks,access-jwt,base64url}.ts`,
+  `apps/api/src/middleware/auth.ts`, `apps/api/src/routes/v1/admin/whoami.ts`;
+  `createApp({ auth?: { config, keys } })`. A keyset that cannot be read and
+  a missing configuration are both 401; public routes are untouched.
+- **Bindings.** `ACCESS_TEAM_DOMAIN` holds the team's full origin, which is
+  the token's `iss` (`https://<team>.cloudflareaccess.com`, lowercase, no
+  trailing slash) and must match `^https://[a-z0-9-]+\.cloudflareaccess\.com$`.
+  `ACCESS_AUD` must match `^[A-Za-z0-9]{16,128}$`. The issuer is taken whole,
+  not built from a team name. `certsUrl` is the issuer plus
+  `/cdn-cgi/access/certs`. Anything missing or malformed reads as null.
+- **Key source (`auth/jwks.ts`).** A key is kept when it is RSA, alg RS256 or
+  absent, use sig or absent, and its modulus is at least 2048 bits. It is
+  imported non-extractable, verify only, from `kty`, `n` and `e` alone
+  (`key_ops` and `ext` are not consulted); a duplicated kid keeps the first
+  key. The fetch sends `AbortSignal.timeout(3000)`, accepts status 200 only,
+  a body of at most 64 KiB read as a stream, and at most 20 keys. The cache is
+  module level, per certs URL, because the entry builds a key source per
+  request. A fresh hit (TTL 5 minutes) answers at once and does not wait for
+  a refetch another caller started. A stale keyset or an unknown kid refetches
+  at most once per 30 seconds, single-flight. A failed refetch keeps the last
+  good keyset for up to one hour past its TTL, inclusive; an unknown kid stays
+  unknown. No usable key at all throws `KeysUnavailable`.
+- **Verifier (`auth/access-jwt.ts`).** In order: at most 8192 bytes (a
+  non-string is malformed); exactly three non-empty segments of canonical
+  base64url (no padding, no length 1 modulo 4, no stray trailing bits); a
+  header object with `alg === "RS256"`, a kid of 1 to 128 characters, `typ`
+  absent or `JWT`, and no `crit`; the key lookup; RSASSA-PKCS1-v1_5 with
+  SHA-256 over the ASCII bytes of `h.p`; and only then the payload: `iss`
+  exact, `aud` the string or one member of an array, `exp` a finite number
+  with 60 seconds of tolerance, `nbf` (when present, a finite number) with 60
+  seconds, and an email of at most 254 characters with something on both
+  sides of an `@`. The email is trimmed and lowercased, the form the
+  `editor_roles` CHECK stores. The 16 reasons are a closed vocabulary for the
+  log; a client only ever learns 401.
+- **Middleware (`middleware/auth.ts`).** `accessAuth` reads only the
+  `Cf-Access-Jwt-Assertion` header and logs
+  `{ category: "auth_failed", reason, requestId }`. `requireRole` validates
+  `:slug` (400), then calls `repoOf(c).resolveEditorRoleFor(email, slug)`.
+  No role, an unknown destination and a destination id in place of the slug
+  are the same 403, logged as
+  `{ category: "auth_forbidden", requestId, route, destination }` with the
+  route pattern and the slug: never a token, an email or a hash. An admin
+  satisfies a route that asks for an editor; the reverse does not hold. The
+  principal is a frozen `{ email, destinationSlug, role }` in a module-private
+  `WeakMap` keyed by the context. `principalOf(c)`, re-exported from
+  `context.ts`, throws into a clean 500 when unset. It is not a request
+  variable, so `c.set("principal", …)` does not compile. No destination
+  header or query key is ever read.
+- **Route.** `GET /v1/admin/destinations/:slug/whoami` answers
+  `{ email, role, destination_slug }`, `private-no-store`. The token check is
+  mounted as `ALL /v1/admin/*` (added to `MIDDLEWARE_PATHS`): an unknown admin
+  path is 401 without a token, 404 with a valid one. `OPERATIONS.getAdminWhoami`
+  declares errors 400, 401, 403 and 500, and is the only operation that names
+  the `cfAccess` security scheme (an apiKey in the
+  `Cf-Access-Jwt-Assertion` header). The client gained `getAdminWhoami`; it
+  sends no credential itself, so a caller wraps the injected fetch to add the
+  header.
+- **Lint exception.** `db-boundary/no-raw-db` now allows `env` as the single
+  direct argument of `readAccessConfig` in `apps/api/src/index.ts`, and only
+  for a named import of that name whose relative specifier resolves to
+  `apps/api/src/auth/access-config`. `env.ACCESS_AUD` is still rejected, as
+  are an alias, a wrapper, a second argument and any other file. This is a
+  guardrail change on a hard PR and needs the owner's sign-off.
+- **Entry.** The entry calls `readAccessConfig(env)` and builds
+  `createJwksKeySource({ certsUrl, now: Date.now })`. The source's fetch
+  defaults to the global fetch, read per call: the rule takes any `fetch`
+  property in the entry for the Worker handler, so the entry passes none.
+- **Tests.** `apps/api/test/auth/`: the codec, the config reader, both key
+  sources, the verifier against a table of refused tokens, the middleware and
+  the route (byte-identical 401 bodies, 403 denials that do not reveal a
+  destination, log contents, the principal), and the entry with a stubbed
+  global fetch. `world()` seeds three `editor_roles` rows through
+  `seedEditorRole` and exposes `token(email)` and `auth`. Ten of these tests
+  were corrected in the green commit: each had a wrong expectation or fixture
+  (a hand-computed vector, a token size this ring cannot sign, a fixed test
+  clock where the entry or a bare `createApp` uses the real one). Re-run
+  against the red sources of the red commit, the corrected tests still fail
+  (214 failed, 1778 passed). No parity case was added: neither case set has a
+  role-lookup case to extend.
+- **Open.** The spec (requirement 6, Security) says the denial log carries an
+  email hash. As decided for this unit it carries none. The spec text is
+  unchanged and awaits the owner's word.
+
+**07-5 round 2 (2026-12-07).** The senior security review's four decisions,
+as built.
+
+- **Keys come from the team's origin only (`auth/jwks.ts`).** The certs fetch
+  sends `redirect: "manual"` and keeps its 3 s abort signal. A 3xx, an opaque
+  redirect (`type: "opaqueredirect"`, status 0) and any response whose URL is
+  set and is not the certs URL are `KeysUnavailable`: nothing reaches the
+  cache. A Response that reports no URL (one built by hand, as in the tests)
+  claims nothing and is read as before.
+- **A refresh cannot strand its waiters.** An attempt records when it started.
+  Every caller, the one that started the fetch included, waits no longer than
+  the attempt's first 4 s (the fetch timeout and a second), on injectable
+  timers. At the deadline it is answered as after a failed refresh: the stale
+  keyset inside its hour, else 401. A caller that finds an attempt older than
+  4 s evicts it and starts a new fetch. The abandoned attempt does not hold
+  the 30 s cooldown, and whatever it brings back late is discarded: it can
+  never replace a newer fetch's keys.
+- **`waitUntil`.** `getKey(kid, waitUntil?)` hands the attempt's promise to
+  the Worker's `waitUntil`, so the fetch outlives the request that started
+  it. `accessAuth` takes it off `c.executionCtx` inside a try/catch: Hono
+  throws when there is no ExecutionContext, and the lookup is then made
+  without it. The promise never rejects, so a late failure is neither an
+  unhandled rejection nor a runtime exception.
+- **Email claim (`auth/access-jwt.ts`).** An email must be printable ASCII
+  with no space (`/^[\x21-\x7e]+$/`) before it is lowercased, next to the
+  `@` and 254-character checks. Unicode case folding can no longer turn a
+  claim into a stored address (the Kelvin sign, U+212A, is a `k`) nor grow it
+  past the length just checked (the dotted capital I, U+0130, is two). The
+  claim is only lowercased now: of printable ASCII there is no whitespace to
+  trim.
+- **`aud` array.** Every member must be a string and the array must not be
+  empty: `[AUD, 42]` is refused.
+- **Tests.** `apps/api/test/auth/timers.test-helper.ts` (hand-fired
+  deadlines) is new. `jwks.test.ts` covers the four redirect shapes, the
+  deadline, eviction, the stale window under a hung refresh and the promise
+  handed over. `access-jwt.test.ts` covers the newly refused tokens and a
+  254-character email of every printable ASCII character. `middleware.test.ts`
+  covers the 401s through the app, a folded email that is a stored editor's
+  (200 before, 401 now) and `waitUntil` with and without an
+  ExecutionContext; the entry test covers `waitUntil` through the Worker
+  handler.
+
+**07-5 round 3 (2026-12-07).** The senior review's one decision, as built.
+It replaces the `waitUntil` bullet of round 2.
+
+- **`waitUntil` holds one invocation, for the budget and no longer.** Only
+  the lookup that starts a fetch hands anything to the Worker's
+  `waitUntil`. A lookup that joins a refresh in flight hands over nothing,
+  so a burst of unknown-kid requests on a refresh that hangs keeps no
+  invocation alive but the one that started it. What that lookup hands over
+  is the refresh raced with the attempt's own 4 s deadline, on the same
+  timers as its waiters: it settles when the fetch does or at the deadline,
+  whichever comes first, and never rejects. Before, every caller handed the
+  attempt's promise, so each kept its invocation alive until the fetch
+  ended.
+- **An abandoned attempt.** A lookup that finds one older than 4 s evicts it
+  as before. Its fetch carries a 3 s abort signal, so the usual cause is a
+  transport that ignores the signal.
+- **Tests.** `jwks.test.ts`: a burst of six unknown-kid lookups on a hung
+  refresh, each with a `waitUntil` of its own. Only the first is called,
+  once, and what it is given settles at the deadline. The round-2 test that
+  asserted one handover per caller now asserts that a joining lookup hands
+  over nothing.

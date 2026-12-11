@@ -4,6 +4,7 @@
 // disappears from the object the client returns.
 import type { z } from "zod";
 import { OPERATIONS } from "@guia-la/contracts";
+import type { Operation } from "@guia-la/contracts";
 import type {
   boatParamsSchema,
   boatQuerySchema,
@@ -19,6 +20,9 @@ import type {
   placeResponseSchema,
   tideParamsSchema,
   tideResponseSchema,
+  whoamiParamsSchema,
+  whoamiQuerySchema,
+  whoamiResponseSchema,
 } from "@guia-la/contracts";
 import { describe, expect, expectTypeOf, it } from "vitest";
 
@@ -26,6 +30,9 @@ import { createClient } from "./client";
 import type {
   ApiClient,
   ApiResult,
+  GetAdminWhoamiData,
+  GetAdminWhoamiParams,
+  GetAdminWhoamiQuery,
   GetDestinationData,
   GetDestinationParams,
   GetDestinationQuery,
@@ -43,7 +50,8 @@ type HandWrittenIds =
   | "listPlaces"
   | "getPlace"
   | "getNextBoats"
-  | "getTides";
+  | "getTides"
+  | "getAdminWhoami";
 
 type Success<T> = Extract<T, { ok: true }>;
 type DataOf<K extends keyof ApiClient> = Success<
@@ -136,6 +144,7 @@ describe("client type drift", () => {
     expectTypeOf<keyof typeof operations>().toEqualTypeOf<HandWrittenIds>();
     expectTypeOf<OperationId>().toEqualTypeOf<HandWrittenIds>();
     expect(Object.keys(operations).sort()).toEqual([
+      "getAdminWhoami",
       "getDestination",
       "getMetaBuild",
       "getNextBoats",
@@ -145,10 +154,23 @@ describe("client type drift", () => {
     ] satisfies HandWrittenIds[]);
   });
 
+  it("the admin operation is the only secured one, with its own error statuses", () => {
+    const secured = (Object.entries(OPERATIONS) as [string, Operation][])
+      .filter(([, operation]) => operation.security !== undefined)
+      .map(([id]) => id);
+    expect(secured).toEqual(["getAdminWhoami"]);
+    expect(OPERATIONS.getAdminWhoami.errors).toEqual([400, 401, 403, 500]);
+    expect(OPERATIONS.getAdminWhoami.security).toBe("cfAccess");
+  });
+
   it("exposes one callable method per operation", () => {
     for (const id of Object.keys(operations) as OperationId[]) {
       expect(typeof client[id], id).toBe("function");
     }
+  });
+
+  it("lists the admin operation beside the public ones", () => {
+    expect(Object.keys(operations)).toContain("getAdminWhoami");
   });
 
   it("types every method's data with its response schema", () => {
@@ -169,6 +191,12 @@ describe("client type drift", () => {
     >();
     expectTypeOf<DataOf<"getTides">>().toEqualTypeOf<
       z.infer<typeof tideResponseSchema>["data"]
+    >();
+    expectTypeOf<DataOf<"getAdminWhoami">>().toEqualTypeOf<
+      z.infer<typeof whoamiResponseSchema>["data"]
+    >();
+    expectTypeOf<GetAdminWhoamiData>().toEqualTypeOf<
+      z.infer<typeof whoamiResponseSchema>["data"]
     >();
   });
 
@@ -191,6 +219,9 @@ describe("client type drift", () => {
     expectTypeOf<DataOf<"getTides">>().toEqualTypeOf<
       z.infer<typeof OPERATIONS.getTides.response>["data"]
     >();
+    expectTypeOf<DataOf<"getAdminWhoami">>().toEqualTypeOf<
+      z.infer<typeof OPERATIONS.getAdminWhoami.response>["data"]
+    >();
   });
 
   it("types params and queries from z.input of the contract schemas", () => {
@@ -209,6 +240,12 @@ describe("client type drift", () => {
     expectTypeOf<ParamsOf<"getTides">>().toEqualTypeOf<
       z.input<typeof tideParamsSchema>
     >();
+    expectTypeOf<ParamsOf<"getAdminWhoami">>().toEqualTypeOf<
+      z.input<typeof whoamiParamsSchema>
+    >();
+    expectTypeOf<GetAdminWhoamiParams>().toEqualTypeOf<
+      z.input<typeof whoamiParamsSchema>
+    >();
 
     expectTypeOf<QueryOf<"listPlaces">>().toEqualTypeOf<
       z.input<typeof placeListQuerySchema> | undefined
@@ -218,6 +255,12 @@ describe("client type drift", () => {
     >();
     expectTypeOf<QueryOf<"getNextBoats">>().toEqualTypeOf<
       z.input<typeof boatQuerySchema> | undefined
+    >();
+    expectTypeOf<QueryOf<"getAdminWhoami">>().toEqualTypeOf<
+      z.input<typeof whoamiQuerySchema> | undefined
+    >();
+    expectTypeOf<GetAdminWhoamiQuery>().toEqualTypeOf<
+      z.input<typeof whoamiQuerySchema>
     >();
   });
 

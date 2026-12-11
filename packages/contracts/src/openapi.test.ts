@@ -22,6 +22,7 @@ interface Parameter {
 interface Operation {
   operationId: string;
   parameters?: Parameter[];
+  security?: unknown;
 }
 interface Document {
   openapi: string;
@@ -29,6 +30,7 @@ interface Document {
   paths: Record<string, Record<string, Operation>>;
   components: {
     schemas: Record<string, { properties?: { error?: ErrorCodeSchema } }>;
+    securitySchemes?: Record<string, unknown>;
   };
 }
 
@@ -229,6 +231,29 @@ describe("OpenAPI document", () => {
       bounded++;
     }
     expect(bounded, "bounded integer parameters").toBeGreaterThan(0);
+  });
+
+  it("documents the Access token header on the admin operation, and only there", () => {
+    const doc = parse();
+    expect(doc.components.securitySchemes).toEqual({
+      cfAccess: {
+        type: "apiKey",
+        in: "header",
+        name: "Cf-Access-Jwt-Assertion",
+      },
+    });
+    // Never document-wide: that would put every public read behind a token.
+    expect(doc).not.toHaveProperty("security");
+    expect(doc.paths).toHaveProperty("/v1/admin/destinations/{slug}/whoami");
+    for (const [path, item] of Object.entries(doc.paths)) {
+      for (const operation of Object.values(item)) {
+        const admin = path.startsWith("/v1/admin/");
+        expect("security" in operation, `${operation.operationId}`).toBe(admin);
+        if (admin) {
+          expect(operation.security, path).toEqual([{ cfAccess: [] }]);
+        }
+      }
+    }
   });
 
   it("moves a string's numeric range keywords into its description", () => {

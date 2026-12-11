@@ -1,10 +1,27 @@
 // TEST-ONLY: two destinations with the SAME place slugs, seeded through the
 // destination-scoped helpers of @guia-la/db/test-support. Every user-visible
 // string carries SEED-A or SEED-B so a leak is visible in any body.
-import { seedDestination, seedRows } from "@guia-la/db/test-support";
+import {
+  seedDestination,
+  seedEditorRole,
+  seedRows,
+} from "@guia-la/db/test-support";
 
 import { createApp } from "../src/app";
+import { staticKeySource } from "../src/auth/jwks";
+import { accessConfig, accessKeys } from "./auth/keys.test-helper";
 import { testBindings } from "./helpers.test-helper";
+
+/**
+ * The editors world() seeds through @guia-la/db/test-support: one editor per
+ * destination and an admin on A. `stranger` is an Access user with no role.
+ */
+export const EDITORS = {
+  a: "editor-a@example.org",
+  b: "editor-b@example.org",
+  adminA: "admin-a@example.org",
+  stranger: "stranger@example.org",
+} as const;
 
 export const FIXED_NOW = new Date("2026-12-06T12:00:00.000Z");
 const CHECKED = new Date("2026-11-01T00:00:00.000Z");
@@ -255,6 +272,14 @@ export async function world(opts: WorldOptions = {}) {
     locales: ["en"],
     timeZone: "America/Belem",
   });
+  for (const [owner, row] of [
+    [a, { id: "role-a-editor", email: EDITORS.a, role: "editor" }],
+    [b, { id: "role-b-editor", email: EDITORS.b, role: "editor" }],
+    [a, { id: "role-a-admin", email: EDITORS.adminA, role: "admin" }],
+  ] as const) {
+    await seedEditorRole(stand, owner, row);
+  }
+  const ring = await accessKeys();
   const hook = opts.onBoatRead;
   const reading: typeof repo =
     hook === undefined
@@ -276,12 +301,21 @@ export async function world(opts: WorldOptions = {}) {
             };
           },
         };
-  const app = createApp({ repo: reading, now: opts.now ?? (() => FIXED_NOW) });
+  const auth = { config: accessConfig(), keys: staticKeySource(ring.jwks()) };
+  const app = createApp({
+    repo: reading,
+    now: opts.now ?? (() => FIXED_NOW),
+    auth,
+  });
   return {
     app,
     stand,
     a,
     b,
+    /** What the app was given for /v1/admin: the config and the key source. */
+    auth,
+    /** A valid Access token for `email` (the claim alone grants nothing). */
+    token: (email: string) => ring.token({ email }),
     // Each request is its own Worker invocation (own 50-query budget), as in
     // production; seeding does not eat into it.
     get: (path: string, init: RequestInit = {}) => {

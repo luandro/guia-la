@@ -25,7 +25,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../src/app";
 import { ROUTE_TABLE, mountedRoutes } from "../src/route-table";
-import { world } from "./seed.test-helper";
+import { TOKEN } from "./auth/route.test-helper";
+import { EDITORS, FIXED_NOW, world } from "./seed.test-helper";
 import type { World } from "./seed.test-helper";
 
 const key = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
@@ -71,6 +72,8 @@ interface Probe {
   path: string;
   /** The dependency that fails for this request; none means the seeded app. */
   app?: "database down" | "clock down";
+  /** The editor the request carries a valid Access token for; none is anonymous. */
+  as?: string;
 }
 
 /**
@@ -149,6 +152,45 @@ const PROBES: Record<string, Probe[]> = {
       app: "database down",
     },
   ],
+  getAdminWhoami: [
+    // The token is checked first: a bad path is 401 without one.
+    { status: 401, path: "/v1/admin/destinations/cotijuba/whoami" },
+    { status: 401, path: "/v1/admin/destinations/Not_A_Slug/whoami" },
+    // Then the path, then the role of the path's destination.
+    {
+      status: 400,
+      path: "/v1/admin/destinations/Not_A_Slug/whoami",
+      as: EDITORS.a,
+    },
+    {
+      status: 400,
+      path: "/v1/admin/destinations/cotijuba/whoami?__unknown=1",
+      as: EDITORS.a,
+    },
+    // An Access user with no role, and a role held for another destination.
+    {
+      status: 403,
+      path: "/v1/admin/destinations/cotijuba/whoami",
+      as: EDITORS.stranger,
+    },
+    {
+      status: 403,
+      path: "/v1/admin/destinations/serra/whoami",
+      as: EDITORS.a,
+    },
+    // An unknown destination is 403, never a 404 that says it is unknown.
+    {
+      status: 403,
+      path: "/v1/admin/destinations/nowhere/whoami",
+      as: EDITORS.a,
+    },
+    {
+      status: 500,
+      path: "/v1/admin/destinations/cotijuba/whoami",
+      as: EDITORS.a,
+      app: "database down",
+    },
+  ],
 };
 
 /**
@@ -168,10 +210,20 @@ function appFor(probe: Probe): ReturnType<typeof createApp> {
       repo: {
         ...createRepositoryContext({ DB: w.stand }),
         forDestination: () => DATABASE_DOWN,
+        resolveEditorRoleFor: () =>
+          Promise.reject(new Error("injected: database down")),
       },
+      auth: w.auth,
+      // The admin probe carries a token minted for FIXED_NOW.
+      now: () => FIXED_NOW,
     });
   }
   return w.app;
+}
+
+/** The headers a probe sends: its Access token, when it has one. */
+async function headersOf(probe: Probe): Promise<Record<string, string>> {
+  return probe.as === undefined ? {} : { [TOKEN]: await w.token(probe.as) };
 }
 
 function readRoute(file: string): string {
@@ -217,6 +269,7 @@ describe("operations", () => {
       ["places.ts", ["listPlaces", "getPlace"]],
       ["boats.ts", ["getNextBoats"]],
       ["tides.ts", ["getTides"]],
+      ["admin/whoami.ts", ["getAdminWhoami"]],
     ];
     for (const [file, ids] of routes) {
       const text = readRoute(file);
@@ -240,7 +293,9 @@ describe("operations", () => {
       for (const probe of PROBES[id] ?? []) {
         // Each request is its own invocation, as in production.
         w.stand.resetInvocation();
-        const res = await appFor(probe).request(probe.path);
+        const res = await appFor(probe).request(probe.path, {
+          headers: await headersOf(probe),
+        });
         const text = await res.text();
         const at = `${id} [${probe.app ?? "seeded"}] ${probe.path}`;
         expect(res.status, `${at}: ${text}`).toBe(probe.status);
@@ -266,7 +321,13 @@ describe("operations", () => {
       const entry = byKey.get(key(row));
       expect(entry, `${key(row)} has no operation`).toBeDefined();
       const { id, op } = entry!;
-      const res = await w.get(concrete(row.path));
+      // A protected route answers 200 only to an editor of its destination.
+      const res =
+        row.auth === "public"
+          ? await w.get(concrete(row.path))
+          : await w.get(concrete(row.path), {
+              headers: { [TOKEN]: await w.token(EDITORS.a) },
+            });
       const text = await res.text();
       expect(res.status, `${id}: ${text}`).toBe(200);
       const parsed = op.response.safeParse(JSON.parse(text));

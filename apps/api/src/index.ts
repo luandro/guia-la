@@ -1,15 +1,19 @@
 import { createRepositoryContext } from "@guia-la/db";
 
 import { createApp } from "./app";
+import type { AccessEnv } from "./auth/access-config";
+import { readAccessConfig } from "./auth/access-config";
+import { createJwksKeySource } from "./auth/jwks";
 import { internalErrorResponse } from "./middleware/error";
 
-// The only file that sees env: it builds the repository context and passes it
-// to createApp (one app per request), never the binding. A missing binding fails closed with a
-// generic 500 envelope.
+// The only file that sees env: it builds the repository context and reads the
+// Access configuration, then passes both to createApp (one app per request),
+// never the binding. A missing binding fails closed with a generic 500 envelope;
+// missing Access bindings fail closed with 401 on every /v1/admin route.
 export default {
   async fetch(
     request: Request,
-    env: Parameters<typeof createRepositoryContext>[0],
+    env: Parameters<typeof createRepositoryContext>[0] & AccessEnv,
     ctx: Parameters<ReturnType<typeof createApp>["fetch"]>[2],
   ) {
     let repo;
@@ -18,8 +22,27 @@ export default {
     } catch {
       return internalErrorResponse();
     }
+    let auth;
     try {
-      return await createApp({ repo }).fetch(request, undefined, ctx);
+      const config = readAccessConfig(env);
+      // The key source uses the global fetch unless one is injected; the
+      // keyset is cached per certs URL across requests.
+      auth =
+        config === null
+          ? undefined
+          : {
+              config,
+              keys: createJwksKeySource({
+                certsUrl: config.certsUrl,
+                now: Date.now,
+              }),
+            };
+    } catch {
+      // Unreadable Access bindings: no admin route will answer.
+      auth = undefined;
+    }
+    try {
+      return await createApp({ repo, auth }).fetch(request, undefined, ctx);
     } catch {
       return internalErrorResponse();
     }

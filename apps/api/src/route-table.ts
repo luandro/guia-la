@@ -32,7 +32,24 @@ export const ROUTE_TABLE: RouteRow[] = [
     tenancy: "scoped" as const,
     cacheClass: "public-short" as const,
   })),
+  {
+    method: "GET",
+    path: "/v1/admin/destinations/:slug/whoami",
+    auth: "editor",
+    tenancy: "scoped",
+    cacheClass: "private-no-store",
+  },
 ];
+
+/**
+ * The middleware paths the app registers today (method ALL, from app.use()).
+ * The tenancy suite pins this list; mountedRoutes() itself uses the marks.
+ */
+export const MIDDLEWARE_PATHS: ReadonlySet<string> = new Set([
+  "/*",
+  // The Access token check (07-5): every /v1/admin path, known or not.
+  "/v1/admin/*",
+]);
 
 /**
  * The real endpoints of an app, method ALL included. Handlers registered via

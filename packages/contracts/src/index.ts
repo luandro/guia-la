@@ -11,6 +11,13 @@ export { OPERATIONS, listPlacesParamsSchema } from "./operations";
 export type { Operation } from "./operations";
 export { buildOpenApi, stableJson } from "./openapi";
 export {
+  whoamiDataSchema,
+  whoamiParamsSchema,
+  whoamiQuerySchema,
+  whoamiResponseSchema,
+} from "./whoami";
+export type { WhoamiData } from "./whoami";
+export {
   destinationDataSchema,
   destinationParamsSchema,
   destinationQuerySchema,

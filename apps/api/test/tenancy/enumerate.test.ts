@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/app";
 import { CACHE_CONTROL } from "../../src/middleware/cache";
 import {
+  MIDDLEWARE_PATHS,
   ROUTE_TABLE,
   diffRouteTable,
   findDuplicates,
@@ -113,7 +114,12 @@ describe("tenant A/B rows", () => {
         .filter((k) => !scoped.includes(k))
         .sort(),
     ).toEqual([]);
-    expect(scoped.length).toBe(5);
+    expect(scoped.length).toBe(6);
+  });
+
+  it("every listed middleware path is a registered ALL route, and only those are", () => {
+    const all = createApp().routes.filter((r) => r.method === "ALL");
+    expect(new Set(all.map((r) => r.path))).toEqual(new Set(MIDDLEWARE_PATHS));
   });
 
   it.each(Object.keys(AB_CASES))("A/B: %s", async (k) => {

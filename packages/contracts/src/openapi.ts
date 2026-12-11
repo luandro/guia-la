@@ -23,13 +23,18 @@ import {
   placeResponseSchema,
 } from "./place";
 import { OPERATIONS } from "./operations";
+import type { Operation } from "./operations";
 import { tideDataSchema, tidePointSchema, tideResponseSchema } from "./tides";
+import { whoamiDataSchema, whoamiResponseSchema } from "./whoami";
 
 export interface OpenApiDocument {
   openapi: "3.1.0";
   info: { title: string; version: string };
   paths: Record<string, Record<string, unknown>>;
-  components: { schemas: Record<string, unknown> };
+  components: {
+    schemas: Record<string, unknown>;
+    securitySchemes: Record<string, unknown>;
+  };
 }
 
 /** Existing named contract schemas, registered as components under these ids. */
@@ -50,7 +55,18 @@ const COMPONENTS: { id: string; schema: z.ZodType }[] = [
   { id: "TidePoint", schema: tidePointSchema },
   { id: "TideData", schema: tideDataSchema },
   { id: "TideResponse", schema: tideResponseSchema },
+  { id: "WhoamiData", schema: whoamiDataSchema },
+  { id: "WhoamiResponse", schema: whoamiResponseSchema },
 ];
+
+/**
+ * How a caller authenticates (07-5): the Cloudflare Access JWT in the header
+ * the Worker reads. Named per operation, never at the document root, so the
+ * public reads stay open.
+ */
+const SECURITY_SCHEMES = {
+  cfAccess: { type: "apiKey", in: "header", name: "Cf-Access-Jwt-Assertion" },
+} as const;
 
 const STATUS_DESCRIPTION: Record<number, string> = {
   400: "bad_request",
@@ -157,7 +173,9 @@ export function buildOpenApi(): OpenApiDocument {
   const schemas: Record<string, unknown> = { ...converted.schemas };
 
   const paths: Record<string, Record<string, unknown>> = {};
-  for (const [operationId, operation] of Object.entries(OPERATIONS)) {
+  // Widened to Operation: `security` exists on the protected entries only.
+  const operations: Record<string, Operation> = OPERATIONS;
+  for (const [operationId, operation] of Object.entries(operations)) {
     const path = toOpenApiPath(operation.path);
     assertPathParams(path, operation.params);
     const responseId = idBySchema.get(operation.response);
@@ -194,6 +212,9 @@ export function buildOpenApi(): OpenApiDocument {
     item[operation.method.toLowerCase()] = {
       operationId,
       ...(parameters.length > 0 ? { parameters } : {}),
+      ...(operation.security === undefined
+        ? {}
+        : { security: [{ [operation.security]: [] }] }),
       responses,
     };
     paths[path] = item;
@@ -203,7 +224,7 @@ export function buildOpenApi(): OpenApiDocument {
     openapi: "3.1.0",
     info: { title: "guia.la API", version: packageJson.version },
     paths,
-    components: { schemas },
+    components: { schemas, securitySchemes: SECURITY_SCHEMES },
   };
 }
 
