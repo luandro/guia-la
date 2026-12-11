@@ -17,7 +17,10 @@
 //     --quarantine <file> supplies one, else "skipped — no quarantine record",
 //     which is itself a finding to chase. tools/flaky-quarantine (PR 05-10)
 //     emits source records with file and title; legacy { name, label, issue, until }
-//     records remain supported.
+//     records remain supported. A record applies only when its identity
+//     uniquely identifies one assertion across the whole report, regardless
+//     of status; the first record resolving to that assertion wins. Source
+//     identity requires file, title and suites; legacy identity uses full name.
 // Exit: 0 rendered; with --run, the Vitest exit status after the report is
 // written (a failing run still fails the step); 2 bad input.
 
@@ -47,7 +50,37 @@ const esc = (s) =>
 /** Flatten a Vitest JSON report into rows with a display label. */
 export function rowsFrom(report, quarantine = []) {
   const rows = [];
-  for (const file of report.testResults ?? []) {
+  const files = (report.testResults ?? []).map((file) => ({
+    file,
+    assertions: (file.assertionResults ?? []).map((test) => ({ file, test })),
+  }));
+  const assertions = files.flatMap(({ assertions }) => assertions);
+  const records = new Map();
+  for (const record of quarantine) {
+    const matches = assertions.filter(({ file, test }) => {
+      if ("file" in record) {
+        return (
+          typeof record.file === "string" &&
+          typeof record.title === "string" &&
+          Array.isArray(record.suites) &&
+          typeof file.name === "string" &&
+          resolve(root, record.file) === resolve(root, file.name) &&
+          test.title === record.title &&
+          Array.isArray(test.ancestorTitles) &&
+          record.suites.length === test.ancestorTitles.length &&
+          record.suites.every((suite, i) => suite === test.ancestorTitles[i])
+        );
+      }
+      return (
+        typeof record.name === "string" &&
+        (test.fullName ?? test.title) === record.name
+      );
+    });
+    if (matches.length === 1 && !records.has(matches[0])) {
+      records.set(matches[0], record);
+    }
+  }
+  for (const { file, assertions: fileAssertions } of files) {
     const results = file.assertionResults ?? [];
     // A file can fail without a failed test: it failed to import, or a
     // beforeAll/afterAll hook threw, or the worker crashed mid-file. Vitest
@@ -64,7 +97,8 @@ export function rowsFrom(report, quarantine = []) {
         detail: file.message || "no message",
       });
     }
-    for (const t of results) {
+    for (const assertion of fileAssertions) {
+      const t = assertion.test;
       const name = t.fullName ?? t.title;
       let label = t.status;
       let detail = "";
@@ -74,26 +108,7 @@ export function rowsFrom(report, quarantine = []) {
         detail = (t.failureMessages ?? []).join("\n") || "no message";
       } else if (t.status === "skipped") {
         // Only "skipped" is a skip; it is quarantined only with a record.
-        const q = quarantine.find((r) => {
-          if (r.name === name) return true;
-          if (
-            typeof r.file !== "string" ||
-            typeof r.title !== "string" ||
-            resolve(root, r.file) !== resolve(root, file.name)
-          )
-            return false;
-          const matches = (candidate) =>
-            candidate.status === "skipped" &&
-            candidate.title === r.title &&
-            (r.suites === undefined ||
-              (Array.isArray(r.suites) &&
-                Array.isArray(candidate.ancestorTitles) &&
-                r.suites.length === candidate.ancestorTitles.length &&
-                r.suites.every(
-                  (suite, i) => suite === candidate.ancestorTitles[i],
-                )));
-          return matches(t) && results.filter(matches).length === 1;
-        });
+        const q = records.get(assertion);
         if (q) {
           label = "quarantined";
           detail = `${q.label ?? "quarantine"} · ${q.issue ? `issue ${q.issue}` : "issue missing"} · expires ${q.until ?? "unknown"}`;
