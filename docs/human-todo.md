@@ -1,5 +1,7 @@
 # Human to-do
 
+Last reconciled with GitHub: 2026-12-11.
+
 Items only the owner can do. Agents add rows here and keep working; they do not
 wait. Check a row off when done and note the date. Approvals must be a comment
 or review from the owner on the PR, or an entry in `planning/decisions.md`.
@@ -17,14 +19,14 @@ what is still left for the owner to do.
 
 ## Phase 05 PRs waiting on the owner
 
-- [ ] #51 — approve the 3 new visual baseline PNGs (root, list, detail pages).
-- [ ] #52 — approve the quality-budgets and flaky-test protocol.
-- [ ] #54 — governance approval; post the exact comment
+- [x] #51 — approve the 3 new visual baseline PNGs (root, list, detail pages). (done 2026-12-11, #51)
+- [x] #52 — approve the quality-budgets and flaky-test protocol. (done 2026-12-11, #52)
+- [x] #54 — governance approval; post the exact comment
       `gitleaks-config-approved ef2462c87e0ac79e2715f76191927c19d57fe230`; enable
       the Dependency graph (Settings, Code security) so Dependency review stops
-      failing with `Forbidden`.
-- [ ] #55 — governance approval; decide whether fork PRs upload the test-report artifact.
-- [ ] #56 — review the red/green evidence (partial 05-9 until #54 and #55 land).
+      failing with `Forbidden`. (done 2026-12-11, #54)
+- [x] #55 — governance approval; decide whether fork PRs upload the test-report artifact. (done 2026-12-11, #55)
+- [x] #56 — review the red/green evidence (partial 05-9 until #54 and #55 land). (done 2026-12-11, #56)
 
 ## Merge checklist (2026-12-07)
 
@@ -34,35 +36,35 @@ agent never posts approvals for you. Merge order is fixed by the stacks.
 
 Phase 05 (independent, base `main`):
 
-- [ ] #51, #52, #55, #56 — no open threads. #52 and #54: test-first order for
+- [x] #51, #52, #55, #56 — no open threads. #52 and #54: test-first order for
       their first commit is missing; fixing it needs a force-push. Approve the
-      exception on the PR or ask for a rewrite.
-- [ ] #54 — also the gitleaks comment and the Dependency graph setting (above).
+      exception on the PR or ask for a rewrite. (done 2026-12-11, #51, #52, #54, #55, #56)
+- [x] #54 — also the gitleaks comment and the Dependency graph setting (above). (done 2026-12-11, #54)
 
 Phase 07 stack (merge in this order; each base is the previous branch):
 
-- [ ] #60 07-0a → #61 07-0b → #62 07-1a → #63 07-1b → #64 07-2 → #65 07-3 →
+- [x] #60 07-0a → #61 07-0b → #62 07-1a → #63 07-1b → #64 07-2 → #65 07-3 →
       #66 07-4a → #67 07-4b → #68 07-4c → #69 07-4d. After each merge, retarget
       the next PR to `main` before deleting the merged branch, or GitHub
-      closes it.
-- [ ] #67 — a test expectation changed: the in-horizon boat fixture now
+      closes it. (done 2026-12-10 to 2026-12-11, #60-#69)
+- [x] #67 — a test expectation changed: the in-horizon boat fixture now
       expects `nextServiceDate: null` (was `"2026-12-20"`), because day 14
       falls inside the 14-day listing horizon (plan.md). Approval-list item 12:
-      approve or reject on the PR.
-- [ ] #69 — the ReDoS regression test (2663a64) came after the fix (044b872);
+      approve or reject on the PR. (done 2026-12-11, #67)
+- [x] #69 — the ReDoS regression test (2663a64) came after the fix (044b872);
       approve the test-first exception. Dismiss CodeQL alert 16
       (`js/bad-code-sanitization` in `tools/eslint-rules/package-boundary.test.ts:65`)
       as a false positive: the string is a hard-coded lint fixture passed to
-      ESLint's `lintText`, never evaluated.
-- [ ] #64 — the `.cjs` fixture case has no red-before-fix run (no bug to
-      reproduce); approve the exception.
+      ESLint's `lintText`, never evaluated. (done 2026-12-11, #69)
+- [x] #64 — the `.cjs` fixture case has no red-before-fix run (no bug to
+      reproduce); approve the exception. (done 2026-12-11, #64)
 
 Instruction and workflow files (governance):
 
-- [ ] #70 goal tracker rules (AGENTS.md, `.claude/`), then #71 software-factory
+- [x] #70 goal tracker rules (AGENTS.md, `.claude/`), then #71 software-factory
       orchestration (CLAUDE.md, stacked on #70: retarget #71 to `main` before
-      merging #70 with `--delete-branch`).
-- [ ] #58 setup-node 7.1.0 → 7.2.0 (workflow files; release notes summarized on the PR).
+      merging #70 with `--delete-branch`). (done 2026-12-11, #70, #71)
+- [x] #58 setup-node 7.1.0 → 7.2.0 (workflow files; release notes summarized on the PR). (done 2026-12-11, #58)
 
 ## Decisions
 
@@ -90,7 +92,7 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [ ] Cloudflare steps, each needing a recorded yes: staging D1 and R2 (R2 needs a payment method on the account), an Access application and audience tag with its session duration set to 8 h (limits the accepted JWT-replay risk), `CLOUDFLARE_API_TOKEN`, `wrangler.toml` and any deploy.
 - [ ] Approve a scheduled parity or restore-drill workflow, if wanted (none is added by this feature).
 - [ ] Confirm the declined `allowBuilds` entry `workerd: false` in `pnpm-workspace.yaml` (07-0b; `pnpm test:parity` passes with the workerd install script blocked). Flip it to `true` only if a future install needs the script.
-- [ ] Merge the stacked hard PRs in order with `.state/owner/merge-phase07.sh` (machine-local, not committed; it checks each reviewed head SHA, green checks and mergeability, retargets a child only after its parent merged, never deletes branches, and stops at the first surprise): #60 to #69, then #72, #74, #75, #78, #79, #77; #76 needs no merge of its own, because #78 already contains it. Each is a hard PR: it needs the full review cycle recorded on the PR (both seniors' verdicts are on each PR), and may be merged under D-24 if each meets its conditions at a newly reviewed head; otherwise the owner merges them. `SKIP_BUGHUNT` is allowed under D-24 after the review cycle.
+- [x] Merge the stacked hard PRs in order with `.state/owner/merge-phase07.sh` (machine-local, not committed; it checks each reviewed head SHA, green checks and mergeability, retargets a child only after its parent merged, never deletes branches, and stops at the first surprise): #60 to #69, then #72, #74, #75, #78, #79, #77; #76 needs no merge of its own, because #78 already contains it. Each is a hard PR: it needs the full review cycle recorded on the PR (both seniors' verdicts are on each PR), and may be merged under D-24 if each meets its conditions at a newly reviewed head; otherwise the owner merges them. `SKIP_BUGHUNT` is allowed under D-24 after the review cycle. (done 2026-12-10 to 2026-12-11, #60-#69, #72, #74, #75, #77, #78, #79)
 - [ ] Decide which table is the source of truth for applied migrations in staging, wrangler `d1_migrations` or our `migrations_log`, before the first deploy (07-1a keeps `migrations_log` for the test runner only).
 - [ ] Approve a CI job that runs `pnpm test:parity`, if wanted (needs a workflow edit; parity is a manual evidence gate until then).
 - [ ] Read the Workers Free daily request and D1 read limits; decide whether public reads need an edge cache rule or rate limit.
