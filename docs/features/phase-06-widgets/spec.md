@@ -133,13 +133,31 @@
    may import only `@guia-la/widget-sdk`, `@guia-la/ui`,
    `@guia-la/core`, `@guia-la/map`, `@guia-la/api-client` and
    `@guia-la/contracts`
-   (`planning/src/phases/phase-06.md:75`). Wildcard re-exports of a
-   widget package fail the same lint. The base mechanism is ESLint
+   (`planning/src/phases/phase-06.md:75`). The rule covers every file
+   under `packages/widgets/**`, including test files (`*.test.*`)
+   and stories (`*.stories.*`). A widget file may import its own
+   package by a relative path that stays inside that package (for
+   example `./screen` from a test or story in the same package) or
+   by its own package name. A test or story file in a widget package
+   may also import `@guia-la/testing` and its subpaths, for example
+   `@guia-la/testing/render`. A production widget file may not
+   import `@guia-la/testing`. These allowances do not relax the
+   bans above: a test or story still fails lint for an import of
+   another widget package, by name, by deep path, or by relative
+   path into that package. Wildcard re-exports of a widget package
+   fail the same lint. The base mechanism is ESLint
    `no-restricted-imports` in `eslint.config.js`, following the
    existing blocks for `packages/contracts` and `packages/api-client`.
    Whether dependency-cruiser also runs is an owner decision (see
-   intent.md). Red tests plant one widget-to-widget import and one
+   intent.md). This gate lands before or with the first widget
+   package (06-2a in plan.md), following guardrails first in
+   `AGENTS.md`. Red tests plant one widget-to-widget import and one
    app import outside `generated/`; each fails with file and line.
+   Allowed cases pass in the same tests: a `./screen` import from a
+   test and a story in the same widget, and an
+   `@guia-la/testing/render` import from a test. A relative import
+   into another widget from a test fails, and a production import
+   of `@guia-la/testing` fails.
 8. **Runtime flags (06-6).** The app fetches a per-destination flag
    set through a provider interface
    (`planning/src/phases/phase-06.md:76`). The provider source is
@@ -297,19 +315,25 @@
     exclusion mechanism lands. No cloud build runs without owner
     approval under D-08. If the spike does not run, the record states
     the blocker and what unblocks it.
-11. **CI wiring (06-8).** The workspace job is the chosen gate job
-   for the new steps. It is already in the Fast gate `needs` list.
-   The a11y job is not in that list, so no required proof lives
-   only there. The workspace job gains Chromium provisioning before
-   any Playwright step: resolve the pinned Playwright version,
-   cache the browser directory, and install Chromium with its
-   system dependencies, as the e2e job does today
+11. **CI wiring (06-4b for the exclusion steps, 06-8 for the
+   rest).** The workspace job is the chosen gate job for the new
+   steps. It is already in the Fast gate `needs` list. The a11y job
+   is not in that list, so no required proof lives only there. The
+   per-profile compose, `compose --check`, scratch export, and
+   exclusion assertion steps land in 06-4b, in the same PR as the
+   first app import of generated output, so no generated
+   destination build merges without them running in CI. Unit 06-8
+   adds the Chromium provisioning and Playwright invocations below
+   on top of those steps. The workspace job gains Chromium
+   provisioning before any Playwright step: resolve the pinned
+   Playwright version, cache the browser directory, and install
+   Chromium with its system dependencies, as the e2e job does today
    (`.github/workflows/ci.yml:268-277`). The workspace job has no
    such steps today (`.github/workflows/ci.yml:42-178`). The
-   contract test in plan.md 06-8 pins the provisioning steps and
-   their place before the first Playwright step. If the measured
-   first run exceeds the workspace job timeout, the steps move to
-   a new job proved in the same PR, with the same Chromium
+   contract test, extended in plan.md 06-8, pins the provisioning
+   steps and their place before the first Playwright step. If the
+   measured first run exceeds the workspace job timeout, the steps
+   move to a new job proved in the same PR, with the same Chromium
    provisioning and a Fast gate `needs` entry in that PR. That
    measured timeout is the only split trigger.
    Order follows the branch picked in 06-4b. In the committed
@@ -342,8 +366,13 @@
    sequence has run. A workflow contract
    test pins the new steps, their branch order, the scratch
    directories, the Chromium provisioning, and the unchanged S1
-   step. That test is committed red first (plan.md 06-8). The
-   report and export logs upload as artifacts on failure.
+   step. The contract test cases for the per-profile exclusion
+   steps are committed red first in 06-4b, before its workflow
+   edit. Unit 06-8 extends the same test for the Chromium and
+   Playwright steps, committed red first before its workflow edit.
+   The assertion report and the per-profile manifest JSON upload
+   as artifacts on every run, pass or fail. The export logs upload
+   only on failure.
    DEMO-06-1 is proved in CI, not only locally. CI runs only on
    pull requests and pushes to main
    (`.github/workflows/ci.yml:3-6`), so a scratch branch off the

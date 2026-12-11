@@ -6,9 +6,13 @@ split into two sequential PRs: 06-2a/06-2b and 06-4a/06-4b. Unit
 06-6b is conditional on the D-07 owner answer. Each unit commits its
 failing test first and quotes the red and green runs (D-15). Each PR
 targets about 400 changed lines. Generated output and lockfile
-changes go in separate commits. Code units are hard PRs. The
-workflow unit (06-8), the conditional workflow steps in 06-4b, and
-every dependency change follow `AGENTS.md`
+changes go in separate commits. Code units are hard PRs. Gates
+land first, per guardrails first in `AGENTS.md`: 06-5 boundary
+lint merges before the first widget packages (06-2a), and the
+per-profile CI exclusion steps land in 06-4b with the first
+generated app import, not in 06-8. Unit 06-8 keeps the Chromium,
+rendered 404, and switcher CI steps. The workflow steps in 06-4b
+and 06-8, and every dependency change, follow `AGENTS.md`
 and D-24, including its stop list. File paths below name what exists
 today. Files marked (new) do not exist yet.
 
@@ -43,7 +47,7 @@ today. Files marked (new) do not exist yet.
 - **Governance:** dependency commit (zod pin plus lockfile) is a
   D-24 stop-list change. It needs the owner, separate from code.
 
-### 06-2a Three placeholder widget packages (depends on 06-1)
+### 06-2a Three placeholder widget packages (depends on 06-1, 06-5)
 
 The split into 06-2a and 06-2b is fixed. It is not triggered by diff
 size. Each PR carries three widget packages, to meet the size target
@@ -55,7 +59,10 @@ in the intro.
   `tsconfig.json`, `src/index.ts`, `src/screen.tsx`,
   `src/screen.test.tsx` and `src/<widget>.stories.tsx`. Each
   `package.json` depends on `@guia-la/widget-sdk` and `@guia-la/ui`
-  (`workspace:*`), following `packages/fixtures/package.json`.
+  (`workspace:*`), following `packages/fixtures/package.json`, and
+  has `@guia-la/testing` as a devDependency (`workspace:*`) for its
+  tests (spec requirement 7 allows it in test and story files
+  only).
   Package names follow the owner answer in intent.md.
 - **Files (exist, edit):** `pnpm-workspace.yaml` (adds
   `packages/widgets/*`; `packages/*` does not match nested widget
@@ -83,7 +90,10 @@ in the intro.
   catalogs. If the owner picks widget-owned records, every declared
   key exists in each widget record for all six locales.
 - **Green proof:** `pnpm test`, `pnpm i18n:check`,
-  `pnpm storybook:build`. Screens use `EmptyState`, `ErrorState`,
+  `pnpm lint:bounds`, `pnpm storybook:build`. The 06-5 boundary
+  lint is already on the main branch, so the existing lint and
+  check steps in CI gate these packages in this PR. Screens use
+  `EmptyState`, `ErrorState`,
   `Skeleton` and `OfflineBanner` from `packages/ui/src/index.ts`.
 - **06-2b (depends on 06-1 and merged 06-2a):** the same file set and
   tests for `packages/widgets/local-services/`,
@@ -193,8 +203,17 @@ and assertion units (06-5 and 06-7).
 This unit may be developed on a stacked branch earlier. It merges
 only after 06-4a, 06-5, and 06-7 have merged. The boundary lint and
 the assertion script are then on the main branch before any app
-file imports the generated registry.
+file imports the generated registry. This unit also lands the
+per-profile CI steps for its generated output (branch order, scratch
+export, exclusion assertion, and artifact uploads) in the same PR,
+so the first generated destination builds are gated in CI from
+this PR on. Unit 06-8 adds only the Chromium provisioning, the
+rendered 404 spec, and the switcher smoke on top of those steps.
 
+- **Files (new):** `tools/ci-widgets/workflow.test.ts`, following
+  `tools/ci-e2e/workflow.test.ts`. It pins only the per-profile
+  exclusion steps added in this unit. Unit 06-8 extends the same
+  file for its Chromium and Playwright steps.
 - **Files (exist, edit):** root `package.json` (the `check` chain
   gains one branch-picked first step, before lint, typecheck, and
   tests. Committed branch: `compose --check` for the default
@@ -207,16 +226,23 @@ file imports the generated registry.
   (consumes the composed fragment by the mechanism the owner picks
   in intent.md: plain JavaScript fragment beside the file, or
   inlined output), `.gitignore` (generated output, only if the
-  git-ignored branch is picked), `.github/workflows/ci.yml` (only
-  in that git-ignored branch: a compose step before each existing
-  `pnpm export:web` step in the a11y and e2e jobs, which export in
-  clean runners. The workspace job needs no new compose step for
-  its S1 export, because its `pnpm check` run gains the
-  compose-first step above in the same job and the generated tree
-  persists across steps in that job. In the committed branch this
-  unit makes no ci.yml edit, because a clean runner already
-  receives the committed output. Per-profile compose steps for
-  profile switching land later in 06-8),
+  git-ignored branch is picked), `.github/workflows/ci.yml` (in
+  both branches: the per-profile steps in the workspace job, in
+  the branch order above. Per profile: compose, post-compose
+  `compose --check`, export with external source maps to a clean
+  scratch directory outside `apps/app/dist`, run the exclusion
+  assertion, upload the assertion report and that profile's
+  manifest JSON on every run, and upload the export logs only on
+  failure. The existing S1, bundle scan, and credentials steps
+  stay before these steps and unchanged. In the committed branch
+  a pre-write `compose --check` for the committed default profile
+  runs first on the clean checkout, before any compose write in
+  the job. Only in the git-ignored branch: a compose step before
+  each existing `pnpm export:web` step in the a11y and e2e jobs,
+  which export in clean runners. The workspace job needs no other
+  new compose step for its S1 export, because its `pnpm check`
+  run gains the compose-first step above in the same job and the
+  generated tree persists across steps in that job),
   `scripts/visual.sh` (only in the git-ignored branch: compose the
   default profile inside the container, before its
   `pnpm export:web` step at line 96, which runs on a clean bind
@@ -275,6 +301,16 @@ file imports the generated registry.
     step land together. No committed drift case exists in this
     branch. Its `--check` case is the 06-4a unit case: hand edit
     output just written in the same tree, then `--check` fails.
+    Workflow case (both branches): commit
+    `tools/ci-widgets/workflow.test.ts` alone first, before any
+    `ci.yml` edit in this unit. It parses `ci.yml` and pins the
+    per-profile steps above in their branch order, the scratch
+    directories outside `apps/app/dist`, the report and manifest
+    JSON uploading on every run with export logs only on failure,
+    and the unchanged S1 step placed before the new steps. Run it
+    before the workflow edit. It fails naming the first missing
+    step. Quote that red run, then edit the workflow. The same
+    test turns green with the steps in their picked branch order.
 - **Green proof:** committed branch: `pnpm check` from a clean
   tree runs `compose --check` first (no write before it), then
   passes lint, typecheck, and tests, with the regenerated
@@ -282,7 +318,10 @@ file imports the generated registry.
   from a clean tree composes the default profile first, then
   passes lint, typecheck, and tests. The 06-7 real export proof,
   run on the stacked branch, is quoted in this PR body. It is
-  local evidence here. 06-8 repeats it in CI.
+  local evidence here. This PR repeats the same cotijuba then
+  serra sequence in CI through its new per-profile steps, with
+  no manual cleanup between profiles. Only that CI run counts
+  as CI proof for the generated builds this PR merges.
 - **Risk, riskiest step of the phase:** the two branches fail in
   opposite orders, and one shared order breaks one of them. If
   generated output is committed and a compose write runs before
@@ -295,15 +334,16 @@ file imports the generated registry.
   check step plus the workflow and visual script compose steps
   above are the fix. They land in this PR, with the import. No
   existing CI job then exports, typechecks, or tests a clean
-  tree without the branch step first. CI must later run the
-  branch order per profile, one at a time, because one output
-  directory serves all profiles (06-8).
+  tree without the branch step first. CI runs the branch order
+  per profile in this PR, one at a time, because one output
+  directory serves all profiles. Unit 06-8 retains those steps
+  and adds its Playwright invocations on top of them.
 - **Governance:** `apps/app/package.json` widget dependencies change
   the lockfile. That commit is separate and is a D-24 stop-list
-  change. The conditional workflow edit in this unit is a governance
-  file change, with the same approval rule as 06-8.
+  change. The workflow edit in this unit (both branches) is a
+  governance file change, with the same approval rule as 06-8.
 
-### 06-5 Boundary enforcement (depends on 06-2a, 06-2b)
+### 06-5 Boundary enforcement (depends on 06-1)
 
 - **Files (exist, edit):** `eslint.config.js` (new blocks for
   `packages/widgets/**` and for app-to-widget imports, following the
@@ -321,11 +361,20 @@ file imports the generated registry.
   a deep import into another widget, an app import of a widget
   outside `generated/`, a wildcard re-export and a dynamic
   `import()` of a widget. Each fails with file and line. Allowed
-  imports from requirement 7 pass.
+  imports from requirement 7 pass. Scope cases (requirement 7):
+  a same-widget `./screen` import from a test file and from a
+  story file passes, an `@guia-la/testing/render` import from a
+  test file passes, a relative import into another widget from a
+  test file fails, and a production file importing
+  `@guia-la/testing` fails.
 - **Green proof:** `pnpm lint:bounds` clean on the real tree,
   `pnpm lint` clean, rule tests green. This unit merges before
-  06-4b. The ESLint blocks then run in the existing `pnpm lint` and
-  `pnpm check` steps on the main branch.
+  06-2a, the first widget packages. The widget paths are fixed in
+  the spec, and the rule tests use fixture source strings, so no
+  widget package needs to exist yet. The ESLint blocks then run
+  in the existing `pnpm lint` and `pnpm check` steps on the main
+  branch, so CI gates the widget packages from their first PR.
+  No workflow edit is needed to activate this gate.
 - **Risk:** `@guia-la/map` in the allowlist does not exist yet
   (spec Contradictions). The rule must not fail on a package that
   is absent, and must not quietly allow `@guia-la/fixtures` unless
@@ -468,10 +517,13 @@ proof runs on the stacked 06-4b branch and is quoted in the PR body.
   cleanup, export to a new clean scratch directory, assert again.
   File assertions in this unit do not claim the rendered 404
   journey. That spec and its CI run belong to 06-8. This transition
-  proof is local evidence in this unit. 06-8 repeats the same
-  cotijuba then serra sequence in the workspace job in CI, with
-  no manual cleanup between profiles, and only that run counts
-  as CI proof.
+  proof is local evidence in this unit. Unit 06-4b repeats the
+  same cotijuba then serra sequence in the workspace job in CI,
+  with no manual cleanup between profiles, in the same PR that
+  first imports generated output in the app. Only that CI run
+  counts as CI proof for a generated build. The committed
+  assertion tests in this unit already run in CI under `pnpm test`
+  from this PR on.
 - **Risk:** Sentinel strings must survive into source maps. If Metro
   drops an unused sentinel export, the included-present check fails
   on a correct build. The registry and route stubs must reference
@@ -485,17 +537,24 @@ The demonstration in this unit needs 06-5 (boundary lint), 06-6
 (hostile flag evidence), and 06-7 (assertion script).
 It also needs the 06-6b outcome if the owner picked that unit: the
 switcher smoke runs in CI only if 06-6b landed. If 06-6b was
-deferred, the switcher exit row stays blocked pending D-07.
+deferred, the switcher exit row stays blocked pending D-07. The
+per-profile exclusion steps already landed in 06-4b. This unit
+retains them and adds Chromium provisioning, the rendered 404
+invocations, the switcher invocation if 06-6b landed, and the
+DEMO-06-1 runs.
 
-- **Files (new):** `tools/ci-widgets/workflow.test.ts`, following
-  `tools/ci-e2e/workflow.test.ts` (static parse of `ci.yml`),
+- **Files (exist, extend):** `tools/ci-widgets/workflow.test.ts`
+  (created in 06-4b for the per-profile steps, following
+  `tools/ci-e2e/workflow.test.ts`, static parse of `ci.yml`).
+- **Files (new):**
   `apps/app/e2e/widget-excluded-route.spec.ts` (rendered 404 proof,
   spec requirement 9a), following the unknown route journey in
   `apps/app/e2e/journeys.spec.ts`.
 - **Files (exist, edit):** `.github/workflows/ci.yml` (the
   workspace job is the chosen gate job, per spec requirement 11.
-  It gains the per-profile steps below and Chromium provisioning
-  before the first Playwright step. A new job replaces it only on
+  It gained the per-profile steps in 06-4b (retained below) and
+  gains Chromium provisioning before the first Playwright step in
+  this unit. A new job replaces it only on
   the measured timeout trigger in spec requirement 11, in this
   same PR, with its own Chromium provisioning and a Fast gate
   `needs` entry), `playwright.e2e.config.ts`
@@ -556,8 +615,9 @@ deferred, the switcher exit row stays blocked pending D-07.
   workspace job has no install or cache step today, and the a11y
   job install at line 208 does not help, because that job is not
   in the Fast gate `needs` list and runs in a separate runner.
-- **Steps per profile, in order (branch-picked per 06-4b):**
-  committed branch first: `compose --check` for the committed
+- **Steps per profile, in order (branch-picked per 06-4b, added
+  in 06-4b and retained here):** committed branch first:
+  `compose --check` for the committed
   default profile on the clean checkout, before any compose write
   in the job. That pre-write check is the drift proof. Then per
   profile: compose, then `compose --check` for that profile
@@ -567,16 +627,20 @@ deferred, the switcher exit row stays blocked pending D-07.
   drift proof), export with external source maps (`-s external`)
   to a clean scratch directory for that profile, run the
   assertion script against that scratch directory, upload the
-  report and logs on failure. Ignored branch: no pre-write
-  check and no committed-drift claim. Per profile: compose,
-  then `compose --check` for that profile against the output
-  just written, export, assert, upload on failure, in that
-  order, so `compose --check` still passes for all three
-  profiles (`planning/src/phases/phase-06.md:212`). Profiles run one at
+  assertion report and that profile's manifest JSON on every
+  run, and upload the export logs only on failure. Ignored
+  branch: no pre-write check and no committed-drift claim. Per
+  profile: compose, then `compose --check` for that profile
+  against the output just written, export, assert, upload the
+  report and manifest JSON on every run and the logs only on
+  failure, in that order, so `compose --check` still passes for
+  all three profiles (`planning/src/phases/phase-06.md:212`).
+  Profiles run one at
   a time, because all profiles share one generated directory
   (06-4b), in cotijuba, serra, flagship order, with no manual
-  cleanup between the destination profiles. That sequence repeats
-  the 06-7 transition proof in CI. The destination profiles also
+  cleanup between the destination profiles. That sequence, added
+  in 06-4b, repeats the 06-7 transition proof in CI on every run
+  from 06-4b on. The destination profiles also
   run this unit's rendered 404 Playwright spec, in its dedicated
   scratch invocation with the fallback enabled, against their
   scratch exports. The flagship profile runs the 06-6b switcher
@@ -673,15 +737,18 @@ deferred, the switcher exit row stays blocked pending D-07.
   scratch export. The screenshot is evidence in the PR, not a
   gate step. Only DEMO-06-1 carries the CI red and green runs
   above, because only it claims a gate failure.
-- **Red test first:** commit `tools/ci-widgets/workflow.test.ts`
-  alone first, before any workflow edit (the story-server
-  fallback test above is committed before its server edit, in
-  whichever order the two edits land, and each red run is quoted
-  separately). It parses `ci.yml` and pins, for the branch the
+- **Red test first:** extend `tools/ci-widgets/workflow.test.ts`
+  (created in 06-4b for the per-profile steps) with the new cases
+  below, committed alone first, before any workflow edit in this
+  unit (the story-server fallback test above is committed before
+  its server edit, in whichever order the two edits land, and
+  each red run is quoted separately). It parses `ci.yml` and
+  pins, for the branch the
   owner picked in 06-4b: Chromium version resolution, browser
   cache, and install steps in the chosen gate job, placed before
   the first Playwright step and with no Playwright step before
-  them; a compose step per profile; the branch step order
+  them; a compose step per profile (already pinned in 06-4b);
+  the branch step order for the retained per-profile steps
   (committed: a pre-write `compose --check` for the committed
   default before any compose step in the job, then per profile
   compose, post-compose `compose --check`, export, assert.
@@ -693,13 +760,16 @@ deferred, the switcher exit row stays blocked pending D-07.
   `apps/app/dist` per profile; the assertion run per profile;
   the 404 spec runs in dedicated scratch invocations with the
   fallback enabled; the switcher smoke run if 06-6b landed;
-  artifact upload on failure; the unchanged S1 step with no
+  the assertion report and per-profile manifest JSON uploading
+  on every run (not only on failure) and the export logs
+  uploading only on failure; the unchanged S1 step with no
   `-s external`, placed before the new per-profile steps in the
   workspace job; and a Fast gate `needs` entry naming the chosen
   job (the existing workspace entry, or the new job entry on the
-  measured timeout split). Run before the workflow edit, it
-  fails naming the first missing step. Quote that red run. Then
-  edit the workflow. The same test turns green. A declared step
+  measured timeout split). Run before this unit's workflow edit,
+  the new cases fail naming the first missing new step. Quote
+  that red run. Then edit the workflow. The same test turns
+  green. A declared step
   is not a proved step: DEMO-06-1 CI run A supplies the failure
   proof for the lint step, the local direct run and the
   committed 06-7 tests in CI supply the assertion failure
@@ -717,9 +787,10 @@ deferred, the switcher exit row stays blocked pending D-07.
 - **Risk:** The workspace job timeout is 15 minutes
   (`.github/workflows/ci.yml:42-45`). Three composes, three web
   exports, two Playwright invocations, and a Chromium install
-  may not fit. Measure the first run. Only that measured
-  overrun triggers the split job in spec requirement 11, with
-  the same provisioning and a Fast gate `needs` entry in this
+  may not fit. The per-profile steps alone were first measured
+  in 06-4b. Measure the first full run in this unit. Only that
+  measured overrun triggers the split job in spec requirement 11,
+  with the same provisioning and a Fast gate `needs` entry in this
   same workflow PR. The browser cache bounds the install cost
   on later runs.
 - **Governance:** `.github/workflows/` is a governance file.
@@ -779,29 +850,41 @@ earlier. A unit merges only when its listed predecessors have
 merged.
 
 1. 06-1 first.
-2. 06-2a, then 06-2b after 06-2a merges (glob and lockfile base).
+2. 06-5 after 06-1, before 06-2a. Boundary lint is the first gate:
+   its ESLint blocks and rule tests land on the main branch before
+   any widget package exists, and the existing lint and check
+   steps then run them in CI for every later widget PR.
+3. 06-2a, then 06-2b after 06-2a merges (glob and lockfile base).
    06-3 can run beside them. It needs only the 06-1 validators. Its
    mismatch test waits for the owner answer.
-3. 06-4a after 06-2a, 06-2b, and 06-3. It lands the generator with
-   no app import. 06-5 can be developed beside 06-4a once 06-2b
-   lands. 06-5 must merge before 06-4b.
-4. 06-7 after the 06-4a output format. It merges before 06-4b. Its
+4. 06-4a after 06-2a, 06-2b, and 06-3. It lands the generator with
+   no app import.
+5. 06-7 after the 06-4a output format. It merges before 06-4b. Its
    real export proof runs on the stacked 06-4b branch.
-5. 06-4b app wiring only after 06-4a, 06-5, and 06-7 have merged.
+6. 06-4b app wiring only after 06-4a, 06-5, and 06-7 have merged.
    No app file imports generated output before the boundary lint
-   and the assertion script are on the main branch.
-6. 06-6 after 06-4b. Conditional 06-6b after 06-6, only if the
+   and the assertion script are on the main branch. This unit
+   lands the per-profile CI exclusion steps in the same PR, with
+   its workflow contract test committed red first, so the first
+   generated destination builds are gated in CI from this PR on.
+7. 06-6 after 06-4b. Conditional 06-6b after 06-6, only if the
    owner picks it.
-7. 06-8 after 06-4b, 06-5, 06-6, and 06-7. It also needs the 06-6b
-   outcome if that unit was picked. It is last of the code units.
-8. 06-9 can run any time after 06-4a. It does not block the gate if
+8. 06-8 after 06-4b, 06-5, 06-6, and 06-7. It also needs the 06-6b
+   outcome if that unit was picked. It retains the 06-4b
+   per-profile steps and adds Chromium provisioning, the rendered
+   404 invocations, the switcher invocation if 06-6b landed, and
+   DEMO-06-1. It is last of the code units.
+9. 06-9 can run any time after 06-4a. It does not block the gate if
    recorded as blocked. 06-10 after 06-8 and after the 06-9 outcome
    is known.
 
-Only 06-8 touches `.github/workflows/` for new assertion steps.
-06-4b may touch it, and `scripts/visual.sh`, only for the
-compose-before-export steps in its git-ignored branch. In its
-committed branch 06-4b touches neither file. Dependency commits sit in
+06-4b touches `.github/workflows/` for the per-profile exclusion
+steps in both branches (and, only in its git-ignored branch, for
+the compose-before-export steps in the a11y and e2e jobs, plus
+`scripts/visual.sh`). Unit 06-8 touches the same workflow file
+for its Chromium and Playwright steps. No other code unit needs a
+workflow edit to activate its gate: 06-5 runs in the existing
+lint and check steps. Dependency commits sit in
 06-1 (zod in `packages/widget-sdk`), 06-2a (workspace glob,
 lockfile), 06-2b (lockfile for its three packages), 06-4b (app
 widget dependencies, lockfile), and the optional conditional 06-5b.
@@ -812,14 +895,14 @@ not at phase start.
 
 | Exit criterion (`planning/src/phases/phase-06.md:212-222`) | Unit | Proof |
 | --- | --- | --- |
-| Compose and `compose --check` pass for all three profiles | 06-4a, 06-4b, 06-8 | CI steps in the branch order from 06-4b, quoted output. Committed: the pre-write default check first is the drift proof, kept separate. Both branches: a post-compose `compose --check` per profile in 06-8, quoted per profile. A post-write check is never counted as drift proof |
-| Web export succeeds for both destination profiles and flagship | 06-8 | Three scratch export steps, logs uploaded |
-| Excluded sentinels, package paths and route HTML absent | 06-7, 06-8 | Assertion report per profile, against independent pinned sets. Includes the Cotijuba to Serra transition export in CI, with no manual cleanup between profiles |
+| Compose and `compose --check` pass for all three profiles | 06-4a, 06-4b, 06-8 | CI steps in the branch order from 06-4b, quoted output. Committed: the pre-write default check first is the drift proof, kept separate. Both branches: a post-compose `compose --check` per profile in 06-4b (retained in 06-8), quoted per profile. A post-write check is never counted as drift proof |
+| Web export succeeds for both destination profiles and flagship | 06-4b, 06-8 | Three scratch export steps in 06-4b (retained in 06-8). Assertion report and per-profile manifest JSON uploaded on every run, export logs only on failure |
+| Excluded sentinels, package paths and route HTML absent | 06-7, 06-4b | Assertion report per profile, uploaded on every run with that profile's manifest JSON, against independent pinned sets. Includes the Cotijuba to Serra transition export in CI, with no manual cleanup between profiles, from 06-4b on |
 | Excluded route deep link renders the branded 404 | 06-8 | Opt-in server fallback red test, then Playwright spec loading the original URL directly in dedicated scratch invocations, one per destination export, in the workspace job with its Chromium steps. File checks alone do not count |
 | Flagship registry is exactly the union | 06-3, 06-4a | Union test, registry golden test with literal expected sets |
 | Flagship destination switcher works in preview | 06-6b, conditional | Unit tests for selection, theme, persistence. Playwright smoke with a direct reload at the post-switch URL, served as that unit specifies. Blocked pending the D-07 owner answer if 06-6b was deferred. Not claimed by 06-6 |
 | Runtime flags cannot surface an excluded widget | 06-6, 06-8 | Hostile fixture unit test in 06-6, run in CI. Screenshot collected from the Serra scratch export as gate evidence in 06-8 |
-| Boundary lint fails on widget-to-widget and app imports | 06-5 | Rule tests, quoted red runs |
+| Boundary lint fails on widget-to-widget and app imports | 06-5 | Rule tests, quoted red runs. Lands before 06-2a, so CI gates widget packages from their first PR |
 | Deliberate excluded import turns the fast gate red | 06-8 | DEMO-06-1 CI run A on a throwaway pull request (workspace job, check step, no check suppressed), then a green rerun on the unmodified head after the throwaway pull request is closed and its scratch branch deleted. Assertion failure proved without suppression by the local direct run (lint rule intact) and the committed 06-7 tests in CI. Every run quoted by identifier. Local and contract runs are supporting only |
 | Compose fails on a string missing any of six locales | 06-4a | Generator test naming widget, key, locale, in the source branch the owner picks |
 | S5 spike evidence recorded against D-06, or blocked | 06-9 | `docs/spikes/S5-native-exclusion.md` |
@@ -837,16 +920,16 @@ Local commands: `pnpm compose --profile <id>`, `pnpm compose --check`,
 | Risk | Mitigation |
 | --- | --- |
 | Generator output drifts or is non-deterministic | Branch order in 06-4b and 06-8 (committed: `compose --check` before any write. Ignored: no drift claim, compose first), checksum in output, golden registry tests (06-4a) |
-| Clean clone cannot build without compose (git-ignored registry) | Compose-first step in `pnpm check` in 06-4b. In that branch, compose steps before existing CI export jobs and inside `scripts/visual.sh` in the same PR. Per-profile CI in 06-8 |
-| One generated directory for three profiles | Transition test in 06-4a. Per-profile branch sequence in 06-8, cotijuba then serra with no manual cleanup, repeated in CI |
+| Clean clone cannot build without compose (git-ignored registry) | Compose-first step in `pnpm check` in 06-4b. In that branch, compose steps before existing CI export jobs and inside `scripts/visual.sh` in the same PR. Per-profile CI steps in 06-4b |
+| One generated directory for three profiles | Transition test in 06-4a. Per-profile branch sequence in 06-4b, cotijuba then serra with no manual cleanup, repeated in CI from that PR on |
 | SDK upgrade changes autolinking or export behaviour (S5, S10) | Exclusion never relies on tree shaking; spike re-run joins the SDK upgrade checklist (06-9) |
 | Sentinel dropped by the bundler | Static imports through registry and stubs; real transition exports in 06-7 |
 | Compose updates its manifest to hide an excluded widget | Expected sets from authored inputs, pinned to literal sets in tests (06-7) |
-| Source-mapped export lands in `apps/app/dist` and fails the bundle scan | Scratch directories outside `apps/app/dist` for every evidence export. `export:web` unchanged. Workflow contract test pins it (06-7, 06-8) |
+| Source-mapped export lands in `apps/app/dist` and fails the bundle scan | Scratch directories outside `apps/app/dist` for every evidence export. `export:web` unchanged. Workflow contract test pins it (06-4b, extended in 06-8) |
 | Placeholder widgets grow real features early | Review rejects business logic and network calls in `packages/widgets/` until Phase 08 |
 | Route stub removal breaks stale deep links | Opt-in fallback serving in 06-8 plus the rendered 404 Playwright spec loading the original URL directly, in dedicated scratch invocations (`apps/app/src/app/+not-found.tsx`). The plain server response is the red case |
 | Native spike spends free-tier build quota | Human approval first (D-08); local resolve and prebuild only; record a blocker instead |
-| CI workspace job outgrows its 15 minute timeout | Measure in 06-8, including the Chromium install; split job with the same provisioning and a Fast gate entry only on that measured overrun |
+| CI workspace job outgrows its 15 minute timeout | Measure the per-profile steps in 06-4b, then the full run in 06-8 including the Chromium install; split job with the same provisioning and a Fast gate entry only on that measured overrun in 06-8 |
 
 Riskiest step: 06-4b. A mistake there costs a regenerated file,
 which is the point of doing this phase on placeholders. A mistake
