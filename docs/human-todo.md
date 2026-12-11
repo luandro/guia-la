@@ -15,8 +15,8 @@ D-19, D-20 and D-21. PR #81 merged 2026-12-11 with the CI gates in
 are what is still left for the owner to do.
 
 - [x] Approve the two new governance PRs, CI gates and decisions, with a comment
-      naming each approved head SHA. (done 2026-12-11, #80 and #81; decisions
-      recorded in `planning/decisions.md`)
+      naming each approved head SHA. (done: owner approval comments on #80 at
+      492b23b and on #81 at 5ffec3a and 9f5f9f0; decisions in `planning/decisions.md`)
 
 ## Phase 05 PRs waiting on the owner
 
@@ -154,14 +154,14 @@ Source: docs/features/phase-07-api/plan.md. Agents keep building locally while t
 - [x] 07-6a: a place slug in a write body may be 200 characters, but every path validator takes 100, so a longer slug cannot be looked up by slug. Pick one limit. (Resolved in round 2: one shared slug validator, 100 characters; see the 07-6a round 2 note in `docs/features/phase-07-api/plan.md`.)
 - [ ] 07-6a: the admin reads leave out a stored row the response contract cannot serve (only a row written outside the API can be one) and answer 404 for it. Confirm, or widen the read contract when 07-6b allows partial translation entries.
 - [x] 07-6a: the admin draft list holds at most 1000 places; a longer list is refused with a 500. Confirm, or ask for paging. (Paging replaced it in round 2: see the 07-6a round 2 note in `docs/features/phase-07-api/plan.md`.)
-- [ ] 07-6a: re-run `pnpm test:parity` on Node 24.13.0. #74 merged 2026-12-10. The
+- [ ] 07-6a: re-run `pnpm test:parity` on Node 24.13.0. #74 merged 2026-12-11 (UTC). The
       recorded junior run was on Node v22.22.3 (24 passed). No run on Node 24.13.0
       is recorded in this repo. `.github/workflows/ci.yml` now runs parity on
       Node 24 from `.nvmrc` (#81).
 - [ ] 07-6b: approve storing `places.created_by` as `editor_roles.id` (a pseudonymous id, linkable to the email in that table) for the ownership rule (approval-list item 13 territory). The audit row still stores no identity.
 - [ ] 07-6b: confirm media stays `draft` until 07-7 has an upload path; the registration route stores metadata only (`storage_key` included) and no public route serves media.
 - [ ] 07-6b: spec requirement 4 says the API clears `machineTranslated` per field; the stored shape has one flag per locale entry, so a review clears the entry (name and summary). Decide the wording or a schema change.
-- [ ] 07-6b: re-run `pnpm test:parity` on Node 24.13.0. #75 merged 2026-12-10. The
+- [ ] 07-6b: re-run `pnpm test:parity` on Node 24.13.0. #75 merged 2026-12-11 (UTC). The
       recorded run was on Node v22.22.3 (30 passed). No run on Node 24.13.0 is
       recorded in this repo. `.github/workflows/ci.yml` now runs parity on Node 24
       from `.nvmrc` (#81).
