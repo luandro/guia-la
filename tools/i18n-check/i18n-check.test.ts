@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
@@ -268,10 +269,13 @@ describe("CLI entry (main-module detection)", () => {
 
   // Isolation guard (T320): the symlink scenario must not write the real
   // catalog. Re-run that single test (name-filtered, so this guard cannot
-  // recurse into itself) with nl.json read-only: a scenario that plants its
-  // missing key in the real file dies with EACCES, while an isolated
-  // temp-tree scenario never touches the real file and passes.
-  it("symlink scenario passes with the real nl catalog read-only", () => {
+  // recurse into itself) and assert the real nl.json is byte-for-byte and
+  // mtime-identical afterwards. A scenario that plants its missing key in
+  // the real file rewrites it (then restores the content), so its mtime
+  // changes even though the content returns to the original — and this
+  // needs no chmod on the real file, so it cannot strand it read-only if
+  // the worker is killed and behaves the same for a privileged runner.
+  it("symlink scenario never writes the real nl catalog", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const root = join(here, "..", "..");
     const nlPath = join(
@@ -283,28 +287,33 @@ describe("CLI entry (main-module detection)", () => {
       "locales",
       "nl.json",
     );
-    const mode = statSync(nlPath).mode & 0o777;
-    try {
-      chmodSync(nlPath, 0o444);
-      const run = spawnSync(
-        process.execPath,
-        [
-          join(root, "node_modules", "vitest", "vitest.mjs"),
-          "run",
-          "tools/i18n-check/i18n-check.test.ts",
-          "-t",
-          "still fails when invoked through a symlinked script path",
-        ],
-        { cwd: root, encoding: "utf8", timeout: 120_000 },
+    const hashOf = () =>
+      createHash("sha256").update(readFileSync(nlPath)).digest("hex");
+    const beforeMtimeNs = statSync(nlPath, { bigint: true }).mtimeNs;
+    const beforeHash = hashOf();
+    const run = spawnSync(
+      process.execPath,
+      [
+        join(root, "node_modules", "vitest", "vitest.mjs"),
+        "run",
+        "tools/i18n-check/i18n-check.test.ts",
+        "-t",
+        "still fails when invoked through a symlinked script path",
+      ],
+      { cwd: root, encoding: "utf8", timeout: 120_000 },
+    );
+    if (run.status !== 0) {
+      throw new Error(
+        `inner symlink test exited ${run.status} (${run.error?.message ?? "no spawn error"}):\n${run.stdout}\n${run.stderr}`,
       );
-      if (run.status !== 0) {
-        throw new Error(
-          `inner symlink test exited ${run.status} (${run.error?.message ?? "no spawn error"}):\n${run.stdout}\n${run.stderr}`,
-        );
-      }
-    } finally {
-      chmodSync(nlPath, mode);
     }
+    const afterMtimeNs = statSync(nlPath, { bigint: true }).mtimeNs;
+    if (afterMtimeNs !== beforeMtimeNs) {
+      throw new Error(
+        `real nl catalog mtime changed (${beforeMtimeNs} -> ${afterMtimeNs}): the symlink scenario wrote ${nlPath}`,
+      );
+    }
+    expect(hashOf()).toBe(beforeHash);
   }, 180_000);
 
   // Guard the real catalog: no test may leak an edit into it; it must parse.
