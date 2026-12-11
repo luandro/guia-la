@@ -114,6 +114,33 @@ describe("test-report", () => {
     );
   });
 
+  it("matches a quarantine record to the full suite and test name", () => {
+    const input = {
+      testResults: [
+        {
+          name: join(process.cwd(), "a.test.ts"),
+          assertionResults: [
+            { title: "retry", fullName: "A retry", status: "skipped" },
+            { title: "retry", fullName: "B retry", status: "skipped" },
+          ],
+        },
+      ],
+    };
+    const result: Row[] = rowsFrom(input, [
+      {
+        file: "a.test.ts",
+        title: "retry",
+        fullName: "A retry",
+        issue: "#123",
+        until: "2026-12-09",
+      },
+    ]);
+    expect(byName(result, "A retry").label).toBe("quarantined");
+    expect(byName(result, "B retry").label).toBe(
+      "skipped — no quarantine record",
+    );
+  });
+
   it("says so when a quarantine record has no issue", () => {
     const q: Row[] = rowsFrom(report, [
       { name: "flaky one", label: "x", until: "2026-12-09" },

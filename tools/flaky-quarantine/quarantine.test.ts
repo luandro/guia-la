@@ -152,6 +152,33 @@ describe("this repository", () => {
 });
 
 describe("quarantine records", () => {
+  it("includes enclosing literal suite titles in the full name", () => {
+    const src = [
+      "describe('A', () => {",
+      "  describe('nested', () => {",
+      "    // quarantine: #101 since 2026-12-01 until 2026-12-08",
+      "    it.skip('retry', () => {});",
+      "  });",
+      "});",
+    ].join("\n");
+    const [record] = quarantineRecords(src, "a.test.ts", TODAY);
+    expect(record.fullName).toBe("A nested retry");
+  });
+
+  it("omits the full name when an enclosing suite title is not literal", () => {
+    const src = [
+      "describe('A', () => {",
+      "  describe(suiteName, () => {",
+      "    // quarantine: #101 since 2026-12-01 until 2026-12-08",
+      "    it.skip('retry', () => {});",
+      "  });",
+      "});",
+    ].join("\n");
+    const [record] = quarantineRecords(src, "a.test.ts", TODAY);
+    expect(record).toBeDefined();
+    expect(record).not.toHaveProperty("fullName");
+  });
+
   it("exports only valid, used markers with literal test titles", () => {
     const src = [
       "// quarantine: #101 since 2026-12-01 until 2026-12-08",
