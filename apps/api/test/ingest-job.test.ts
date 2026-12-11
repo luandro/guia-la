@@ -19,6 +19,11 @@ import {
   tideWindowOf,
 } from "../src/ingest/job";
 import type { IngestDeps, IngestTarget } from "../src/ingest/job";
+import {
+  CRON_WALL_BUDGET_MS,
+  STATION_BOUND_MS,
+  STATION_WORST_MS,
+} from "../src/plan";
 import type {
   ProviderResult,
   TideProvider,
@@ -145,6 +150,37 @@ function counting(context: RepositoryContext) {
   return { context: wrapped, state };
 }
 
+/**
+ * A repository whose failure writes take `ms` of the fake clock. D1 work is
+ * not counted by RUN_BUDGET_MS, which is exactly what the dispatch deadline
+ * has to cover.
+ */
+function slowFailureWrites(
+  context: RepositoryContext,
+  now: FakeClock,
+  ms: number,
+) {
+  const state = { failures: 0 };
+  const wrapped: RepositoryContext = {
+    ...context,
+    forDestination: (id) => {
+      const r = context.forDestination(id);
+      return {
+        ...r,
+        tideIngest: {
+          ...r.tideIngest,
+          recordFailure: (input) => {
+            state.failures += 1;
+            now.advance(ms);
+            return r.tideIngest.recordFailure(input);
+          },
+        },
+      };
+    },
+  };
+  return { context: wrapped, state };
+}
+
 let ctx: RepositoryContext;
 let stand: Awaited<ReturnType<typeof testBindings>>["stand"];
 let destination: Awaited<ReturnType<typeof seedDestination>>;
@@ -254,6 +290,137 @@ describe("runIngest", () => {
       kind: "skipped",
       reason: "unknown_provider",
     });
+  });
+});
+
+describe("dispatch wall deadline", () => {
+  const target = (): IngestTarget => ({
+    destinationSlug: "cotijuba",
+    stationId: STATION,
+    provider: "bad",
+  });
+
+  it("admits 10 paid targets that all time out, with D1 writes inside the allowance", async () => {
+    // The stand-in enforces D1's Free 50-query limit by default; one paid
+    // dispatch may run 1000.
+    const bindings = await testBindings({ maxQueriesPerInvocation: 1000 });
+    await seedDestination(bindings.stand, {
+      id: "d-a",
+      slug: "cotijuba",
+      name: "Cotijuba",
+      defaultLocale: "en",
+      locales: ["en"],
+      timeZone: ZONE,
+    });
+    bindings.stand.resetInvocation();
+    const now = fakeClock(T0);
+    // Every attempt burns its full deadline on the fake clock.
+    const { deps } = depsOf(now, {
+      plan: "paid",
+      timeout: async (ms) => {
+        now.advance(ms);
+      },
+    });
+    // 1 s per failure write: 4 writes per station, inside the 10 s allowance.
+    const slow = slowFailureWrites(bindings.repo, now, 1_000);
+    const out = await runIngest(
+      slow.context,
+      Array.from({ length: 10 }, target),
+      { bad: new Scripted([failing]) },
+      deps,
+      new Date(AT),
+    );
+    expect(out).toHaveLength(10);
+    expect(out.some((o) => o.kind === "deferred")).toBe(false);
+    expect(slow.state.failures).toBe(10 * MAX_ATTEMPTS);
+    // 10 x (67 s worst case + 4 s of D1 writes) fits both the 77 s bound
+    // and the 840 s wall budget.
+    expect(now.at() - T0).toBe(10 * (STATION_WORST_MS + 4_000));
+    expect(now.at() - T0).toBeLessThanOrEqual(10 * STATION_BOUND_MS);
+  });
+
+  it("defers the tail when D1 writes are slow, before the wall budget", async () => {
+    const now = fakeClock(T0);
+    const logs: { event: string; [k: string]: unknown }[] = [];
+    const { deps } = depsOf(now, { plan: "paid", log: (e) => logs.push(e) });
+    // Each station burns its whole run budget in a D1 failure write alone.
+    const slow = slowFailureWrites(ctx, now, RUN_BUDGET_MS);
+    const provider = new Scripted([failing]);
+    const out = await runIngest(
+      slow.context,
+      Array.from({ length: 10 }, target),
+      { bad: provider },
+      deps,
+      new Date(AT),
+    );
+    expect(out).toHaveLength(10);
+    const firstDeferred = out.findIndex((o) => o.kind === "deferred");
+    expect(firstDeferred).toBeGreaterThan(0);
+    // From the first deferral on, every target is deferred, never started.
+    expect(out.slice(firstDeferred).every((o) => o.kind === "deferred")).toBe(
+      true,
+    );
+    expect(out[firstDeferred]).toMatchObject({
+      kind: "deferred",
+      reason: "wall_budget",
+      target: target(),
+    });
+    expect(provider.calls).toBe(firstDeferred);
+    expect(slow.state.failures).toBe(firstDeferred);
+    // The decision the run made: the last started station fitted the
+    // bound, the next one did not.
+    expect(
+      (firstDeferred - 1) * RUN_BUDGET_MS + STATION_BOUND_MS,
+    ).toBeLessThanOrEqual(CRON_WALL_BUDGET_MS);
+    expect(firstDeferred * RUN_BUDGET_MS + STATION_BOUND_MS).toBeGreaterThan(
+      CRON_WALL_BUDGET_MS,
+    );
+    // One event for the whole run, with a count and no target details.
+    expect(logs.filter((e) => e.event === "ingest_deferred")).toEqual([
+      {
+        event: "ingest_deferred",
+        reason: "wall_budget",
+        count: 10 - firstDeferred,
+      },
+    ]);
+  });
+
+  it("starts at the UTC day's index and wraps, so consecutive days differ", async () => {
+    // Unknown slugs skip after one read each: cheap stand-ins that still
+    // come back in processing order.
+    const list: IngestTarget[] = Array.from({ length: 5 }, (_, i) => ({
+      destinationSlug: "nowhere",
+      stationId: "st-" + i,
+      provider: "fixture",
+    }));
+    const order = async (at: number) =>
+      (
+        await runIngest(ctx, list, {}, depsOf(fakeClock(T0)).deps, new Date(at))
+      ).map((o) => o.target.stationId);
+    const day = Math.floor(AT / 86_400_000);
+    const expected = (d: number) =>
+      Array.from({ length: 5 }, (_, i) => "st-" + ((d + i) % 5));
+    expect(await order(AT)).toEqual(expected(day));
+    expect(await order(AT + 86_400_000)).toEqual(expected(day + 1));
+    expect(await order(AT)).not.toEqual(await order(AT + 86_400_000));
+  });
+
+  it("fast stations never trip it: the free path is unchanged", async () => {
+    const now = fakeClock(T0);
+    const { deps } = depsOf(now);
+    const out = await runIngest(
+      ctx,
+      Array.from({ length: 8 }, () => ({
+        destinationSlug: "cotijuba",
+        stationId: STATION,
+        provider: "fixture",
+      })),
+      { fixture: new FixtureTideProvider() },
+      deps,
+      new Date(AT),
+    );
+    expect(out).toHaveLength(8);
+    expect(out.some((o) => o.kind === "deferred")).toBe(false);
   });
 });
 
@@ -685,7 +852,104 @@ describe("ingestStation", () => {
   });
 });
 
+describe("plan-sized ingest", () => {
+  // Unknown slugs skip after one read each: cheap stand-ins for real targets.
+  const targets = (n: number): IngestTarget[] =>
+    Array.from({ length: n }, (_, i) => ({
+      destinationSlug: "nowhere",
+      stationId: "st-" + i,
+      provider: "fixture",
+    }));
+
+  it("the free plan stops at 8 targets", async () => {
+    const { deps } = depsOf(fakeClock(T0));
+    const eight = await runIngest(ctx, targets(8), {}, deps, new Date(AT));
+    expect(eight).toHaveLength(8);
+    await expect(
+      runIngest(ctx, targets(9), {}, deps, new Date(AT)),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it("the paid plan admits 9 to 10 targets and refuses 11", async () => {
+    const { deps } = depsOf(fakeClock(T0), { plan: "paid" });
+    for (const n of [9, 10]) {
+      expect(
+        await runIngest(ctx, targets(n), {}, deps, new Date(AT)),
+      ).toHaveLength(n);
+    }
+    await expect(
+      runIngest(ctx, targets(11), {}, deps, new Date(AT)),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it("an unknown plan value reads free", async () => {
+    const { deps } = depsOf(fakeClock(T0), { plan: "pro" as never });
+    await expect(
+      runIngest(ctx, targets(9), {}, deps, new Date(AT)),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it("caps real seeded targets under a controlled clock", async () => {
+    const { deps } = depsOf(fakeClock(T0), { plan: "paid" });
+    const real = Array.from({ length: 10 }, () => ({
+      destinationSlug: "cotijuba",
+      stationId: STATION,
+      provider: "fixture",
+    }));
+    const out = await runIngest(
+      ctx,
+      real,
+      { fixture: new FixtureTideProvider() },
+      deps,
+      new Date(AT),
+    );
+    expect(out).toHaveLength(10);
+    expect(
+      out.every((o) => o.kind === "stored" || o.kind === "superseded"),
+    ).toBe(true);
+    // The 11th is refused before any provider call or write.
+    stand.resetInvocation();
+    await expect(
+      runIngest(
+        ctx,
+        [...real, real[0]!],
+        { fixture: new FixtureTideProvider() },
+        deps,
+        new Date(AT),
+      ),
+    ).rejects.toThrow(RangeError);
+  });
+});
+
 describe("handleScheduled", () => {
+  const event = { cron: TIDE_INGEST_CRON, scheduledTime: AT };
+  const targets = (n: number): IngestTarget[] =>
+    Array.from({ length: n }, (_, i) => ({
+      destinationSlug: "nowhere",
+      stationId: "st-" + i,
+      provider: "fixture",
+    }));
+
+  it("hands the plan to runIngest: paid admits 9 and 10, free refuses 9", async () => {
+    const paid = depsOf(fakeClock(T0), { plan: "paid" }).deps;
+    for (const n of [9, 10]) {
+      const out = await handleScheduled(event, ctx, {
+        deps: paid,
+        targets: targets(n),
+        providers: {},
+      });
+      expect(out).toHaveLength(n);
+    }
+    const free = depsOf(fakeClock(T0)).deps;
+    await expect(
+      handleScheduled(event, ctx, {
+        deps: free,
+        targets: targets(9),
+        providers: {},
+      }),
+    ).rejects.toThrow(RangeError);
+  });
+
   it("uses the scheduled day, not now(), for the window", async () => {
     const scheduledTime = AT;
     // now() is the next day: a window taken from it would ingest the wrong day.

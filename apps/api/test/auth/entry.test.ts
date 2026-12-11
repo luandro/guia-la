@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { resetJwksCache } from "../../src/auth/jwks";
 import worker from "../../src/index";
+import { placeBody } from "../admin/places.test-helper";
 import { EDITORS, world } from "../seed.test-helper";
 import {
   AUDIENCE,
@@ -160,5 +161,97 @@ describe("Worker entry", () => {
     });
     expect(res.status).toBe(401);
     expect((await fingerprint(res)).body).toBe(UNAUTHORIZED);
+  });
+});
+
+describe("the plan flag at the entry", () => {
+  const PLACES = "/v1/admin/destinations/cotijuba/places";
+
+  /** The key the rate limit must use: a hash, never the email or the IP. */
+  async function editorKey(email: string): Promise<string> {
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(email),
+    );
+    const hex = [...new Uint8Array(digest)]
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    return "editor:" + hex;
+  }
+
+  /** A refusing RATE_LIMITER that records what it was asked. */
+  function refusing() {
+    const keys: string[] = [];
+    return {
+      keys,
+      limit: async ({ key }: { key: string }) => {
+        keys.push(key);
+        return { success: false };
+      },
+    };
+  }
+
+  /** An admin place write, as the Worker entry sees it. */
+  async function write(
+    w: Awaited<ReturnType<typeof world>>,
+    bindings: EntryEnv,
+  ) {
+    w.stand.resetInvocation();
+    return call(PLACES, bindings, {
+      method: "POST",
+      body: JSON.stringify(placeBody()),
+      headers: {
+        [TOKEN]: await tokenNow(EDITORS.a),
+        "content-type": "application/json",
+        "cf-connecting-ip": "203.0.113.7",
+      },
+    });
+  }
+
+  it("an unknown CF_PLAN never rate limits, even with a refusing binding", async () => {
+    const w = await world();
+    const ring = await accessKeys();
+    stubFetch(async () => json(ring.jwks()));
+    const limiter = refusing();
+    const res = await write(w, {
+      DB: w.stand,
+      ...BINDINGS,
+      CF_PLAN: "enterprise",
+      RATE_LIMITER: limiter,
+    });
+    expect(res.status).toBe(201);
+    expect(limiter.keys).toEqual([]);
+  });
+
+  it("paid with a refusing binding answers 429 for an authenticated editor", async () => {
+    const w = await world();
+    const ring = await accessKeys();
+    stubFetch(async () => json(ring.jwks()));
+    const limiter = refusing();
+    const res = await write(w, {
+      DB: w.stand,
+      ...BINDINGS,
+      CF_PLAN: "paid",
+      RATE_LIMITER: limiter,
+    });
+    expect(res.status).toBe(429);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+      "rate_limited",
+    );
+    expect(limiter.keys).toEqual([await editorKey(EDITORS.a)]);
+    expect(limiter.keys[0]).not.toContain(EDITORS.a);
+    expect(limiter.keys[0]).not.toContain("203.0.113.7");
+  });
+
+  it("paid without a binding never rate limits", async () => {
+    const w = await world();
+    const ring = await accessKeys();
+    stubFetch(async () => json(ring.jwks()));
+    const res = await write(w, {
+      DB: w.stand,
+      ...BINDINGS,
+      CF_PLAN: "paid",
+    });
+    expect(res.status).toBe(201);
   });
 });

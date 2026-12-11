@@ -16,6 +16,12 @@
 // direct argument of readAccessConfig, and only when that name is imported
 // from ./auth/access-config (the specifier resolved from the importing file).
 // It reads the two Cloudflare Access bindings; nothing else may look at them.
+//
+// And one more (07-14): in the entry file, a fixed read of the plan bindings,
+// env.CF_PLAN or env.RATE_LIMITER, is allowed. The Worker entry reads them
+// once per invocation and hands the plan and the binding's value to
+// createApp; no other binding joins the list, a write to either member is
+// still rejected, and a computed key or an alias of env is still rejected.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -23,6 +29,8 @@ const ENTRY = "apps/api/src/index.ts";
 const FACTORY = "createRepositoryContext";
 const ACCESS_READER = "readAccessConfig";
 const ACCESS_READER_FILE = "apps/api/src/auth/access-config";
+// The only env members the entry may read directly, outside the two factories.
+const ENTRY_BINDINGS = new Set(["CF_PLAN", "RATE_LIMITER"]);
 const HANDLERS = new Set(["fetch", "scheduled", "queue", "email", "tail"]);
 const SENSITIVE = new Set([
   "c",
@@ -427,6 +435,55 @@ const rule = {
     const memberKey = (m) =>
       m.computed ? staticText(m.property) : String(m.property.name ?? "");
 
+    /**
+     * Is this expression written to? Assignment (and its compound and
+     * destructuring forms), update, delete and a for-in/of head all write;
+     * the entry's plan-binding exception allows reads only.
+     */
+    const writtenTo = (node) => {
+      let child = node;
+      for (let p = node.parent; p; child = p, p = p.parent) {
+        switch (p.type) {
+          case "TSAsExpression":
+          case "TSNonNullExpression":
+          case "TSSatisfiesExpression":
+          case "TSTypeAssertion":
+          case "ChainExpression":
+          case "RestElement":
+          case "ObjectPattern":
+          case "ArrayPattern":
+            continue;
+          case "AssignmentExpression":
+            return p.left === child;
+          case "UpdateExpression":
+            return p.argument === child;
+          case "UnaryExpression":
+            return p.operator === "delete";
+          case "ForOfStatement":
+          case "ForInStatement":
+            return p.left === child;
+          case "AssignmentPattern":
+            // `left = right`: only the left side is a write target. A
+            // destructuring default such as `({ a = env.CF_PLAN } = y)`
+            // reads the right side.
+            return p.left === child;
+          case "MemberExpression":
+            // A member chain rooted at the checked expression is still the
+            // same target: `env.RATE_LIMITER.limit = x` writes through the
+            // allowed member, so keep walking to whatever consumes it.
+            if (p.object === child) continue;
+            return false;
+          case "Property":
+            // A property inside a destructuring target is still a write.
+            if (p.parent.type === "ObjectPattern") continue;
+            return false;
+          default:
+            return false;
+        }
+      }
+      return false;
+    };
+
     const envIdentifier = (n) => {
       const p = n.parent;
       if (p.type === "MemberExpression" && p.property === n && !p.computed)
@@ -460,6 +517,16 @@ const rule = {
           p.arguments.length === 1 &&
           p.arguments[0] === n &&
           isAccessReader(p.callee)
+        )
+          return;
+        // The plan bindings (07-14): a fixed member read only, never a
+        // computed key, an alias of env, or a write to the member.
+        if (
+          p.type === "MemberExpression" &&
+          p.object === n &&
+          !p.computed &&
+          ENTRY_BINDINGS.has(memberKey(p)) &&
+          !writtenTo(p)
         )
           return;
       }

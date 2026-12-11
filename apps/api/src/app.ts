@@ -7,6 +7,7 @@ import { routeKey, UNMATCHED, UNMETERED_ROUTES } from "./cost-route";
 import { defaultNoStore } from "./middleware/cache";
 import { installErrorHandlers, normalizeThrown } from "./middleware/error";
 import { requestId } from "./middleware/request-id";
+import type { CfPlan } from "./plan";
 import { adminRoutes } from "./routes/v1/admin/whoami";
 import { destinationRoutes } from "./routes/v1/destinations";
 import { metaRoutes } from "./routes/v1/meta";
@@ -42,6 +43,10 @@ export interface AppOptions {
    * /v1/admin route answers 401: public routes are not affected.
    */
   auth?: AuthOptions;
+  /** The Cloudflare plan (default free): sizes the ingest and the limits. */
+  plan?: CfPlan;
+  /** The RATE_LIMITER binding, when the deployment has one (paid only). */
+  rateLimiter?: unknown;
 }
 
 export function createApp(opts: AppOptions = {}) {
@@ -116,7 +121,13 @@ export function createApp(opts: AppOptions = {}) {
   app.route("/v1/destinations/:slug/places", placeRoutes());
   app.route("/v1/destinations/:slug/boats", boatRoutes());
   app.route("/v1/destinations/:slug/tides", tideRoutes());
-  app.route("/v1/admin", adminRoutes(opts.auth));
+  app.route(
+    "/v1/admin",
+    adminRoutes(opts.auth, {
+      plan: opts.plan ?? "free",
+      rateLimiter: opts.rateLimiter,
+    }),
+  );
   installErrorHandlers(app);
   return app;
 }

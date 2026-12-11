@@ -9,8 +9,18 @@ import { systemClock } from "./clock";
 import { TIDE_INGEST_CRON } from "./ingest/cron";
 import type { IngestDeps, TargetOutcome } from "./ingest/job";
 import { internalErrorResponse } from "./middleware/error";
+import { readPlan } from "./plan";
 import { handleScheduled, jsonLog, realTimers } from "./scheduled";
 import type { ScheduledEventLike } from "./scheduled";
+
+/**
+ * The deployment bindings of the plan flag (07-14): a plain var and the
+ * optional rate-limit binding. Read here only, like every other binding.
+ */
+interface PlanEnv {
+  CF_PLAN?: unknown;
+  RATE_LIMITER?: unknown;
+}
 
 // The only file that sees env: it builds the repository context and reads the
 // Access configuration, then passes both to createApp (one app per request),
@@ -21,9 +31,11 @@ import type { ScheduledEventLike } from "./scheduled";
 export default {
   async fetch(
     request: Request,
-    env: Parameters<typeof createRepositoryContext>[0] & AccessEnv,
+    env: Parameters<typeof createRepositoryContext>[0] & AccessEnv & PlanEnv,
     ctx: Parameters<ReturnType<typeof createApp>["fetch"]>[2],
   ) {
+    // One read per invocation: the plan never changes mid-request.
+    const plan = readPlan(env.CF_PLAN);
     let repo;
     try {
       repo = createRepositoryContext(env);
@@ -50,16 +62,23 @@ export default {
       auth = undefined;
     }
     try {
-      return await createApp({ repo, auth }).fetch(request, undefined, ctx);
+      return await createApp({
+        repo,
+        auth,
+        plan,
+        rateLimiter: env.RATE_LIMITER,
+      }).fetch(request, undefined, ctx);
     } catch {
       return internalErrorResponse();
     }
   },
   async scheduled(
     event: ScheduledEventLike,
-    env: Parameters<typeof createRepositoryContext>[0],
+    env: Parameters<typeof createRepositoryContext>[0] & PlanEnv,
   ) {
-    return dispatchScheduled(event, createRepositoryContext(env));
+    return dispatchScheduled(event, createRepositoryContext(env), {
+      plan: readPlan(env.CF_PLAN),
+    });
   },
 };
 
@@ -71,8 +90,18 @@ export default {
 export async function dispatchScheduled(
   event: ScheduledEventLike,
   repo: RepositoryContext,
-  deps: IngestDeps = { now: systemClock, ...realTimers, log: jsonLog },
+  deps: Partial<IngestDeps> = {},
 ): Promise<TargetOutcome[]> {
+  // The entry passes only what it knows (the plan); a test passes its own
+  // clock, timers and log. Each key falls back with ??, so an explicit
+  // undefined never replaces a real default.
+  const runDeps: IngestDeps = {
+    now: deps.now ?? systemClock,
+    sleep: deps.sleep ?? realTimers.sleep,
+    timeout: deps.timeout ?? realTimers.timeout,
+    log: deps.log ?? jsonLog,
+    plan: deps.plan,
+  };
   // One meter for the whole dispatch: every destination the run writes for
   // is counted under the cron's route, never a requested path.
   let meter: RequestMeter | undefined;
@@ -88,7 +117,7 @@ export async function dispatchScheduled(
       started === undefined
         ? repo
         : { ...repo, forDestination: (id) => repo.forDestination(id, started) },
-      { deps },
+      { deps: runDeps },
     );
   } finally {
     if (started !== undefined && Number.isFinite(event.scheduledTime)) {
@@ -99,7 +128,7 @@ export async function dispatchScheduled(
           started,
           "SCHEDULED " + TIDE_INGEST_CRON,
           new Date(event.scheduledTime),
-          deps.now(),
+          runDeps.now(),
         );
       } catch {
         // A failed run still counted what it could; its own error is the one

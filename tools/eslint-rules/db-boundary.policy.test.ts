@@ -315,3 +315,84 @@ describe("test-only code stays out of production", () => {
     );
   });
 });
+
+describe("the plan bindings in the entry (07-14)", () => {
+  const entry = (body: string) =>
+    "export default { async fetch(request, env) { " + body + " } };";
+
+  it("passes fixed reads of CF_PLAN and RATE_LIMITER in the entry", () => {
+    expect(
+      lint(
+        entry(
+          "const plan = readPlan(env.CF_PLAN); const limiter = env.RATE_LIMITER; return app.fetch(request, { plan, limiter });",
+        ),
+        ENTRY,
+      ),
+    ).toEqual([]);
+  });
+
+  it("passes the binding handed to createApp, never the whole env", () => {
+    expect(
+      lint(
+        entry("return app.fetch(request, { rateLimiter: env.RATE_LIMITER });"),
+        ENTRY,
+      ),
+    ).toEqual([]);
+  });
+
+  it("allows reads only: assignment, update and deletion are flagged", () => {
+    for (const code of [
+      'env.CF_PLAN = "paid";',
+      'env.CF_PLAN += "-x";',
+      "env.CF_PLAN++;",
+      "--env.RATE_LIMITER;",
+      "delete env.CF_PLAN;",
+      "delete env.RATE_LIMITER;",
+      "for (env.CF_PLAN of []) {}",
+      "({ CF_PLAN: env.CF_PLAN } = {});",
+      "[env.RATE_LIMITER] = [];",
+      '[env.CF_PLAN = "x"] = [];',
+    ]) {
+      flagged(entry(code), ENTRY);
+    }
+  });
+
+  it("a destructuring default is a read, not a write", () => {
+    for (const code of [
+      "let y = {}; ({ a = env.CF_PLAN } = y); return a;",
+      "let y = {}; ({ a = env.RATE_LIMITER } = y); return a;",
+      "function f(x = env.CF_PLAN) { return x; } return f();",
+    ]) {
+      expect(lint(entry(code), ENTRY)).toEqual([]);
+    }
+  });
+
+  it("flags a write through a member chain rooted at an allowed binding", () => {
+    for (const code of [
+      "env.RATE_LIMITER.limit = () => {};",
+      "env.RATE_LIMITER.limit++;",
+      'env.CF_PLAN["value"] = 1;',
+      "delete env.RATE_LIMITER.limit;",
+    ]) {
+      flagged(entry(code), ENTRY);
+    }
+  });
+
+  it("flags the fixed reads in any other app file", () => {
+    flagged(entry("return env.CF_PLAN;"), APP);
+    flagged(entry("return env.RATE_LIMITER;"), "apps/api/src/routes/v1/x.ts");
+  });
+
+  it("keeps every other binding and indirect read flagged in the entry", () => {
+    for (const code of [
+      "return env.ACCESS_AUD;",
+      "return env.ACCESS_TEAM_DOMAIN;",
+      "return env.DB;",
+      'return env["CF_PLAN"];',
+      "const e = env; return e.CF_PLAN;",
+      "return { ...env };",
+    ]) {
+      flagged(entry(code), ENTRY);
+    }
+  });
+});
