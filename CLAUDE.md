@@ -13,17 +13,49 @@ keep its own reads small, and do not implement what a junior can implement.
 Start each feature in plan mode from its `intent.md` and `spec.md`
 (see AGENTS.md, Development method); commit the accepted `plan.md`.
 
+## Free-model orchestration (software factory)
+
+Claude orchestrates on free models first, always. It routes every
+implementation task to a junior through the software factory and implements
+only 1-3 line fixes itself. At session start, read:
+
+- `~/.software-factory/roster.json`: the junior chain, the models known dead
+  and the rules. It is the only source of junior models; do not pick models
+  yourself and never use auto-router free models.
+- `~/.agents/skills/software-factory/SKILL.md`, sections "Token economics"
+  and "Loop per task".
+
+This repo overrides the skill in three places:
+
+- State lives in the goal tracker (`goal` CLI, `.state/goal.json`). There is
+  no `~/.software-factory/projects/guia.la/state.json`.
+- Review and merge follow the PR review cycle below and D-24 (AGENTS.md,
+  auto-merge), not the skill's own two-senior rule. Governance files need
+  a recorded owner approval except where D-24 supplies it.
+- Briefs use this repo's gates (`pnpm`, `./scripts/check.sh`), not the npm
+  gates in the skill. Keep brief files in `.state/briefs/`.
+
 Delegation ladder (cheapest that fits the job):
 
-1. **glm-flash** — fast junior for scoped, mechanical edits.
-   Run: `glm-flash -p "<brief>"`
-2. **glm** — senior-grade implementer for larger scoped work.
-   Run: `glm -p "<brief>"`
-3. **opencode** — junior on free models. Pick current free models with
-   `free-models` (picks live in `.state/harnesses.md`), then:
-   `opencode run --model <provider/model> "<brief>"`
-4. **codex lower senior** — `gpt-6.1-terra`: scoped implementation a glm
-   attempt got wrong, or a second implementer when glm is busy.
+1. **Free junior** (default for all implementation): pick the first
+   `roles.junior.chain_free` entry in `roster.json` whose `status` is not
+   unavailable, and run only that entry:
+   `~/.software-factory/bin/sf-junior --only <id> <worktree> .state/briefs/<task>.md`.
+   The launcher ignores `status`, and without `--only` it falls through to
+   `chain_fallback`, whose `agy` entry runs with
+   `--dangerously-skip-permissions`; do not run the fallback chain until its
+   tool boundary is verified. It logs to `~/.software-factory/logs/`; read
+   only the log tail it prints.
+2. **Hard junior** — glm-5.4, for multi-file src logic, races, transactions
+   and migrations, or after a free junior failed twice on the same brief:
+   `~/.software-factory/bin/sf-junior --tier hard <worktree> <brief>`.
+   It adds `Bash(pnpm:*)` to glm's tools in a pnpm worktree;
+   `SF_GLM_EXTRA_TOOLS` adds more.
+3. **A model fails** (quota, "Model unavailable", bad output twice): record
+   the date and reason in `roster.json` (`status`, or move it to `dead`)
+   and go on with the next `chain_free` id via `--only`.
+4. **codex lower senior** — `gpt-6.1-terra`: scoped implementation a junior
+   attempt got wrong, or a second implementer when juniors are busy.
    Run: `codex exec -m gpt-6.1-terra "<brief>"`
 5. **codex senior** — `gpt-6.2-sol`, effort `low`: hard implementation,
    diagnosis, and the `codex review` step of the PR cycle.
