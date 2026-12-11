@@ -19,7 +19,8 @@
 - **Constraints:** D-08 status: **approved — by the owner on 2026-11-21: all
   free tiers for now. No Workers Paid, no Expo Starter. Upgrading is a new owner
   decision** ([decisions.md:81-85](../../../planning/decisions.md#L81)). Every
-  change to `.github/workflows/` needs recorded owner approval before merge;
+  change to `.github/workflows/` needs recorded owner approval before merge
+  (since 2026-12-11, D-24's standing approval covers it within its stop list);
   every deploy, secret action or account linkage needs recorded owner approval
   before the action ([APPROVAL-LIST.md:3-6,11,18,20](../../security/APPROVAL-LIST.md#L3),
   [phase-04.md:230-234](../../../planning/src/phases/phase-04.md#L230)). No

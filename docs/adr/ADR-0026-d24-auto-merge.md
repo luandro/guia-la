@@ -1,7 +1,7 @@
-# ADR-0026. Auto-merge policy for routine PRs
+# ADR-0026. Auto-merge policy
 
 - **Decision register:** D-24
-- **Status:** proposed
+- **Status:** approved — owner, 2026-12-11 (chosen in a Claude Code session; the recorded approval is the owner's comment naming the head SHA on the PR that amends this entry)
 - **Date:** 2026-12-08
 - **Deciders:** owner
 - **Phase gate:** 07 (applies repo-wide)
@@ -10,7 +10,9 @@
 
 ## Context
 
-Agents run the full review cycle, but every hard PR merge is the owner's. The owner wants a standing policy so routine, low-risk PRs do not need a per-PR owner approval, while risky changes keep the owner gate.
+The owner wants a standing policy for main-based PRs, with senior review and an owner-only stop list.
+
+Amended 2026-12-11: the policy now covers open and future PRs, including governance and workflow edits within its limits. It removes the former size, file, rate and vision proof limits.
 
 ## Options considered
 
@@ -18,11 +20,15 @@ Agents run the full review cycle, but every hard PR merge is the owner's. The ow
 |---|---|---|---|
 | Owner merges every hard PR (status quo) | Maximum owner control over every risky diff | Owner is a bottleneck on every routine PR | — |
 | Per-PR owner approval with an agent merge | Owner sees each PR before merge | Still needs an owner round-trip per PR | — |
-| Standing policy with a stop list, a mechanical bar, senior verdicts, proof artifacts and rate limits (chosen) | Routine PRs merge without per-PR owner approval; risky changes keep the gate | The bar and stop list must be applied exactly at the head | Four Opus 5.5 senior review rounds, 2026-12-08 |
+| Standing policy with senior verdicts and a stop list (chosen) | Qualifying PRs merge without per-PR owner approval | Review and stop-list conditions must hold at the head | Owner decision, 2026-12-11 |
 
 ## Decision
 
-See the register entry D-24 and the auto-merge bar in `AGENTS.md`: a stop list — governance and architecture files, approval-list categories, and paths that control the checks themselves — where a touching PR gets an explicit risk notice to the owner instead of a merge; at most 250 changed lines and at most 120 outside tests; at most 6 files in one package; no dependency, env, migration, or shared-type change; two seniors from different families READY at the head; zero unresolved threads; green CI; a proof artifact at the reviewed head, with UI checked by the `vision_checker` role; at most 3 auto-merges a day and 2 per feature slug; a `NEEDS-HUMAN` veto from either senior; escalations stay human gates; cleanup through a follow-up PR; the record format in `REVIEW.md`; and new PRs only.
+An agent may merge any PR based on `main`, including governance and workflow files, at a head reviewed after this approval. Two seniors from different model families (today Claude Opus and Codex gpt-6.2-sol) must each end a fresh session that wrote no commit on the PR with `VERDICT: MERGE` at that head. Any push invalidates both; either may veto with `NEEDS-HUMAN`. CI must be green on a run against current `main`, mergeStateStatus CLEAN, and review threads resolved. A behaviour change needs a test committed red first and quoted red and green runs. Hard PRs run the PR review cycle first, including codex review and OhMyBug lite when triggered. `SKIP_BUGHUNT=1` is allowed for the merge after that.
+
+The owner-only stop list covers approval-list actions 1-6, 8, 10, 11 and 13; removing, skipping or weakening any check, gate, hook, required job, review step or test (items 7 and 12), including in `scripts/check.sh`, `.pre-commit-config*`, `.claude/settings*` and hooks, `CODEOWNERS` and branch protection; dependency or lockfile changes, including Dependabot PRs; edits to the approval list, D-24, ADR-0026 or the AGENTS.md auto-merge section; and changing decision statuses in `planning/decisions.md` or `docs/adr/`. New decisions may be proposed as `proposed`. Say which item applies and why, then wait for the owner.
+
+Post the merge record as a PR comment per REVIEW.md with reviewers, verdicts, head SHA and CI run. Never post an approval or an “Owner approval” comment on the owner's behalf. D-16 and the MVP merge practice of 2026-12-10, when the owner commented with the SHA after both seniors agreed, are precedents.
 
 ## Evidence
 
@@ -30,4 +36,4 @@ Four Opus 5.5 senior review rounds on 2026-12-08: the draft was NOT READY, the h
 
 ## Consequences
 
-Routine PRs can merge without the owner. Governance, auth/tenancy/secrets/deploy/billing/migrations and architecture files still need the owner. The policy is recorded as D-24 and as the standing exception in the approval list.
+Qualifying PRs can merge without a per-PR owner comment. Stop-list items still need the owner. The policy is recorded as D-24 and as the standing exception in the approval list.

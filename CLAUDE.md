@@ -57,25 +57,26 @@ ohmybug reviews on setup, docs, config, or scaffolding PRs — self-review
 those, note the skip in `.state/goal.md`, and merge. The OhMyBug pre-PR gate
 hook refuses `gh pr merge` until a hunt has run; for these PRs use its
 documented escape hatch: `SKIP_BUGHUNT=1 gh pr merge <n> --merge --delete-branch`.
-Never use it on a hard PR. Two limits apply:
+For a hard PR, use it only after the review cycle under D-24 or with owner authorization. Two limits apply:
 
 - A setup or config PR that touches auth, tenancy, secrets, deploy, billing
   or CI workflow files is a hard PR.
 - A PR that changes governance files (`AGENTS.md`, `SPEC.md`,
   `docs/security/`, `planning/decisions.md`, `docs/adr/`,
-  `.github/workflows/`) needs a recorded owner approval before merge;
+  `.github/workflows/`) needs a recorded owner approval before merge. D-24 is that approval for
+  governance edits within its limits; stop-list files still need a per-PR yes;
   [docs/security/APPROVAL-LIST.md](docs/security/APPROVAL-LIST.md) item 9 is
   the only list.
 
-If a hard PR does not trigger the hunt (step 2), stop: the owner merges it or
-authorizes `SKIP_BUGHUNT=1` for it on the PR. Exception: a PR that passes the
-auto-merge bar in AGENTS.md (D-24) is merged by an agent with
-`SKIP_BUGHUNT=1` and recorded per REVIEW.md. Every hard PR goes
+If a hard PR does not trigger the hunt (step 2), stop unless D-24 applies:
+the owner merges it or authorizes `SKIP_BUGHUNT=1` for it on the PR. Under
+D-24, an agent merges a qualifying PR with `SKIP_BUGHUNT=1` after the review
+cycle and records it per REVIEW.md. Every hard PR goes
 through, in order:
 
 1. **codex review** — `codex review` (config already pins `gpt-6.2-sol`,
    effort `low`). If usage or quota is unavailable, note the skip in
-   `.state/goal.md` and continue.
+   `.state/goal.md` and continue. A PR cannot merge under D-24 without this review.
 2. **ohmybug review, mode lite** — run the `bughunter` skill's hunt with
    `submit_review` and `hunt_mode: "lite"`, and quote the price `get_balance`
    reports. It is paid; the owner pre-authorizes lite hunts on the triggers
@@ -97,6 +98,7 @@ prefixes (`Fixed in <sha>:`, `Partly fixed in <sha>:`, `Won't fix:`,
 `Deferred:`, `Wrong:`) and resolve handled threads, re-run `/review` until
 nothing is pending at the current head commit (clean recommendation, zero
 unresolved threads, green checks), and conclude with either `auto-merge` (only
-when explicitly authorized and no human-review gates apply) or
+when explicitly authorized or D-24-qualified; D-24 includes the pr-cycle
+human-review gates as stop conditions) or
 `needs-human-review` (default, and mandatory on RevEngine fit concerns or
 human-approval boundaries).

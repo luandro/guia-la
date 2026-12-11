@@ -51,7 +51,7 @@ Sections:
 - **Next unblocked** — the PR unit this work unblocks, or `none`.
 - **Review tier** — one of, per AGENTS.md: "Non-hard
   (docs/setup/config/scaffolding): self-review, `SKIP_BUGHUNT` merge;
-  governance files need owner approval" or "Hard PR: full cycle".
+  governance files need owner approval except under D-24" or "Hard PR: full cycle".
 
 The YAML block below is an optional illustration only — the headings above
 are the contract:

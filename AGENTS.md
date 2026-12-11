@@ -81,50 +81,40 @@ once, record it, and proceed.
   hook's escape hatch). Never on a hard PR, except under D-24 (auto-merge).
 - **Governance files** (`AGENTS.md`, `CLAUDE.md`, `SPEC.md`, `REVIEW.md`,
   `docs/security/`, `planning/decisions.md`, `docs/adr/`, `.github/workflows/`,
-  `.claude/`): a recorded owner approval before merge.
-- **Auto-merge** (standing owner approval, D-24): an agent may merge a PR
-  and clean up after it only when its base is `main` and every condition
-  below holds at the exact head commit. This is the only exception to "the
-  owner merges hard PRs": a standing approval under D-24 (Auto-merge policy) in
-  `planning/decisions.md` (effective only while its status is `approved`),
-  not an owner review of any individual PR. It applies only to PRs opened
-  after D-24's status there reads `approved` (owner, date); earlier stacked
-  PRs stay owner-merged.
-  - **Stop list**: never auto-merge a PR that touches a governance or
-    architecture file (the list in the bullet above), an approval-list
-    category (other than item 7 as granted by D-24), or a path that controls
-    the checks themselves
-    (`scripts/check.sh`, `.pre-commit-config*`, lint/typecheck/test-runner
-    configs, `CODEOWNERS`, `wrangler.*`, `app.config.*`, `eas.json`,
-    `.env*`). When a PR touches the stop list, say explicitly which file
-    and why the change is risky instead of merging.
-  - **The bar**: at most 250 changed lines (at most 120 outside tests), at
-    most 6 files in one workspace package, no dependency or lockfile
-    change, no new env var or binding, no migration/schema/SQL change, no
-    shared API type another package uses; a behaviour change has a test
-    with the red run quoted and no test is deleted, skipped or weakened
-    (approval item 12); two seniors from different model families both
-    READY at the head (any push invalidates both), neither having written
-    or integrated a commit; zero unresolved threads; CI green and
-    `mergeStateStatus` CLEAN; at least one proof artifact at the reviewed
-    head (UI screenshots checked by the `vision_checker` role against
-    `intent.md`/`spec.md`, or backend test/simulation output), quoted in
-    the PR Evidence section or under `docs/features/<slug>/evidence/`; at
-    most 3 auto-merges a day and 2 in a row per feature slug.
-  - **Escalations**: if a senior asks for OhMyBug, RevEngine or Greptile,
-    stop and ask the owner; only the owner runs it (human gate for now).
-  - **Veto**: either senior can write `NEEDS-HUMAN`, which stops the merge
-    regardless of the numbers.
-  - **On any failure**: stop and ask the owner, naming the failed condition
-    and why the PR is risky.
-  - **Cleanup**: through a follow-up PR that meets the same bar, never a
-    direct push to main: retarget stacked children first, delete the head
-    branch only when nothing is stacked on it, remove generated/temporary
-    artifacts, organize new files, update stale docs (goal tracker,
-    handoff, human to-do).
-  - **Record**: after a successful merge, post the record as a PR comment in
-    the format defined in REVIEW.md. Never post an approval on the owner's
-    behalf and never submit an Approve review.
+  `.claude/`): a recorded owner approval before merge, except under D-24; stop-list files still need it.
+- **Auto-merge** (standing owner approval, D-24): an agent may merge any PR
+  based on `main`, including governance files and `.github/workflows`, open now
+  or later, when all conditions hold at the exact head reviewed after approval:
+  - Two senior reviewers from different model families (today Claude Opus and
+    Codex gpt-6.2-sol) review in fresh sessions that wrote no commit on the PR.
+    Each ends with `VERDICT: MERGE` at that head. Any push invalidates both.
+    Either may veto with `NEEDS-HUMAN`.
+  - CI is green on a run against current `main`, `mergeStateStatus` is CLEAN,
+    and there are zero unresolved review threads.
+  - A behaviour change has a test committed red first, with red and green runs
+    quoted, per TDD above.
+  - A hard PR runs the PR review cycle first: codex review and OhMyBug lite
+    when its triggers fire. `SKIP_BUGHUNT=1` is allowed for the merge after it.
+  - Post the merge record as a PR comment per REVIEW.md. Never post an approval
+    or an “Owner approval” comment on the owner's behalf.
+  - **Stop list:** approval-list actions 1-6, 8, 10, 11 and 13; removing,
+    skipping or weakening any check, gate, hook, required job, review step or
+    test (items 7 and 12), including in `scripts/check.sh`,
+    `.pre-commit-config*`, `.claude/settings*` and hooks, `CODEOWNERS` and
+    branch protection; dependency or lockfile changes, including Dependabot
+    PRs; edits to `docs/security/APPROVAL-LIST.md`, D-24, ADR-0026 or this
+    auto-merge section; and changing any decision status in
+    `planning/decisions.md` or `docs/adr/`. New decisions may be proposed as
+    `proposed`. Say which item applies and why, then wait for the owner.
+  - **Also stops the merge** (part of D-24, not a separate veto): when the
+    `pr-cycle` loop runs, any of its hard human-review gates (a RevEngine fit
+    concern, an unresolved architecture decision, a `Won't fix:`/`Deferred:`
+    trade-off, 5 rounds without converging, a failed or skipped RevEngine run,
+    or a human `CHANGES_REQUESTED`).
+  - **Precedence:** D-24 overrides any older or narrower merge rule in
+    feature intents, specs and plans, READMEs, guides and skills. Where they
+    conflict, D-24 and this section win. Approvals that are not merge gates
+    (for example accepting a new visual baseline) still apply.
 - Review passes and severity are defined in [REVIEW.md](REVIEW.md).
 
 ## Task tracking
@@ -136,7 +126,7 @@ repo's path). Keep `.state/goal.md` in sync with the active task.
 
 - Platform spec, non-goals and vocabulary: [SPEC.md](SPEC.md).
 - Actions that always need a human: [docs/security/APPROVAL-LIST.md](docs/security/APPROVAL-LIST.md). Stop and ask before any of them.
-- Autonomy defaults: without asking, an agent may read anything in scope, edit files in its task worktree, run local builds and tests, open PRs, and merge non-hard, non-governance PRs per the review tiers above. Everything on the approval list needs a recorded owner yes: an owner comment or approval on the GitHub PR or issue, or an entry in `planning/decisions.md`.
+- Autonomy defaults: without asking, an agent may read anything in scope, edit files in its task worktree, run local builds and tests, open PRs, and merge PRs per the review tiers above. Approval-list actions need a recorded owner yes, including the standing D-24 exceptions: an owner comment or approval on the GitHub PR or issue, or an entry in `planning/decisions.md`.
 - Decisions: [planning/decisions.md](planning/decisions.md) is the register; [docs/adr/](docs/adr/) mirrors it. Copy statuses verbatim; never upgrade one.
 - Evidence: every PR fills [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md) per [docs/evidence/PR-EVIDENCE.md](docs/evidence/PR-EVIDENCE.md). Never write "passed", "works" or "verified" unless a run exists; quote its output, with secrets and personal data redacted.
 - Handoffs: [docs/evidence/HANDOFF-STATE.md](docs/evidence/HANDOFF-STATE.md). Terms: [docs/glossary.md](docs/glossary.md).

@@ -49,5 +49,6 @@ What could still be wrong.
 <!-- Pick one per AGENTS.md. -->
 
 - [ ] Non-hard (docs/setup/config/scaffolding): self-review, `SKIP_BUGHUNT`
-  merge; governance files need owner approval
+  merge; governance files need owner approval, or merge under D-24 when
+  every AGENTS.md condition holds and its stop list is untouched
 - [ ] Hard PR: full cycle
