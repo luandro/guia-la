@@ -6,6 +6,7 @@ import {
   sqliteTable,
   text,
   unique,
+  uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
 import { instant, isHttpUrl, isInstant } from "./columns";
@@ -39,7 +40,15 @@ export const contentAudit = sqliteTable(
     source: text("source").notNull(),
     sourceUrl: text("source_url").notNull(),
     checkedAt: instant("checked_at").notNull(),
+    /**
+     * Who changed the content. Until the owner approves storing an editor
+     * identity (approval-list item 13) the repository writes a fixed marker
+     * here and the principal's role in actor_role; nothing else identifies
+     * the editor.
+     */
     editor: text("editor").notNull(),
+    /** The role the principal held for the destination (editor or admin). */
+    actorRole: text("actor_role"),
     entityType: text("entity_type").notNull(),
     entityId: text("entity_id").notNull(),
     action: text("action", {
@@ -51,12 +60,17 @@ export const contentAudit = sqliteTable(
     route: text("route"),
     beforeSummary: text("before_summary"),
     afterSummary: text("after_summary"),
+    /** The token of the place write this row audits: the batch guard matches on it (07-6a round 3). */
+    writeToken: text("write_token"),
   },
   (t) => [
     index("content_audit_destination_checked_idx").on(
       t.destinationId,
       t.checkedAt,
     ),
+    // The batch guard reads this write's audit row by token (round 4). SQLite
+    // allows many NULLs here, so legacy rows without a token stay fine.
+    uniqueIndex("content_audit_write_token_idx").on(t.writeToken),
     check(
       "content_audit_actor",
       sql`length(trim(${t.editor})) > 0 AND length(trim(${t.source})) > 0`,

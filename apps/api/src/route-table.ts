@@ -39,6 +39,21 @@ export const ROUTE_TABLE: RouteRow[] = [
     tenancy: "scoped",
     cacheClass: "private-no-store",
   },
+  // 07-6a: the drafts of the path's destination, and the writes on a place.
+  ...(
+    [
+      ["GET", "/v1/admin/destinations/:slug/places"],
+      ["POST", "/v1/admin/destinations/:slug/places"],
+      ["GET", "/v1/admin/destinations/:slug/places/:placeId"],
+      ["PATCH", "/v1/admin/destinations/:slug/places/:placeId"],
+    ] as const
+  ).map(([method, path]) => ({
+    method,
+    path,
+    auth: "editor" as const,
+    tenancy: "scoped" as const,
+    cacheClass: "private-no-store" as const,
+  })),
 ];
 
 /**

@@ -6,6 +6,14 @@ import type { z } from "zod";
 import { OPERATIONS } from "@guia-la/contracts";
 import type { Operation } from "@guia-la/contracts";
 import type {
+  adminPlaceCreateBodySchema,
+  adminPlaceListParamsSchema,
+  adminPlaceListQuerySchema,
+  adminPlaceListResponseSchema,
+  adminPlaceParamsSchema,
+  adminPlaceQuerySchema,
+  adminPlaceResponseSchema,
+  adminPlaceUpdateBodySchema,
   boatParamsSchema,
   boatQuerySchema,
   boatResponseSchema,
@@ -28,8 +36,16 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { createClient } from "./client";
 import type {
+  AdminPlaceCreateBody,
+  AdminPlaceUpdateBody,
   ApiClient,
   ApiResult,
+  CreateAdminPlaceData,
+  CreateAdminPlaceParams,
+  CreateAdminPlaceQuery,
+  GetAdminPlaceData,
+  GetAdminPlaceParams,
+  GetAdminPlaceQuery,
   GetAdminWhoamiData,
   GetAdminWhoamiParams,
   GetAdminWhoamiQuery,
@@ -37,9 +53,16 @@ import type {
   GetDestinationParams,
   GetDestinationQuery,
   GetMetaBuildData,
+  ListAdminPlacesData,
+  ListAdminPlacesParams,
+  ListAdminPlacesQuery,
   ListPlacesData,
   ListPlacesParams,
   ListPlacesQuery,
+  Meta,
+  UpdateAdminPlaceData,
+  UpdateAdminPlaceParams,
+  UpdateAdminPlaceQuery,
 } from "./client";
 import { operations } from "./operations.gen";
 import type { OperationId } from "./operations.gen";
@@ -51,7 +74,11 @@ type HandWrittenIds =
   | "getPlace"
   | "getNextBoats"
   | "getTides"
-  | "getAdminWhoami";
+  | "getAdminWhoami"
+  | "listAdminPlaces"
+  | "createAdminPlace"
+  | "getAdminPlace"
+  | "updateAdminPlace";
 
 type Success<T> = Extract<T, { ok: true }>;
 type DataOf<K extends keyof ApiClient> = Success<
@@ -59,6 +86,15 @@ type DataOf<K extends keyof ApiClient> = Success<
 >["data"];
 type ParamsOf<K extends keyof ApiClient> = Parameters<ApiClient[K]>[0];
 type QueryOf<K extends keyof ApiClient> = Parameters<ApiClient[K]>[1];
+/** The body a write takes (its second argument); a read has none. */
+type BodyOf<K extends keyof ApiClient> =
+  Parameters<ApiClient[K]> extends [
+    params: unknown,
+    body: infer B,
+    ...rest: unknown[],
+  ]
+    ? B
+    : never;
 
 /**
  * Exact type equality: an optional against a required tuple element, or an
@@ -81,16 +117,28 @@ type ParamsArg<S> = S extends z.ZodObject ? [params: z.input<S>] : [];
  */
 type QueryArg<S> = S extends z.ZodObject ? [query?: z.input<S>] : [];
 
+/** The body schema an operation declares, or undefined when it takes none. */
+type BodySchema<O> = O extends { readonly body: z.ZodType }
+  ? O["body"]
+  : undefined;
+
+/**
+ * The body argument the registry asks for: z.input of the operation's body
+ * schema, and no argument at all when the operation declares none.
+ */
+type BodyArg<S> = S extends z.ZodType ? [body: z.input<S>] : [];
+
 /**
  * The complete argument tuple the registry asks for, per operation: the
- * params, then the query when the operation declares a query schema. Derived
- * over the operation ids, so nothing here lists them. `-readonly` because
- * OPERATIONS is `as const`: a mapping over its keys would otherwise make
- * every property readonly, as its are.
+ * params, then the body of a write, then the query when the operation
+ * declares a query schema. Derived over the operation ids, so nothing here
+ * lists them. `-readonly` because OPERATIONS is `as const`: a mapping over
+ * its keys would otherwise make every property readonly, as its are.
  */
 type ArgsFromRegistry = {
   -readonly [K in keyof typeof OPERATIONS]: [
     ...ParamsArg<(typeof OPERATIONS)[K]["params"]>,
+    ...BodyArg<BodySchema<(typeof OPERATIONS)[K]>>,
     ...QueryArg<(typeof OPERATIONS)[K]["query"]>,
   ];
 };
@@ -134,6 +182,23 @@ type ExtraArgument = Omit<ApiClient, "listPlaces"> & {
   ): Promise<ApiResult<ListPlacesData>>;
 };
 
+/** Drift (07-6a): createAdminPlace takes no body. */
+type MissingBody = Omit<ApiClient, "createAdminPlace"> & {
+  createAdminPlace(
+    params: CreateAdminPlaceParams,
+    query?: CreateAdminPlaceQuery,
+  ): Promise<ApiResult<CreateAdminPlaceData>>;
+};
+
+/** Drift (07-6a): a read takes a body although its operation declares none. */
+type UndeclaredBody = Omit<ApiClient, "getAdminPlace"> & {
+  getAdminPlace(
+    params: GetAdminPlaceParams,
+    query?: GetAdminPlaceQuery,
+    body?: AdminPlaceCreateBody,
+  ): Promise<ApiResult<GetAdminPlaceData>>;
+};
+
 const client = createClient({
   baseUrl: "https://example.invalid",
   fetch: async () => new Response("{}"),
@@ -144,23 +209,36 @@ describe("client type drift", () => {
     expectTypeOf<keyof typeof operations>().toEqualTypeOf<HandWrittenIds>();
     expectTypeOf<OperationId>().toEqualTypeOf<HandWrittenIds>();
     expect(Object.keys(operations).sort()).toEqual([
+      "createAdminPlace",
+      "getAdminPlace",
       "getAdminWhoami",
       "getDestination",
       "getMetaBuild",
       "getNextBoats",
       "getPlace",
       "getTides",
+      "listAdminPlaces",
       "listPlaces",
+      "updateAdminPlace",
     ] satisfies HandWrittenIds[]);
   });
 
-  it("the admin operation is the only secured one, with its own error statuses", () => {
+  it("the admin operations are the only secured ones, each with its own error statuses", () => {
+    const registry = OPERATIONS as Record<string, Operation | undefined>;
     const secured = (Object.entries(OPERATIONS) as [string, Operation][])
       .filter(([, operation]) => operation.security !== undefined)
       .map(([id]) => id);
-    expect(secured).toEqual(["getAdminWhoami"]);
+    expect(secured).toEqual([
+      "getAdminWhoami",
+      "listAdminPlaces",
+      "createAdminPlace",
+      "getAdminPlace",
+      "updateAdminPlace",
+    ]);
+    for (const id of secured) {
+      expect(registry[id]?.security, id).toBe("cfAccess");
+    }
     expect(OPERATIONS.getAdminWhoami.errors).toEqual([400, 401, 403, 500]);
-    expect(OPERATIONS.getAdminWhoami.security).toBe("cfAccess");
   });
 
   it("exposes one callable method per operation", () => {
@@ -198,6 +276,36 @@ describe("client type drift", () => {
     expectTypeOf<GetAdminWhoamiData>().toEqualTypeOf<
       z.infer<typeof whoamiResponseSchema>["data"]
     >();
+    // 07-6a: the admin place routes.
+    expectTypeOf<DataOf<"listAdminPlaces">>().toEqualTypeOf<
+      z.infer<typeof adminPlaceListResponseSchema>["data"]
+    >();
+    expectTypeOf<ListAdminPlacesData>().toEqualTypeOf<
+      z.infer<typeof adminPlaceListResponseSchema>["data"]
+    >();
+    // Round 2: the draft list is a page, and its cursor reaches the caller
+    // under the response schema's own name and type.
+    type Listed = Success<Awaited<ReturnType<ApiClient["listAdminPlaces"]>>>;
+    expectTypeOf<Listed["next_cursor"]>().toEqualTypeOf<
+      z.infer<typeof adminPlaceListResponseSchema>["next_cursor"]
+    >();
+    // The whole page answer, key by key.
+    expectTypeOf<Listed["ok"]>().toEqualTypeOf<true>();
+    expectTypeOf<Listed["data"]>().toEqualTypeOf<ListAdminPlacesData>();
+    expectTypeOf<Listed["meta"]>().toEqualTypeOf<Meta>();
+    expectTypeOf<Listed["next_cursor"]>().toEqualTypeOf<string | null>();
+    expectTypeOf<keyof Listed>().toEqualTypeOf<
+      "ok" | "data" | "meta" | "next_cursor"
+    >();
+    // No other answer grew a cursor.
+    type Read = Success<Awaited<ReturnType<ApiClient["getAdminPlace"]>>>;
+    expectTypeOf<keyof Read>().toEqualTypeOf<"ok" | "data" | "meta">();
+    // The three single-place answers share one schema.
+    expectTypeOf<CreateAdminPlaceData>().toEqualTypeOf<
+      z.infer<typeof adminPlaceResponseSchema>["data"]
+    >();
+    expectTypeOf<GetAdminPlaceData>().toEqualTypeOf<CreateAdminPlaceData>();
+    expectTypeOf<UpdateAdminPlaceData>().toEqualTypeOf<CreateAdminPlaceData>();
   });
 
   it("keeps each data type on the OPERATIONS response schema too", () => {
@@ -221,6 +329,18 @@ describe("client type drift", () => {
     >();
     expectTypeOf<DataOf<"getAdminWhoami">>().toEqualTypeOf<
       z.infer<typeof OPERATIONS.getAdminWhoami.response>["data"]
+    >();
+    expectTypeOf<DataOf<"listAdminPlaces">>().toEqualTypeOf<
+      z.infer<typeof OPERATIONS.listAdminPlaces.response>["data"]
+    >();
+    expectTypeOf<DataOf<"createAdminPlace">>().toEqualTypeOf<
+      z.infer<typeof OPERATIONS.createAdminPlace.response>["data"]
+    >();
+    expectTypeOf<DataOf<"getAdminPlace">>().toEqualTypeOf<
+      z.infer<typeof OPERATIONS.getAdminPlace.response>["data"]
+    >();
+    expectTypeOf<DataOf<"updateAdminPlace">>().toEqualTypeOf<
+      z.infer<typeof OPERATIONS.updateAdminPlace.response>["data"]
     >();
   });
 
@@ -262,6 +382,79 @@ describe("client type drift", () => {
     expectTypeOf<GetAdminWhoamiQuery>().toEqualTypeOf<
       z.input<typeof whoamiQuerySchema>
     >();
+    // 07-6a: the admin place routes take the slug, and a place its UUID.
+    expectTypeOf<ParamsOf<"listAdminPlaces">>().toEqualTypeOf<
+      z.input<typeof adminPlaceListParamsSchema>
+    >();
+    expectTypeOf<ParamsOf<"createAdminPlace">>().toEqualTypeOf<
+      z.input<typeof adminPlaceListParamsSchema>
+    >();
+    expectTypeOf<GetAdminPlaceParams>().toEqualTypeOf<{
+      slug: string;
+      placeId: string;
+    }>();
+    expectTypeOf<ParamsOf<"updateAdminPlace">>().toEqualTypeOf<
+      z.input<typeof adminPlaceParamsSchema>
+    >();
+    expectTypeOf<CreateAdminPlaceParams>().toEqualTypeOf<
+      z.input<typeof adminPlaceListParamsSchema>
+    >();
+    expectTypeOf<ListAdminPlacesParams>().toEqualTypeOf<
+      z.input<typeof adminPlaceListParamsSchema>
+    >();
+    expectTypeOf<UpdateAdminPlaceParams>().toEqualTypeOf<
+      z.input<typeof adminPlaceParamsSchema>
+    >();
+    expectTypeOf<QueryOf<"listAdminPlaces">>().toEqualTypeOf<
+      z.input<typeof adminPlaceListQuerySchema> | undefined
+    >();
+    expectTypeOf<QueryOf<"getAdminPlace">>().toEqualTypeOf<
+      z.input<typeof adminPlaceQuerySchema> | undefined
+    >();
+    // A write's second argument is its body; its query is the third.
+    expectTypeOf<
+      QueryOf<"createAdminPlace">
+    >().toEqualTypeOf<AdminPlaceCreateBody>();
+    expectTypeOf<Parameters<ApiClient["createAdminPlace"]>[2]>().toEqualTypeOf<
+      z.input<typeof adminPlaceQuerySchema> | undefined
+    >();
+    expectTypeOf<Parameters<ApiClient["updateAdminPlace"]>[2]>().toEqualTypeOf<
+      z.input<typeof adminPlaceQuerySchema> | undefined
+    >();
+    expectTypeOf<ListAdminPlacesQuery>().toEqualTypeOf<
+      z.input<typeof adminPlaceListQuerySchema>
+    >();
+    expectTypeOf<CreateAdminPlaceQuery>().toEqualTypeOf<
+      z.input<typeof adminPlaceQuerySchema>
+    >();
+    expectTypeOf<GetAdminPlaceQuery>().toEqualTypeOf<
+      z.input<typeof adminPlaceQuerySchema>
+    >();
+    expectTypeOf<UpdateAdminPlaceQuery>().toEqualTypeOf<
+      z.input<typeof adminPlaceQuerySchema>
+    >();
+  });
+
+  it("types each write's body from z.input of its registry body schema", () => {
+    expectTypeOf<BodyOf<"createAdminPlace">>().toEqualTypeOf<
+      z.input<typeof adminPlaceCreateBodySchema>
+    >();
+    // The registry's own entry, not the exported name, is what the client
+    // types the body from.
+    expectTypeOf<AdminPlaceCreateBody>().toEqualTypeOf<
+      z.input<(typeof OPERATIONS)["createAdminPlace"]["body"]>
+    >();
+    expectTypeOf<BodyOf<"updateAdminPlace">>().toEqualTypeOf<
+      z.input<typeof adminPlaceUpdateBodySchema>
+    >();
+    expectTypeOf<AdminPlaceUpdateBody>().toEqualTypeOf<
+      z.input<(typeof OPERATIONS)["updateAdminPlace"]["body"]>
+    >();
+    // The version the editor holds is part of the patch, and required.
+    expectTypeOf<AdminPlaceUpdateBody["version"]>().toEqualTypeOf<number>();
+    // A read takes no body.
+    expectTypeOf<BodyOf<"listAdminPlaces">>().toEqualTypeOf<never>();
+    expectTypeOf<BodyOf<"getAdminPlace">>().toEqualTypeOf<never>();
   });
 
   it("requires both path params for getPlace", () => {
@@ -278,9 +471,9 @@ describe("client type drift", () => {
   });
 
   it("takes exactly the argument tuple the registry asks for", () => {
-    expectTypeOf<keyof ArgsFromClient<ApiClient>>().toEqualTypeOf<
-      keyof ArgsFromRegistry
-    >();
+    type ClientKeys = keyof ArgsFromClient<ApiClient>;
+    type RegistryKeys = keyof ArgsFromRegistry;
+    expectTypeOf<ClientKeys>().toEqualTypeOf<RegistryKeys>();
     expectTypeOf<MatchesRegistry<ApiClient>>().toEqualTypeOf<true>();
   });
 
@@ -301,5 +494,15 @@ describe("client type drift", () => {
   it("rejects an argument after the query", () => {
     // @ts-expect-error listPlaces takes a third argument here; the registry's tuple ends at the query
     expectTypeOf<MatchesRegistry<ExtraArgument>>().toEqualTypeOf<true>();
+  });
+
+  it("rejects a write whose body argument is missing", () => {
+    // @ts-expect-error createAdminPlace takes no body here; the registry's tuple has one
+    expectTypeOf<MatchesRegistry<MissingBody>>().toEqualTypeOf<true>();
+  });
+
+  it("rejects a body argument the registry does not declare", () => {
+    // @ts-expect-error getAdminPlace takes a body here; the registry's tuple ends at the query
+    expectTypeOf<MatchesRegistry<UndeclaredBody>>().toEqualTypeOf<true>();
   });
 });

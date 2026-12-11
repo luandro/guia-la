@@ -114,7 +114,8 @@ describe("tenant A/B rows", () => {
         .filter((k) => !scoped.includes(k))
         .sort(),
     ).toEqual([]);
-    expect(scoped.length).toBe(6);
+    // Five public reads, whoami, and the four admin place routes (07-6a).
+    expect(scoped.length).toBe(10);
   });
 
   it("every listed middleware path is a registered ALL route, and only those are", () => {

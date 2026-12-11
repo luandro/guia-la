@@ -16,7 +16,7 @@ import {
   resolveEditorRole,
   resolveEditorRoleFor,
 } from "./repository";
-import type { Repository } from "./repository";
+import type { Repository, WriteActor } from "./repository";
 import { seedDestination, seedEditorRole, seedRows } from "./test-support";
 
 let d1: ReturnType<typeof createTestD1>;
@@ -33,6 +33,12 @@ beforeEach(async () => {
 });
 
 type Ids = ReturnType<typeof abIds>;
+/** The 07-6a write calls' actor: a role, a route pattern and an instant, never an identity. */
+const ACTOR: WriteActor = {
+  role: "editor",
+  route: "PATCH /v1/admin/destinations/:slug/places/:placeId",
+  at: new Date(AB_NOW),
+};
 /** [call, id-keyed]: id-keyed methods must answer a foreign id exactly like a missing one. */
 const CASES: Record<
   string,
@@ -44,6 +50,62 @@ const CASES: Record<
   "places.list": [(r) => r.places.list(), false],
   "places.bySlug": [(r) => r.places.bySlug("praia"), false],
   "places.byId": [(r, i) => r.places.byId(i.place), true],
+  "places.create": [
+    // Written under the caller's destination with that destination's category.
+    (r, i) =>
+      r.places.create(
+        {
+          slug: "novo",
+          categoryId: i.category,
+          lat: 0,
+          lng: 0,
+          content: {
+            en: {
+              name: "seed-" + i.category.slice(-1),
+              summary: "s",
+              machineTranslated: false,
+            },
+          },
+          source: "s",
+          sourceUrl: "https://example.invalid/s",
+          checkedAt: new Date(AB_NOW),
+          license: "l",
+        },
+        ACTOR,
+      ),
+    false,
+  ],
+  "places.update": [
+    (r, i) => r.places.update(i.place, 1, { lat: 7 }, ACTOR),
+    true,
+  ],
+  "places.drafts": [
+    // The keyset draft page, with one draft of the destination to show.
+    async (r, i) => {
+      await r.places.create(
+        {
+          slug: "rascunho",
+          categoryId: i.category,
+          lat: 0,
+          lng: 0,
+          content: {
+            en: {
+              name: "seed-" + i.category.slice(-1),
+              summary: "s",
+              machineTranslated: false,
+            },
+          },
+          source: "s",
+          sourceUrl: "https://example.invalid/s",
+          checkedAt: new Date(AB_NOW),
+          license: "l",
+        },
+        ACTOR,
+      );
+      return r.places.drafts();
+    },
+    false,
+  ],
   "media.byId": [(r, i) => r.media.byId(i.media), true],
   "media.forPlace": [(r, i) => r.media.forPlace(i.place), true],
   "boatSchedules.list": [(r) => r.boatSchedules.list(), false],

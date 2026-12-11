@@ -3,6 +3,7 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   primaryKey,
   real,
   sqliteTable,
@@ -47,6 +48,20 @@ export const places = sqliteTable(
       .$type<Partial<Record<Locale, ContentEntry>>>()
       .notNull(),
     ...provenance(),
+    /**
+     * Optimistic concurrency (07-6a): every write bumps it, and an update
+     * names the version it expects or changes nothing.
+     */
+    version: integer("version").notNull().default(1),
+    /** Who created the place; 07-6b sets it. An update never touches it. */
+    createdBy: text("created_by"),
+    /**
+     * The token of the write that last changed this row (07-6a round 3): a
+     * fresh server-generated id per mutation, carried by its audit row. The
+     * batch's guard reads only this write's token, so a concurrent writer
+     * that advanced the version without auditing cannot make it fire.
+     */
+    writeToken: text("write_token"),
   },
   (t) => [
     unique("places_destination_id_id").on(t.destinationId, t.id),
@@ -63,5 +78,8 @@ export const places = sqliteTable(
     ),
     index("places_destination_category_idx").on(t.destinationId, t.categoryId),
     ...provenanceChecks(t, "places"),
+    // 0002 adds this as a constraint of the version column itself: SQLite
+    // cannot add a table-level constraint without rebuilding the table.
+    check("places_version", sql`${t.version} >= 1`),
   ],
 );

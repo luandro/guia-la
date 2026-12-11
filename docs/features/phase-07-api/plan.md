@@ -601,3 +601,102 @@ It replaces the `waitUntil` bullet of round 2.
   once, and what it is given settles at the deadline. The round-2 test that
   asserted one handover per caller now asserts that a joining lookup hands
   over nothing.
+
+**07-6a as built (2026-12-07).** Editor place writes with drafts, an
+optimistic version and an audit row.
+
+- **Migration 0002** (`packages/db/drizzle/0002_place_version.sql`):
+  `places.version` INTEGER NOT NULL DEFAULT 1 with CHECK (version >= 1) on
+  the column, `places.created_by` TEXT NULL (unset until 07-6b) and
+  `content_audit.actor_role` TEXT NULL. No table is rebuilt. The journal
+  entry and the snapshot are drizzle-kit's; the SQL is written by hand.
+  drizzle-kit would rebuild `places` to add a table-level check (PRAGMA
+  foreign_keys=OFF plus a `__new_` table, which D1 and the migration guard
+  both refuse), so the schema declares the check at table level and 0002
+  adds it on the column. The shared parity case proves workerd D1 takes it.
+- **Repository** (`packages/db/src/place-writes.ts`, `place-audit.ts`; only
+  inside `forDestination`): `places.create(input, actor)` and
+  `places.update(id, expectedVersion, patch, actor)`. Each write is one
+  batch: the mutation with RETURNING, then `INSERT INTO content_audit …
+  SELECT … FROM places WHERE destination_id = ? AND id = ? AND version = <new>
+  AND changes() = 1`. A failing audit insert rolls the mutation back.
+  - An update reads the row first (one destination-scoped read) to merge the
+    patch per locale and to name the changed columns. The UPDATE's own
+    `version = ?` decides whether the write lands, so a row that moved since
+    that read matches nothing.
+  - The difference predicate is `column IS NOT ?` on every written column;
+    content compares as `json(content) IS NOT json(?)`.
+  - Zero rows changed cost one classify read: no row is `not_found`, another
+    version is `stale`, the same version is a no-op (the row, `changed: []`).
+  - An unknown key in an input or a patch (destination_id, created_by, id,
+    status, version) is refused before any query. Every value is checked
+    before any query as the database would store it.
+  - `slug_taken` and `unknown_category` are read off the database's refusal
+    (its UNIQUE and FOREIGN KEY constraint messages); anything else is thrown
+    on. The repository parity cases show the same messages on workerd D1.
+  - A committed batch whose audit statement reports no row is thrown on (a
+    500): the engine misreported the mutation.
+- **Audit row.** No editor identity. `editor` is the fixed marker
+  `redacted`; `actor_role` is the principal's stored role. The row carries
+  the route pattern, the action, the entity id, `occurred_at` from the
+  injected clock, the place's own provenance, and versions and changed
+  column names only: `before_summary` is `{"version":N}`, `after_summary`
+  is `{"version":N+1,"changed":[…]}`. No content text, no address. No route
+  reads `content_audit`.
+- **Contracts** (`packages/contracts/src/admin-place.ts`). The create body is
+  strict: slug (core's pattern, up to 200 characters), category_id, lat/lng,
+  source, an absolute https source_url, checked_at (UTC, after the epoch),
+  license and a closed D-14 locale map of complete entries. The update body
+  is a positive version plus at least one field. The destination's
+  default-locale entry is never machine translated: the route builds the
+  body for that destination, and the OpenAPI document states the base schema
+  only. The response is the stored place with its status and version; its id
+  is a UUID and it serves an http source_url as stored.
+- **Routes** (`apps/api/src/routes/v1/admin/places.ts`, mounted in the one
+  /v1/admin app so a token is verified once): GET and POST
+  `/v1/admin/destinations/:slug/places`, GET and PATCH `.../places/:placeId`.
+  A UUID is read case-insensitively. Each is behind `requireRole("editor")`
+  and `private-no-store`.
+  - **Write guards**, after the role and before the body: `Sec-Fetch-Site:
+    cross-site` is 403 (logged as `cross_site` with the route pattern); a
+    Content-Type other than `application/json` is 400; a body over 32 KiB is
+    400, by Content-Length and by counting what is read
+    (`apps/api/src/body.ts`); text that is not JSON is 400.
+  - **Errors.** 400 bad_request, 401, 403, 404 not_found, 409 conflict (a
+    stale version or a slug taken) and 422 unprocessable (an unknown
+    category), as each operation declares.
+  - **List.** The drafts of the path's destination, in pages of 100 and at
+    most 10 pages. A full last page costs one more read of a single row;
+    anything past 1000 refuses the list (500 and a `truncated` log), never a
+    short one.
+  - **Unservable rows.** A stored row the response contract cannot serve is
+    left out of the list and is 404 on its own route. Only a row written
+    outside the API can be one (a non-UUID id, a partial or unknown-locale
+    entry, a bad URL). Open for 07-6b: if translation edits become
+    field-level, the public per-field fallback allows partial entries, and
+    this read contract would have to widen.
+- **Operations, OpenAPI, client.** `Operation` gains `method`
+  (GET | POST | PATCH), an optional `body` and `successStatus`. The builder
+  emits a required `application/json` requestBody for a write and the
+  success status (201 for a create). `operations.gen.ts` carries `body` per
+  operation. The client has the four methods: a write sends JSON with the
+  Content-Type and takes params, body, query; two drift tests pin that.
+- **Tests.** `packages/db/src/place-writes.test.ts`; three shared D1 cases on
+  the real migrated schema (changes() after UPDATE … RETURNING gates the
+  audit insert, a zero-row update writes none, a failing one rolls the batch
+  back) and four repository cases on workerd; `admin-place.test.ts`,
+  `test/admin/places.test.ts`, `places-guards.test.ts`, `body.test.ts`. The
+  operations probe table and its success request carry method, body and
+  headers; the A/B enumerator counts ten scoped routes.
+- **Parity.** The run for this unit was taken on Node v22.22.3, the default
+  on this machine, not on 24.13.0: the junior run could not execute that
+  binary. 24 passed, 0 failed.
+- **Resolved in round 2.** A body slug may be 200 characters while the path
+  validators take 100, so a longer slug cannot be looked up by slug: admin
+  bodies now use the public slug schema (100 characters).
+
+**07-6a round 2 (after the senior review).** An update merges only from a row at the expected version, otherwise 409 before any batch. A third batch statement (a SELECT that fails on non-JSON text) aborts the batch when a place reaches its new version without its audit row; `assertAudited` stays as a second check. Audit rows copy nothing of the place: `source`/`source_url` hold the `redacted` marker and `https://redacted.invalid`. The draft list is keyset-paginated (`limit` 1..100, default 50, opaque `cursor`, `next_cursor`). Admin bodies use the public slug schema (100 characters). PATCH of a stored row the response contract cannot present is 404 before any write. The CSRF defence (JSON content type, `Sec-Fetch-Site`) relies on there being no CORS handler: adding CORS later must revisit it.
+
+**07-6a round 3 (after the third senior review).** The batch guard is keyed by a per-write token, not by a version: `places.write_token` and `content_audit.write_token` (both nullable, added to 0002) carry a fresh server-generated id on every create and update, and the guard fails only when the place holds this batch's token and no audit row does. A non-auditing writer (a future importer) that advances the version now loses the race to a 409, never a 500, and a historical audit row naming the new version no longer stands in for a suppressed audit insert; `assertAudited` stays. The draft cursor decodes with `ignoreBOM`, so an id starting with U+FEFF round-trips. The id bound (200 characters, at most 600 bytes: `places.id` has no CHECK) is shared by the read and the write end, and a stored id outside it is a logged 500, never an unreplayable cursor. The empty page is validated against the strict list response in its test.
+
+Round-4 evidence note (07-6a): in red commit e9872b6 the test "matches this write's audit row" failed on its assertion form (it expected a row, but a guard refusal is an error), so that red run did not demonstrate the round-3 scoping defect; green cbdd5a7 rewrote it to assert a rejection for each out-of-scope row and an empty result for the matching one. Both seniors ruled the rewritten test stronger, not weaker.
