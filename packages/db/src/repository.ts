@@ -20,6 +20,10 @@ export interface Page {
 export interface ListOptions extends Page {
   status?: Status;
 }
+export interface PlaceListOptions extends ListOptions {
+  /** Only places of this category (a category id of the same destination). */
+  categoryId?: string;
+}
 
 interface ById<R> {
   byId(id: string): Promise<R | null>;
@@ -35,7 +39,9 @@ export interface Repository {
   categories: ById<Row<typeof s.categories>> & {
     list(page?: Page): Promise<Row<typeof s.categories>[]>;
   };
-  places: Slugged<Row<typeof s.places>>;
+  places: Omit<Slugged<Row<typeof s.places>>, "list"> & {
+    list(options?: PlaceListOptions): Promise<Row<typeof s.places>[]>;
+  };
   media: ById<Row<typeof s.media>> & {
     forPlace(placeId: string): Promise<Row<typeof s.media>[]>;
   };
@@ -92,10 +98,15 @@ function slugged<T extends SluggedTable>(
   const one = async (where: SQL) =>
     ((await q(where).limit(1))[0] ?? null) as Row<T> | null;
   return {
-    async list(options = {}) {
+    async list(options: PlaceListOptions = {}) {
       const { limit, offset } = paging(options);
       const status = statusOf(options.status);
-      const rows = await q(status && eq(t.status, status))
+      // Only places expose categoryId in their type; other tables ignore it.
+      const category =
+        table === s.places && options.categoryId !== undefined
+          ? eq(t.categoryId, str(options.categoryId, "categoryId"))
+          : undefined;
+      const rows = await q(status && eq(t.status, status), category)
         .orderBy(asc(t.slug))
         .limit(limit)
         .offset(offset);

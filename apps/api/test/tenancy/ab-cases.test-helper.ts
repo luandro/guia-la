@@ -1,0 +1,71 @@
+// A/B cases for the public data routes (spec req. 10). Key: "METHOD path" as in
+// ROUTE_TABLE. Each case seeds the same slugs in destinations A (cotijuba) and
+// B (serra) and asserts A never sees B, a foreign id is 404, a draft is invisible.
+import { expect } from "vitest";
+
+import { IDS } from "../seed.test-helper";
+import type { World } from "../seed.test-helper";
+
+const text = async (res: Response) => JSON.stringify(await res.json());
+
+export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
+  "GET /v1/destinations/:slug": async (w) => {
+    const a = await w.get("/v1/destinations/cotijuba");
+    const b = await w.get("/v1/destinations/serra");
+    const [ta, tb] = [await text(a), await text(b)];
+    expect(ta).toContain("SEED-A");
+    expect(ta).not.toMatch(/SEED-B|Sao_Paulo/);
+    expect(tb).toContain("SEED-B");
+    expect(tb).not.toMatch(/SEED-A|Belem/);
+  },
+  "GET /v1/destinations/:slug/places": async (w) => {
+    const [ta, tb] = [
+      await text(await w.get("/v1/destinations/cotijuba/places?limit=100")),
+      await text(await w.get("/v1/destinations/serra/places?limit=100")),
+    ];
+    expect(ta).toContain("SEED-A");
+    expect(ta).not.toContain("SEED-B");
+    expect(tb).toContain("SEED-B");
+    expect(tb).not.toContain("SEED-A");
+    for (const draft of ["DRAFT", IDS.a.draft, IDS.b.draft]) {
+      expect(ta + tb).not.toContain(draft);
+    }
+    // Category filter and locale never widen the scope.
+    const cat = await text(
+      await w.get("/v1/destinations/serra/places?category=restaurant"),
+    );
+    expect(cat).not.toContain("SEED-A");
+  },
+  "GET /v1/destinations/:slug/places/:placeSlug": async (w) => {
+    // Same slug "praia" in both: each destination answers with its own row.
+    const a = await text(await w.get("/v1/destinations/cotijuba/places/praia"));
+    const b = await text(await w.get("/v1/destinations/serra/places/praia"));
+    expect(a).toContain(IDS.a.place);
+    expect(a).not.toContain("SEED-B");
+    expect(b).toContain(IDS.b.place);
+    expect(b).not.toContain("SEED-A");
+    // A foreign id presented under the other destination's path is 404.
+    for (const [dest, foreign] of [
+      ["serra", IDS.a.place],
+      ["serra", IDS.a.fonte],
+      ["cotijuba", IDS.b.place],
+      ["cotijuba", IDS.b.solo],
+      ["cotijuba", "solo"],
+      ["serra", "fonte"],
+    ] as const) {
+      const res = await w.get(`/v1/destinations/${dest}/places/${foreign}`);
+      expect(res.status, dest + "/" + foreign).toBe(404);
+      expect(await text(res)).not.toMatch(/SEED-/);
+    }
+    // A draft is invisible, by slug and by id, in its own destination.
+    for (const [dest, slug] of [
+      ["cotijuba", "rascunho"],
+      ["cotijuba", IDS.a.draft],
+      ["serra", "rascunho"],
+      ["serra", IDS.b.draft],
+    ] as const) {
+      const res = await w.get(`/v1/destinations/${dest}/places/${slug}`);
+      expect(res.status, dest + "/" + slug).toBe(404);
+    }
+  },
+};

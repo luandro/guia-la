@@ -1,11 +1,14 @@
 import type { CacheClass } from "@guia-la/contracts";
+import type { RepositoryContext } from "@guia-la/db";
 
 import { ApiHono } from "./hono";
 import { injectedBuildInfo, parseBuildInfo } from "./build-info";
 import { defaultNoStore } from "./middleware/cache";
 import { installErrorHandlers, normalizeThrown } from "./middleware/error";
 import { requestId } from "./middleware/request-id";
+import { destinationRoutes } from "./routes/v1/destinations";
 import { metaRoutes } from "./routes/v1/meta";
+import { placeRoutes } from "./routes/v1/places";
 
 /** Hono env: per-request variables only. Bindings stay in the Worker entry. */
 export interface ApiEnv {
@@ -13,6 +16,8 @@ export interface ApiEnv {
     requestId: string;
     cacheClass: CacheClass;
     now: () => Date;
+    /** Set when createApp got a repository; read only through context.repoOf. */
+    repo: RepositoryContext;
   };
 }
 
@@ -20,6 +25,8 @@ export interface AppOptions {
   /** Untrusted build info (defaults to the bundler-injected value). */
   buildInfo?: unknown;
   now?: () => Date;
+  /** Built by the Worker entry from the binding; the app never sees env. */
+  repo?: RepositoryContext;
 }
 
 export function createApp(opts: AppOptions = {}) {
@@ -30,12 +37,15 @@ export function createApp(opts: AppOptions = {}) {
   app.use("*", defaultNoStore());
   app.use("*", async (c, next) => {
     c.set("now", now);
+    if (opts.repo !== undefined) c.set("repo", opts.repo);
     await next();
   });
   app.route(
     "/v1/meta",
     metaRoutes(parseBuildInfo(opts.buildInfo ?? injectedBuildInfo())),
   );
+  app.route("/v1/destinations", destinationRoutes());
+  app.route("/v1/destinations/:slug/places", placeRoutes());
   installErrorHandlers(app);
   return app;
 }

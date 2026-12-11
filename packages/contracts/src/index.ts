@@ -6,6 +6,25 @@ export {
   metaSchema,
   successEnvelopeSchema,
 } from "./envelope";
+export {
+  destinationDataSchema,
+  destinationParamsSchema,
+  destinationQuerySchema,
+  destinationResponseSchema,
+  slugSchema,
+} from "./destination";
+export type { DestinationData } from "./destination";
+export {
+  localeQuerySchema,
+  localizedValueSchema,
+  placeDataSchema,
+  placeListQuerySchema,
+  placeListResponseSchema,
+  placeParamsSchema,
+  placeQuerySchema,
+  placeResponseSchema,
+} from "./place";
+export type { LocalizedValue, PlaceData } from "./place";
 export type {
   BuildInfo,
   CacheClass,

@@ -16,7 +16,10 @@ const CREDENTIALS = ["authorization", "cookie", "cf-access-jwt-assertion"];
  * served a public class, and any non-2xx response is no-store. No cookies.
  */
 export const cache =
-  (cls: CacheClass): MiddlewareHandler<ApiEnv> =>
+  (
+    cls: CacheClass,
+    opts: { varyAcceptLanguage?: boolean } = {},
+  ): MiddlewareHandler<ApiEnv> =>
   async (c, next) => {
     const authed = CREDENTIALS.some((h) => c.req.header(h) !== undefined);
     const effective: CacheClass =
@@ -46,7 +49,10 @@ export const cache =
           seen.add(k);
           return true;
         });
-        for (const h of CREDENTIALS_VARY) {
+        const add = opts.varyAcceptLanguage
+          ? [...CREDENTIALS_VARY, "Accept-Language"]
+          : CREDENTIALS_VARY;
+        for (const h of add) {
           if (!seen.has(h.toLowerCase())) merged.push(h);
         }
         c.res.headers.set("Vary", merged.join(", "));

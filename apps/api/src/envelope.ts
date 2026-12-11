@@ -1,6 +1,9 @@
 import type { Context } from "hono";
 
+import type { ErrorCode } from "@guia-la/contracts";
+
 import type { ApiEnv } from "./app";
+import { errorResponse } from "./middleware/error";
 
 export interface MetaOptions {
   destination?: string | null;
@@ -25,3 +28,7 @@ export function ok<T>(c: Context<ApiEnv>, data: T, opts: MetaOptions = {}) {
     },
   });
 }
+
+/** Error envelope with this request's id (non-2xx is no-store via cache()). */
+export const fail = (c: Context<ApiEnv>, status: number, code: ErrorCode) =>
+  errorResponse(status, code, c.get("requestId"));
