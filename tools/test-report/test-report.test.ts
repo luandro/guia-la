@@ -75,6 +75,7 @@ describe("test-report", () => {
           name: join(process.cwd(), "a.test.ts"),
           assertionResults: [
             {
+              ancestorTitles: ["suite"],
               title: "flaky one",
               fullName: "suite flaky one",
               status: "skipped",
@@ -85,6 +86,7 @@ describe("test-report", () => {
           name: join(process.cwd(), "b.test.ts"),
           assertionResults: [
             {
+              ancestorTitles: ["suite"],
               title: "flaky one",
               fullName: "suite flaky one",
               status: "skipped",
@@ -97,6 +99,7 @@ describe("test-report", () => {
       {
         file: "a.test.ts",
         title: "flaky one",
+        suites: ["suite"],
         issue: "#123",
         until: "2026-12-09",
       },
@@ -186,6 +189,90 @@ describe("test-report", () => {
       "quarantined",
       "skipped — no quarantine record",
     ]);
+  });
+
+  it.each([{ suites: ["A"] }, {}])(
+    "does not label another skip when the annotated test ran: %o",
+    (scope) => {
+      const input = {
+        testResults: [
+          {
+            name: join(process.cwd(), "a.test.ts"),
+            assertionResults: [
+              {
+                ancestorTitles: ["A"],
+                title: "retry",
+                fullName: "A retry",
+                status: "passed",
+              },
+              {
+                ancestorTitles: ["B"],
+                title: "retry",
+                fullName: "B retry",
+                status: "skipped",
+              },
+            ],
+          },
+        ],
+      };
+      const result: Row[] = rowsFrom(input, [
+        { file: "a.test.ts", title: "retry", ...scope },
+      ]);
+      expect(byName(result, "B retry").label).toBe(
+        "skipped — no quarantine record",
+      );
+    },
+  );
+
+  it("does not match a legacy name shared by assertions in different files", () => {
+    const input = {
+      testResults: [
+        {
+          name: "/x/a.test.ts",
+          assertionResults: [
+            {
+              ancestorTitles: ["A B"],
+              title: "retry",
+              fullName: "A B retry",
+              status: "skipped",
+            },
+          ],
+        },
+        {
+          name: "/x/b.test.ts",
+          assertionResults: [
+            {
+              ancestorTitles: ["A"],
+              title: "B retry",
+              fullName: "A B retry",
+              status: "skipped",
+            },
+          ],
+        },
+      ],
+    };
+    const result: Row[] = rowsFrom(input, [{ name: "A B retry" }]);
+    expect(result.map((row) => row.label)).toEqual([
+      "skipped — no quarantine record",
+      "skipped — no quarantine record",
+    ]);
+  });
+
+  it("matches a unique legacy name across the report", () => {
+    const input = {
+      testResults: [
+        {
+          name: "/x/a.test.ts",
+          assertionResults: [{ fullName: "A retry", status: "skipped" }],
+        },
+        {
+          name: "/x/b.test.ts",
+          assertionResults: [{ fullName: "B retry", status: "passed" }],
+        },
+      ],
+    };
+    const result: Row[] = rowsFrom(input, [{ name: "A retry" }]);
+    expect(byName(result, "A retry").label).toBe("quarantined");
   });
 
   it("does not match a title-only record against a title suffix", () => {
