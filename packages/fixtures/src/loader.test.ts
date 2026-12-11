@@ -24,6 +24,7 @@ const cotijubaDataset = {
     id: "cotijuba",
     name: "Cotijuba",
     defaultLocale: "pt-BR",
+    timeZone: "America/Belem",
     locales: ["pt-BR", "en", "es", "fr", "nl", "de"],
     source: "synthetic",
   },
@@ -52,6 +53,16 @@ describe("loadDestination", () => {
     expect(result.value.destination.defaultLocale).toBe("pt-BR");
     expect(result.value.places).toHaveLength(7);
     expect(result.value.categories.length).toBeGreaterThan(0);
+  });
+
+  it("carries an IANA time zone per destination", () => {
+    const zone = (id: "cotijuba" | "serra") => {
+      const r = loadDestination(id);
+      if (!r.ok) throw new Error(r.error.message);
+      return r.value.destination.timeZone;
+    };
+    expect(zone("cotijuba")).toBe("America/Belem");
+    expect(zone("serra")).toBe("America/Sao_Paulo");
   });
 
   it("loads and validates the serra fixture set", () => {

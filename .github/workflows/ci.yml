@@ -47,6 +47,90 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Changed paths
+        id: changed
+        env:
+          # Passed through env, never interpolated into the script: a PR title,
+          # branch name or SHA is untrusted input.
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Push to main runs every gate. A pull request runs a gate only
+          # when its diff touches that gate's paths. If the base cannot be
+          # fetched or diffed, run the gate: a skipped gate is the worse
+          # failure. Paths are read NUL-separated so a non-ASCII name cannot
+          # arrive quoted; a rename shows as a delete plus an add, so moving
+          # a file out of a gate's paths still runs it.
+          parity=true
+          deps=true
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            parity=false
+            deps=false
+            changed=$(mktemp)
+            if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null &&
+               ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+              echo "::warning::cannot fetch the PR base $BASE_SHA; running every gate"
+              parity=true
+              deps=true
+            elif ! git -c core.quotePath=false diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$changed"; then
+              echo "::warning::cannot diff against the PR base $BASE_SHA; running every gate"
+              parity=true
+              deps=true
+            else
+              # pins <ref> <path>: true when that side's package.json has a
+              # workerd, miniflare or wrangler key under dependencies,
+              # devDependencies, optionalDependencies or peerDependencies.
+              # A missing file has no keys; anything but exactly one JSON object
+              # (a parse error, an empty file, two values) fails open.
+              # jq reads all input, so the pipeline is pipefail-safe.
+              pins() {
+                local json result
+                if ! json=$(git show "$1:$2" 2>/dev/null); then
+                  return 1
+                fi
+                if ! result=$(printf '%s\n' "$json" | jq -rs '
+                      if length != 1 or (.[0] | type) != "object"
+                      then error("not exactly one JSON object") else .[0] end
+                      | [.dependencies, .devDependencies,
+                         .optionalDependencies, .peerDependencies]
+                      | map(select(type == "object") | keys[])
+                      | any(. == "workerd" or . == "miniflare" or . == "wrangler")'); then
+                  echo "::warning::cannot parse $2 at $1; running the parity gate"
+                  return 0
+                fi
+                [ "$result" = true ]
+              }
+              while IFS= read -r -d '' file; do
+                # The two gates are independent: a tools/d1-parity/package.json
+                # change is both a parity path and a package.json change.
+                case "$file" in
+                  packages/db/*|*.sql|packages/testing/*|tools/d1-parity/*|apps/api/*|.nvmrc)
+                    parity=true ;;
+                  # A workflow edit changes the parity step itself.
+                  .github/workflows/ci.yml|.github/workflows/scheduled.yml)
+                    parity=true ;;
+                esac
+                case "$file" in
+                  # pnpm-workspace.yaml holds workerd's allowBuilds entry.
+                  pnpm-lock.yaml|pnpm-workspace.yaml)
+                    parity=true
+                    deps=true ;;
+                  package.json|*/package.json)
+                    deps=true
+                    # Only a package.json that pins a workerd runtime
+                    # (workerd, miniflare, wrangler) can change parity; check
+                    # both sides so removing a pin also runs it.
+                    if pins HEAD "$file" || pins "$BASE_SHA" "$file"; then
+                      parity=true
+                    fi ;;
+                esac
+              done < "$changed"
+            fi
+            rm -f "$changed"
+          fi
+          echo "parity=$parity deps=$deps"
+          echo "parity=$parity" >> "$GITHUB_OUTPUT"
+          echo "deps=$deps" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -68,7 +152,22 @@ jobs:
         # It names the file, never the value. A preview deploy job must
         # re-run `pnpm bundle:scan` with its own env before it deploys.
         run: pnpm s1 && pnpm bundle:scan
+      - name: No credential prompt on the exported pages
+        # tools/no-credential-check scans the HTML pages in apps/app/dist,
+        # so it needs the export from the S1 step above. Exit 1 is a finding,
+        # exit 2 is no export to check; both fail the job (D-13a, D-13b).
+        run: pnpm credentials:check
+      - name: D1 parity on workerd
+        # Real-workerd D1 against the shared case set. Runs on every push to
+        # main and on a PR only when the diff touches D1 paths, the lockfile
+        # or workspace file, ci.yml or scheduled.yml, or a package.json that pins a
+        # workerd runtime (see Changed paths).
+        if: steps.changed.outputs.parity == 'true'
+        run: pnpm test:parity
       - name: Expo dependency pin check
+        # A new Expo patch release can break expo install --check on every
+        # branch, so main also runs it daily in scheduled.yml.
+        if: steps.changed.outputs.deps == 'true'
         run: pnpm deps:check
       - name: Dependency audit (prod, high and above)
         run: pnpm audit --prod --audit-level high
