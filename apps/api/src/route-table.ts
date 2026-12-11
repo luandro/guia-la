@@ -23,6 +23,7 @@ export const ROUTE_TABLE: RouteRow[] = [
     "/v1/destinations/:slug",
     "/v1/destinations/:slug/places",
     "/v1/destinations/:slug/places/:placeSlug",
+    "/v1/destinations/:slug/boats/next",
   ].map((path) => ({
     method: "GET",
     path,

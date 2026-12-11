@@ -236,3 +236,36 @@ output, the `pnpm test:parity` output where required, and for 07-2, 07-3 and
 report, the restore drill output with matching counts, and the unavailability
 tests. Staging screenshots and the R2 backup object stay unchecked until the
 owner completes the human steps.
+
+**07-4b as built (2026-12-06, after the senior review).**
+`GET /v1/destinations/:slug/boats/next?limit=` (1..20, default 5). There is no
+`at` parameter: it is an unknown key and a 400; time comes only from the
+injected clock (`clock.ts` `instantOf`), read AFTER the repository reads, so
+the answer, `generated_at`, `valid_until` and max-age all describe the moment
+of the response (a test clock that advances during the read proves it). Pure
+logic in `apps/api/src/boats.ts`, local conversion through
+`Intl.DateTimeFormat` with the destination zone. Decisions:
+- Exceptions are `{date, kind: added|cancelled, departures?}`, at most 400 per
+  row (more is a malformed row, dropped and logged), indexed by date once per
+  request. A cancelled date without times cancels the day; an added date needs
+  times; an added date outside the validity window is ignored.
+- `localInstant`: a wall time that happens twice (DST overlap) resolves to the
+  EARLIER instant; one that does not exist (DST gap) is skipped and logged with
+  the fixed category `nonexistent_local_time`.
+- Work is bounded: `WORK_BUDGET` (100,000) schedule-day evaluations per request;
+  the 14-day listing horizon is never reduced by it, only the 366-day search for
+  `next_service_date`.
+- Row cap: 1000 published schedules per destination (10 pages of 100). If more
+  exist the answer is `data_available: false, reason: schedule_invalid` with a
+  `truncated` log, never a list from the first 1000. A malformed row is dropped;
+  if every row is malformed the answer is also `schedule_invalid`.
+- Expired: every schedule ended before the local day, or the last valid day is
+  today, nothing is left and no later service exists, gives `schedule_expired`
+  with the latest local end date. No schedules is an empty available list.
+- `meta.valid_until` is the first listed departure or the next local midnight,
+  whichever is sooner. The cache middleware reads `maxAgeCap` so max-age is
+  never larger than the seconds left (none left is `no-store`); unavailable
+  answers cap at 15 s. `limit` is in the URL, so it is part of the cache key.
+- Legacy #64: the trap pin moved from `packages/core/src/transport.ts`
+  (`nextDeparture`) to `apps/api/src/boats.ts` (`nextDepartures`); the
+  guard in `packages/testing/regressions` is active (traps.md).

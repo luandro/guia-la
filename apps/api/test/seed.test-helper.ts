@@ -35,7 +35,14 @@ export const IDS = {
   b: { place: "pb-praia", solo: "pb-solo", draft: "pb-draft" },
 };
 
-export async function world() {
+export interface WorldOptions {
+  /** The injected clock (default: FIXED_NOW). */
+  now?: () => Date;
+  /** Called after each boat-schedule page is read, to model slow reads. */
+  onBoatRead?: () => void;
+}
+
+export async function world(opts: WorldOptions = {}) {
   const { repo, stand } = await testBindings();
   const a = await seedDestination(stand, {
     id: "d-a",
@@ -176,6 +183,32 @@ export async function world() {
       ...prov("B", "draft"),
     },
   ]);
+  const boat = (
+    id: string,
+    t: "A" | "B",
+    over: Record<string, unknown> = {},
+  ) => ({
+    id,
+    routeFrom: "SEED-" + t + " pier",
+    routeTo: "SEED-" + t + " island",
+    operator: "SEED-" + t + " op",
+    daysOfWeek: 31, // Monday to Friday, read in the destination's local day
+    departures: ["07:30", "21:30"],
+    exceptions: [],
+    validFrom: "2026-01-05",
+    validUntil: "2026-12-31",
+    ...prov(t),
+    ...over,
+  });
+  await seedRows(stand, a, "boatSchedules", [
+    boat("ba-1", "A"),
+    boat("ba-draft", "A", {
+      operator: "SEED-A DRAFT",
+      routeFrom: "SEED-A DRAFT pier",
+      status: "draft",
+    }),
+  ]);
+  await seedRows(stand, b, "boatSchedules", [boat("bb-1", "B")]);
   // Name "" passes the database but fails the destination contract.
   await seedDestination(stand, {
     id: "d-v",
@@ -185,7 +218,28 @@ export async function world() {
     locales: ["en"],
     timeZone: "America/Belem",
   });
-  const app = createApp({ repo, now: () => FIXED_NOW });
+  const hook = opts.onBoatRead;
+  const reading: typeof repo =
+    hook === undefined
+      ? repo
+      : {
+          ...repo,
+          forDestination: (id) => {
+            const r = repo.forDestination(id);
+            return {
+              ...r,
+              boatSchedules: {
+                ...r.boatSchedules,
+                list: async (o) => {
+                  const rows = await r.boatSchedules.list(o);
+                  hook();
+                  return rows;
+                },
+              },
+            };
+          },
+        };
+  const app = createApp({ repo: reading, now: opts.now ?? (() => FIXED_NOW) });
   return {
     app,
     stand,

@@ -26,6 +26,7 @@ describe("runtime cases (no database handle)", () => {
   it("lists the Belem timezone case", () => {
     expect(runtimeCases.map((c) => c.name)).toEqual([
       "21:30 on 31 Dec in America/Belem is that local day",
+      "boats: local wall time to UTC instant and local weekday in America/Belem",
     ]);
   });
   for (const c of runtimeCases) {

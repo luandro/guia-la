@@ -108,8 +108,10 @@
    - `GET /v1/destinations/:slug/boats/next`: next departures computed on
      the server in the destination's IANA zone (`America/Belem` for
      Cotijuba), honoring the weekday mask, `validFrom`/`validUntil`
-     (inclusive local dates) and schedule exceptions. The query takes an
-     optional `at` instant for tests; production uses the injected clock. At
+     (inclusive local dates) and schedule exceptions. The route takes no
+     instant from the request (an `at` query key is a 400, like any unknown
+     key); time comes only from the injected clock, tests pass it to
+     `createApp({ now })`, and freshness is measured at response time. At
      21:30 local on 31 December the local day is 31 December even when UTC is
      already 1 January, and a departure after midnight local belongs to the
      next local day
