@@ -4,15 +4,15 @@ Two kinds of file hold agent state. They are not the same thing.
 
 | File | Committed? | Purpose |
 |---|---|---|
-| `.state/goal.md` | No — gitignored, per machine | Live progress for that machine only |
+| `.state/goal.json`, `.state/goal.md` | No — gitignored, per machine | Live goal tracker and progress log for that machine only |
 | `docs/evidence/handoffs/*.md` | Yes | Checkpoint when work stops or moves to another agent |
 
-## `.state/goal.md` — live, never committed
+## The goal tracker — live, never committed
 
-Machine-local state. The goal-progress band renders it above the prompt.
-It parses exactly these parts: a `Goal:` single line, `Progress:` with an
-integer percent (for example `Progress: 40%`), a `Task:` line for humans
-only, and tasks as `- [x] title` / `- [ ] title` under `## Tasks`.
+Machine-local state: `.state/goal.json` (goal, progress, phase states, work
+in flight) and `.state/goal.md` (progress log). The goal-progress band
+renders the JSON above the prompt; `.goal-tracker.json` turns it on. Change
+both only with the `goal` CLI; the rules are in AGENTS.md, State files.
 
 Update it at task start, at milestones, and at finish. It does not travel
 with the repository. Another machine must not rely on it.

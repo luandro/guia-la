@@ -35,11 +35,11 @@ Delegation ladder (cheapest that fits the job):
    very hard consultations, reviews or planning where a wrong call is costly
    (architecture forks, security-critical review, a stuck diagnosis after
    cheaper tiers failed). Read-only; one focused question with the evidence
-   embedded. Note each use and its reason in `.state/goal.md`.
+   embedded. Log each use and its reason with `goal log`.
    Run: `codex exec -m gpt-6.2-astra -s read-only "<question + evidence>"`
 
 Codex credits run out; when codex is unavailable, note the skip in
-`.state/goal.md` and fall back to the next tier that fits.
+the goal tracker (`goal log`) and fall back to the next tier that fits.
 Second opinions: `agy --model <gemini model> -p` with the files embedded in
 the prompt (headless agy auto-denies shell tools).
 
@@ -54,7 +54,7 @@ The authoring agent never approves its own PR.
 The full cycle below is for hard PRs only: production code paths, security,
 money, concurrency, data handling, or wide/risky diffs. Do not spend codex or
 ohmybug reviews on setup, docs, config, or scaffolding PRs — self-review
-those, note the skip in `.state/goal.md`, and merge. The OhMyBug pre-PR gate
+those, log the skip with `goal log`, and merge. The OhMyBug pre-PR gate
 hook refuses `gh pr merge` until a hunt has run; for these PRs use its
 documented escape hatch: `SKIP_BUGHUNT=1 gh pr merge <n> --merge --delete-branch`.
 For a hard PR, use it only after the review cycle under D-24 or with owner authorization. Two limits apply:
@@ -76,7 +76,7 @@ through, in order:
 
 1. **codex review** — `codex review` (config already pins `gpt-6.2-sol`,
    effort `low`). If usage or quota is unavailable, note the skip in
-   `.state/goal.md` and continue. A PR cannot merge under D-24 without this review.
+   the goal tracker (`goal log`) and continue. A PR cannot merge under D-24 without this review.
 2. **ohmybug review, mode lite** — run the `bughunter` skill's hunt with
    `submit_review` and `hunt_mode: "lite"`, and quote the price `get_balance`
    reports. It is paid; the owner pre-authorizes lite hunts on the triggers
