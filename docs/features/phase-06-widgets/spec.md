@@ -373,8 +373,10 @@
    The assertion report and the per-profile manifest JSON upload
    as artifacts on every run, pass or fail, for each file that
    run produced. A run that fails before a profile step runs
-   (as in DEMO-06-1, which fails at lint) produces no artifact
-   for that profile. The export logs upload only on failure.
+   produces no artifact for that profile. In the git-ignored
+   output branch, the default-profile compose step runs before
+   lint, so DEMO-06-1, which fails at lint, still uploads that
+   profile's manifest JSON. The export logs upload only on failure.
    DEMO-06-1 is proved in CI, not only locally. CI runs only on
    pull requests and pushes to main
    (`.github/workflows/ci.yml:3-6`), so a scratch branch off the
