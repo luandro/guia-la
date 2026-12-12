@@ -263,10 +263,17 @@ rendered 404 spec, and the switcher smoke on top of those steps.
     the clean tree will carry. No earlier unit commits that
     output: 06-4a lands only the generator and its tests write
     to temporary directories. So first, as a separate
-    preparation step on the parent revision in a scratch tree,
-    generate the baseline with `pnpm compose --profile
-    cotijuba-web`, before adding the red test and separate
-    from the final pre-write drift check. Then capture the
+    preparation step in a scratch tree at 06-4b's separate
+    `apps/app/package.json` dependency commit, run
+    `pnpm install` there and generate the baseline with
+    `pnpm compose --profile cotijuba-web`, before adding
+    the red test and separate from the final pre-write
+    drift check. That commit is a D-24 stop-list change
+    that needs the owner at that point (see Governance
+    below). The install links the six widget workspace
+    packages into `apps/app/node_modules/@guia-la`, so
+    imports in the generated registry resolve under lint
+    and typecheck. Then capture the
     baseline there: plant stale output as supporting
     behavioral evidence (hand edit one generated file in the
     scratch tree, or change one input without regenerating
@@ -281,14 +288,14 @@ rendered 404 spec, and the switcher smoke on top of those steps.
     `pnpm check` would fail on the red test rather than pass.
     Revert the stale plant, then commit a failing regression
     test for drift in the check chain, alone and before any
-    `package.json` edit:
+    root `package.json` edit:
     `tools/compose/check-chain.test.ts` asserts that the root
     `check` script starts with `compose --check` for the default
     cotijuba-web profile, before lint, typecheck, and tests and
     before any compose write in the chain. Run it on the
     unchanged chain. It fails naming the missing first step.
     Quote that red run; the baseline passing `pnpm check` on
-    the parent revision is never called the red test. Then
+    that dependency commit is never called the red test. Then
     re-plant the same stale output, add the home import work
     and the check-first step. The
     regression test turns green, and the same stale tree run
