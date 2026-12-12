@@ -438,49 +438,56 @@ describe("parseSchedule", () => {
   });
 });
 
-describe("agreement with an independent reference over many instants", () => {
-  // The reference builds each candidate instant with the Belem test helper and
-  // reads the weekday from the calendar date, never from the instant.
-  const s = sched({
-    daysOfWeek: 1 | 4 | 32, // Mon, Wed, Sat
-    departures: ["00:10", "07:30", "21:00", "21:30", "23:59"],
-    validFrom: "2026-12-29",
-    validUntil: "2027-01-02",
-  });
-  function reference(at: Date, n: number) {
-    const out: Date[] = [];
-    for (let day = 0; day < 40 && out.length < n; day++) {
-      const d = new Date(Date.UTC(2026, 11, 20 + day))
-        .toISOString()
-        .slice(0, 10);
-      if (d < s.validFrom || d > s.validUntil) continue;
-      const weekday = (new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7;
-      if (!((s.daysOfWeek >> weekday) & 1)) continue;
-      for (const t of s.departures) {
-        const instant = belemInstant(d + "T" + t);
-        if (instant >= at) out.push(instant);
+// The case below checks ~1,550 instants against a reference: well under 5 s
+// on an idle 8-core machine, but past vitest's 5 s default under parallel
+// load (T333). The budget changes timing only, never what is asserted.
+describe(
+  "agreement with an independent reference over many instants",
+  { timeout: 30_000 },
+  () => {
+    // The reference builds each candidate instant with the Belem test helper and
+    // reads the weekday from the calendar date, never from the instant.
+    const s = sched({
+      daysOfWeek: 1 | 4 | 32, // Mon, Wed, Sat
+      departures: ["00:10", "07:30", "21:00", "21:30", "23:59"],
+      validFrom: "2026-12-29",
+      validUntil: "2027-01-02",
+    });
+    function reference(at: Date, n: number) {
+      const out: Date[] = [];
+      for (let day = 0; day < 40 && out.length < n; day++) {
+        const d = new Date(Date.UTC(2026, 11, 20 + day))
+          .toISOString()
+          .slice(0, 10);
+        if (d < s.validFrom || d > s.validUntil) continue;
+        const weekday = (new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7;
+        if (!((s.daysOfWeek >> weekday) & 1)) continue;
+        for (const t of s.departures) {
+          const instant = belemInstant(d + "T" + t);
+          if (instant >= at) out.push(instant);
+        }
       }
+      return out.slice(0, n).map((x) => x.toISOString());
     }
-    return out.slice(0, n).map((x) => x.toISOString());
-  }
-  it("matches every 7 minutes from 27 Dec to 3 Jan", () => {
-    let checked = 0;
-    for (
-      let t = Date.parse("2026-12-27T00:00:00Z");
-      t < Date.parse("2027-01-03T12:00:00Z");
-      t += 7 * 60_000
-    ) {
-      const at = new Date(t);
-      const r = run([s], at, 3);
-      const got = (r.available ? r.departures : []).map((x) =>
-        x.departsAt.toISOString(),
-      );
-      expect(got, at.toISOString()).toEqual(reference(at, 3));
-      checked++;
-    }
-    expect(checked).toBeGreaterThan(1400);
-  });
-});
+    it("matches every 7 minutes from 27 Dec to 3 Jan", () => {
+      let checked = 0;
+      for (
+        let t = Date.parse("2026-12-27T00:00:00Z");
+        t < Date.parse("2027-01-03T12:00:00Z");
+        t += 7 * 60_000
+      ) {
+        const at = new Date(t);
+        const r = run([s], at, 3);
+        const got = (r.available ? r.departures : []).map((x) =>
+          x.departsAt.toISOString(),
+        );
+        expect(got, at.toISOString()).toEqual(reference(at, 3));
+        checked++;
+      }
+      expect(checked).toBeGreaterThan(1400);
+    });
+  },
+);
 
 describe("last valid day, after the last boat (expired, not an empty all-clear)", () => {
   const s = sched({
