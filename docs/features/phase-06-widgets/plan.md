@@ -232,9 +232,10 @@ rendered 404 spec, and the switcher smoke on top of those steps.
   `compose --check`, export with external source maps to a clean
   scratch directory outside `apps/app/dist`, run the exclusion
   assertion, upload the assertion report and that profile's
-  manifest JSON on every run, and upload the export logs only on
-  failure. The existing S1, bundle scan, and credentials steps
-  stay before these steps and unchanged. In the committed branch
+  manifest JSON on every run for each file that run produced,
+  and upload the export logs only on failure. The existing S1,
+  bundle scan, and credentials steps stay before these steps and
+  unchanged. In the committed branch
   a pre-write `compose --check` for the committed default profile
   runs first on the clean checkout, before any compose write in
   the job. Only in the git-ignored branch: a compose step before
@@ -257,13 +258,19 @@ rendered 404 spec, and the switcher smoke on top of those steps.
   use the red case for the picked branch only. Clean tree means a
   fresh worktree with dependencies installed and generated state
   only as the branch source provides it.
-  - Committed branch: the clean tree already has the committed
-    generated output, so a missing-module case proves nothing
-    here. First capture the baseline on the parent revision,
-    before adding the red test: plant stale output as supporting
-    behavioral evidence (hand edit one committed generated file,
-    or change one input without regenerating the committed
-    output), then run `pnpm check` there, with no
+  - Committed branch: a missing-module case proves nothing
+    here, because this unit commits the generated output that
+    the clean tree will carry. No earlier unit commits that
+    output: 06-4a lands only the generator and its tests write
+    to temporary directories. So first, as a separate
+    preparation step on the parent revision in a scratch tree,
+    generate the baseline with `pnpm compose --profile
+    cotijuba-web`, before adding the red test and separate
+    from the final pre-write drift check. Then capture the
+    baseline there: plant stale output as supporting
+    behavioral evidence (hand edit one generated file in the
+    scratch tree, or change one input without regenerating
+    that generated output), then run `pnpm check` there, with no
     `compose --check` step in the chain yet and before
     `tools/compose/check-chain.test.ts` exists. It passes lint,
     typecheck, and tests on the stale output. Quote it as
@@ -306,8 +313,9 @@ rendered 404 spec, and the switcher smoke on top of those steps.
     `ci.yml` edit in this unit. It parses `ci.yml` and pins the
     per-profile steps above in their branch order, the scratch
     directories outside `apps/app/dist`, the report and manifest
-    JSON uploading on every run with export logs only on failure,
-    and the unchanged S1 step placed before the new steps. Run it
+    JSON uploading on every run for files produced, with export
+    logs only on failure, and the unchanged S1 step placed before
+    the new steps. Run it
     before the workflow edit. It fails naming the first missing
     step. Quote that red run, then edit the workflow. The same
     test turns green with the steps in their picked branch order.
@@ -628,15 +636,16 @@ DEMO-06-1 runs.
   to a clean scratch directory for that profile, run the
   assertion script against that scratch directory, upload the
   assertion report and that profile's manifest JSON on every
-  run, and upload the export logs only on failure. Ignored
+  run for each file that run produced, and upload the export
+  logs only on failure. Ignored
   branch: no pre-write check and no committed-drift claim. Per
   profile: compose, then `compose --check` for that profile
   against the output just written, export, assert, upload the
-  report and manifest JSON on every run and the logs only on
-  failure, in that order, so `compose --check` still passes for
-  all three profiles (`planning/src/phases/phase-06.md:212`).
-  Profiles run one at
-  a time, because all profiles share one generated directory
+  report and manifest JSON on every run for files produced and
+  the logs only on failure, in that order, so `compose --check`
+  still passes for all three profiles
+  (`planning/src/phases/phase-06.md:212`). Profiles run one at a
+  time, because all profiles share one generated directory
   (06-4b), in cotijuba, serra, flagship order, with no manual
   cleanup between the destination profiles. That sequence, added
   in 06-4b, repeats the 06-7 transition proof in CI on every run
@@ -761,10 +770,11 @@ DEMO-06-1 runs.
   the 404 spec runs in dedicated scratch invocations with the
   fallback enabled; the switcher smoke run if 06-6b landed;
   the assertion report and per-profile manifest JSON uploading
-  on every run (not only on failure) and the export logs
-  uploading only on failure; the unchanged S1 step with no
-  `-s external`, placed before the new per-profile steps in the
-  workspace job; and a Fast gate `needs` entry naming the chosen
+  on every run for files produced (not only on failure) and the
+  export logs uploading only on failure; the unchanged S1 step
+  with no `-s external`, placed before the new per-profile steps
+  in the workspace job; and a Fast gate `needs` entry naming the
+  chosen
   job (the existing workspace entry, or the new job entry on the
   measured timeout split). Run before this unit's workflow edit,
   the new cases fail naming the first missing new step. Quote
@@ -896,8 +906,8 @@ not at phase start.
 | Exit criterion (`planning/src/phases/phase-06.md:212-222`) | Unit | Proof |
 | --- | --- | --- |
 | Compose and `compose --check` pass for all three profiles | 06-4a, 06-4b, 06-8 | CI steps in the branch order from 06-4b, quoted output. Committed: the pre-write default check first is the drift proof, kept separate. Both branches: a post-compose `compose --check` per profile in 06-4b (retained in 06-8), quoted per profile. A post-write check is never counted as drift proof |
-| Web export succeeds for both destination profiles and flagship | 06-4b, 06-8 | Three scratch export steps in 06-4b (retained in 06-8). Assertion report and per-profile manifest JSON uploaded on every run, export logs only on failure |
-| Excluded sentinels, package paths and route HTML absent | 06-7, 06-4b | Assertion report per profile, uploaded on every run with that profile's manifest JSON, against independent pinned sets. Includes the Cotijuba to Serra transition export in CI, with no manual cleanup between profiles, from 06-4b on |
+| Web export succeeds for both destination profiles and flagship | 06-4b, 06-8 | Three scratch export steps in 06-4b (retained in 06-8). Assertion report and per-profile manifest JSON uploaded on every run for files produced, export logs only on failure |
+| Excluded sentinels, package paths and route HTML absent | 06-7, 06-4b | Assertion report per profile, uploaded on every run for files produced with that profile's manifest JSON, against independent pinned sets. Includes the Cotijuba to Serra transition export in CI, with no manual cleanup between profiles, from 06-4b on |
 | Excluded route deep link renders the branded 404 | 06-8 | Opt-in server fallback red test, then Playwright spec loading the original URL directly in dedicated scratch invocations, one per destination export, in the workspace job with its Chromium steps. File checks alone do not count |
 | Flagship registry is exactly the union | 06-3, 06-4a | Union test, registry golden test with literal expected sets |
 | Flagship destination switcher works in preview | 06-6b, conditional | Unit tests for selection, theme, persistence. Playwright smoke with a direct reload at the post-switch URL, served as that unit specifies. Blocked pending the D-07 owner answer if 06-6b was deferred. Not claimed by 06-6 |
