@@ -201,38 +201,34 @@ describe("web-preview.yml triggers and permissions", () => {
     expect(header).toContain("live-commit record");
   });
 
-  it("feeds PREVIEW_URL only from the deploy output, only in the record step", () => {
-    for (const [name, job] of Object.entries(jobs)) {
-      for (const step of stepsOf(job)) {
-        for (const [key, value] of Object.entries(step.env ?? {})) {
-          if (key === "PREVIEW_URL") {
-            expect(name).toBe("deploy");
-            expect(value).toBe("${{ steps.deploy.outputs.url }}");
-          }
-        }
-      }
-    }
-    expect(raw.match(/PREVIEW_URL/g)).toHaveLength(1);
-    // It is never polled: no run script reads it, unlike the old deploy poll.
-    for (const job of Object.values(jobs)) {
-      for (const step of runSteps(job)) {
-        expect(step.run ?? "").not.toContain("PREVIEW_URL");
-      }
-    }
+  it("never mentions PREVIEW_URL polling", () => {
+    expect(raw).not.toContain("PREVIEW_URL");
   });
 
-  it("feeds DEPLOYED_URL only from the deploy output, only in the comment job", () => {
+  it("feeds DEPLOYED_URL only from the deploy output, in the record step and the comment job", () => {
+    const seen: string[] = [];
     for (const [name, job] of Object.entries(jobs)) {
       for (const step of stepsOf(job)) {
         for (const [key, value] of Object.entries(step.env ?? {})) {
           if (key === "DEPLOYED_URL") {
-            expect(name).toBe("comment");
-            expect(value).toBe("${{ needs.deploy.outputs.url }}");
+            seen.push(name);
+            expect(value).toBe(
+              name === "deploy"
+                ? "${{ steps.deploy.outputs.url }}"
+                : "${{ needs.deploy.outputs.url }}",
+            );
           }
         }
       }
     }
-    expect(raw.match(/DEPLOYED_URL/g)).toHaveLength(1);
+    expect(seen.sort()).toEqual(["comment", "deploy"]);
+    expect(raw.match(/DEPLOYED_URL/g)).toHaveLength(2);
+    // Env only: no run script reads it by name.
+    for (const job of Object.values(jobs)) {
+      for (const step of runSteps(job)) {
+        expect(step.run ?? "").not.toContain("DEPLOYED_URL");
+      }
+    }
   });
 });
 
@@ -467,7 +463,7 @@ describe("web-preview.yml provenance (04-4)", () => {
     expect(record?.env).toEqual({
       PR_NUMBER: "${{ github.event.pull_request.number }}",
       HEAD_SHA: HEAD_REF,
-      PREVIEW_URL: "${{ steps.deploy.outputs.url }}",
+      DEPLOYED_URL: "${{ steps.deploy.outputs.url }}",
       ARTIFACT_NAME: EXPORT_NAME,
       ARTIFACT_DIGEST: "${{ needs.build.outputs.export-artifact-digest }}",
       DIST: "apps/app/dist",

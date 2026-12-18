@@ -20,7 +20,7 @@
 //   node tools/web-preview/provenance.mjs checksums <dist>
 //   node tools/web-preview/provenance.mjs verify <dist> <sha>
 //   node tools/web-preview/provenance.mjs record   env: PR_NUMBER, HEAD_SHA,
-//        PREVIEW_URL, ARTIFACT_NAME, ARTIFACT_DIGEST, DIST, RECORD_PATH,
+//        DEPLOYED_URL, ARTIFACT_NAME, ARTIFACT_DIGEST, DIST, RECORD_PATH,
 //        GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID,
 //        GITHUB_RUN_ATTEMPT, GITHUB_STEP_SUMMARY (optional),
 //        GITHUB_OUTPUT (optional)
@@ -424,7 +424,7 @@ function summaryTable(record) {
 /**
  * Write the live-commit record from the deploy job's env.
  *
- * Reads PR_NUMBER, HEAD_SHA, PREVIEW_URL, ARTIFACT_NAME, ARTIFACT_DIGEST,
+ * Reads PR_NUMBER, HEAD_SHA, DEPLOYED_URL, ARTIFACT_NAME, ARTIFACT_DIGEST,
  * DIST, RECORD_PATH, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID and
  * GITHUB_RUN_ATTEMPT; GITHUB_STEP_SUMMARY and GITHUB_OUTPUT are optional.
  * It first verifies the export against HEAD_SHA, so a record is never
@@ -447,7 +447,7 @@ export function writeRecord(env = process.env) {
   const record = buildRecord({
     pr: requireText(env?.PR_NUMBER, "PR_NUMBER"),
     commit: sha,
-    previewUrl: requireText(env?.PREVIEW_URL, "PREVIEW_URL"),
+    previewUrl: requireText(env?.DEPLOYED_URL, "DEPLOYED_URL"),
     artifact: requireText(env?.ARTIFACT_NAME, "ARTIFACT_NAME"),
     artifactDigest: requireText(env?.ARTIFACT_DIGEST, "ARTIFACT_DIGEST"),
     sumsSha256,

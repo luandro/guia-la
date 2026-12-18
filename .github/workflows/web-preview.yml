@@ -211,7 +211,7 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PREVIEW_URL: ${{ steps.deploy.outputs.url }}
+          DEPLOYED_URL: ${{ steps.deploy.outputs.url }}
           ARTIFACT_NAME: web-export-${{ github.event.pull_request.head.sha }}-preview
           ARTIFACT_DIGEST: ${{ needs.build.outputs.export-artifact-digest }}
           DIST: apps/app/dist

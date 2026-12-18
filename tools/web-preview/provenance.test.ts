@@ -115,7 +115,7 @@ function recordEnv(dist: string) {
   const env: Record<string, string> = {
     PR_NUMBER: "12",
     HEAD_SHA: SHA,
-    PREVIEW_URL: URL,
+    DEPLOYED_URL: URL,
     ARTIFACT_NAME: `web-export-${SHA}-preview`,
     ARTIFACT_DIGEST,
     DIST: dist,
