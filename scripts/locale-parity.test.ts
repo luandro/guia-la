@@ -548,6 +548,18 @@ describe("locale parity", () => {
     ]);
   });
 
+  it("ignores a Bash comment after a semicolon", () => {
+    const source = [validDeclaration, ":;# LOCALES=(it)", ""].join("\n");
+    expect(parseBashLocales(source, "scripts/s1-assert.sh")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
+
   it("names a multiline Bash LOCALES declaration as unparseable", () => {
     const source = [
       "LOCALES=(",
