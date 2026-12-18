@@ -41,6 +41,16 @@ function filePath(spec) {
 }
 
 /**
+ * A specifier ready for filesystem resolution: TypeScript's bundler resolver
+ * accepts either separator in a relative specifier, so those are normalized.
+ * Package names, aliases, absolute paths and URLs are left alone.
+ */
+function resolvablePath(spec) {
+  const target = filePath(spec);
+  return target.startsWith(".") ? target.replaceAll("\\", "/") : target;
+}
+
+/**
  * The real path of a target: symlinks in its longest existing ancestor are
  * resolved and the remaining segments appended, so a nonexistent file (an
  * extensionless TS specifier, say) still lands where it would be created.
@@ -303,7 +313,7 @@ const rule = {
       boundaryMatch(target, NODE_MODULES, spec, complete);
 
     const checkPackage = (node, spec, complete) => {
-      const local = filePath(spec);
+      const local = resolvablePath(spec);
       if (isLocal(spec)) {
         const targets = [resolved(local), resolvedCanonical(local)];
         if (
@@ -394,7 +404,7 @@ const rule = {
       const absTargets = [];
       const isAlias = spec.startsWith("@/");
       if (isLocal(spec)) {
-        absTargets.push(path.resolve(importerDir, filePath(spec)));
+        absTargets.push(path.resolve(importerDir, resolvablePath(spec)));
       } else if (isAlias) {
         // Metro and Vitest resolve `@/` differently: judge both mappings, and
         // an alias is safe only when each one stays inside the app.
