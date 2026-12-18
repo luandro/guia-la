@@ -313,10 +313,15 @@ The owner decided these in a governance PR that edits `.github/workflows/`:
     the next job derives the same state.
   - The hidden state line is a cache of the preview URL only and is never
     trusted for the served commit.
-- Known limit: the preview URL comes from the deploy step's output (passed
-  as a hint) or the cached state line. If neither is known, a green deploy
-  is shown as stale with "no preview recorded" until a job that has the
-  hint runs.
+- Round 1 review changes:
+  - Runs are scoped to the PR. The tool uses the run's `pull_requests`,
+    or, when GitHub leaves that list empty, the head branch and repository.
+  - The preview URL is deterministic, built from the PR number and the
+    `PREVIEW_SUBDOMAIN` setting:
+    `https://pr-<n>-guia-la-preview.<subdomain>.workers.dev`. No hint and
+    no cached value can replace it, and the hidden state line is gone.
+  - The workflow-run link names the observed run and attempt, so every
+    caller writes the same body byte for byte.
 
 ## Tests that prove it
 
