@@ -1,6 +1,7 @@
-import { Linter } from "eslint";
+import { ESLint, Linter } from "eslint";
+import { resolve } from "node:path";
 import tseslint from "typescript-eslint";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import plugin from "./workspace-boundary.mjs";
 
@@ -194,4 +195,79 @@ describe("blocks app source paths", () => {
       expectClean(`import { x } from "${specifier}";`, APP);
     });
   }
+});
+
+const ROOT = resolve(import.meta.dirname, "../..");
+
+/**
+ * The same rule through the root config: proves eslint.config.js registers it
+ * for real workspace paths, with no test-only overrides. Paths are relative to
+ * the repo root ESLint runs from.
+ */
+describe("enforces workspace boundaries through the root config", () => {
+  let eslint: ESLint;
+  beforeAll(() => {
+    eslint = new ESLint({ cwd: ROOT });
+  }, 120_000);
+
+  /**
+   * Lints one source text at one workspace path with the real config and
+   * returns its boundary messages. A parse failure or an ignored file is never
+   * a boundary result, so both fail here before any rule assertion.
+   */
+  async function lintBoundary(source: string, filePath: string) {
+    const [result] = await eslint.lintText(source, { filePath });
+    expect(result).toBeDefined();
+    const messages = result?.messages ?? [];
+    expect(result?.ignored).not.toBe(true);
+    expect(
+      messages.filter(
+        (message) => message.fatal === true || message.ruleId === null,
+      ),
+    ).toEqual([]);
+    return messages.filter(
+      (message) => message.ruleId === "workspace/boundary",
+    );
+  }
+
+  /** Exactly one boundary error at error severity. */
+  async function expectOneBoundary(source: string, filePath: string) {
+    const messages = await lintBoundary(source, filePath);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      ruleId: "workspace/boundary",
+      severity: 2,
+    });
+  }
+
+  const DEEP_SOURCE = 'export { x } from "@guia-la/ui/src/components/hitSlop";';
+
+  it.each([APP, "apps/api/src/sample.ts", "apps/storybook/src/sample.ts"])(
+    "reports one boundary error for a deep source import in %s",
+    async (file) => {
+      await expectOneBoundary(DEEP_SOURCE, file);
+    },
+    120_000,
+  );
+
+  it("reports one boundary error for an undeclared package import in a package", async () => {
+    await expectOneBoundary(
+      'export { Button } from "@guia-la/ui";',
+      "packages/core/src/sample.ts",
+    );
+  }, 120_000);
+
+  it.each([
+    "@guia-la/ui/src-tools",
+    "@guia-la/fixtures/profile",
+    "@guia-la/core/identity",
+  ])(
+    "allows %s in the app",
+    async (specifier) => {
+      expect(
+        await lintBoundary(`export { x } from "${specifier}";`, APP),
+      ).toEqual([]);
+    },
+    120_000,
+  );
 });
