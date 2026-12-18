@@ -698,6 +698,35 @@ describe("locale parity", () => {
     ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
   });
 
+  it("rejects a prefix-decrement LOCALES mutation", () => {
+    const source = [validJsDeclaration, "--LOCALES.length;", ""].join("\n");
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
+  });
+
+  it("rejects a map-callback array mutation", () => {
+    const source = [
+      validJsDeclaration,
+      "LOCALES.map((x, i, a) => a.pop());",
+      "",
+    ].join("\n");
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
+  });
+
+  it("rejects a template-interpolation LOCALES mutation", () => {
+    const source = [
+      validJsDeclaration,
+      "const x = `${LOCALES.pop()}`;",
+      "",
+    ].join("\n");
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
+  });
+
   it("ignores LOCALES text inside a JS string literal", () => {
     const source = [
       validJsDeclaration,
@@ -807,6 +836,26 @@ describe("locale parity", () => {
     const source = [
       validOgDeclaration,
       'OG_LOCALES["__defineGetter__"]("en", () => "x");',
+      "",
+    ].join("\n");
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
+  });
+
+  it("rejects a delete of an OG_LOCALES entry", () => {
+    const source = [validOgDeclaration, "delete OG_LOCALES[key];", ""].join(
+      "\n",
+    );
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
+  });
+
+  it("rejects a template-interpolation OG_LOCALES mutation", () => {
+    const source = [
+      validOgDeclaration,
+      'const x = `${OG_LOCALES.en = "x"}`;',
       "",
     ].join("\n");
     expect(() =>
