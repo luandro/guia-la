@@ -13,6 +13,7 @@ const ROOT = resolve(import.meta.dirname, "../..");
 const MANIFESTS: Record<string, string> = {
   "api-client": "packages/api-client/package.json",
   contracts: "packages/contracts/package.json",
+  ui: "packages/ui/package.json",
   "widget-sdk": "packages/widget-sdk/package.json",
 };
 
