@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { MIN_HIT_TARGET } from "@guia-la/ui/src/components/hitSlop";
+import { MIN_HIT_TARGET } from "@guia-la/ui";
 import { linkTargetStyle } from "./link-target-style";
 
 /**

@@ -1,12 +1,6 @@
-// Deep import, not the @guia-la/ui barrel: this file is exercised by the
-// pure-logic app tests (node environment), and the barrel transitively
-// imports react-native, whose Flow sources vite cannot parse there (same
-// constraint as place-row-accessibility.ts and app-config.test.ts). The
-// hit-target module itself is pure; move back to the barrel import when
-// Phase 05's component-test environment lands.
 import type { StyleProp, ViewStyle } from "react-native";
 
-import { MIN_HIT_TARGET } from "@guia-la/ui/src/components/hitSlop";
+import { MIN_HIT_TARGET } from "@guia-la/ui";
 
 /**
  * The touch-target style every hand-styled navigation link applies (PR #19
