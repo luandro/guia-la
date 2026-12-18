@@ -197,4 +197,23 @@ describe("locale parity", () => {
       /duplicate/,
     );
   });
+
+  // Bash can write LOCALES in more ways than a column-0 `LOCALES=` start.
+  // A bypass on line 2 must be reported by file and line, never silently
+  // ignored while Bash would use it.
+  const validDeclaration = 'LOCALES=("en" "pt-BR" "es" "fr" "nl" "de")';
+
+  it.each([
+    ["indented reassignment", '  LOCALES=("en")'],
+    ["append assignment", 'LOCALES+=("it")'],
+    ["indexed assignment", 'LOCALES[6]="it"'],
+    ["declare builtin", "declare -a LOCALES=(en)"],
+    ["read builtin", "read -r -a LOCALES"],
+    ["one-line conditional assignment", 'if true; then LOCALES=("en"); fi'],
+  ])("rejects a Bash LOCALES bypass: %s", (_name, bypass) => {
+    const source = [validDeclaration, bypass, ""].join("\n");
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:2.*LOCALES/,
+    );
+  });
 });
