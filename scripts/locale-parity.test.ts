@@ -628,6 +628,15 @@ describe("locale parity", () => {
     ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
   });
 
+  it("rejects a bracket-property LOCALES mutation", () => {
+    const source = [validJsDeclaration, 'LOCALES["push"]("it");', ""].join(
+      "\n",
+    );
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
+  });
+
   it("ignores a JS block-commented OG_LOCALES block", () => {
     const source = [
       "/*",
@@ -688,6 +697,39 @@ describe("locale parity", () => {
       validOgDeclaration,
       "OG_LOCALES.en",
       '  = "en_GB";',
+      "",
+    ].join("\n");
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
+  });
+
+  it("rejects a Reflect.deleteProperty mutation of OG_LOCALES", () => {
+    const source = [
+      validOgDeclaration,
+      'Reflect.deleteProperty(OG_LOCALES, "en");',
+      "",
+    ].join("\n");
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
+  });
+
+  it("rejects a Reflect.set mutation of OG_LOCALES", () => {
+    const source = [
+      validOgDeclaration,
+      'Reflect.set(OG_LOCALES, "en", "en_GB");',
+      "",
+    ].join("\n");
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
+  });
+
+  it("rejects an OG_LOCALES bracket-property method mutation", () => {
+    const source = [
+      validOgDeclaration,
+      'OG_LOCALES["__defineGetter__"]("en", () => "x");',
       "",
     ].join("\n");
     expect(() =>
