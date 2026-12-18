@@ -35,6 +35,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 | D-26 | Phase 06 widget architecture: settled answers 1 to 12 for the widget contract, generator, routes, strings, flags and S5 spike | proposed (settled by senior agreement under D-25 (PR #92)) | 06 |
 | D-27 | Phase 07 API choices settled by senior agreement | proposed (settled by senior agreement under D-25) | 07 |
 | D-28 | Suggested edits for published places: the creator or an admin edits a published place; other editors of the destination suggest; every place PATCH and suggestion write rechecks the live role | proposed | 07 |
+| D-29 | Review without OhMyBug: a read-only Sakana review replaces the lite hunt, the bughunter plugin is disabled, and a 3-round senior deadlock may add a third senior | approved (owner, 2026-12-18) | 00 |
 
 ---
 
@@ -237,3 +238,11 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 - **Needs the owner:** Owner decided items 3 and 13 on 2026-12-17 (https://github.com/luandro/guia-la/pull/75#issuecomment-7819063475); status stays proposed until the owner sets D-28 to approved.
 - **Spec:** [phase-07-suggested-edits](../docs/features/phase-07-suggested-edits/spec.md)
 - **Reversal cost:** low before the migration; medium after it.
+
+## D-29: Review without OhMyBug, and the senior deadlock rule
+- **Status:** approved (owner, 2026-12-18, approval comment on the PR that adds it)
+- **Decision:**
+  - (a) The OhMyBug lite hunt is removed from the review cycle. For a hard PR, when the old hunt triggers fire (codex/sol reported a critical or high finding, or the diff exceeds ~300 changed lines touching auth, payments or concurrency), a read-only Sakana review runs instead: `sakana exec -C <worktree> --permission-mode read-only -o <out.md> - < <brief.md>`; its Important findings must be fixed or answered before merge.
+  - (b) The bughunter plugin is disabled for this repository in `.claude/settings.json`, so merges need no `SKIP_BUGHUNT=1`.
+  - (c) Deadlock rule: when one D-24 senior says `VERDICT: MERGE` and the other says `NEEDS-CHANGES` for 3 consecutive rounds at successive heads, where each round's findings were fixed and the remaining findings are new and narrower (not a repeat, not a security, tenancy, data-loss or approval-list issue), the orchestrator runs a fresh read-only Sakana review at the same head as third senior. If Sakana ends with `VERDICT: MERGE` and no Important findings, the PR may auto-merge under D-24 with the dissenting findings filed as tests or tasks for the next unit and listed in the merge record. A `NEEDS-HUMAN` from any senior still stops the merge. All other D-24 conditions and the stop list still apply.
+- **Reversal cost:** low.
