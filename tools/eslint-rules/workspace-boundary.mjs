@@ -4,9 +4,11 @@
 // importer sits in the workspace, so every report names both ends of the edge.
 // Specifiers are folded statically: string literals, substitution-free
 // templates, constant `+` concatenations, and template substitutions that fold
-// themselves. A specifier that stays unknown (a variable, a call, a partial
-// concatenation) is left unchecked (allowed): the rule judges only what the
-// source text proves, and runtime values are outside a static analysis.
+// themselves. A dynamic tail is judged by its conclusive static prefix (a
+// workspace package `/src` path, or a traversal into `node_modules`); a wholly
+// unknown or inconclusive specifier is left unchecked (allowed): the rule
+// judges only what the source text proves, and runtime values are outside a
+// static analysis.
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import path from "node:path";
@@ -168,13 +170,15 @@ function packageRoot(spec) {
 }
 
 /**
- * The static text of a specifier: literals, templates and constant `+`
- * concatenations are folded; anything not statically known is null.
+ * The static text of a specifier, folded as far as it is known: `complete`
+ * says whether the text is the whole specifier or only a prefix of it.
  */
 function staticSpecifier(node) {
   if (!node) return null;
   if (node.type === "Literal") {
-    return typeof node.value === "string" ? node.value : null;
+    return typeof node.value === "string"
+      ? { text: node.value, complete: true }
+      : null;
   }
   if (node.type === "TemplateLiteral") {
     let text = "";
@@ -182,16 +186,20 @@ function staticSpecifier(node) {
       text += node.quasis[i].value.cooked ?? "";
       if (i < node.expressions.length) {
         const part = staticSpecifier(node.expressions[i]);
-        if (part === null) return null;
-        text += part;
+        if (part === null) return { text, complete: false };
+        text += part.text;
+        if (!part.complete) return { text, complete: false };
       }
     }
-    return text;
+    return { text, complete: true };
   }
   if (node.type === "BinaryExpression" && node.operator === "+") {
     const left = staticSpecifier(node.left);
+    if (left === null) return null;
+    if (!left.complete) return left;
     const right = staticSpecifier(node.right);
-    return left === null || right === null ? null : left + right;
+    if (right === null) return { text: left.text, complete: false };
+    return { text: left.text + right.text, complete: right.complete };
   }
   return null;
 }
@@ -285,7 +293,7 @@ const rule = {
     };
     const entersNodeModules = (target) => NODE_MODULES.test(target);
 
-    const checkPackage = (node, spec) => {
+    const checkPackage = (node, spec, complete) => {
       const local = filePath(spec);
       if (isLocal(spec)) {
         const targets = [resolved(local), resolvedCanonical(local)];
@@ -338,6 +346,10 @@ const rule = {
         });
         return;
       }
+      // A partial specifier is judged only by its conclusive prefix: a bare
+      // package prefix could still become anything, so do not call it
+      // undeclared (a `/src` prefix was already rejected above).
+      if (!complete) return;
       const root = packageRoot(spec);
       if (root === own?.name) return;
       if (declared.has(root)) return;
@@ -423,10 +435,12 @@ const rule = {
 
     /** One reader for every module reference: judge its static specifier. */
     const check = (node, specifier) => {
-      const spec = staticSpecifier(specifier);
-      if (spec === null) return;
-      if (inPackages) checkPackage(node, spec);
-      else checkApp(node, spec);
+      const folded = staticSpecifier(specifier);
+      if (folded === null) return;
+      const { text, complete } = folded;
+      if (text === "" && !complete) return;
+      if (inPackages) checkPackage(node, text, complete);
+      else checkApp(node, text);
     };
 
     return {
