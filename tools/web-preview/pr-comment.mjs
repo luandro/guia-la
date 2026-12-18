@@ -4,10 +4,11 @@
 // One comment per pull request, edited in place (never a second one), derived
 // from observed API state rather than from the invoking job's results: every
 // `sync` reads the pull request, the newest web-preview run belonging to that
-// PR and that run's latest-attempt jobs, so any caller renders the same text
-// for the same observation. A late job from an older run or a displaced
-// terminal job cannot overwrite a newer state: it observes the same newest
-// run and writes the same text, or writes nothing.
+// PR and that run's jobs for the observed attempt (the same attempt the link
+// names), so any caller renders the same text for the same observation. A
+// late job from an older run or a displaced terminal job cannot overwrite a
+// newer state: it observes the same newest run and writes the same text, or
+// writes nothing.
 //
 // Observation (GitHub API; the token travels only in the Authorization
 // header):
@@ -19,15 +20,19 @@
 //        -> only pull_request runs associated with this PR (or, when
 //           pull_requests is empty, matching its head branch and repository);
 //           highest id wins, unreadable throws, none writes nothing.
-//   3. GET /repos/{repo}/actions/runs/{id}/jobs?filter=latest&per_page=100
+//   3. GET /repos/{repo}/actions/runs/{id}/attempts/{n}/jobs?per_page=100
+//        when the observed run_attempt is positive, else
+//        GET /repos/{repo}/actions/runs/{id}/jobs?filter=latest&per_page=100
 //        -> the "Build the web export", "Deploy the PR preview" and "Delete
-//           the PR preview" jobs by exact name.
+//           the PR preview" jobs by exact name from that same observed
+//           attempt (a job whose run_attempt differs is ignored).
 //   4. the deterministic preview URL built from PR_NUMBER and
 //      PREVIEW_SUBDOMAIN, passed through validatePreviewUrl.
 //   5. GET <url>/live-commit.json -> the commit the preview really serves
 //      (uncached, no redirects; unreadable is null, never a guess).
-//   6. the CI test report for the head and this run's export artifact; a
-//      lookup error omits the line, it never fails the job.
+//   6. the CI test report for the head, scoped to this PR's ci.yml run, and
+//      this run's export artifact; a lookup error omits the line, it never
+//      fails the job.
 //
 // Status table (deriveStatus, pure; null = write nothing):
 //   PR open
@@ -42,6 +47,9 @@
 //     deploy green, preview serves another commit    -> stale, deploy, "the
 //        deploy job reported success, but the preview does not serve this
 //        head", plus the observed served-commit sentence
+//     deploy green, preview unreadable               -> stale, deploy, "the
+//        preview could not be read, so this head is not confirmed" (no
+//        mismatch is claimed without a served commit)
 //   PR closed (merged PRs report closed too)
 //     delete succeeded                               -> removed
 //     delete failed, cancelled, timed out or skipped -> remove-failed
@@ -238,11 +246,34 @@ async function fetchPullRequest(repo, token, number, fetchFn) {
 }
 
 /**
+ * Whether a workflow run belongs to this pull request: it must be a
+ * pull_request event and either name the PR in pull_requests or, only when
+ * that array is empty, match the PR's head branch and head repository.
+ */
+function runBelongsToPullRequest(run, number, headRef, headRepoFullName) {
+  if (run?.event !== "pull_request") {
+    return false;
+  }
+  const pullRequests = run?.pull_requests;
+  if (Array.isArray(pullRequests) && pullRequests.length > 0) {
+    return pullRequests.some(
+      (pullRequest) => pullRequest?.number === Number(number),
+    );
+  }
+  return (
+    Array.isArray(pullRequests) &&
+    pullRequests.length === 0 &&
+    run?.head_branch === headRef &&
+    run?.head_repository?.full_name === headRepoFullName
+  );
+}
+
+/**
  * Find the newest web-preview run for this PR's head, or null when there is none.
  *
  * Keep only pull_request runs for this head that either name the PR in
  * pull_requests or, when that array is empty, match its branch and head repo.
- * The highest id wins; its jobs reflect its latest attempt. An unreadable
+ * The highest id wins; its jobs come from its observed attempt. An unreadable
  * answer throws.
  *
  * @returns {Promise<{ id: number, runAttempt?: number } | null>}
@@ -284,24 +315,10 @@ async function fetchNewestPreviewRun(
   for (const run of listed) {
     if (
       run?.head_sha !== sha ||
-      run?.event !== "pull_request" ||
       !Number.isInteger(run?.id) ||
-      run.id <= 0
+      run.id <= 0 ||
+      !runBelongsToPullRequest(run, number, headRef, headRepoFullName)
     ) {
-      continue;
-    }
-
-    const pullRequests = run?.pull_requests;
-    const belongsToPr =
-      Array.isArray(pullRequests) && pullRequests.length > 0
-        ? pullRequests.some(
-            (pullRequest) => pullRequest?.number === Number(number),
-          )
-        : Array.isArray(pullRequests) &&
-          pullRequests.length === 0 &&
-          run?.head_branch === headRef &&
-          run?.head_repository?.full_name === headRepoFullName;
-    if (!belongsToPr) {
       continue;
     }
 
@@ -319,15 +336,23 @@ async function fetchNewestPreviewRun(
 }
 
 /**
- * Read a run's latest-attempt jobs as the three the status table needs.
+ * Read the observed attempt's jobs as the three the status table needs.
  *
- * Each entry is `{ status, conclusion }`; a missing job is undefined. An
- * unreadable answer throws: a run that cannot see the jobs cannot say what
- * state the comment describes.
+ * When the runs list gave a positive run_attempt `runAttempt`, read that
+ * attempt's jobs from /attempts/{n}/jobs and ignore any job whose run_attempt
+ * is present and differs from it; fall back to filter=latest only when the
+ * attempt is unknown. Each entry is `{ status, conclusion }`; a missing job
+ * is undefined. An unreadable answer throws: a run that cannot see the jobs
+ * cannot say what state the comment describes.
  */
-async function fetchRunJobs(repo, token, runId, fetchFn) {
+async function fetchRunJobs(repo, token, runId, runAttempt, fetchFn) {
   const unreadable = `pr-comment: could not read the jobs of run ${runId}: unreadable GitHub API answer`;
-  const url = `${API}/repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`;
+  const attempt =
+    Number.isInteger(runAttempt) && runAttempt > 0 ? runAttempt : undefined;
+  const url =
+    attempt === undefined
+      ? `${API}/repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`
+      : `${API}/repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`;
   let response;
   try {
     response = await fetchFn(url, apiInit(token));
@@ -354,6 +379,14 @@ async function fetchRunJobs(repo, token, runId, fetchFn) {
   for (const job of jobs) {
     const name = job?.name;
     if (name !== BUILD_JOB && name !== DEPLOY_JOB && name !== DELETE_JOB) {
+      continue;
+    }
+    if (
+      attempt !== undefined &&
+      job?.run_attempt !== undefined &&
+      job?.run_attempt !== null &&
+      job?.run_attempt !== attempt
+    ) {
       continue;
     }
     found[name] = {
@@ -510,20 +543,22 @@ async function findExportArtifact(repo, token, runId, fetchFn) {
 }
 
 /**
- * Find the CI test-report artifact for a commit, or null.
+ * Find the CI test-report artifact for a commit and PR, or null.
  *
- * Reads the runs for the SHA, keeps the ci.yml ones for that SHA newest
- * first, and returns the highest attempt named `test-report-<40 hex>-<attempt>`
- * (unexpired) of the first run that has one. Any error, or no match, is
- * null: this lookup never fails the comment job.
+ * Reads the runs for the SHA, keeps the ci.yml pull_request runs for that SHA
+ * belonging to this PR (the same pull_requests/head-branch rule the preview
+ * runs use) newest first, and returns the highest attempt named
+ * `test-report-<40 hex>-<attempt>` (unexpired) of the first run that has one.
+ * Any error, or no match, is null: this lookup never fails the comment job.
  *
  * @param {string} repo
  * @param {string} token
  * @param {string} sha
  * @param {Function} fetchFn
+ * @param {{ number: string | number, headRef: string, headRepoFullName: string }} pr
  * @returns {Promise<{ name: string, url: string } | null>}
  */
-export async function findTestReport(repo, token, sha, fetchFn) {
+export async function findTestReport(repo, token, sha, fetchFn, pr) {
   try {
     const runsResponse = await fetchFn(
       `${API}/repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`,
@@ -542,7 +577,13 @@ export async function findTestReport(repo, token, sha, fetchFn) {
           run?.path === CI_WORKFLOW &&
           run?.head_sha === sha &&
           Number.isInteger(run?.id) &&
-          run.id > 0,
+          run.id > 0 &&
+          runBelongsToPullRequest(
+            run,
+            pr?.number,
+            pr?.headRef,
+            pr?.headRepoFullName,
+          ),
       )
       .sort((a, b) => b.id - a.id);
     // ci.yml names the report with github.sha, which on pull_request is the
@@ -813,20 +854,35 @@ export function renderComment({
         `pr-comment: unknown failed stage ${JSON.stringify(failedStage)}`,
       );
     }
+    let omitPreviewSentence = false;
     if (cancelled) {
       lines.push(
         `**Stale.** The ${failedStage} for commit \`${headSha}\` was cancelled or timed out.`,
       );
     } else if (deployReportedSuccess) {
-      lines.push(
-        "**Stale.** The deploy job reported success, but the preview does not serve this head.",
-      );
+      if (typeof servedCommit === "string") {
+        lines.push(
+          "**Stale.** The deploy job reported success, but the preview does not serve this head.",
+        );
+      } else if (state === null || state === undefined) {
+        omitPreviewSentence = true;
+        lines.push(
+          "**Stale.** The deploy job reported success, but the preview could not be read, so this head is not confirmed.",
+        );
+      } else {
+        omitPreviewSentence = true;
+        lines.push(
+          `**Stale.** The deploy job reported success, but the preview at ${state.url} could not be read, so this head is not confirmed.`,
+        );
+      }
     } else {
       lines.push(
         `**Stale.** The ${failedStage} for commit \`${headSha}\` failed.`,
       );
     }
-    lines.push(previewSentence(state, headSha, servedCommit));
+    if (!omitPreviewSentence) {
+      lines.push(previewSentence(state, headSha, servedCommit));
+    }
   } else if (status === "removing") {
     lines.push(
       `**Closed.** Deleting preview pr-${prNumber} is in progress or has not run yet.`,
@@ -956,7 +1012,8 @@ async function writeComment(
  * CLI entry: `sync` (env-driven), the only command.
  *
  * Observes the PR, the newest web-preview run belonging to it and that run's
- * latest-attempt jobs, then derives and renders the one correct body. It
+ * jobs for the observed attempt, then derives and renders the one correct
+ * body. It
  * writes nothing when the PR has no run yet, when the build job did not run,
  * when the body already matches byte for byte, or when the PR changed
  * between the observation and the write (the next job owns it then).
@@ -1004,7 +1061,13 @@ export async function main(argv = [], env = process.env, deps = {}) {
   );
   const previewUrl = config.previewUrl;
 
-  const jobs = await fetchRunJobs(config.repo, config.token, run.id, fetchFn);
+  const jobs = await fetchRunJobs(
+    config.repo,
+    config.token,
+    run.id,
+    run.runAttempt,
+    fetchFn,
+  );
   const servedCommit = await readServedCommit(previewUrl, fetchFn);
   const derived = deriveStatus({
     prState: pr.state,
@@ -1028,7 +1091,11 @@ export async function main(argv = [], env = process.env, deps = {}) {
     ? await findExportArtifact(config.repo, config.token, run.id, fetchFn)
     : "";
   const testReport = describesRun
-    ? await findTestReport(config.repo, config.token, pr.headSha, fetchFn)
+    ? await findTestReport(config.repo, config.token, pr.headSha, fetchFn, {
+        number: config.number,
+        headRef: pr.headRef,
+        headRepoFullName: pr.headRepoFullName,
+      })
     : null;
   const attemptPath =
     run.runAttempt === undefined ? "" : `/attempts/${run.runAttempt}`;
