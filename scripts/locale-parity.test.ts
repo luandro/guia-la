@@ -243,6 +243,26 @@ function parseJsLocales(source: string, file: string): string[] {
     );
   }
   const declarationLine = starts[0] ?? 0;
+
+  // Any other write to LOCALES is a bypass the script would honour but the
+  // single-line parser would not: mutation methods and assignment (direct,
+  // indexed, property, compound, ++/--). Reads (LOCALES.map, for..of over
+  // LOCALES, LOCALES.length) and comparisons (===, ==) carry no write
+  // operator and are ignored, as is the declaration line itself.
+  const mutation =
+    /\bLOCALES\s*\.\s*(?:push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin)\s*\(/;
+  const write =
+    /\bLOCALES\b(?:\s*\[[^\]]*\]|\s*\.[A-Za-z_$][\w$]*)*\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/;
+  lines.forEach((line, index) => {
+    const lineNumber = index + 1;
+    if (lineNumber === declarationLine) return;
+    if (mutation.test(line) || write.test(line)) {
+      throw new Error(
+        `${file}:${lineNumber}: unexpected write to ${declaration} (only one const declaration is allowed)`,
+      );
+    }
+  });
+
   const declarationText = lines[declarationLine - 1] ?? "";
   const match = /^const LOCALES\s*=\s*(\[[^\n]*\]);[ \t]*$/.exec(
     declarationText,
@@ -289,10 +309,9 @@ function parseJsLocales(source: string, file: string): string[] {
  */
 function parseOgLocales(source: string, file: string): Record<string, string> {
   const declaration = "OG_LOCALES";
+  const stripped = stripJsComments(source);
   const matches = [
-    ...stripJsComments(source).matchAll(
-      /^const OG_LOCALES = \{\r?\n([\s\S]*?)^\};[ \t]*$/gm,
-    ),
+    ...stripped.matchAll(/^const OG_LOCALES = \{\r?\n([\s\S]*?)^\};[ \t]*$/gm),
   ];
   if (matches.length === 0) {
     throw new Error(`${file}: missing ${declaration} declaration`);
@@ -327,6 +346,29 @@ function parseOgLocales(source: string, file: string): Record<string, string> {
     seen.add(key);
     entries.push([key, value]);
   }
+
+  // Any later write to OG_LOCALES is a bypass the block parser would not see:
+  // property/index assignment (direct, compound, ++/--), reassignment, delete
+  // and Object.assign/defineProperty. Reads (OG_LOCALES[expectedLocale]) and
+  // the declaration header line are ignored.
+  const lines = stripped.split(/\r?\n/);
+  const declarationLine =
+    lines.findIndex((line) => /^const OG_LOCALES = \{/.test(line)) + 1;
+  const write =
+    /\bOG_LOCALES\b(?:\s*\[[^\]]*\]|\s*\.[A-Za-z_$][\w$]*)*\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/;
+  const remove = /\bdelete\s+OG_LOCALES\b/;
+  const mutate =
+    /\bObject\s*\.\s*(?:assign|defineProperty)\s*\(\s*OG_LOCALES\b/;
+  lines.forEach((line, index) => {
+    const lineNumber = index + 1;
+    if (lineNumber === declarationLine) return;
+    if (write.test(line) || remove.test(line) || mutate.test(line)) {
+      throw new Error(
+        `${file}:${lineNumber}: unexpected write to ${declaration} (only the single declaration block is allowed)`,
+      );
+    }
+  });
+
   return Object.fromEntries(entries);
 }
 
