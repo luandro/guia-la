@@ -2,7 +2,7 @@
 // manifest declares (plus itself, Node built-ins and local files), and an app
 // may not reach a package's src directory. Paths are judged from where the
 // importer sits in the workspace, so every report names both ends of the edge.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import path from "node:path";
 
@@ -19,6 +19,28 @@ const DECLARATION_FIELDS = [
 
 const posix = (p) => p.split(path.sep).join("/");
 
+/**
+ * The real path of a target: symlinks in its longest existing ancestor are
+ * resolved and the remaining segments appended, so a nonexistent file (an
+ * extensionless TS specifier, say) still lands where it would be created.
+ * Falls back to the lexical path when resolution fails.
+ */
+function canonical(abs) {
+  const rest = [];
+  let dir = abs;
+  while (!existsSync(dir)) {
+    const parent = path.dirname(dir);
+    if (parent === dir) return abs;
+    rest.unshift(path.basename(dir));
+    dir = parent;
+  }
+  try {
+    return path.join(realpathSync(dir), ...rest);
+  } catch {
+    return abs;
+  }
+}
+
 /** Parsed manifests by absolute path: the repo's files do not change mid-run. */
 const manifests = new Map();
 function manifest(file) {
@@ -27,21 +49,11 @@ function manifest(file) {
     try {
       json = JSON.parse(readFileSync(file, "utf8"));
     } catch {
-      // No manifest here (or an unreadable one): keep walking up.
+      // No manifest here (or an unreadable one): callers treat it as empty.
     }
     manifests.set(file, json);
   }
   return manifests.get(file);
-}
-
-/** The nearest package.json above an importer, and its parsed contents. */
-function owningManifest(abs) {
-  for (let dir = path.dirname(abs); ; dir = path.dirname(dir)) {
-    const file = path.join(dir, "package.json");
-    const json = manifest(file);
-    if (json) return { file, json };
-    if (path.dirname(dir) === dir) return null;
-  }
 }
 
 /** Every dependency name a manifest declares, in any of the four fields. */
@@ -92,25 +104,53 @@ const rule = {
     const inApps = rel.startsWith("apps/");
     if (!inPackages && !inApps) return {};
 
-    const own = inPackages ? owningManifest(abs) : null;
-    const manifestRel = own ? posix(path.relative(cwd, own.file)) : "";
-    const declared = declaredNames(own?.json);
-    const packageDir = /^packages\/([^/]+)\//.exec(rel)?.[1] ?? "";
+    const packageDir = inPackages
+      ? (/^packages\/([^/]+)\//.exec(rel)?.[1] ?? "")
+      : "";
+    // Only the owning workspace's manifest counts: a missing or unreadable one
+    // declares nothing rather than inheriting the root's dependencies.
+    const manifestFile = inPackages
+      ? path.join(cwd, "packages", packageDir, "package.json")
+      : null;
+    const own = manifestFile ? manifest(manifestFile) : null;
+    const manifestRel = manifestFile
+      ? posix(path.relative(cwd, manifestFile))
+      : "";
+    const declared = declaredNames(own);
     const rootDeclared = inPackages
       ? declaredNames(manifest(path.join(cwd, "package.json")))
       : new Set();
     const isTest = TEST_FILE.test(rel);
 
-    /** The importer-relative resolution of a local specifier, from the repo root. */
-    const resolved = (spec) =>
-      posix(path.relative(cwd, path.resolve(path.dirname(abs), spec)));
+    const appSrc = path.join(cwd, "apps/app/src");
+
+    /** A specifier resolved against a base directory, from the repo root. */
+    const fromRoot = (base, spec) =>
+      posix(path.relative(cwd, path.resolve(base, spec)));
+    /** The same, with symlinks in the target resolved first. */
+    const fromRootCanonical = (base, spec) =>
+      posix(path.relative(cwd, canonical(path.resolve(base, spec))));
+
+    const importerDir = path.dirname(abs);
+    const resolved = (spec) => fromRoot(importerDir, spec);
+    const resolvedCanonical = (spec) => fromRootCanonical(importerDir, spec);
+    // `@/*` is the app path alias: apps/app/tsconfig.json maps it to
+    // apps/app/src, and packages/testing/tsconfig.json maps it the same way.
+    const alias = (spec) => fromRoot(appSrc, spec.slice(2));
+    const aliasCanonical = (spec) => fromRootCanonical(appSrc, spec.slice(2));
     const isLocal = (spec) => spec.startsWith(".") || path.isAbsolute(spec);
+
+    /** The package directory a repo-relative target enters, if any. */
+    const packageEntry = (target) =>
+      /^packages\/([^/]+)(?:\/|$)/.exec(target)?.[1];
+    const hitsOtherPackage = (target) => {
+      const dir = packageEntry(target);
+      return dir !== undefined && dir !== packageDir;
+    };
 
     const checkPackage = (node, spec) => {
       if (isLocal(spec)) {
-        const target = resolved(spec);
-        const match = /^packages\/([^/]+)(?:\/|$)/.exec(target);
-        if (match && match[1] !== packageDir) {
+        if ([resolved(spec), resolvedCanonical(spec)].some(hitsOtherPackage)) {
           context.report({
             node,
             messageId: "sibling",
@@ -119,17 +159,34 @@ const rule = {
         }
         return;
       }
-      // `@/*` is the app path alias, mapped in packages/testing/tsconfig.json
-      // for regression tests; only test/spec files may use it.
-      if (isTest && spec.startsWith("@/")) return;
+      if (spec.startsWith("@/") && isTest) {
+        // Regression tests may reach app source through the alias, but never
+        // another package's directory.
+        if ([alias(spec), aliasCanonical(spec)].some(hitsOtherPackage)) {
+          context.report({
+            node,
+            messageId: "sibling",
+            data: { importer: rel, target: spec },
+          });
+        }
+        return;
+      }
       if (spec.startsWith("node:") || isBuiltin(spec)) return;
       const root = packageRoot(spec);
-      if (root === own?.json.name) return;
+      if (root === own?.name) return;
       if (declared.has(root)) return;
       // The root declares test tooling (vitest, happy-dom) for its whole
       // workspace: test/spec files may borrow it, production code may not, and
-      // no other root dependency is inherited.
-      if (ROOT_TEST_TOOLS.has(root) && isTest && rootDeclared.has(root)) return;
+      // no other root dependency is inherited. A package with no readable
+      // manifest of its own gets nothing from the root.
+      if (
+        own &&
+        ROOT_TEST_TOOLS.has(root) &&
+        isTest &&
+        rootDeclared.has(root)
+      ) {
+        return;
+      }
       context.report({
         node,
         messageId: "undeclared",
@@ -138,9 +195,15 @@ const rule = {
     };
 
     const checkApp = (node, spec) => {
+      const targets = [];
+      if (isLocal(spec)) {
+        targets.push(resolved(spec), resolvedCanonical(spec));
+      } else if (spec.startsWith("@/")) {
+        targets.push(alias(spec), aliasCanonical(spec));
+      }
       if (
         APP_SOURCE.test(spec) ||
-        (isLocal(spec) && PACKAGE_SRC.test(resolved(spec)))
+        targets.some((target) => PACKAGE_SRC.test(target))
       ) {
         context.report({
           node,
