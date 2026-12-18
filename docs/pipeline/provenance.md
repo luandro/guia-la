@@ -29,7 +29,8 @@ being reported as fresh.
 - Opened, pushed to, or reopened: the build job exports the head commit,
   stamps it, runs `pnpm bundle:scan` and `pnpm credentials:check`, and the
   deploy job updates preview `pr-<number>` in place. A failed build leaves
-  the previous preview untouched. A push to a PR with a merge conflict
+  the previous preview untouched, and the PR comment marks it stale with
+  the failing SHA. A push to a PR with a merge conflict
   starts no workflow, so
   its preview keeps the old commit until the conflict is resolved.
 - Closed (merged or not): the remove job deletes preview `pr-<number>`.
@@ -55,6 +56,61 @@ being reported as fresh.
   sweep runs daily after merge even with the switch off, and if the
   token may not delete Previews, the sweep is red, and so is the remove
   job on close.
+
+## PR comment
+
+One comment per pull request, edited in place, never a second one
+(PR 04-3, `tools/web-preview/pr-comment.mjs`). Its first line is the
+marker `<!-- guia-la-web-preview -->`. The tool edits only a comment by
+`github-actions[bot]` that starts with that marker, the lowest id if
+there are several. A marker comment by anyone else is ignored. The comment
+states one of these:
+
+- **Updating**: written by `comment-pending` before build and deploy. It
+  names the new head SHA. If a preview is online, it says that preview
+  serves an older commit and is not the pull request's head.
+- **Current**: written by `comment` after a green build and deploy, with a
+  valid `*.workers.dev` URL. It names the preview URL and the commit it
+  serves.
+- **Stale**: written by `comment` after the export or the deploy failed.
+  It names the failing SHA and the stage. If an older preview is still
+  online, it names that preview's URL and its older commit, and says it is
+  not the head.
+- **Removed** or **Removal failed**: written by `comment-closed` after
+  the remove job.
+
+Every state except the two close states also lists:
+
+- the workflow run;
+- the web export artifact;
+- the CI test report (`test-report-<sha>-<attempt>` from the `e2e` job of
+  `ci.yml`, the highest attempt of the newest run for that commit), if one
+  exists when the comment is written;
+- known limitations.
+
+The last line keeps the last preview a deploy proved live, as
+`<!-- web-preview-state: {"url":…,"commit":…} -->`. It is parsed strictly:
+a URL that fails the `*.workers.dev` check or a malformed SHA counts as no
+preview.
+
+The comment holds fixed text, validated URLs, SHAs and numbers only. It
+never holds an env value, a token, or PR-controlled text such as the title,
+body or branch name.
+
+The three comment jobs are the only jobs with `pull-requests: write`. They
+also have `actions: read` for the test report lookup (`comment-closed`
+does not). They:
+
+- check out the default branch;
+- install nothing;
+- get no Cloudflare token;
+- share one concurrency group per pull request.
+
+Before writing, the tool re-reads the pull request. An updating or result
+write needs the PR open at the run's head SHA. A close write needs the PR
+closed. Otherwise the run is obsolete and leaves the comment to the newer
+run. A cancelled or skipped run changes nothing. Fork and Dependabot pull
+requests get no comment, like they get no preview.
 
 ## Trusted code and stale runs
 
@@ -90,8 +146,11 @@ being reported as fresh.
 
 ## Limits
 
-- There is no automatic stale marker until PR 04-3: nothing yet marks a
-  preview URL stale on the PR when a newer run supersedes it.
+- The PR comment is written by default-branch code, so a change to
+  `pr-comment.mjs` takes effect only after merge; the pull request that
+  first adds it gets no comment (its comment jobs fail).
+- The test report link is looked up once, when the comment is written. If
+  the CI E2E job finishes later, the comment does not link its report.
 - A green delete job does not prove the URL is gone: remove does not
   poll the URL after deleting.
 - Anyone with write access can edit a workflow on a branch and so reach

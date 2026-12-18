@@ -291,6 +291,32 @@ The owner decided these in a governance PR that edits `.github/workflows/`:
   check that the URL serves the export, updates on push, and is gone on
   close ([provenance.md](../../pipeline/provenance.md)).
 
+## PR 04-3 notes
+
+- `tools/web-preview/pr-comment.mjs` keeps one sticky PR comment (marker
+  `<!-- guia-la-web-preview -->`, edited in place). It shows one of these
+  states: updating, current, stale (export or deploy, naming the failing SHA
+  and the older SHA still served), removed, or removal failed. It links the
+  preview URL, the run, the export artifact and the CI test report
+  (`test-report-<sha>-<attempt>`) when one exists. It also lists known
+  limitations
+  ([provenance.md](../../pipeline/provenance.md#pr-comment)).
+- `web-preview.yml` gains three jobs: `comment-pending` (before build),
+  `comment` (after build and deploy, `if: always()`) and
+  `comment-closed` (after remove). They are the only jobs with
+  `pull-requests: write`. They run default-branch code with no Cloudflare
+  token and share one concurrency group per PR. The build job exports the
+  artifact URL and the deploy job exports the preview URL as job outputs.
+  The comment job reads that URL as `DEPLOYED_URL`, so the 04-2 guard
+  against `PREVIEW_URL` polling stays as it was.
+- Diverges from the table: a stale or removed state also covers deploy
+  failures and PR close, not only a failed export. The test report is
+  looked up when the comment is written, so a later CI run is not linked.
+- Like the 04-2 tooling, the comment tool runs from the default branch. The
+  PR that adds it therefore cannot show a live comment. The first PR after
+  merge is the live check: a comment, an update on push and a stale mark
+  on a failed export.
+
 ## Tests that prove it
 
 Run `./scripts/check.sh` for docs, the relevant local gate commands and workflow
