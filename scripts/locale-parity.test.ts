@@ -146,6 +146,15 @@ function regexCanStartAfter(previous: string): boolean {
   return !/[A-Za-z0-9_$)\]"'`]/.test(previous);
 }
 
+/** 1-based line number of `offset` in `source` (counts the newlines before it). */
+function lineNumberAt(source: string, offset: number): number {
+  let line = 1;
+  for (let i = 0; i < offset; i += 1) {
+    if (source[i] === "\n") line += 1;
+  }
+  return line;
+}
+
 /**
  * JS source with `// ...` and `/* ... *\/` comments removed, preserving
  * newlines so line numbers stay exact. Single, double and backtick strings
@@ -229,7 +238,8 @@ function stripJsComments(source: string): string {
  */
 function parseJsLocales(source: string, file: string): string[] {
   const declaration = "LOCALES";
-  const lines = stripJsComments(source).split(/\r?\n/);
+  const stripped = stripJsComments(source);
+  const lines = stripped.split(/\r?\n/);
   const starts: number[] = [];
   lines.forEach((line, index) => {
     if (/^const\s+LOCALES\s*=/.test(line)) starts.push(index + 1);
@@ -248,20 +258,30 @@ function parseJsLocales(source: string, file: string): string[] {
   // single-line parser would not: mutation methods and assignment (direct,
   // indexed, property, compound, ++/--). Reads (LOCALES.map, for..of over
   // LOCALES, LOCALES.length) and comparisons (===, ==) carry no write
-  // operator and are ignored, as is the declaration line itself.
-  const mutation =
-    /\bLOCALES\s*\.\s*(?:push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin)\s*\(/;
-  const write =
-    /\bLOCALES\b(?:\s*\[[^\]]*\]|\s*\.[A-Za-z_$][\w$]*)*\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/;
-  lines.forEach((line, index) => {
-    const lineNumber = index + 1;
-    if (lineNumber === declarationLine) return;
-    if (mutation.test(line) || write.test(line)) {
-      throw new Error(
-        `${file}:${lineNumber}: unexpected write to ${declaration} (only one const declaration is allowed)`,
-      );
+  // operator and are ignored, as is the declaration line itself. The scan
+  // runs over the whole stripped source, so an operator or property on the
+  // next line (LOCALES\n  .push(...)) is caught, and reports the line the
+  // earliest match starts on.
+  const patterns = [
+    /\bLOCALES\s*\.\s*(?:push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin)\s*\(/g,
+    /\bLOCALES\b(?:\s*\[[^\]]*\]|\s*\.[A-Za-z_$][\w$]*)*\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/g,
+  ];
+  let earliest: { index: number; line: number } | null = null;
+  for (const pattern of patterns) {
+    for (const match of stripped.matchAll(pattern)) {
+      const index = match.index ?? 0;
+      const lineNumber = lineNumberAt(stripped, index);
+      if (lineNumber === declarationLine) continue;
+      if (earliest === null || index < earliest.index) {
+        earliest = { index, line: lineNumber };
+      }
     }
-  });
+  }
+  if (earliest) {
+    throw new Error(
+      `${file}:${earliest.line}: unexpected write to ${declaration} (only one const declaration is allowed)`,
+    );
+  }
 
   const declarationText = lines[declarationLine - 1] ?? "";
   const match = /^const LOCALES\s*=\s*(\[[^\n]*\]);[ \t]*$/.exec(
@@ -350,24 +370,33 @@ function parseOgLocales(source: string, file: string): Record<string, string> {
   // Any later write to OG_LOCALES is a bypass the block parser would not see:
   // property/index assignment (direct, compound, ++/--), reassignment, delete
   // and Object.assign/defineProperty. Reads (OG_LOCALES[expectedLocale]) and
-  // the declaration header line are ignored.
+  // the declaration header line are ignored. The scan runs over the whole
+  // stripped source, so an operator on the next line (OG_LOCALES.en\n  = ...)
+  // is caught, and reports the line the earliest match starts on.
   const lines = stripped.split(/\r?\n/);
   const declarationLine =
     lines.findIndex((line) => /^const OG_LOCALES = \{/.test(line)) + 1;
-  const write =
-    /\bOG_LOCALES\b(?:\s*\[[^\]]*\]|\s*\.[A-Za-z_$][\w$]*)*\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/;
-  const remove = /\bdelete\s+OG_LOCALES\b/;
-  const mutate =
-    /\bObject\s*\.\s*(?:assign|defineProperty)\s*\(\s*OG_LOCALES\b/;
-  lines.forEach((line, index) => {
-    const lineNumber = index + 1;
-    if (lineNumber === declarationLine) return;
-    if (write.test(line) || remove.test(line) || mutate.test(line)) {
-      throw new Error(
-        `${file}:${lineNumber}: unexpected write to ${declaration} (only the single declaration block is allowed)`,
-      );
+  const patterns = [
+    /\bOG_LOCALES\b(?:\s*\[[^\]]*\]|\s*\.[A-Za-z_$][\w$]*)*\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/g,
+    /\bdelete\s+OG_LOCALES\b/g,
+    /\bObject\s*\.\s*(?:assign|defineProperty)\s*\(\s*OG_LOCALES\b/g,
+  ];
+  let earliest: { index: number; line: number } | null = null;
+  for (const pattern of patterns) {
+    for (const match of stripped.matchAll(pattern)) {
+      const index = match.index ?? 0;
+      const lineNumber = lineNumberAt(stripped, index);
+      if (lineNumber === declarationLine) continue;
+      if (earliest === null || index < earliest.index) {
+        earliest = { index, line: lineNumber };
+      }
     }
-  });
+  }
+  if (earliest) {
+    throw new Error(
+      `${file}:${earliest.line}: unexpected write to ${declaration} (only the single declaration block is allowed)`,
+    );
+  }
 
   return Object.fromEntries(entries);
 }
