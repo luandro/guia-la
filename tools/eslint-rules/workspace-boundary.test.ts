@@ -160,6 +160,32 @@ describe("checks dependencies against the importer", () => {
       TESTING_REGRESSION,
     );
   });
+
+  it("allows root-declared test tooling in a test file", () => {
+    expectClean(
+      'import { Window } from "happy-dom";',
+      "packages/testing/src/network.test.ts",
+    );
+  });
+
+  it("rejects root-declared test tooling in production code", () => {
+    expectOne('import { Window } from "happy-dom";', CORE, "happy-dom");
+  });
+
+  it("allows the app path alias in a package regression test", () => {
+    expectClean(
+      'export { default } from "@/app/[locale]/places/index";',
+      TESTING_REGRESSION,
+    );
+  });
+
+  it("rejects the app path alias in production package code", () => {
+    expectOne(
+      'export { default } from "@/app/[locale]/places/index";',
+      TESTING,
+      "@/app/[locale]/places/index",
+    );
+  });
 });
 
 describe("blocks app source paths", () => {
