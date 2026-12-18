@@ -7,6 +7,7 @@ import { isBuiltin } from "node:module";
 import path from "node:path";
 
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const ROOT_TEST_TOOLS = new Set(["vitest", "happy-dom"]);
 const PACKAGE_SRC = /^packages\/[^/]+\/src(?:\/|$)/;
 const APP_SOURCE = /^@guia-la\/[^/]+\/src(?:\/|$)/;
 const DECLARATION_FIELDS = [
@@ -118,13 +119,17 @@ const rule = {
         }
         return;
       }
+      // `@/*` is the app path alias, mapped in packages/testing/tsconfig.json
+      // for regression tests; only test/spec files may use it.
+      if (isTest && spec.startsWith("@/")) return;
       if (spec.startsWith("node:") || isBuiltin(spec)) return;
       const root = packageRoot(spec);
       if (root === own?.json.name) return;
       if (declared.has(root)) return;
-      // The root declares vitest for its whole workspace, but a package may
-      // borrow it only in test/spec files; no other root dependency is inherited.
-      if (root === "vitest" && isTest && rootDeclared.has("vitest")) return;
+      // The root declares test tooling (vitest, happy-dom) for its whole
+      // workspace: test/spec files may borrow it, production code may not, and
+      // no other root dependency is inherited.
+      if (ROOT_TEST_TOOLS.has(root) && isTest && rootDeclared.has(root)) return;
       context.report({
         node,
         messageId: "undeclared",

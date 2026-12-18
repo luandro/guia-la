@@ -6,6 +6,7 @@ import tseslint from "typescript-eslint";
 
 import dbBoundary from "./tools/eslint-rules/db-boundary.config.mjs";
 import i18n from "./tools/eslint-rules/index.mjs";
+import workspaceBoundary from "./tools/eslint-rules/workspace-boundary.mjs";
 
 // An esquery regex: the packages neither @guia-la/contracts nor
 // @guia-la/api-client may reach. The no-restricted-imports block at the end of
@@ -112,6 +113,17 @@ export default defineConfig(
     ignores: ["**/*.{test,spec}.{tsx,jsx}", "**/*.stories.{tsx,jsx}"],
     plugins: { i18n },
     rules: { "i18n/no-user-facing-literal": "error" },
+  },
+  // #115: a package imports only what its own manifest declares, and an app
+  // never reaches a package's src directory. Apps and packages only, tests
+  // included (tools/eslint-rules/workspace-boundary.test.ts proves the wiring).
+  {
+    files: [
+      "apps/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+      "packages/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+    ],
+    plugins: { workspace: workspaceBoundary },
+    rules: { "workspace/boundary": "error" },
   },
   // Spec 07 req. 2: outside packages/db nothing reaches D1 or Drizzle except
   // through the repository (also runnable alone: pnpm lint:db-boundary).
