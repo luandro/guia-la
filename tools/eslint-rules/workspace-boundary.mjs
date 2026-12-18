@@ -317,7 +317,7 @@ const rule = {
       if (isLocal(spec)) {
         const targets = [resolved(local), resolvedCanonical(local)];
         if (
-          targets.some((target) => entersNodeModules(target, spec, complete))
+          targets.some((target) => entersNodeModules(target, local, complete))
         ) {
           context.report({
             node,
@@ -327,7 +327,7 @@ const rule = {
           return;
         }
         if (
-          targets.some((target) => hitsOtherPackage(target, spec, complete))
+          targets.some((target) => hitsOtherPackage(target, local, complete))
         ) {
           context.report({
             node,
@@ -342,7 +342,7 @@ const rule = {
         // another package's directory or a third-party install directly.
         const targets = [alias(spec), aliasCanonical(spec)];
         if (
-          targets.some((target) => entersNodeModules(target, spec, complete))
+          targets.some((target) => entersNodeModules(target, local, complete))
         ) {
           context.report({
             node,
@@ -352,7 +352,7 @@ const rule = {
           return;
         }
         if (
-          targets.some((target) => hitsOtherPackage(target, spec, complete))
+          targets.some((target) => hitsOtherPackage(target, local, complete))
         ) {
           context.report({
             node,
@@ -366,7 +366,7 @@ const rule = {
       // A workspace package's src directory is private even by name, whether
       // the package is declared, self or undeclared: only its root is public.
       // An incomplete prefix needs a confirmed segment boundary first.
-      if (boundaryMatch(spec, WORKSPACE_SRC, spec, complete)) {
+      if (boundaryMatch(spec, WORKSPACE_SRC, local, complete)) {
         context.report({
           node,
           messageId: "sibling",
@@ -403,6 +403,9 @@ const rule = {
     const checkApp = (node, spec, complete) => {
       const absTargets = [];
       const isAlias = spec.startsWith("@/");
+      // Backslash relative specifiers resolve like slash ones, so segment
+      // boundaries are judged on the normalized text, not the raw specifier.
+      const matchSpec = isLocal(spec) ? resolvablePath(spec) : spec;
       if (isLocal(spec)) {
         absTargets.push(path.resolve(importerDir, resolvablePath(spec)));
       } else if (isAlias) {
@@ -431,7 +434,9 @@ const rule = {
               posix(path.relative(cwd, canonical(entry))),
             ])
         : [];
-      if (targets.some((target) => entersNodeModules(target, spec, complete))) {
+      if (
+        targets.some((target) => entersNodeModules(target, matchSpec, complete))
+      ) {
         context.report({
           node,
           messageId: "nodeModules",
@@ -441,9 +446,9 @@ const rule = {
       }
       const judged = [...targets, ...entries];
       if (
-        boundaryMatch(spec, WORKSPACE_SRC, spec, complete) ||
+        boundaryMatch(spec, WORKSPACE_SRC, matchSpec, complete) ||
         judged.some((target) =>
-          boundaryMatch(target, PACKAGE_SRC, spec, complete),
+          boundaryMatch(target, PACKAGE_SRC, matchSpec, complete),
         )
       ) {
         context.report({
