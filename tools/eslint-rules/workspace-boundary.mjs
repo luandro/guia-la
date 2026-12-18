@@ -208,6 +208,8 @@ const rule = {
         "{{importer}} imports {{target}} from a package src directory; use the package's public entry point",
       nodeModules:
         "{{importer}} imports {{target}} through node_modules; import the package by name instead",
+      appAlias:
+        "{{importer}} imports {{target}} through an app path alias that leaves the app directory; use a package name or an in-app path",
     },
   },
   create(context) {
@@ -254,9 +256,10 @@ const rule = {
     const importerDir = path.dirname(abs);
     const resolved = (spec) => fromRoot(importerDir, spec);
     const resolvedCanonical = (spec) => fromRootCanonical(importerDir, spec);
-    // `@/*` is the app path alias: apps/app/tsconfig.json maps it to
-    // apps/app/src (and also maps the more specific `@/assets/*` to
-    // apps/app/assets), while packages/testing/tsconfig.json maps it to
+    // `@/*` is the app path alias: Metro's tsconfig-paths resolver honours
+    // apps/app/tsconfig.json, which maps the more specific `@/assets/*` to
+    // apps/app/assets and `@/*` to apps/app/src; Vitest's `@` alias maps every
+    // `@/` import to apps/app/src. packages/testing/tsconfig.json maps it to
     // apps/app/src only.
     const aliasTarget = (spec) => {
       if (inApps && spec.startsWith("@/assets/")) {
@@ -348,10 +351,18 @@ const rule = {
 
     const checkApp = (node, spec) => {
       const absTargets = [];
+      const isAlias = spec.startsWith("@/");
       if (isLocal(spec)) {
         absTargets.push(path.resolve(importerDir, filePath(spec)));
-      } else if (spec.startsWith("@/")) {
-        absTargets.push(aliasTarget(spec));
+      } else if (isAlias) {
+        // Metro and Vitest resolve `@/` differently: judge both mappings, and
+        // an alias is safe only when each one stays inside the app.
+        for (const target of [
+          aliasTarget(spec),
+          path.resolve(appSrc, spec.slice(2)),
+        ]) {
+          if (!absTargets.includes(target)) absTargets.push(target);
+        }
       }
       const targets = absTargets.flatMap((target) => [
         posix(path.relative(cwd, target)),
@@ -381,6 +392,19 @@ const rule = {
         context.report({
           node,
           messageId: "appSource",
+          data: { importer: rel, target: spec },
+        });
+        return;
+      }
+      const inApp = (target) =>
+        target === "apps/app" || target.startsWith("apps/app/");
+      if (
+        isAlias &&
+        [...targets, ...entries].some((target) => !inApp(target))
+      ) {
+        context.report({
+          node,
+          messageId: "appAlias",
           data: { importer: rel, target: spec },
         });
       }
