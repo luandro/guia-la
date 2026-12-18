@@ -1,0 +1,612 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  artifactName,
+  buildRecord,
+  main,
+  PROFILE,
+  recordArtifactName,
+  SUMS_FILE,
+  verifyChecksums,
+  writeChecksums,
+  writeRecord,
+} from "./provenance.mjs";
+
+/**
+ * Web preview provenance (Phase 04, PR 04-4).
+ *
+ * The export artifact is named after the commit, SHA256SUMS lists every file
+ * it holds (hidden files included), the deploy verifies it, and the
+ * live-commit record names what was deployed. The record tool never prints or
+ * writes an env value it did not validate.
+ */
+
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+const OTHER_SHA = "fedcba9876543210fedcba9876543210fedcba98";
+const URL = "https://pr-12.guia-la-preview.workers.dev";
+const REPO = "owner/guia.la";
+const ARTIFACT_DIGEST = "a".repeat(64);
+const SUMS_DIGEST = "b".repeat(64);
+const HAS_SHA256SUM = spawnSync("sha256sum", ["--version"]).status === 0;
+
+const tempDirs: string[] = [];
+const stdout: string[] = [];
+
+beforeEach(() => {
+  stdout.length = 0;
+  vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+    stdout.push(String(chunk));
+    return true;
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function writeDistFile(dist: string, path: string, content: string): void {
+  mkdirSync(join(dist, dirname(path)), { recursive: true });
+  writeFileSync(join(dist, path), content);
+}
+
+function makeDist(files: Record<string, string> = {}): string {
+  const dist = tempDir("web-preview-provenance-");
+  for (const [path, content] of Object.entries({
+    "index.html": "<html></html>",
+    ...files,
+  })) {
+    writeDistFile(dist, path, content);
+  }
+  return dist;
+}
+
+/** A dist stamped with `sha` and checksummed: what the deploy job downloads. */
+function stampedDist(files: Record<string, string> = {}, sha = SHA): string {
+  const dist = makeDist(files);
+  writeFileSync(
+    join(dist, "live-commit.json"),
+    JSON.stringify({ commit: sha }),
+  );
+  writeChecksums(dist);
+  return dist;
+}
+
+function sumsPaths(dist: string): string[] {
+  return readFileSync(join(dist, SUMS_FILE), "utf8")
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => line.slice(66));
+}
+
+/** The record env and its files; CLOUDFLARE_API_TOKEN is a dummy, not real. */
+function recordEnv(dist: string) {
+  const SECRET = "dummy-cloudflare-token-not-real";
+  const dir = tempDir("web-preview-record-");
+  const recordPath = join(dir, "record.json");
+  const summary = join(dir, "summary.md");
+  const output = join(dir, "output.txt");
+  writeFileSync(summary, "");
+  writeFileSync(output, "");
+  const env: Record<string, string> = {
+    PR_NUMBER: "12",
+    HEAD_SHA: SHA,
+    PREVIEW_URL: URL,
+    ARTIFACT_NAME: `web-export-${SHA}-preview`,
+    ARTIFACT_DIGEST,
+    DIST: dist,
+    RECORD_PATH: recordPath,
+    GITHUB_REPOSITORY: REPO,
+    GITHUB_SERVER_URL: "https://github.com",
+    GITHUB_RUN_ID: "42",
+    GITHUB_RUN_ATTEMPT: "2",
+    GITHUB_STEP_SUMMARY: summary,
+    GITHUB_OUTPUT: output,
+    CLOUDFLARE_API_TOKEN: SECRET,
+  };
+  return { SECRET, dir, recordPath, summary, output, env };
+}
+
+describe("artifact names", () => {
+  it("uses the preview profile and the SHA256SUMS file name", () => {
+    expect(PROFILE).toBe("preview");
+    expect(SUMS_FILE).toBe("SHA256SUMS");
+  });
+
+  it("names the export and the live-commit record after the commit", () => {
+    expect(artifactName(SHA)).toBe(`web-export-${SHA}-preview`);
+    expect(recordArtifactName(SHA, "2")).toBe(
+      `web-preview-live-commit-${SHA}-preview-2`,
+    );
+    expect(recordArtifactName(SHA, 2)).toBe(
+      `web-preview-live-commit-${SHA}-preview-2`,
+    );
+  });
+
+  it.each(["0123456789ABCDEF0123456789abcdef01234567", "abc", ""])(
+    "names the sha argument without echoing the bad value %j",
+    (bad) => {
+      let message = "";
+      try {
+        artifactName(bad);
+      } catch (caught) {
+        message = caught instanceof Error ? caught.message : String(caught);
+      }
+      expect(message).toMatch(/sha/);
+      expect(message).toMatch(/40 lowercase hex/);
+      if (bad !== "") {
+        expect(message).not.toContain(bad);
+      }
+    },
+  );
+
+  it.each(["", "1.5", "-1", "2a"])("rejects attempt %j", (attempt) => {
+    expect(() => recordArtifactName(SHA, attempt)).toThrow(/attempt/);
+  });
+});
+
+describe("writeChecksums", () => {
+  it("writes SHA256SUMS lines as <64 hex>  <path>", () => {
+    const dist = makeDist({
+      "assets/app.js": "console.log(1);\n",
+      "pt-BR/index.html": "<html lang=pt-BR></html>",
+    });
+
+    const result = writeChecksums(dist);
+
+    expect(result.path).toBe(join(dist, SUMS_FILE));
+    expect(result.files).toBe(3);
+    const written = readFileSync(join(dist, SUMS_FILE));
+    expect(result.sumsSha256).toBe(
+      createHash("sha256").update(written).digest("hex"),
+    );
+    expect(written.toString("utf8")).toMatch(/^[0-9a-f]{64}  index\.html\n/);
+  });
+
+  it.skipIf(!HAS_SHA256SUM)("passes sha256sum --check --strict", () => {
+    const dist = makeDist({ "assets/app.js": "x\n", "a b/c.txt": "y\n" });
+    writeChecksums(dist);
+
+    const check = spawnSync("sha256sum", ["--check", "--strict", SUMS_FILE], {
+      cwd: dist,
+      encoding: "utf8",
+    });
+
+    expect(check.status).toBe(0);
+    expect(check.stdout).toContain("index.html: OK");
+    expect(check.stderr).toBe("");
+  });
+
+  it("sorts lines by path in code-unit order", () => {
+    const dist = makeDist({
+      "z.txt": "z",
+      "a/b.txt": "ab",
+      "a.txt": "a",
+      "A.txt": "A",
+      "a-b.txt": "ab",
+    });
+
+    writeChecksums(dist);
+
+    expect(sumsPaths(dist)).toEqual([
+      "A.txt",
+      "a-b.txt",
+      "a.txt",
+      "a/b.txt",
+      "index.html",
+      "z.txt",
+    ]);
+  });
+
+  it("includes hidden files and directories", () => {
+    const dist = makeDist({
+      ".well-known/security.txt": "contact",
+      "assets/__node_modules/.pnpm/pkg/index.js": "module",
+    });
+
+    const result = writeChecksums(dist);
+
+    expect(result.files).toBe(3);
+    expect(sumsPaths(dist)).toEqual([
+      ".well-known/security.txt",
+      "assets/__node_modules/.pnpm/pkg/index.js",
+      "index.html",
+    ]);
+  });
+
+  it("excludes SHA256SUMS from itself, even when one is already there", () => {
+    const dist = makeDist();
+    writeFileSync(join(dist, SUMS_FILE), "stale content\n");
+
+    const result = writeChecksums(dist);
+
+    expect(result.files).toBe(1);
+    expect(readFileSync(join(dist, SUMS_FILE), "utf8")).not.toContain(
+      SUMS_FILE,
+    );
+  });
+
+  it.each(["bad\nname.txt", "bad\rname.txt", "bad\\name.txt"])(
+    "throws for the path %j instead of writing an escaped line",
+    (name) => {
+      const dist = makeDist();
+      writeFileSync(join(dist, name), "x");
+
+      expect(() => writeChecksums(dist)).toThrow(/newline|carriage|backslash/i);
+      expect(existsSync(join(dist, SUMS_FILE))).toBe(false);
+    },
+  );
+
+  it("throws on a symlink to a file or a directory instead of following it", () => {
+    const outside = tempDir("web-preview-outside-");
+    writeFileSync(join(outside, "secret.txt"), "secret");
+    mkdirSync(join(outside, "dir"));
+    for (const target of ["secret.txt", "dir"]) {
+      const dist = makeDist();
+      symlinkSync(join(outside, target), join(dist, "link"));
+      expect(() => writeChecksums(dist)).toThrow(/symlink/i);
+    }
+  });
+
+  it("throws when index.html is missing", () => {
+    const dist = tempDir("web-preview-no-index-");
+    writeFileSync(join(dist, "other.txt"), "x");
+
+    expect(() => writeChecksums(dist)).toThrow(/index\.html/);
+  });
+
+  it("throws when the dist is empty", () => {
+    const dist = tempDir("web-preview-empty-");
+
+    expect(() => writeChecksums(dist)).toThrow(/empty/i);
+  });
+
+  it("throws when the dist does not exist", () => {
+    expect(() =>
+      writeChecksums(join(tmpdir(), "web-preview-does-not-exist")),
+    ).toThrow(/does not exist/);
+  });
+});
+
+describe("verifyChecksums", () => {
+  it("accepts an untouched export and returns its file count and sums digest", () => {
+    const dist = stampedDist({ "assets/app.js": "x\n" });
+    const sums = readFileSync(join(dist, SUMS_FILE));
+
+    expect(verifyChecksums(dist, SHA)).toEqual({
+      files: 3,
+      sumsSha256: createHash("sha256").update(sums).digest("hex"),
+    });
+  });
+
+  it("throws when a file changed after the checksums were written", () => {
+    const dist = stampedDist();
+    writeFileSync(join(dist, "index.html"), "<html>changed</html>");
+
+    expect(() => verifyChecksums(dist, SHA)).toThrow(/index\.html.*checksum/);
+  });
+
+  it("throws when a listed file is missing", () => {
+    const dist = stampedDist({ "assets/app.js": "x" });
+    unlinkSync(join(dist, "assets/app.js"));
+
+    expect(() => verifyChecksums(dist, SHA)).toThrow(
+      /assets\/app\.js.*missing/,
+    );
+  });
+
+  it("throws naming an extra file that SHA256SUMS does not list", () => {
+    const dist = stampedDist();
+    writeFileSync(join(dist, "extra.txt"), "x");
+
+    expect(() => verifyChecksums(dist, SHA)).toThrow(/extra\.txt.*not listed/);
+  });
+
+  it("throws on a malformed line", () => {
+    const dist = stampedDist();
+    appendFileSync(join(dist, SUMS_FILE), "not a checksum line\n");
+
+    expect(() => verifyChecksums(dist, SHA)).toThrow(/malformed/);
+  });
+
+  it("throws on a duplicate path", () => {
+    const dist = stampedDist();
+    const first = readFileSync(join(dist, SUMS_FILE), "utf8").split("\n")[0];
+    appendFileSync(join(dist, SUMS_FILE), `${first}\n`);
+
+    expect(() => verifyChecksums(dist, SHA)).toThrow(/twice/);
+  });
+
+  it.each(["/etc/passwd", "../escape.txt", "a/../../escape.txt"])(
+    "throws on the unsafe path %j",
+    (path) => {
+      const dist = stampedDist();
+      appendFileSync(join(dist, SUMS_FILE), `${"0".repeat(64)}  ${path}\n`);
+
+      expect(() => verifyChecksums(dist, SHA)).toThrow(/unsafe/i);
+    },
+  );
+
+  it("throws when SHA256SUMS is missing", () => {
+    const dist = makeDist();
+
+    expect(() => verifyChecksums(dist, SHA)).toThrow(/SHA256SUMS.*missing/);
+  });
+
+  it("throws when live-commit.json names another commit", () => {
+    const dist = stampedDist({}, OTHER_SHA);
+
+    expect(() => verifyChecksums(dist, SHA)).toThrow(
+      /live-commit\.json names another commit/,
+    );
+  });
+
+  it("throws when live-commit.json is not valid JSON", () => {
+    const dist = stampedDist();
+    writeFileSync(join(dist, "live-commit.json"), "not json");
+    writeChecksums(dist);
+
+    expect(() => verifyChecksums(dist, SHA)).toThrow(/live-commit\.json.*JSON/);
+  });
+
+  it("throws for a bad sha argument", () => {
+    const dist = stampedDist();
+
+    expect(() => verifyChecksums(dist, "ABC")).toThrow(/40 lowercase hex/);
+  });
+});
+
+describe("buildRecord", () => {
+  const NOW = new Date("2026-12-17T12:34:56.000Z");
+
+  function recordInput(over: Record<string, unknown> = {}) {
+    return {
+      pr: 12,
+      commit: SHA,
+      previewUrl: URL,
+      artifact: `web-export-${SHA}-preview`,
+      artifactDigest: ARTIFACT_DIGEST,
+      sumsSha256: SUMS_DIGEST,
+      runId: "42",
+      runAttempt: "2",
+      repository: REPO,
+      serverUrl: "https://github.com",
+      now: NOW,
+      ...over,
+    };
+  }
+
+  it("builds exactly the record keys and values", () => {
+    expect(buildRecord(recordInput())).toEqual({
+      schema: 1,
+      pr: 12,
+      commit: SHA,
+      profile: "preview",
+      preview_url: URL,
+      artifact: `web-export-${SHA}-preview`,
+      artifact_digest: `sha256:${ARTIFACT_DIGEST}`,
+      sums_sha256: SUMS_DIGEST,
+      run_url: `https://github.com/${REPO}/actions/runs/42`,
+      run_attempt: 2,
+      recorded_at: "2026-12-17T12:34:56.000Z",
+    });
+  });
+
+  it("normalizes the artifact digest to the sha256: form", () => {
+    expect(
+      buildRecord(recordInput({ artifactDigest: `sha256:${ARTIFACT_DIGEST}` }))
+        .artifact_digest,
+    ).toBe(`sha256:${ARTIFACT_DIGEST}`);
+    expect(
+      buildRecord(recordInput({ artifactDigest: ARTIFACT_DIGEST }))
+        .artifact_digest,
+    ).toBe(`sha256:${ARTIFACT_DIGEST}`);
+  });
+
+  it("normalizes the PR number", () => {
+    expect(buildRecord(recordInput({ pr: "12" })).pr).toBe(12);
+  });
+
+  it.each([
+    ["pr 0", { pr: 0 }],
+    ["pr negative", { pr: -1 }],
+    ["pr fraction", { pr: 1.5 }],
+    ["pr text", { pr: "12a" }],
+    ["uppercase commit", { commit: SHA.toUpperCase() }],
+    ["short commit", { commit: "abc" }],
+    ["foreign preview url", { previewUrl: "https://example.com" }],
+    ["preview url with a path", { previewUrl: `${URL}/places` }],
+    [
+      "artifact for another commit",
+      { artifact: `web-export-${OTHER_SHA}-preview` },
+    ],
+    ["digest not hex", { artifactDigest: "sha256:xyz" }],
+    [
+      "digest with another algorithm",
+      { artifactDigest: `md5:${ARTIFACT_DIGEST}` },
+    ],
+    ["sums digest short", { sumsSha256: "abc" }],
+    ["run id not digits", { runId: "4a" }],
+    ["run attempt negative", { runAttempt: "-1" }],
+    ["repository not owner/repo", { repository: "owner" }],
+    ["foreign server", { serverUrl: "https://github.example.com" }],
+    ["unreadable now", { now: "not a date" }],
+  ])("throws for %s", (_label, over) => {
+    expect(() =>
+      buildRecord(recordInput(over as Record<string, unknown>)),
+    ).toThrow();
+  });
+});
+
+describe("writeRecord", () => {
+  it("writes the record file, the summary table and the record name, leaking no unvalidated env value", () => {
+    const dist = stampedDist();
+    const { SECRET, recordPath, summary, output, env } = recordEnv(dist);
+
+    const record = writeRecord(env);
+
+    const written = readFileSync(recordPath, "utf8");
+    expect(written.endsWith("\n")).toBe(true);
+    expect(JSON.parse(written)).toEqual(record);
+    expect(record).toMatchObject({
+      schema: 1,
+      pr: 12,
+      commit: SHA,
+      profile: "preview",
+      preview_url: URL,
+      artifact: `web-export-${SHA}-preview`,
+      artifact_digest: `sha256:${ARTIFACT_DIGEST}`,
+      run_url: `https://github.com/${REPO}/actions/runs/42`,
+      run_attempt: 2,
+    });
+    expect(record.sums_sha256).toBe(verifyChecksums(dist, SHA).sumsSha256);
+    expect(record.recorded_at).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+    );
+
+    const summaryText = readFileSync(summary, "utf8");
+    expect(summaryText).toContain("### Live commit");
+    for (const field of [
+      "PR",
+      "Commit",
+      "Profile",
+      "Preview",
+      "Artifact",
+      "Artifact digest",
+      "SHA256SUMS digest",
+      "Run",
+      "Attempt",
+      "Recorded at",
+    ]) {
+      expect(summaryText).toContain(`| ${field} |`);
+    }
+    expect(summaryText).toContain(URL);
+    expect(summaryText).toContain(SHA);
+
+    expect(readFileSync(output, "utf8")).toBe(
+      `record-name=web-preview-live-commit-${SHA}-preview-2\n`,
+    );
+
+    for (const text of [written, summaryText, stdout.join("")]) {
+      expect(text).not.toContain(SECRET);
+    }
+    expect(stdout.join("")).toBe("");
+  });
+
+  it("writes no summary or output when the runner did not provide them", () => {
+    const dist = stampedDist();
+    const { recordPath, env } = recordEnv(dist);
+    delete env.GITHUB_STEP_SUMMARY;
+    delete env.GITHUB_OUTPUT;
+
+    const record = writeRecord(env);
+
+    expect(JSON.parse(readFileSync(recordPath, "utf8"))).toEqual(record);
+  });
+
+  it("fails before writing anything when the export does not verify", () => {
+    const dist = stampedDist();
+    const { recordPath, env } = recordEnv(dist);
+    writeFileSync(join(dist, "index.html"), "changed");
+
+    expect(() => writeRecord(env)).toThrow(/index\.html/);
+    expect(existsSync(recordPath)).toBe(false);
+  });
+
+  it("fails when a required env value is missing", () => {
+    const dist = stampedDist();
+    const { env } = recordEnv(dist);
+    delete env.RECORD_PATH;
+
+    expect(() => writeRecord(env)).toThrow(/RECORD_PATH/);
+  });
+
+  it("fails on a bad HEAD_SHA without echoing it", () => {
+    const dist = stampedDist();
+    const { env } = recordEnv(dist);
+    const bad = "g".repeat(40);
+    env.HEAD_SHA = bad;
+
+    let message = "";
+    try {
+      writeRecord(env);
+    } catch (caught) {
+      message = caught instanceof Error ? caught.message : String(caught);
+    }
+
+    expect(message).toMatch(/HEAD_SHA/);
+    expect(message).not.toContain(bad);
+  });
+});
+
+describe("main", () => {
+  it("runs checksums, verify and record", async () => {
+    const dist = makeDist();
+    await main(["checksums", dist], {});
+    expect(existsSync(join(dist, SUMS_FILE))).toBe(true);
+
+    const stamped = stampedDist();
+    const verified = await main(["verify", stamped, SHA], {});
+    expect(verified.files).toBeGreaterThan(0);
+
+    const { recordPath, env } = recordEnv(stamped);
+    await main(["record"], env);
+    expect(existsSync(recordPath)).toBe(true);
+  });
+
+  it("runs the CLI and exits 1 with a usage line for bad usage", () => {
+    const cli = join(import.meta.dirname, "provenance.mjs");
+
+    const unknown = spawnSync(process.execPath, [cli, "bogus"], {
+      encoding: "utf8",
+    });
+    expect(unknown.status).toBe(1);
+    expect(unknown.stderr).toMatch(/usage/);
+
+    const incomplete = spawnSync(process.execPath, [cli, "verify", "dist"], {
+      encoding: "utf8",
+    });
+    expect(incomplete.status).toBe(1);
+    expect(incomplete.stderr).toMatch(/usage/);
+  });
+
+  it.each([
+    ["no command", []],
+    ["unknown command", ["bogus"]],
+    ["checksums without a dist", ["checksums"]],
+    ["checksums with two dists", ["checksums", "a", "b"]],
+    ["verify without a sha", ["verify", "apps/app/dist"]],
+  ])("rejects %s with a usage error", async (_label, argv) => {
+    await expect(main(argv as string[], {})).rejects.toThrow(/usage/);
+  });
+
+  it("rejects when the command fails", async () => {
+    await expect(
+      main(["checksums", join(tmpdir(), "web-preview-missing")], {}),
+    ).rejects.toThrow(/does not exist/);
+  });
+});

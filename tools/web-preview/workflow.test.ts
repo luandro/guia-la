@@ -11,7 +11,9 @@ import { parse as parseYaml } from "yaml";
  * no secret. The WEB_PREVIEW_ENABLED switch gates build and deploy (each
  * pins it in its own `if`), never remove or sweep. A daily schedule sweeps
  * previews of recently closed PRs. Every action is pinned to a SHA already
- * used in ci.yml (plus the named download action).
+ * used in ci.yml (plus the named download action). Provenance (PR 04-4): the
+ * export artifact is named after the head SHA, its SHA256SUMS is verified
+ * before deploying, and a live-commit record is uploaded after the deploy.
  */
 
 const root = join(import.meta.dirname, "..", "..");
@@ -65,6 +67,14 @@ const COMMENT_CLOSED_IF = `always() && github.event_name == 'pull_request' && gi
 const COMMENT_PENDING_RUN = "node tools/web-preview/pr-comment.mjs pending";
 const COMMENT_RUN = "node tools/web-preview/pr-comment.mjs result";
 const COMMENT_CLOSED_RUN = "node tools/web-preview/pr-comment.mjs closed";
+const EXPORT_NAME =
+  "web-export-${{ github.event.pull_request.head.sha }}-preview";
+const CHECKSUMS_RUN =
+  "node tools/web-preview/provenance.mjs checksums apps/app/dist";
+const VERIFY_RUN =
+  'node tools/web-preview/provenance.mjs verify apps/app/dist "$HEAD_SHA"';
+const RECORD_RUN = "node tools/web-preview/provenance.mjs record";
+const UPLOAD_SHA = "cf430e030ddbb5b0abf93d22962f4752f3646cd9";
 
 function stepsOf(job: Job): Step[] {
   return job.steps ?? [];
@@ -187,10 +197,28 @@ describe("web-preview.yml triggers and permissions", () => {
     expect(header).toContain("write access");
     expect(header).toContain("merged");
     expect(header).toContain("without the token");
+    expect(header).toContain("SHA256SUMS");
+    expect(header).toContain("live-commit record");
   });
 
-  it("never mentions PREVIEW_URL polling", () => {
-    expect(raw).not.toContain("PREVIEW_URL");
+  it("feeds PREVIEW_URL only from the deploy output, only in the record step", () => {
+    for (const [name, job] of Object.entries(jobs)) {
+      for (const step of stepsOf(job)) {
+        for (const [key, value] of Object.entries(step.env ?? {})) {
+          if (key === "PREVIEW_URL") {
+            expect(name).toBe("deploy");
+            expect(value).toBe("${{ steps.deploy.outputs.url }}");
+          }
+        }
+      }
+    }
+    expect(raw.match(/PREVIEW_URL/g)).toHaveLength(1);
+    // It is never polled: no run script reads it, unlike the old deploy poll.
+    for (const job of Object.values(jobs)) {
+      for (const step of runSteps(job)) {
+        expect(step.run ?? "").not.toContain("PREVIEW_URL");
+      }
+    }
   });
 
   it("feeds DEPLOYED_URL only from the deploy output, only in the comment job", () => {
@@ -224,7 +252,7 @@ describe("web-preview.yml build job", () => {
     expect(checkout?.with?.["persist-credentials"]).toBe(false);
   });
 
-  it("exports, stamps, scans, checks credentials, then uploads dist with hidden files", () => {
+  it("exports, stamps, checksums, scans, checks credentials, then uploads dist with hidden files", () => {
     const runs = runSteps(build).map((step) => step.run ?? "");
     const exportAt = stepIndex(build, (step) =>
       (step.run ?? "").includes("pnpm export:web"),
@@ -232,6 +260,7 @@ describe("web-preview.yml build job", () => {
     const stampAt = stepIndex(build, (step) =>
       (step.run ?? "").includes("preview.mjs stamp"),
     );
+    const checksumsAt = stepIndex(build, (step) => step.run === CHECKSUMS_RUN);
     const scanAt = stepIndex(build, (step) =>
       (step.run ?? "").includes("pnpm bundle:scan"),
     );
@@ -247,6 +276,10 @@ describe("web-preview.yml build job", () => {
     ).toBe(true);
     expect(exportAt).toBeGreaterThan(-1);
     expect(stampAt).toBeGreaterThan(exportAt);
+    // The checksums cover the stamped export: after the stamp, before the
+    // scan and the upload.
+    expect(checksumsAt).toBeGreaterThan(stampAt);
+    expect(checksumsAt).toBeLessThan(scanAt);
     expect(scanAt).toBeGreaterThan(stampAt);
     expect(credsAt).toBeGreaterThan(scanAt);
     expect(uploadAt).toBeGreaterThan(credsAt);
@@ -255,7 +288,12 @@ describe("web-preview.yml build job", () => {
     expect(stampStep?.run).toContain("apps/app/dist");
     expect(stampStep?.env?.HEAD_SHA).toBe(HEAD_REF);
 
+    const checksumsStep = stepsOf(build)[checksumsAt];
+    expect(checksumsStep?.name).toBe("Record the export checksums");
+    expect(checksumsStep?.env).toBeUndefined();
+
     const upload = stepsOf(build)[uploadAt];
+    expect(upload?.with?.name).toBe(EXPORT_NAME);
     expect(upload?.with?.path).toBe("apps/app/dist");
     expect(upload?.with?.["include-hidden-files"]).toBe(true);
     expect(upload?.with?.["if-no-files-found"]).toBe("error");
@@ -365,6 +403,99 @@ describe("web-preview.yml deploy job", () => {
   });
 });
 
+describe("web-preview.yml provenance (04-4)", () => {
+  const build = jobs.build as Job;
+  const deploy = jobs.deploy as Job;
+
+  it("names the export artifact by head SHA and profile, and the record by its step output", () => {
+    const buildUpload = stepsOf(build).find((step) =>
+      step.uses?.startsWith("actions/upload-artifact@"),
+    );
+    expect(buildUpload?.with?.name).toBe(EXPORT_NAME);
+
+    const recordUpload = stepsOf(deploy).find((step) =>
+      step.uses?.startsWith("actions/upload-artifact@"),
+    );
+    expect(recordUpload?.with?.name).toBe(
+      "${{ steps.record.outputs.record-name }}",
+    );
+  });
+
+  it("exposes the export artifact digest next to its URL", () => {
+    expect(build.outputs?.["export-artifact-digest"]).toBe(
+      "${{ steps.upload.outputs.artifact-digest }}",
+    );
+  });
+
+  it("verifies the checksums right after the download, before require-env, with HEAD_SHA only", () => {
+    const downloadAt = stepIndex(deploy, (step) =>
+      step.uses?.startsWith("actions/download-artifact@"),
+    );
+    const verifyAt = stepIndex(deploy, (step) => step.run === VERIFY_RUN);
+    const requireAt = stepIndex(deploy, (step) => step.run === REQUIRE_RUN);
+
+    expect(verifyAt).toBeGreaterThan(downloadAt);
+    expect(verifyAt).toBeLessThan(requireAt);
+
+    const verify = stepsOf(deploy)[verifyAt];
+    expect(verify?.name).toBe("Verify the export checksums");
+    expect(verify?.env).toEqual({ HEAD_SHA: HEAD_REF });
+    expect(JSON.stringify(verify)).not.toContain("CLOUDFLARE");
+    expect(JSON.stringify(verify)).not.toContain("github.token");
+  });
+
+  it("downloads the export under its provenance name", () => {
+    const download = stepsOf(deploy).find((step) =>
+      step.uses?.startsWith("actions/download-artifact@"),
+    );
+    expect(download?.with?.name).toBe(EXPORT_NAME);
+  });
+
+  it("writes the live-commit record after the deploy with exactly the validated env", () => {
+    const deployAt = stepIndex(deploy, (step) => step.run === DEPLOY_RUN);
+    const recordAt = stepIndex(deploy, (step) => step.run === RECORD_RUN);
+    const uploadAt = stepIndex(deploy, (step) =>
+      step.uses?.startsWith("actions/upload-artifact@"),
+    );
+
+    expect(recordAt).toBeGreaterThan(deployAt);
+    expect(uploadAt).toBeGreaterThan(recordAt);
+
+    const record = stepsOf(deploy)[recordAt];
+    expect(record?.name).toBe("Write the live-commit record");
+    expect(record?.id).toBe("record");
+    expect(record?.env).toEqual({
+      PR_NUMBER: "${{ github.event.pull_request.number }}",
+      HEAD_SHA: HEAD_REF,
+      PREVIEW_URL: "${{ steps.deploy.outputs.url }}",
+      ARTIFACT_NAME: EXPORT_NAME,
+      ARTIFACT_DIGEST: "${{ needs.build.outputs.export-artifact-digest }}",
+      DIST: "apps/app/dist",
+      RECORD_PATH: "${{ runner.temp }}/live-commit-record.json",
+      GITHUB_REPOSITORY: "${{ github.repository }}",
+    });
+    // The runner provides these defaults; the step must not override them.
+    expect(record?.env?.GITHUB_SERVER_URL).toBeUndefined();
+    expect(record?.env?.GITHUB_RUN_ID).toBeUndefined();
+    expect(record?.env?.GITHUB_RUN_ATTEMPT).toBeUndefined();
+    expect(JSON.stringify(record)).not.toContain("CLOUDFLARE");
+    expect(JSON.stringify(record)).not.toContain("github.token");
+  });
+
+  it("uploads the live-commit record with the pinned upload action for 30 days", () => {
+    const upload = stepsOf(deploy).find((step) =>
+      step.uses?.startsWith("actions/upload-artifact@"),
+    );
+    expect(upload?.uses).toBe(`actions/upload-artifact@${UPLOAD_SHA}`);
+    expect(upload?.with).toEqual({
+      name: "${{ steps.record.outputs.record-name }}",
+      path: "${{ runner.temp }}/live-commit-record.json",
+      "if-no-files-found": "error",
+      "retention-days": 30,
+    });
+  });
+});
+
 describe("web-preview.yml remove job", () => {
   const remove = jobs.remove as Job;
 
@@ -448,6 +579,7 @@ describe("web-preview.yml comment jobs", () => {
     expect(upload?.id).toBe("upload");
     expect(build.outputs).toEqual({
       "export-artifact-url": "${{ steps.upload.outputs.artifact-url }}",
+      "export-artifact-digest": "${{ steps.upload.outputs.artifact-digest }}",
     });
 
     const deploy = jobs.deploy as Job;
