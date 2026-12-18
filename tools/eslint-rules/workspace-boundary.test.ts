@@ -349,6 +349,18 @@ describe("blocks app source paths", () => {
     );
   });
 
+  it("treats backslash and slash incomplete relative prefixes the same in an app", () => {
+    const slash = "../../../packages/ui/src/";
+    expectOne(
+      "const mod = import(`../../../packages/ui/src/${name}`);",
+      APP,
+      slash,
+    );
+    const backslash = "..\\..\\..\\packages\\ui\\src\\";
+    const escaped = backslash.replaceAll("\\", "\\\\");
+    expectOne("const mod = import(`" + escaped + "${name}`);", APP, backslash);
+  });
+
   it("rejects a relative shortcut through a workspace symlink", () => {
     expectOne(
       'import { x } from "../node_modules/@guia-la/ui/src/components/hitSlop";',
