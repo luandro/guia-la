@@ -18,13 +18,57 @@ function readScript(file: string): string {
 }
 
 /**
+ * Bash source with comments removed: a `# ...` outside quotes, whole-line or
+ * trailing, is dropped while the line structure (and so line numbers) is kept.
+ * Single and double quotes are honoured, with escapes inside double quotes, so
+ * a quoted `"#keep"` survives.
+ */
+function stripBashComments(source: string): string {
+  return source
+    .split("\n")
+    .map((line) => {
+      let out = "";
+      let quote: '"' | "'" | null = null;
+      for (let i = 0; i < line.length; i += 1) {
+        const char = line[i] ?? "";
+        if (quote === "'") {
+          out += char;
+          if (char === "'") quote = null;
+          continue;
+        }
+        if (quote === '"') {
+          if (char === "\\") {
+            out += char + (line[i + 1] ?? "");
+            i += 1;
+            continue;
+          }
+          out += char;
+          if (char === '"') quote = null;
+          continue;
+        }
+        if (char === '"' || char === "'") {
+          quote = char;
+          out += char;
+          continue;
+        }
+        if (char === "#" && (i === 0 || /[ \t]/.test(line[i - 1] ?? ""))) {
+          break;
+        }
+        out += char;
+      }
+      return out;
+    })
+    .join("\n");
+}
+
+/**
  * Values of the single-line Bash declaration `LOCALES=("en" "pt-BR" ...)`.
  * Never evaluates the script: only quoted elements separated by whitespace
  * are accepted; anything else is a named syntax error.
  */
 function parseBashLocales(source: string, file: string): string[] {
   const declaration = "LOCALES";
-  const lines = source.split(/\r?\n/);
+  const lines = stripBashComments(source).split(/\r?\n/);
 
   // Count anchored assignment starts independently of the full-line parser:
   // a second assignment like `LOCALES=("en") # override` would be silently
@@ -64,7 +108,7 @@ function parseBashLocales(source: string, file: string): string[] {
   const match = /^LOCALES=\((.*)\)[ \t]*$/.exec(declarationText);
   if (!match) {
     throw new Error(
-      `${file}:${declarationLine}: ${declaration} declaration has unexpected syntax or could not be parsed`,
+      `${file}:${declarationLine}: ${declaration} declaration is unparseable or multiline (expected a single-line LOCALES=("...") array)`,
     );
   }
   const inner = match[1]?.trim() ?? "";
@@ -93,23 +137,122 @@ function parseBashLocales(source: string, file: string): string[] {
 }
 
 /**
+ * Whether a `/` after `previous` (the last significant character) starts a
+ * regex literal rather than a division: true unless it follows something a
+ * value can end with (identifier, number, closing bracket, string).
+ */
+function regexCanStartAfter(previous: string): boolean {
+  if (previous === "") return true;
+  return !/[A-Za-z0-9_$)\]"'`]/.test(previous);
+}
+
+/**
+ * JS source with `// ...` and `/* ... *\/` comments removed, preserving
+ * newlines so line numbers stay exact. Single, double and backtick strings
+ * (with escapes) and regex literals are skipped, so quotes and slashes inside
+ * them never fool the scanner.
+ */
+function stripJsComments(source: string): string {
+  const length = source.length;
+  let out = "";
+  let previous = "";
+  let i = 0;
+  while (i < length) {
+    const char = source[i] ?? "";
+    const next = source[i + 1] ?? "";
+    if (char === "/" && next === "/") {
+      while (i < length && source[i] !== "\n") i += 1;
+      continue;
+    }
+    if (char === "/" && next === "*") {
+      i += 2;
+      while (i < length && !(source[i] === "*" && source[i + 1] === "/")) {
+        if (source[i] === "\n") out += "\n";
+        i += 1;
+      }
+      i += 2;
+      continue;
+    }
+    if (char === '"' || char === "'" || char === "`") {
+      const quote = char;
+      out += char;
+      i += 1;
+      while (i < length) {
+        const inner = source[i] ?? "";
+        out += inner;
+        if (inner === "\\") {
+          out += source[i + 1] ?? "";
+          i += 2;
+          continue;
+        }
+        i += 1;
+        if (inner === quote) break;
+      }
+      previous = quote;
+      continue;
+    }
+    if (char === "/" && regexCanStartAfter(previous)) {
+      out += char;
+      i += 1;
+      let inClass = false;
+      while (i < length) {
+        const inner = source[i] ?? "";
+        if (inner === "\n") break;
+        out += inner;
+        if (inner === "\\") {
+          out += source[i + 1] ?? "";
+          i += 2;
+          continue;
+        }
+        i += 1;
+        if (inner === "[") inClass = true;
+        else if (inner === "]") inClass = false;
+        else if (inner === "/" && !inClass) break;
+      }
+      while (i < length && /[a-z]/.test(source[i] ?? "")) {
+        out += source[i] ?? "";
+        i += 1;
+      }
+      previous = "/";
+      continue;
+    }
+    out += char;
+    if (!/\s/.test(char)) previous = char;
+    i += 1;
+  }
+  return out;
+}
+
+/**
  * Values of the single-line JS declaration `const LOCALES = [...];`, parsed
  * as JSON text (no script evaluation).
  */
 function parseJsLocales(source: string, file: string): string[] {
   const declaration = "LOCALES";
-  const matches = [
-    ...source.matchAll(/^const LOCALES\s*=\s*(\[[^\n]*\]);[ \t]*$/gm),
-  ];
-  if (matches.length === 0) {
+  const lines = stripJsComments(source).split(/\r?\n/);
+  const starts: number[] = [];
+  lines.forEach((line, index) => {
+    if (/^const\s+LOCALES\s*=/.test(line)) starts.push(index + 1);
+  });
+  if (starts.length === 0) {
     throw new Error(`${file}: missing ${declaration} declaration`);
   }
-  if (matches.length > 1) {
+  if (starts.length > 1) {
     throw new Error(
-      `${file}: duplicate ${declaration} declarations (${matches.length})`,
+      `${file}: duplicate ${declaration} declarations (${starts.length})`,
     );
   }
-  const literal = matches[0]?.[1] ?? "";
+  const declarationLine = starts[0] ?? 0;
+  const declarationText = lines[declarationLine - 1] ?? "";
+  const match = /^const LOCALES\s*=\s*(\[[^\n]*\]);[ \t]*$/.exec(
+    declarationText,
+  );
+  if (!match) {
+    throw new Error(
+      `${file}:${declarationLine}: ${declaration} declaration is unparseable or multiline (expected a single-line const LOCALES = [...]; array)`,
+    );
+  }
+  const literal = match[1] ?? "";
   let parsed: unknown;
   try {
     parsed = JSON.parse(literal);
@@ -147,7 +290,9 @@ function parseJsLocales(source: string, file: string): string[] {
 function parseOgLocales(source: string, file: string): Record<string, string> {
   const declaration = "OG_LOCALES";
   const matches = [
-    ...source.matchAll(/^const OG_LOCALES = \{\r?\n([\s\S]*?)^\};[ \t]*$/gm),
+    ...stripJsComments(source).matchAll(
+      /^const OG_LOCALES = \{\r?\n([\s\S]*?)^\};[ \t]*$/gm,
+    ),
   ];
   if (matches.length === 0) {
     throw new Error(`${file}: missing ${declaration} declaration`);
