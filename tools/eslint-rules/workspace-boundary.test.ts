@@ -106,6 +106,38 @@ describe("checks dependencies against the importer", () => {
     );
   });
 
+  it("rejects package test alias traversal into another package", () => {
+    expectOne(
+      'export { x } from "@/../../../packages/ui/src/index";',
+      TESTING_REGRESSION,
+      "@/../../../packages/ui/src/index",
+    );
+  });
+
+  it("rejects a relative symlink shortcut into another package", () => {
+    expectOne(
+      'export { x } from "../node_modules/@guia-la/ui/src/index";',
+      TESTING,
+      "../node_modules/@guia-la/ui/src/index",
+    );
+  });
+
+  it("rejects root dependencies when the package manifest is missing", () => {
+    expectOne(
+      'import { parse } from "yaml";',
+      "packages/no-manifest/src/sample.ts",
+      "yaml",
+    );
+  });
+
+  it("rejects test tooling when the package manifest is missing", () => {
+    expectOne(
+      'import { describe } from "vitest";',
+      "packages/no-manifest/src/sample.test.ts",
+      "vitest",
+    );
+  });
+
   it("rejects production vitest in core", () => {
     expectOne('import { describe } from "vitest";', CORE, "vitest");
   });
@@ -205,6 +237,22 @@ describe("blocks app source paths", () => {
       'import { x } from "../../../packages/ui/src/components/Button";',
       APP,
       "../../../packages/ui/src/components/Button",
+    );
+  });
+
+  it("rejects a relative shortcut through a workspace symlink", () => {
+    expectOne(
+      'import { x } from "../node_modules/@guia-la/ui/src/components/hitSlop";',
+      APP,
+      "../node_modules/@guia-la/ui/src/components/hitSlop",
+    );
+  });
+
+  it("rejects app alias traversal into a package src directory", () => {
+    expectOne(
+      'import { x } from "@/../../../packages/ui/src/components/hitSlop";',
+      APP,
+      "@/../../../packages/ui/src/components/hitSlop",
     );
   });
 
