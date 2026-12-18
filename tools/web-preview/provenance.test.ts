@@ -312,6 +312,18 @@ describe("verifyChecksums", () => {
     expect(() => verifyChecksums(dist, SHA)).toThrow(/index\.html.*checksum/);
   });
 
+  it("refuses a listed path under a symlinked directory before reading through it", () => {
+    const dist = stampedDist({ "sub/x.txt": "x" });
+    const outside = tempDir("web-preview-outside-");
+    writeFileSync(join(outside, "x.txt"), "outside content");
+    rmSync(join(dist, "sub"), { recursive: true, force: true });
+    symlinkSync(outside, join(dist, "sub"));
+
+    // The walk must refuse the symlink first: a hash mismatch message
+    // would mean the file behind the link was already read.
+    expect(() => verifyChecksums(dist, SHA)).toThrow(/sub.*symlink/);
+  });
+
   it("throws when a listed file is missing", () => {
     const dist = stampedDist({ "assets/app.js": "x" });
     unlinkSync(join(dist, "assets/app.js"));
