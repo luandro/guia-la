@@ -120,6 +120,19 @@ describe("checks dependencies against the importer", () => {
     );
   });
 
+  it("rejects an encoded relative sibling import in a package", () => {
+    const spec = "./%2e%2e/../ui/src/components/Button";
+    expectOne(
+      `export { x } from ${JSON.stringify(spec)};`,
+      "packages/core/src/index.ts",
+      spec,
+    );
+  });
+
+  it("keeps an encoded non-traversal local import in the same package clean", () => {
+    expectClean('export { x } from "./%2e/sample";', CORE);
+  });
+
   it("rejects a declared workspace package deep src import by name", () => {
     expectOne(
       'import { Button } from "@guia-la/ui/src/components/hitSlop";',
@@ -347,6 +360,35 @@ describe("blocks app source paths", () => {
       APP,
       backslash,
     );
+  });
+
+  it("rejects a leading-space file URL into a package src directory", () => {
+    const url = pathToFileURL(
+      join(ROOT, "packages/ui/src/components/hitSlop.ts"),
+    ).href;
+    expectOne(
+      `const ui = import(${JSON.stringify(" " + url)});`,
+      "apps/api/src/index.ts",
+      url,
+    );
+  });
+
+  it("rejects an encoded relative traversal into a package src directory", () => {
+    const spec = "./%2e%2e/../../packages/ui/src/components/hitSlop.ts";
+    expectOne(
+      `const ui = import(${JSON.stringify(spec)});`,
+      "apps/api/src/index.ts",
+      spec,
+    );
+  });
+
+  it("keeps valid local imports clean alongside URL normalization", () => {
+    expectClean('const m = import(" ./helper");', APP);
+    expectClean('const m = import("./%2e/helper");', APP);
+    const own = pathToFileURL(
+      join(ROOT, "apps/app/src/lib/link-target-style.ts"),
+    ).href;
+    expectClean(`const m = import(${JSON.stringify(" " + own)});`, APP);
   });
 
   it("treats backslash and slash incomplete relative prefixes the same in an app", () => {
