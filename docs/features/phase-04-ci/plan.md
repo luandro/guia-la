@@ -322,6 +322,20 @@ The owner decided these in a governance PR that edits `.github/workflows/`:
     no cached value can replace it, and the hidden state line is gone.
   - The workflow-run link names the observed run and attempt, so every
     caller writes the same body byte for byte.
+- Round 2 review changes:
+  - Test reports are scoped to the PR the same way as preview runs.
+  - An unreadable preview after a green deploy is reported once, as "could
+    not be read, so this head is not confirmed". The body says "does not
+    serve this head" only when a served commit was read and differs.
+  - Jobs are read for the observed attempt
+    (`/actions/runs/<id>/attempts/<n>/jobs`), so the run link and the job
+    results always describe the same attempt.
+- Required for the wiring PR (04-3b): every job that runs `pr-comment.mjs
+  sync` must share one per-PR concurrency group, for example
+  `group: web-preview-comment-${{ github.event.pull_request.number }}`
+  with `cancel-in-progress: false`. Re-reading the PR before the write is a
+  preflight check, not mutual exclusion. Without the group, two syncs that
+  overlap can write in the wrong order or create two sticky comments.
 
 ## Tests that prove it
 
