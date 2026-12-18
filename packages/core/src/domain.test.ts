@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { placeSchema } from "./domain.js";
+import {
+  categorySchema,
+  destinationSchema,
+  placeSchema,
+  UI_LOCALES,
+} from "./domain.js";
 
 /** A minimal valid place; each test mutates one field. */
 const validPlace = {
@@ -68,6 +73,66 @@ describe("placeSchema.verifiedAt", () => {
     ).toBe(false);
     expect(
       placeSchema.safeParse({ ...validPlace, verifiedAt: "26-02-03" }).success,
+    ).toBe(false);
+  });
+});
+
+describe("categorySchema.label", () => {
+  const validLabels: Record<string, string> = Object.fromEntries(
+    UI_LOCALES.map((locale) => [locale, `${locale} beach`]),
+  );
+  const validCategory = { id: "beach", label: validLabels };
+
+  it("requires exactly one nonempty category label per UI locale", () => {
+    const parsed = categorySchema.safeParse(validCategory);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.label).toEqual(validLabels);
+    }
+
+    for (const locale of UI_LOCALES) {
+      const missing = { ...validLabels };
+      delete missing[locale];
+      expect(
+        categorySchema.safeParse({ ...validCategory, label: missing }).success,
+      ).toBe(false);
+
+      const empty = { ...validLabels, [locale]: "" };
+      expect(
+        categorySchema.safeParse({ ...validCategory, label: empty }).success,
+      ).toBe(false);
+    }
+
+    // Unknown keys are not a supported locale: they must be rejected, not
+    // silently stripped.
+    expect(
+      categorySchema.safeParse({
+        ...validCategory,
+        label: { ...validLabels, zz: "unsupported" },
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("destinationSchema.locales", () => {
+  // Synthetic destination, not fixture content: only the locale rule is under
+  // test here.
+  const destination = {
+    id: "cotijuba",
+    name: "Cotijuba",
+    defaultLocale: "pt-BR",
+    timeZone: "America/Belem",
+    locales: ["pt-BR"],
+    source: "synthetic",
+  };
+
+  it("allows one supported destination content locale but not zero or unknown", () => {
+    expect(destinationSchema.safeParse(destination).success).toBe(true);
+    expect(
+      destinationSchema.safeParse({ ...destination, locales: [] }).success,
+    ).toBe(false);
+    expect(
+      destinationSchema.safeParse({ ...destination, locales: ["zz"] }).success,
     ).toBe(false);
   });
 });
