@@ -324,6 +324,18 @@ describe("blocks app source paths", () => {
     );
   });
 
+  it("rejects app assets alias traversal into a package src directory", () => {
+    expectOne(
+      'import { x } from "@/assets/../../../packages/ui/src/components/hitSlop";',
+      APP,
+      "@/assets/../../../packages/ui/src/components/hitSlop",
+    );
+  });
+
+  it("allows a legitimate app asset import", () => {
+    expectClean('import logo from "@/assets/logo.png";', APP);
+  });
+
   it("leaves unknown computed specifiers unchecked", () => {
     expectClean(
       'const ui = import(name);\nconst partial = import("@guia-la/ui/src/" + name);\nconst templated = import(`@guia-la/ui/src/${name}`);',
