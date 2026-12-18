@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const ROOT_TEST_TOOLS = new Set(["vitest", "happy-dom"]);
 const PACKAGE_SRC = /^packages\/[^/]+\/src(?:\/|$)/;
+const PACKAGE_DIR = /^packages\/([^/]+)(?:\/|$)/;
 const WORKSPACE_SRC = /^@guia-la\/[^/]+\/src(?:\/|$)/;
 const NODE_MODULES = /(?:^|\/)node_modules(?:\/|$)/;
 const DECLARATION_FIELDS = [
@@ -165,6 +166,20 @@ function packageRoot(spec) {
 }
 
 /**
+ * Whether a regex match on a possibly incomplete specifier is conclusive. A
+ * complete specifier is judged as before. An incomplete prefix only counts
+ * when the match already ends on a segment boundary, or the prefix itself
+ * stopped on one, so the dynamic tail starts a new segment instead of
+ * extending the last one (`src` + `-tools` is not `src/`).
+ */
+function boundaryMatch(target, pattern, prefix, complete) {
+  const match = pattern.exec(target);
+  if (!match) return false;
+  if (complete) return true;
+  return match[0].endsWith("/") || prefix.endsWith("/");
+}
+
+/**
  * The static text of a specifier, folded as far as it is known: `complete`
  * says whether the text is the whole specifier or only a prefix of it.
  */
@@ -280,19 +295,20 @@ const rule = {
     };
 
     /** The package directory a repo-relative target enters, if any. */
-    const packageEntry = (target) =>
-      /^packages\/([^/]+)(?:\/|$)/.exec(target)?.[1];
-    const hitsOtherPackage = (target) => {
-      const dir = packageEntry(target);
-      return dir !== undefined && dir !== packageDir;
-    };
-    const entersNodeModules = (target) => NODE_MODULES.test(target);
+    const packageEntry = (target) => PACKAGE_DIR.exec(target)?.[1];
+    const hitsOtherPackage = (target, spec, complete) =>
+      boundaryMatch(target, PACKAGE_DIR, spec, complete) &&
+      packageEntry(target) !== packageDir;
+    const entersNodeModules = (target, spec, complete) =>
+      boundaryMatch(target, NODE_MODULES, spec, complete);
 
     const checkPackage = (node, spec, complete) => {
       const local = filePath(spec);
       if (isLocal(spec)) {
         const targets = [resolved(local), resolvedCanonical(local)];
-        if (targets.some(entersNodeModules)) {
+        if (
+          targets.some((target) => entersNodeModules(target, spec, complete))
+        ) {
           context.report({
             node,
             messageId: "nodeModules",
@@ -300,7 +316,9 @@ const rule = {
           });
           return;
         }
-        if (targets.some(hitsOtherPackage)) {
+        if (
+          targets.some((target) => hitsOtherPackage(target, spec, complete))
+        ) {
           context.report({
             node,
             messageId: "sibling",
@@ -313,7 +331,9 @@ const rule = {
         // Regression tests may reach app source through the alias, but never
         // another package's directory or a third-party install directly.
         const targets = [alias(spec), aliasCanonical(spec)];
-        if (targets.some(entersNodeModules)) {
+        if (
+          targets.some((target) => entersNodeModules(target, spec, complete))
+        ) {
           context.report({
             node,
             messageId: "nodeModules",
@@ -321,7 +341,9 @@ const rule = {
           });
           return;
         }
-        if (targets.some(hitsOtherPackage)) {
+        if (
+          targets.some((target) => hitsOtherPackage(target, spec, complete))
+        ) {
           context.report({
             node,
             messageId: "sibling",
@@ -333,7 +355,8 @@ const rule = {
       if (spec.startsWith("node:") || isBuiltin(spec)) return;
       // A workspace package's src directory is private even by name, whether
       // the package is declared, self or undeclared: only its root is public.
-      if (WORKSPACE_SRC.test(spec)) {
+      // An incomplete prefix needs a confirmed segment boundary first.
+      if (boundaryMatch(spec, WORKSPACE_SRC, spec, complete)) {
         context.report({
           node,
           messageId: "sibling",
@@ -367,7 +390,7 @@ const rule = {
       });
     };
 
-    const checkApp = (node, spec) => {
+    const checkApp = (node, spec, complete) => {
       const absTargets = [];
       const isAlias = spec.startsWith("@/");
       if (isLocal(spec)) {
@@ -388,14 +411,17 @@ const rule = {
       ]);
       // A directory import resolves through its package entry, so judge the
       // entry too: packages/ui alone looks harmless but loads packages/ui/src.
-      const entries = absTargets
-        .filter((target) => isDirectory(target))
-        .flatMap((target) => entryFiles(target))
-        .flatMap((entry) => [
-          posix(path.relative(cwd, entry)),
-          posix(path.relative(cwd, canonical(entry))),
-        ]);
-      if (targets.some(entersNodeModules)) {
+      // An incomplete prefix names no directory yet: resolve no entries.
+      const entries = complete
+        ? absTargets
+            .filter((target) => isDirectory(target))
+            .flatMap((target) => entryFiles(target))
+            .flatMap((entry) => [
+              posix(path.relative(cwd, entry)),
+              posix(path.relative(cwd, canonical(entry))),
+            ])
+        : [];
+      if (targets.some((target) => entersNodeModules(target, spec, complete))) {
         context.report({
           node,
           messageId: "nodeModules",
@@ -403,9 +429,12 @@ const rule = {
         });
         return;
       }
+      const judged = [...targets, ...entries];
       if (
-        WORKSPACE_SRC.test(spec) ||
-        [...targets, ...entries].some((target) => PACKAGE_SRC.test(target))
+        boundaryMatch(spec, WORKSPACE_SRC, spec, complete) ||
+        judged.some((target) =>
+          boundaryMatch(target, PACKAGE_SRC, spec, complete),
+        )
       ) {
         context.report({
           node,
@@ -414,12 +443,13 @@ const rule = {
         });
         return;
       }
+      // An incomplete prefix may stop just above the app (e.g. "apps"): the
+      // dynamic tail can still complete inside it, so that is not an escape.
       const inApp = (target) =>
-        target === "apps/app" || target.startsWith("apps/app/");
-      if (
-        isAlias &&
-        [...targets, ...entries].some((target) => !inApp(target))
-      ) {
+        target === "apps/app" ||
+        target.startsWith("apps/app/") ||
+        (!complete && target === "apps");
+      if (isAlias && judged.some((target) => !inApp(target))) {
         context.report({
           node,
           messageId: "appAlias",
@@ -435,7 +465,7 @@ const rule = {
       const { text, complete } = folded;
       if (text === "" && !complete) return;
       if (inPackages) checkPackage(node, text, complete);
-      else checkApp(node, text);
+      else checkApp(node, text, complete);
     };
 
     return {
