@@ -43,8 +43,6 @@ const URL = "https://pr-12.guia-la-preview.workers.dev";
 const REPO = "owner/guia.la";
 const ARTIFACT_DIGEST = "a".repeat(64);
 const SUMS_DIGEST = "b".repeat(64);
-const HAS_SHA256SUM = spawnSync("sha256sum", ["--version"]).status === 0;
-
 const tempDirs: string[] = [];
 const stdout: string[] = [];
 
@@ -189,7 +187,7 @@ describe("writeChecksums", () => {
     );
   });
 
-  it.skipIf(!HAS_SHA256SUM)("passes sha256sum --check --strict", () => {
+  it("passes sha256sum --check --strict", () => {
     const dist = makeDist({ "assets/app.js": "x\n", "a b/c.txt": "y\n" });
     writeChecksums(dist);
 
