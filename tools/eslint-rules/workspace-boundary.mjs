@@ -2,6 +2,11 @@
 // manifest declares (plus itself, Node built-ins and local files), and an app
 // may not reach a package's src directory. Paths are judged from where the
 // importer sits in the workspace, so every report names both ends of the edge.
+// Specifiers are folded statically: string literals, substitution-free
+// templates, constant `+` concatenations, and template substitutions that fold
+// themselves. A specifier that stays unknown (a variable, a call, a partial
+// concatenation) is left unchecked (allowed): the rule judges only what the
+// source text proves, and runtime values are outside a static analysis.
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import path from "node:path";
@@ -132,14 +137,31 @@ function packageRoot(spec) {
   return spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
 }
 
-/** The text of a plain specifier, or null for a computed one. */
-function plainSpecifier(node) {
+/**
+ * The static text of a specifier: literals, templates and constant `+`
+ * concatenations are folded; anything not statically known is null.
+ */
+function staticSpecifier(node) {
   if (!node) return null;
-  if (node.type === "Literal" && typeof node.value === "string") {
-    return node.value;
+  if (node.type === "Literal") {
+    return typeof node.value === "string" ? node.value : null;
   }
-  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
-    return node.quasis.map((q) => q.value.cooked ?? "").join("");
+  if (node.type === "TemplateLiteral") {
+    let text = "";
+    for (let i = 0; i < node.quasis.length; i += 1) {
+      text += node.quasis[i].value.cooked ?? "";
+      if (i < node.expressions.length) {
+        const part = staticSpecifier(node.expressions[i]);
+        if (part === null) return null;
+        text += part;
+      }
+    }
+    return text;
+  }
+  if (node.type === "BinaryExpression" && node.operator === "+") {
+    const left = staticSpecifier(node.left);
+    const right = staticSpecifier(node.right);
+    return left === null || right === null ? null : left + right;
   }
   return null;
 }
@@ -316,9 +338,9 @@ const rule = {
       }
     };
 
-    /** One reader for every module reference: judge its plain specifier. */
+    /** One reader for every module reference: judge its static specifier. */
     const check = (node, specifier) => {
-      const spec = plainSpecifier(specifier);
+      const spec = staticSpecifier(specifier);
       if (spec === null) return;
       if (inPackages) checkPackage(node, spec);
       else checkApp(node, spec);
