@@ -461,6 +461,18 @@ describe("blocks app source paths", () => {
     );
   });
 
+  it("leaves an incomplete alias prefix with an unfinished ancestor segment unchecked", () => {
+    expectClean("const mod = import(`@/../../ap${name}`);", APP);
+    expectClean(
+      'const mod = import(`@/../../ap${"p/src/lib/link-target-style"}`);',
+      APP,
+    );
+  });
+
+  it("rejects an incomplete alias prefix with a completed ancestor segment that leaves the app", () => {
+    expectOne("const mod = import(`@/../../ap/${name}`);", APP, "@/../../ap/");
+  });
+
   it("rejects a file URL into a package src directory from an app", () => {
     const url = pathToFileURL(
       join(ROOT, "packages/ui/src/components/hitSlop.ts"),
