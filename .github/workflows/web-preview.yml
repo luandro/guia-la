@@ -57,9 +57,18 @@
 # jobs of the latest run to recover in every case (the export artifact
 # lives 1 day). An unreadable answer also fails. The
 # deploy job re-runs the bundle scan on the downloaded export with its
-# own env before deploying. There is no
-# automatic stale marker until PR 04-3, and a green delete job
-# does not prove the URL is gone (delete is not polled). Remaining
+# own env before deploying. The sticky comment (PR 04-3) is kept by
+# three jobs: comment-pending marks it updating before build and deploy,
+# comment edits it after them with the preview URL, the commit it serves,
+# the workflow run, the web export artifact and the CI test report, and
+# comment-closed marks it removed or failed after the delete. Only those
+# three jobs hold pull-requests: write, they check out the default branch
+# (never the PR head), they get no Cloudflare token, and the tool re-reads
+# the PR before writing, so an older run leaves the comment to the newer
+# one. A failed export or deploy marks it stale, naming the failing commit
+# and the older commit the preview still serves; it is never shown as
+# current. The comment tool takes effect only after merge. A green delete
+# job does not prove the URL is gone (delete is not polled). Remaining
 # limit: anyone with write access can edit a workflow on a branch
 # and so reach repository secrets; that is why the Cloudflare token
 # is limited to this one preview Worker.
@@ -86,6 +95,8 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.action != 'closed' && vars.WEB_PREVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      export-artifact-url: ${{ steps.upload.outputs.artifact-url }}
     concurrency:
       group: web-preview-build-${{ github.event.pull_request.number }}
       cancel-in-progress: true
@@ -114,6 +125,7 @@ jobs:
       - name: Check no credential prompt is on the exported pages
         run: pnpm credentials:check
       - name: Upload the export for the deploy job
+        id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-preview-dist
@@ -131,6 +143,8 @@ jobs:
     if: github.event_name == 'pull_request' && vars.WEB_PREVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
     concurrency:
       group: web-preview-live-${{ github.event.pull_request.number }}
       cancel-in-progress: false
@@ -177,6 +191,72 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: node tools/web-preview/preview.mjs deploy
 
+  # The sticky PR comment (PR 04-3): one comment, edited in place. These
+  # three jobs are the only ones holding pull-requests: write, they run
+  # trusted default-branch code (never the PR head), they restore no pnpm
+  # cache, and they get no Cloudflare token. The tool re-reads the PR before
+  # writing, so an older run leaves the comment to the newer one.
+  comment-pending:
+    name: Mark the PR comment as updating
+    if: github.event_name == 'pull_request' && github.event.action != 'closed' && vars.WEB_PREVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: web-preview-comment-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Mark the comment as updating
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/web-preview/pr-comment.mjs pending
+
+  comment:
+    name: Update the PR comment
+    needs: [comment-pending, build, deploy]
+    if: always() && github.event_name == 'pull_request' && github.event.action != 'closed' && vars.WEB_PREVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: web-preview-comment-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Update the comment
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+          PREVIEW_URL: ${{ needs.deploy.outputs.url }}
+          EXPORT_ARTIFACT_URL: ${{ needs.build.outputs.export-artifact-url }}
+        run: node tools/web-preview/pr-comment.mjs result
+
   remove:
     name: Delete the PR preview
     if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]'
@@ -207,6 +287,34 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: node tools/web-preview/preview.mjs remove
+
+  comment-closed:
+    name: Mark the PR comment as removed
+    needs: remove
+    if: always() && github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: web-preview-comment-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Mark the comment as removed
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          REMOVE_RESULT: ${{ needs.remove.result }}
+        run: node tools/web-preview/pr-comment.mjs closed
 
   sweep:
     name: Sweep previews of recently closed PRs
