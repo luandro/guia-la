@@ -2,11 +2,16 @@
 // packages and root scripts (Phase 02, task 02-5).
 import { defineConfig, globalIgnores } from "eslint/config";
 import expoConfig from "eslint-config-expo/flat.js";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import tseslint from "typescript-eslint";
 
 import dbBoundary from "./tools/eslint-rules/db-boundary.config.mjs";
 import i18n from "./tools/eslint-rules/index.mjs";
 import workspaceBoundary from "./tools/eslint-rules/workspace-boundary.mjs";
+
+// Every file glob below is relative to the repo root, wherever ESLint runs from.
+const ROOT = dirname(fileURLToPath(import.meta.url));
 
 // An esquery regex: the packages neither @guia-la/contracts nor
 // @guia-la/api-client may reach. The no-restricted-imports block at the end of
@@ -49,7 +54,7 @@ const RESTRICTED_SYNTAX = [
   },
 ];
 
-export default defineConfig(
+const configs = [
   globalIgnores([
     "**/node_modules/",
     "**/dist/",
@@ -190,4 +195,8 @@ export default defineConfig(
       ],
     },
   },
+];
+
+export default defineConfig(
+  ...configs.map((config) => ({ basePath: ROOT, ...config })),
 );

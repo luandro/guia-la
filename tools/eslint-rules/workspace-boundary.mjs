@@ -56,6 +56,24 @@ function isDirectory(abs) {
   }
 }
 
+/**
+ * The workspace root above a path: the nearest directory with a
+ * pnpm-workspace.yaml, or one holding both packages/ and apps/. Null when
+ * nothing above it looks like the workspace.
+ */
+function workspaceRoot(start) {
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    if (
+      existsSync(path.join(dir, "pnpm-workspace.yaml")) ||
+      (isDirectory(path.join(dir, "packages")) &&
+        isDirectory(path.join(dir, "apps")))
+    ) {
+      return dir;
+    }
+    if (path.dirname(dir) === dir) return null;
+  }
+}
+
 /** Parsed manifests by absolute path: the repo's files do not change mid-run. */
 const manifests = new Map();
 function manifest(file) {
@@ -182,8 +200,13 @@ const rule = {
     },
   },
   create(context) {
-    const cwd = context.cwd ?? process.cwd();
-    const abs = path.resolve(cwd, context.filename);
+    // ESLint may run from any directory: classify the importer against the
+    // workspace root, not the invocation cwd.
+    const abs = path.isAbsolute(context.filename)
+      ? context.filename
+      : path.resolve(context.cwd ?? process.cwd(), context.filename);
+    const cwd =
+      workspaceRoot(path.dirname(abs)) ?? context.cwd ?? process.cwd();
     const rel = posix(path.relative(cwd, abs));
     const inPackages = rel.startsWith("packages/");
     const inApps = rel.startsWith("apps/");
