@@ -196,9 +196,12 @@ function lineNumberAt(source: string, offset: number): number {
  * JS source with `// ...` and `/* ... *\/` comments removed, preserving
  * newlines so line numbers stay exact. Single, double and backtick strings
  * (with escapes) and regex literals are skipped, so quotes and slashes inside
- * them never fool the scanner.
+ * them never fool the scanner. With `maskLiterals` the contents of those
+ * literals are replaced by spaces (newlines kept) while every other character
+ * maps one-to-one, so the result has the same length and line structure as the
+ * default output and can be used for structural token scans.
  */
-function stripJsComments(source: string): string {
+function stripJsComments(source: string, maskLiterals = false): string {
   const length = source.length;
   let out = "";
   let previous = "";
@@ -221,16 +224,19 @@ function stripJsComments(source: string): string {
     }
     if (char === '"' || char === "'" || char === "`") {
       const quote = char;
-      out += char;
+      out += maskLiterals ? " " : char;
       i += 1;
       while (i < length) {
         const inner = source[i] ?? "";
-        out += inner;
         if (inner === "\\") {
-          out += source[i + 1] ?? "";
+          const escaped = source[i + 1] ?? "";
+          out += maskLiterals
+            ? " " + (escaped === "\n" ? "\n" : " ")
+            : inner + escaped;
           i += 2;
           continue;
         }
+        out += maskLiterals && inner !== "\n" ? " " : inner;
         i += 1;
         if (inner === quote) break;
       }
@@ -238,25 +244,28 @@ function stripJsComments(source: string): string {
       continue;
     }
     if (char === "/" && regexCanStartAfter(previous)) {
-      out += char;
+      out += maskLiterals ? " " : char;
       i += 1;
       let inClass = false;
       while (i < length) {
         const inner = source[i] ?? "";
         if (inner === "\n") break;
-        out += inner;
         if (inner === "\\") {
-          out += source[i + 1] ?? "";
+          const escaped = source[i + 1] ?? "";
+          out += maskLiterals
+            ? " " + (escaped === "\n" ? "\n" : " ")
+            : inner + escaped;
           i += 2;
           continue;
         }
+        out += maskLiterals ? " " : inner;
         i += 1;
         if (inner === "[") inClass = true;
         else if (inner === "]") inClass = false;
         else if (inner === "/" && !inClass) break;
       }
       while (i < length && /[a-z]/.test(source[i] ?? "")) {
-        out += source[i] ?? "";
+        out += maskLiterals ? " " : (source[i] ?? "");
         i += 1;
       }
       previous = "/";
@@ -276,6 +285,7 @@ function stripJsComments(source: string): string {
 function parseJsLocales(source: string, file: string): string[] {
   const declaration = "LOCALES";
   const stripped = stripJsComments(source);
+  const masked = stripJsComments(source, true);
   const lines = stripped.split(/\r?\n/);
   const starts: number[] = [];
   lines.forEach((line, index) => {
@@ -296,19 +306,19 @@ function parseJsLocales(source: string, file: string): string[] {
   //   b. a `for (const ... of LOCALES)` header,
   //   c. `.length` that is not followed by a write operator (++/--/assignment;
   //      `==`/`===` are comparisons, not writes).
-  // The scan is structural over the comment-stripped source: any other
-  // identifier token fails closed, including bracket-property mutations
-  // (LOCALES["push"](...)), multiline property writes and Reflect calls. The
-  // declaration token itself is skipped; a stray occurrence on that line is
-  // already rejected by the full-line declaration regex below. String
-  // contents are not masked (yet), so a mention inside a string is treated
-  // as a reference too.
-  for (const match of stripped.matchAll(/\bLOCALES\b/g)) {
+  // The scan is structural over the masked source (string and regex literal
+  // contents blanked, everything else one-to-one): any other identifier token
+  // fails closed, including bracket-property mutations (LOCALES["push"](...)),
+  // multiline property writes and Reflect calls. The declaration token itself
+  // is skipped; a stray occurrence on that line is already rejected by the
+  // full-line declaration regex below. A mention inside a string literal is
+  // not a reference.
+  for (const match of masked.matchAll(/\bLOCALES\b/g)) {
     const index = match.index ?? 0;
-    const lineNumber = lineNumberAt(stripped, index);
+    const lineNumber = lineNumberAt(masked, index);
     if (lineNumber === declarationLine) continue;
-    const before = stripped.slice(0, index);
-    const after = stripped.slice(index + match[0].length);
+    const before = masked.slice(0, index);
+    const after = masked.slice(index + match[0].length);
     const lengthRead = /^\s*\.\s*length\b/.exec(after);
     const readOnly =
       /^\s*\.\s*map\s*\(/.test(after) ||
@@ -371,6 +381,7 @@ function parseJsLocales(source: string, file: string): string[] {
 function parseOgLocales(source: string, file: string): Record<string, string> {
   const declaration = "OG_LOCALES";
   const stripped = stripJsComments(source);
+  const masked = stripJsComments(source, true);
   const matches = [
     ...stripped.matchAll(/^const OG_LOCALES = \{\r?\n([\s\S]*?)^\};[ \t]*$/gm),
   ];
@@ -410,16 +421,18 @@ function parseOgLocales(source: string, file: string): Record<string, string> {
 
   // Every later mention of OG_LOCALES must be a proven read-only bracket read
   // with a simple identifier key (OG_LOCALES[expectedLocale]) followed by a
-  // read terminator or end of source. The declaration block itself is skipped.
-  // Anything else fails closed: property writes, quoted keys and method calls
-  // (OG_LOCALES["__defineGetter__"](...)), Reflect/Object helper mutations,
-  // and assignments on a later line.
+  // read terminator or end of source. The declaration block itself is skipped
+  // by its index range (masked output has the same length and newlines as the
+  // stripped source). Anything else fails closed: property writes, quoted keys
+  // and method calls (OG_LOCALES["__defineGetter__"](...)), Reflect/Object
+  // helper mutations, and assignments on a later line. String literal contents
+  // are masked, so text inside a string is not a reference.
   const blockStart = matches[0]?.index ?? 0;
   const blockEnd = blockStart + (matches[0]?.[0].length ?? 0);
-  for (const match of stripped.matchAll(/\bOG_LOCALES\b/g)) {
+  for (const match of masked.matchAll(/\bOG_LOCALES\b/g)) {
     const index = match.index ?? 0;
     if (index >= blockStart && index < blockEnd) continue;
-    const after = stripped.slice(index + match[0].length);
+    const after = masked.slice(index + match[0].length);
     const bracketRead = /^\s*\[\s*[A-Za-z_$][\w$]*\s*\]/.exec(after);
     const remainder = bracketRead
       ? after.slice(bracketRead[0].length).trimStart()
@@ -427,7 +440,7 @@ function parseOgLocales(source: string, file: string): Record<string, string> {
     const terminated = remainder.length === 0 || /^[;),\]}]/.test(remainder);
     if (bracketRead === null || !terminated) {
       throw new Error(
-        `${file}:${lineNumberAt(stripped, index)}: unsupported reference or write to ${declaration}`,
+        `${file}:${lineNumberAt(masked, index)}: unsupported reference or write to ${declaration}`,
       );
     }
   }
