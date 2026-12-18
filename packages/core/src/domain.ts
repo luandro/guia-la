@@ -37,6 +37,10 @@ export const destinationSchema = z.object({
       return false;
     }
   }, "IANA time zone"),
+  // D-14 requires every UI locale for catalogs and routes; destination content
+  // locales are a separate, deliberate policy, so .min(1) stays (a destination
+  // may declare just one supported content locale) until a recorded decision
+  // tightens it.
   locales: z.array(localeSchema).min(1),
   source: z.literal("synthetic"),
 });
@@ -56,14 +60,7 @@ export type CategoryId = (typeof CATEGORY_IDS)[number];
 /** Category labels exist in all six locales (fixture contract). */
 export const categorySchema = z.object({
   id: z.enum(CATEGORY_IDS),
-  label: z.object({
-    en: z.string().min(1),
-    "pt-BR": z.string().min(1),
-    es: z.string().min(1),
-    fr: z.string().min(1),
-    nl: z.string().min(1),
-    de: z.string().min(1),
-  }),
+  label: z.record(localeSchema, z.string().min(1)),
 });
 
 export type Category = z.infer<typeof categorySchema>;
