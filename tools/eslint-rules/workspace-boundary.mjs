@@ -72,18 +72,13 @@ function isDirectory(abs) {
 
 /**
  * The workspace root above a path: the nearest directory with a
- * pnpm-workspace.yaml, or one holding both packages/ and apps/. Null when
- * nothing above it looks like the workspace.
+ * pnpm-workspace.yaml. Directory shape is no evidence of a root, so a nested
+ * empty packages/ + apps/ pair cannot shadow the real one. Null when no
+ * pnpm-workspace.yaml exists above the path.
  */
 function workspaceRoot(start) {
   for (let dir = start; ; dir = path.dirname(dir)) {
-    if (
-      existsSync(path.join(dir, "pnpm-workspace.yaml")) ||
-      (isDirectory(path.join(dir, "packages")) &&
-        isDirectory(path.join(dir, "apps")))
-    ) {
-      return dir;
-    }
+    if (existsSync(path.join(dir, "pnpm-workspace.yaml"))) return dir;
     if (path.dirname(dir) === dir) return null;
   }
 }
