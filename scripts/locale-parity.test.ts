@@ -79,7 +79,7 @@ function parseBashLocales(source: string, file: string): string[] {
   });
   if (starts.length > 1) {
     throw new Error(
-      `${file}: duplicate ${declaration} declarations (${starts.length})`,
+      `${file}:${starts[1]}: duplicate ${declaration} declarations (${starts.length})`,
     );
   }
   const declarationLine = starts[0];
