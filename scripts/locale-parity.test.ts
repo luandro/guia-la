@@ -451,6 +451,8 @@ describe("locale parity", () => {
     ["declare builtin", "declare -a LOCALES=(en)"],
     ["read builtin", "read -r -a LOCALES"],
     ["one-line conditional assignment", 'if true; then LOCALES=("en"); fi'],
+    ["unset of an array element", "unset 'LOCALES[5]'"],
+    ["unset of the whole array", "unset LOCALES"],
   ])("rejects a Bash LOCALES bypass: %s", (_name, bypass) => {
     const source = [validDeclaration, bypass, ""].join("\n");
     expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
