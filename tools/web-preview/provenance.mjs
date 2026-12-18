@@ -290,9 +290,23 @@ export function verifyChecksums(dist, sha) {
     }
     listed.set(path, line.slice(0, 64));
   }
+  // Walk first: a symlink or special file anywhere in the export throws
+  // before any listed file is read, so nothing behind a link is hashed.
+  const walked = new Map();
+  for (const file of walkFiles(dist)) {
+    if (file.path === SUMS_FILE) {
+      continue;
+    }
+    if (!listed.has(file.path)) {
+      throw new Error(
+        `web-preview: ${JSON.stringify(file.path)} is in the export but not listed in ${SUMS_FILE}`,
+      );
+    }
+    walked.set(file.path, file.full);
+  }
   for (const [path, hash] of listed) {
-    const full = join(dist, path);
-    if (!existsSync(full)) {
+    const full = walked.get(path);
+    if (full === undefined) {
       throw new Error(
         `web-preview: ${JSON.stringify(path)} is listed in ${SUMS_FILE} but missing`,
       );
@@ -311,16 +325,6 @@ export function verifyChecksums(dist, sha) {
     if (sha256(readFileSync(full)) !== hash) {
       throw new Error(
         `web-preview: ${JSON.stringify(path)} does not match its ${SUMS_FILE} checksum`,
-      );
-    }
-  }
-  for (const file of walkFiles(dist)) {
-    if (file.path === SUMS_FILE) {
-      continue;
-    }
-    if (!listed.has(file.path)) {
-      throw new Error(
-        `web-preview: ${JSON.stringify(file.path)} is in the export but not listed in ${SUMS_FILE}`,
       );
     }
   }
