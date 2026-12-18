@@ -116,12 +116,27 @@ function parseBashLocales(source: string, file: string): string[] {
   // naming LOCALES fail closed too: eval/source, read/mapfile/readarray into
   // an array, and printf -v.
   const readOnly = /\$\{#?LOCALES(?:\[[@*]\])?\}|\$LOCALES\b/g;
+  // Bash command position: the start of a logical line or anything that opens
+  // a new command (separator, compound-command keyword, `time`, `!`).
+  // `if`/`elif`/`while`/`until` run their command like a bare one, so a
+  // fail-closed pattern must match there too, not only after `;`.
+  const commandStart =
+    "(?:^|[;&|(]|!|\\b(?:then|do|else|if|elif|while|until|time)\\b)";
   const indirection = [
-    /(?:^|[;&|(]|\b(?:then|do|else)\b)\s*eval\b/,
+    new RegExp(`${commandStart}\\s*eval\\b`),
     /\b(?:mapfile|readarray)\b/,
     /\bprintf\b[^\n]*\s-v(?:\s|$)/,
     /\bread\b(?:\s+-[a-zA-Z]+)*\s+-[a-zA-Z]*a/,
-    /(?:^|[;&|(]|\b(?:then|do|else)\b)\s*(?:source|\.)\s+\S/,
+    new RegExp(`${commandStart}\\s*(?:source|\\.)\\s+\\S`),
+    // A write-target builtin whose target is computed: `unset` always (it can
+    // take an expansion or an array element), and the declaring builtins when
+    // their first operand is quoted or expanded. `local file="$1"` names a
+    // static variable and stays allowed (s1-assert.sh uses it), `local
+    // "$target"` does not.
+    new RegExp(`${commandStart}\\s*unset\\b`),
+    new RegExp(
+      `${commandStart}\\s*(?:declare|typeset|local|let)\\b\\s+(?:-[A-Za-z]+\\s+)*["'$]`,
+    ),
   ];
   for (const logical of lines) {
     if (logical.line === declarationLine) continue;
