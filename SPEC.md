@@ -38,25 +38,15 @@
 
 The platform's fixed vocabulary — destination, widget, widget ids, build profile, `APP_ENV`/`APP_VARIANT`, `NODE_ENV` rule, flagship, runtime flag, snapshot, provenance — is defined once in the canonical [docs/glossary.md](docs/glossary.md).
 
-## 6. Widget contract (illustrative)
+## 6. Widget contract
 
-```ts
-// ILLUSTRATIVE — it validates the shape, not a final API. The exclusion
-// scope is approved (D-06); Phase 06 proves it with exclusion gates.
-import type { ZodSchema } from "zod";
-
-export interface WidgetDefinition<C> {
-  id: string;                    // stable id, e.g. "places"
-  version: string;               // semver, monotonic
-  configSchema: ZodSchema<C>;    // validated against manifest at compose time
-  capabilities: Capability[];    // e.g. "location" | "maps" | "offlineMaps"
-  cards: WidgetCard[];           // destination home / section cards
-  routes: WidgetRoute[];         // e.g. app/(widgets)/<id>/... stubs
-  stories: Story[];              // required, incl. error + offline states
-  analyticsEvents: EventName[];  // named events only
-  // Outputs also include tests + bundle proof (CI), not part of the type.
-}
-```
+The v1 `WidgetManifest` requires `id`, `version`, `capabilities`,
+`nativeDeps`, `configSchema` (zod), `routes`, `cards`, `stringKeys` and
+`stories`. IDs are `places`, `transport`, `tides`, `local-services`, `trails`
+and `guides`; capabilities are `location`, `maps` and `offlineMaps`. The SDK
+owns the capability mapping and validates native dependencies against the
+widget package's dependencies. `analyticsEvents` is optional and must remain
+empty until the owner decides analytics (D-26; approval-list item 13).
 
 ## 7. Destination manifest (illustrative)
 
