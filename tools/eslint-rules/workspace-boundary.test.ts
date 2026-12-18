@@ -175,6 +175,18 @@ describe("checks dependencies against the importer", () => {
     }
   }
 
+  it("rejects a statically known concatenated dynamic import", () => {
+    expectOne(
+      'const ui = import("@guia-la/ui" + "/src/x");',
+      CORE,
+      "@guia-la/ui/src/x",
+    );
+  });
+
+  it("rejects a statically known concatenated require", () => {
+    expectOne('require("@guia-la/ui" + "/src/x");', CORE, "@guia-la/ui/src/x");
+  });
+
   it("allows a declared dependency subpath", () => {
     expectClean('import { identity } from "@guia-la/core/identity";', UI);
   });
@@ -301,6 +313,21 @@ describe("blocks app source paths", () => {
       'export { parse } from "../node_modules/yaml/dist/index.js";',
       APP,
       "../node_modules/yaml/dist/index.js",
+    );
+  });
+
+  it("rejects a statically known template-substitution import", () => {
+    expectOne(
+      'const ui = import(`@guia-la/ui/src/${"components/hitSlop"}`);',
+      APP,
+      "@guia-la/ui/src/components/hitSlop",
+    );
+  });
+
+  it("leaves unknown computed specifiers unchecked", () => {
+    expectClean(
+      'const ui = import(name);\nconst partial = import("@guia-la/ui/src/" + name);\nconst templated = import(`@guia-la/ui/src/${name}`);',
+      APP,
     );
   });
 
