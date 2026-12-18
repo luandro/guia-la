@@ -10,6 +10,7 @@ const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const ROOT_TEST_TOOLS = new Set(["vitest", "happy-dom"]);
 const PACKAGE_SRC = /^packages\/[^/]+\/src(?:\/|$)/;
 const APP_SOURCE = /^@guia-la\/[^/]+\/src(?:\/|$)/;
+const NODE_MODULES = /(?:^|\/)node_modules(?:\/|$)/;
 const DECLARATION_FIELDS = [
   "dependencies",
   "peerDependencies",
@@ -94,6 +95,8 @@ const rule = {
         "{{importer}} imports {{target}}, which reaches into another package's source; use its package entry point",
       appSource:
         "{{importer}} imports {{target}} from a package src directory; use the package's public entry point",
+      nodeModules:
+        "{{importer}} imports {{target}} through node_modules; import the package by name instead",
     },
   },
   create(context) {
@@ -147,10 +150,20 @@ const rule = {
       const dir = packageEntry(target);
       return dir !== undefined && dir !== packageDir;
     };
+    const entersNodeModules = (target) => NODE_MODULES.test(target);
 
     const checkPackage = (node, spec) => {
       if (isLocal(spec)) {
-        if ([resolved(spec), resolvedCanonical(spec)].some(hitsOtherPackage)) {
+        const targets = [resolved(spec), resolvedCanonical(spec)];
+        if (targets.some(entersNodeModules)) {
+          context.report({
+            node,
+            messageId: "nodeModules",
+            data: { importer: rel, target: spec },
+          });
+          return;
+        }
+        if (targets.some(hitsOtherPackage)) {
           context.report({
             node,
             messageId: "sibling",
@@ -161,8 +174,17 @@ const rule = {
       }
       if (spec.startsWith("@/") && isTest) {
         // Regression tests may reach app source through the alias, but never
-        // another package's directory.
-        if ([alias(spec), aliasCanonical(spec)].some(hitsOtherPackage)) {
+        // another package's directory or a third-party install directly.
+        const targets = [alias(spec), aliasCanonical(spec)];
+        if (targets.some(entersNodeModules)) {
+          context.report({
+            node,
+            messageId: "nodeModules",
+            data: { importer: rel, target: spec },
+          });
+          return;
+        }
+        if (targets.some(hitsOtherPackage)) {
           context.report({
             node,
             messageId: "sibling",
