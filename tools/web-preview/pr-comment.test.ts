@@ -160,6 +160,7 @@ interface SimJob {
   name: string;
   status: string;
   conclusion: string | null;
+  run_attempt?: number;
 }
 
 interface SimRun {
@@ -190,6 +191,10 @@ interface SimCiRun {
   id: number;
   head_sha: string;
   path: string;
+  event?: string;
+  pull_requests?: Array<{ number: number }>;
+  head_branch?: string;
+  head_repository?: { full_name: string } | null;
 }
 
 interface Sim {
@@ -345,16 +350,30 @@ function createSim(over: Partial<Sim> = {}) {
       if (rest.length === 2) {
         const sha = u.searchParams.get("head_sha") ?? "";
         return jsonResponse(200, {
-          workflow_runs: sim.ciRuns.filter((run) => run.head_sha === sha),
+          workflow_runs: sim.ciRuns
+            .filter((run) => run.head_sha === sha)
+            .map((run) => ({
+              event: "pull_request",
+              pull_requests: [{ number: sim.prNumber }],
+              head_branch: sim.headRef,
+              head_repository: { full_name: sim.headRepoFullName },
+              ...run,
+            })),
         });
       }
       const runId = Number(rest[2]);
-      if (rest[3] === "jobs") {
+      if (
+        rest[3] === "jobs" ||
+        (rest[3] === "attempts" && rest[5] === "jobs")
+      ) {
         const run = sim.runs.find((item) => item.id === runId);
         if (run === undefined) {
           return jsonResponse(404, { message: "Not Found" });
         }
-        const attempt = Number(run.run_attempt ?? 1);
+        const attempt =
+          rest[3] === "attempts"
+            ? Number(rest[4])
+            : Number(run.run_attempt ?? 1);
         const jobs = run.attemptJobs?.[attempt] ?? run.jobs;
         return jsonResponse(200, {
           total_count: jobs.length,
@@ -1047,6 +1066,38 @@ describe("main (sync)", () => {
     expect(body).not.toContain("Current.");
   });
 
+  it.each<[string, () => FakeResponse]>([
+    [
+      "times out",
+      () => {
+        throw new Error("The operation was aborted due to timeout");
+      },
+    ],
+    ["returns a non-200", () => jsonResponse(503, { message: "unavailable" })],
+  ])(
+    "marks a green deploy stale once when the preview probe %s",
+    async (_label, answer) => {
+      const harness = createSim({
+        runs: oneRun([green(BUILD), green(DEPLOY)]),
+        served: new Map([[URL, SHA]]),
+        respond: (url) =>
+          url.endsWith("/live-commit.json") ? answer() : undefined,
+      });
+
+      const { result, writes } = await sync(harness, hintEnv());
+
+      const body = harness.bodyOf(writes[0]);
+      expect(result.status).toBe("stale");
+      expect(body).toContain(
+        `**Stale.** The deploy job reported success, but the preview at ${URL} could not be read, so this head is not confirmed.`,
+      );
+      expect(body).not.toContain("does not serve");
+      expect(body).not.toContain("it is not this pull request's head");
+      expect(body).not.toContain("Current.");
+      expect(body.match(/could not be read/g)).toHaveLength(1);
+    },
+  );
+
   it("marks the comment stale when the build was cancelled", async () => {
     const harness = createSim({ runs: oneRun([red(BUILD, "cancelled")]) });
 
@@ -1215,6 +1266,76 @@ describe("main (sync)", () => {
     expect(harness.bodyOf(writes[0])).toContain(
       `- Test report: [test-report-${SHA}-2](https://github.com/${REPO}/actions/runs/20/artifacts/6)`,
     );
+  });
+
+  it("links each PR's own ci.yml test report when two PRs share a head SHA", async () => {
+    const URL_13 = `https://pr-13-guia-la-preview.${SUBDOMAIN}.workers.dev`;
+    const sharedCiRuns: SimCiRun[] = [
+      {
+        id: 20,
+        head_sha: SHA,
+        path: ".github/workflows/ci.yml",
+        event: "pull_request",
+        pull_requests: [{ number: 12 }],
+        head_branch: "feature/shared-head",
+        head_repository: { full_name: REPO },
+      },
+      {
+        id: 21,
+        head_sha: SHA,
+        path: ".github/workflows/ci.yml",
+        event: "pull_request",
+        pull_requests: [{ number: 13 }],
+        head_branch: "feature/shared-head",
+        head_repository: { full_name: REPO },
+      },
+    ];
+    const artifacts = new Map<number, SimArtifact[]>([
+      [20, [{ id: 6, name: `test-report-${SHA}-2`, expired: false }]],
+      [21, [{ id: 7, name: `test-report-${SHA}-4`, expired: false }]],
+    ]);
+    const sharedRuns: SimRun[] = [
+      {
+        ...oneRun([green(BUILD), green(DEPLOY)], 200)[0]!,
+        pull_requests: [{ number: 12 }],
+      },
+      {
+        ...oneRun([green(BUILD), green(DEPLOY)], 201)[0]!,
+        pull_requests: [{ number: 13 }],
+      },
+    ];
+    const served = new Map([
+      [URL, SHA],
+      [URL_13, SHA],
+    ]);
+    const pr12 = createSim({
+      runs: sharedRuns,
+      ciRuns: sharedCiRuns,
+      artifacts,
+      served,
+      prNumber: 12,
+    });
+    const pr13 = createSim({
+      runs: sharedRuns,
+      ciRuns: sharedCiRuns,
+      artifacts,
+      served,
+      prNumber: 13,
+    });
+
+    const first = await sync(pr12, { ...BASE_ENV, PR_NUMBER: "12" });
+    const second = await sync(pr13, { ...BASE_ENV, PR_NUMBER: "13" });
+    const firstBody = pr12.bodyOf(first.writes[0]);
+    const secondBody = pr13.bodyOf(second.writes[0]);
+
+    expect(firstBody).toContain(
+      `- Test report: [test-report-${SHA}-2](https://github.com/${REPO}/actions/runs/20/artifacts/6)`,
+    );
+    expect(firstBody).not.toContain("/actions/runs/21/artifacts/7");
+    expect(secondBody).toContain(
+      `- Test report: [test-report-${SHA}-4](https://github.com/${REPO}/actions/runs/21/artifacts/7)`,
+    );
+    expect(secondBody).not.toContain("/actions/runs/20/artifacts/6");
   });
 
   it("still writes the comment when the test report lookup fails", async () => {
@@ -1509,6 +1630,59 @@ describe("convergence", () => {
     },
   );
 
+  it("reads jobs for the observed attempt when the run advances before the jobs read", async () => {
+    const run: SimRun = {
+      ...oneRun([], PREVIEW_RUN_ID)[0]!,
+      run_attempt: 1,
+      attemptJobs: {
+        1: [green(BUILD), red(DEPLOY)],
+        2: [green(BUILD), green(DEPLOY)],
+      },
+    };
+    const harness = createSim({
+      runs: [run],
+      served: new Map([[URL, SHA]]),
+      respond: (url) => {
+        if (url.includes("/jobs")) {
+          run.run_attempt = 2;
+        }
+        return undefined;
+      },
+    });
+
+    const { result, writes } = await sync(harness, BASE_ENV);
+
+    const body = harness.bodyOf(writes[0]);
+    expect(result.status).toBe("stale");
+    expect(body).toContain(
+      `**Stale.** The deploy for commit \`${SHA}\` failed.`,
+    );
+    expect(body).not.toContain("**Current.**");
+    expect(body).toContain(
+      `- Workflow run: https://github.com/${REPO}/actions/runs/${PREVIEW_RUN_ID}/attempts/1`,
+    );
+    expect(body).not.toContain("attempts/2");
+  });
+
+  it("ignores a job whose run_attempt differs from the observed attempt", async () => {
+    const run: SimRun = {
+      ...oneRun([], PREVIEW_RUN_ID)[0]!,
+      run_attempt: 2,
+      jobs: [
+        { ...green(BUILD), run_attempt: 2 },
+        { ...red(DEPLOY), run_attempt: 1 },
+      ],
+    };
+    const harness = createSim({ runs: [run] });
+
+    const { result, writes } = await sync(harness, BASE_ENV);
+
+    const body = harness.bodyOf(writes[0]);
+    expect(result.status).toBe("updating");
+    expect(body).toContain(`**Updating to \`${SHA}\`.**`);
+    expect(body).not.toContain("deploy for commit");
+  });
+
   it("omits the attempts link suffix when the observed run_attempt is not positive", async () => {
     const run = {
       ...oneRun([green(BUILD), green(DEPLOY)])[0]!,
@@ -1764,7 +1938,7 @@ describe("security and failure modes", () => {
     const harness = createSim({
       runs: oneRun([green(BUILD), green(DEPLOY)]),
       respond: (url) =>
-        url.includes("/jobs?filter=latest") ? jsonResponse(500, {}) : undefined,
+        url.includes("/jobs?") ? jsonResponse(500, {}) : undefined,
     });
 
     await expect(
@@ -1947,6 +2121,11 @@ describe("readServedCommit", () => {
 
 describe("findTestReport", () => {
   const CI_PATH = ".github/workflows/ci.yml";
+  const PR_SCOPE = {
+    number: 12,
+    headRef: "feature/shared-head",
+    headRepoFullName: REPO,
+  };
   const runsUrl = `${API}/repos/${REPO}/actions/runs?head_sha=${SHA}&per_page=100`;
   const artifactsUrl = (runId: number) =>
     `${API}/repos/${REPO}/actions/runs/${runId}/artifacts?per_page=100`;
@@ -1984,7 +2163,7 @@ describe("findTestReport", () => {
     });
 
     await expect(
-      findTestReport(REPO, TOKEN, SHA, harness.fetchFn),
+      findTestReport(REPO, TOKEN, SHA, harness.fetchFn, PR_SCOPE),
     ).resolves.toEqual({
       name: `test-report-${SHA}-3`,
       url: `https://github.com/${REPO}/actions/runs/20/artifacts/6`,
@@ -2006,7 +2185,7 @@ describe("findTestReport", () => {
     });
 
     await expect(
-      findTestReport(REPO, TOKEN, SHA, harness.fetchFn),
+      findTestReport(REPO, TOKEN, SHA, harness.fetchFn, PR_SCOPE),
     ).resolves.toEqual({
       name: `test-report-${SHA}-2`,
       url: `https://github.com/${REPO}/actions/runs/10/artifacts/8`,
@@ -2037,7 +2216,7 @@ describe("findTestReport", () => {
     });
 
     await expect(
-      findTestReport(REPO, TOKEN, SHA, harness.fetchFn),
+      findTestReport(REPO, TOKEN, SHA, harness.fetchFn, PR_SCOPE),
     ).resolves.toBeNull();
   });
 
@@ -2053,10 +2232,51 @@ describe("findTestReport", () => {
     });
 
     await expect(
-      findTestReport(REPO, TOKEN, SHA, harness.fetchFn),
+      findTestReport(REPO, TOKEN, SHA, harness.fetchFn, PR_SCOPE),
     ).resolves.toEqual({
       name: `test-report-${MERGE_SHA}-1`,
       url: `https://github.com/${REPO}/actions/runs/22/artifacts/9`,
+    });
+  });
+
+  it("falls back to branch and head repository only when pull_requests is empty", async () => {
+    const harness = createSim({
+      ciRuns: [
+        ciRun(20, {
+          pull_requests: [],
+          head_branch: "feature/shared-head",
+          head_repository: { full_name: REPO },
+        }),
+        ciRun(30, {
+          pull_requests: [],
+          head_branch: "another-branch",
+          head_repository: { full_name: REPO },
+        }),
+        ciRun(40, {
+          event: "push",
+          pull_requests: [],
+          head_branch: "feature/shared-head",
+          head_repository: { full_name: REPO },
+        }),
+        ciRun(50, {
+          pull_requests: [{ number: 13 }],
+          head_branch: "feature/shared-head",
+          head_repository: { full_name: REPO },
+        }),
+      ],
+      artifacts: new Map([
+        [20, [artifact(1, 1)]],
+        [30, [artifact(2, 9)]],
+        [40, [artifact(3, 8)]],
+        [50, [artifact(4, 7)]],
+      ]),
+    });
+
+    await expect(
+      findTestReport(REPO, TOKEN, SHA, harness.fetchFn, PR_SCOPE),
+    ).resolves.toEqual({
+      name: `test-report-${SHA}-1`,
+      url: `https://github.com/${REPO}/actions/runs/20/artifacts/1`,
     });
   });
 
@@ -2071,7 +2291,7 @@ describe("findTestReport", () => {
     });
 
     await expect(
-      findTestReport(REPO, TOKEN, SHA, harness.fetchFn),
+      findTestReport(REPO, TOKEN, SHA, harness.fetchFn, PR_SCOPE),
     ).resolves.toBeNull();
   });
 
@@ -2082,7 +2302,7 @@ describe("findTestReport", () => {
     });
 
     await expect(
-      findTestReport(REPO, TOKEN, SHA, harness.fetchFn),
+      findTestReport(REPO, TOKEN, SHA, harness.fetchFn, PR_SCOPE),
     ).resolves.toBeNull();
   });
 });
