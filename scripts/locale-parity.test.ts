@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -15,6 +17,114 @@ const S1_CLUSTER = "scripts/s1-cluster-check.mjs";
 
 function readScript(file: string): string {
   return readFileSync(join(repoRoot, file), "utf8");
+}
+
+// Sources the file as $1 in a child Bash, with the side-effectful builtins and
+// commands s1-assert.sh uses stubbed so only shell state changes, then prints
+// the effective LOCALES array.
+const BASH_WRAPPER = [
+  "set -euo pipefail",
+  "exit() { return 0; }",
+  "node() { return 0; }",
+  "find() { return 0; }",
+  'source "$1" >/dev/null 2>&1',
+  'printf "%s\\n" "${LOCALES[@]}"',
+].join("\n");
+
+/**
+ * LOCALES as Bash actually executes it, not as the static parser reads it.
+ * The source is sourced in a child Bash, so quoted read targets, line
+ * continuations and indirect writes mutate the array exactly as they would in
+ * the real script while its own output is suppressed. The static parser stays
+ * as a tripwire that names the offending line.
+ */
+function executeBashLocales(source: string): string[] {
+  const directory = mkdtempSync(join(tmpdir(), "locale-parity-bash-"));
+  const file = join(directory, "source.sh");
+  try {
+    writeFileSync(file, source);
+    const run = spawnSync("bash", ["-c", BASH_WRAPPER, "bash", file], {
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    if (run.error) {
+      throw new Error(`could not execute Bash source: ${run.error.message}`);
+    }
+    if (run.status !== 0) {
+      throw new Error(
+        `Bash source exited with status ${run.status}: ${run.stderr.trim()}`,
+      );
+    }
+    const stdout = run.stdout.replace(/\n$/, "");
+    return stdout.length === 0 ? [] : stdout.split("\n");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+type ExecutedJsGlobals = { LOCALES: unknown; OG_LOCALES: unknown };
+
+// Evaluates a module body in a child Node with its imports and shebang
+// removed, inside a function whose parameters stub the globals the S1 cluster
+// script touches (filesystem, argv, exit, console), then prints the final
+// LOCALES/OG_LOCALES as JSON.
+const JS_RUNNER = String.raw`
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const source = readFileSync(0, "utf8")
+  .replace(/^#!.*\n/, "")
+  .replace(/^import\b.*;\s*$/gm, "");
+const fn = new Function(
+  "existsSync",
+  "readFileSync",
+  "join",
+  "process",
+  "console",
+  '"use strict";\n' +
+    source +
+    '\nreturn { LOCALES: typeof LOCALES === "undefined" ? undefined : LOCALES, OG_LOCALES: typeof OG_LOCALES === "undefined" ? undefined : OG_LOCALES };',
+);
+const result = fn(
+  () => false,
+  (path) =>
+    String(path).endsWith("places.json")
+      ? JSON.stringify([{ slug: "fixture-place" }])
+      : String(path).endsWith("destination.json")
+        ? JSON.stringify({ defaultLocale: "pt-BR" })
+        : "",
+  join,
+  {
+    argv: ["node", "s1-cluster-check.mjs", "/tmp/dist", "/tmp/fixture"],
+    env: {},
+    exit: () => undefined,
+  },
+  { log() {}, error() {} },
+);
+process.stdout.write(JSON.stringify(result));
+`;
+
+/**
+ * LOCALES and OG_LOCALES as Node actually executes them. Catches writes the
+ * static parser cannot follow (a parenthesised length assignment, a
+ * destructuring write through a computed key, an interpolation side effect)
+ * because every statement after the declarations runs, with the S1 script's
+ * filesystem, argv, exit and console stubbed.
+ */
+function executeJsGlobals(source: string): ExecutedJsGlobals {
+  const run = spawnSync(process.execPath, ["-e", JS_RUNNER], {
+    input: source,
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+  if (run.error) {
+    throw new Error(`could not execute JS source: ${run.error.message}`);
+  }
+  if (run.status !== 0) {
+    throw new Error(
+      `JS source exited with status ${run.status}: ${run.stderr.trim()}`,
+    );
+  }
+  return JSON.parse(run.stdout) as ExecutedJsGlobals;
 }
 
 /**
@@ -599,21 +709,34 @@ describe("locale parity", () => {
   });
 
   it("S1 page locales match core", () => {
-    const locales = parseBashLocales(readScript(S1_ASSERT), S1_ASSERT);
+    const source = readScript(S1_ASSERT);
+    const locales = parseBashLocales(source, S1_ASSERT);
     expect(locales, `${S1_ASSERT} LOCALES`).toEqual([...UI_LOCALES]);
+    expect(executeBashLocales(source), `${S1_ASSERT} executed LOCALES`).toEqual(
+      [...UI_LOCALES],
+    );
   });
 
   it("S1 cluster locales match core", () => {
-    const locales = parseJsLocales(readScript(S1_CLUSTER), S1_CLUSTER);
+    const source = readScript(S1_CLUSTER);
+    const locales = parseJsLocales(source, S1_CLUSTER);
     expect(locales, `${S1_CLUSTER} LOCALES`).toEqual([...UI_LOCALES]);
+    const executed = executeJsGlobals(source);
+    expect(executed.LOCALES, `${S1_CLUSTER} executed LOCALES`).toEqual([
+      ...UI_LOCALES,
+    ]);
   });
 
   it("S1 territories match app metadata", () => {
-    const map = parseOgLocales(readScript(S1_CLUSTER), S1_CLUSTER);
-    expect(map, `${S1_CLUSTER} OG_LOCALES`).toEqual(
-      Object.fromEntries(
-        UI_LOCALES.map((locale) => [locale, ogLocale(locale)]),
-      ),
+    const source = readScript(S1_CLUSTER);
+    const map = parseOgLocales(source, S1_CLUSTER);
+    const expected = Object.fromEntries(
+      UI_LOCALES.map((locale) => [locale, ogLocale(locale)]),
+    );
+    expect(map, `${S1_CLUSTER} OG_LOCALES`).toEqual(expected);
+    const executed = executeJsGlobals(source);
+    expect(executed.OG_LOCALES, `${S1_CLUSTER} executed OG_LOCALES`).toEqual(
+      expected,
     );
   });
 
