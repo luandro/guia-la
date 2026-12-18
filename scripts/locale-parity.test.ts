@@ -208,19 +208,126 @@ function lineNumberAt(source: string, offset: number): number {
 }
 
 /**
+ * Whether the code immediately before an identifier turns the would-be read
+ * into a write: a prefix/postfix `++`/`--` (`--LOCALES.length`) or the
+ * `delete` keyword (`delete OG_LOCALES[key]`). Both mutate whatever follows,
+ * so they are rejected before the read allowlist is applied.
+ */
+function isMutationPrefix(before: string): boolean {
+  return /(?:\+\+|--)\s*$/.test(before) || /\bdelete\s*$/.test(before);
+}
+
+/**
  * JS source with `// ...` and `/* ... *\/` comments removed, preserving
  * newlines so line numbers stay exact. Single, double and backtick strings
  * (with escapes) and regex literals are skipped, so quotes and slashes inside
  * them never fool the scanner. With `maskLiterals` the contents of those
  * literals are replaced by spaces (newlines kept) while every other character
  * maps one-to-one, so the result has the same length and line structure as the
- * default output and can be used for structural token scans.
+ * default output and can be used for structural token scans. Template literal
+ * text is masked the same way, but the code inside `${ ... }` stays visible
+ * (its own strings and comments masked, braces balanced) so an executable
+ * interpolation still reaches the token scan.
  */
 function stripJsComments(source: string, maskLiterals = false): string {
   const length = source.length;
   let out = "";
   let previous = "";
   let i = 0;
+
+  // Mask-mode template scan: literal text becomes one space per character
+  // (newlines kept) while `${ ... }` expressions are kept visible.
+  function maskTemplate(): void {
+    out += " ";
+    i += 1;
+    while (i < length) {
+      const char = source[i] ?? "";
+      if (char === "\\") {
+        const escaped = source[i + 1] ?? "";
+        out += escaped === "\n" ? " \n" : "  ";
+        i += 2;
+        continue;
+      }
+      if (char === "`") {
+        out += " ";
+        i += 1;
+        return;
+      }
+      if (char === "$" && (source[i + 1] ?? "") === "{") {
+        out += "${";
+        i += 2;
+        maskExpression();
+        continue;
+      }
+      out += char === "\n" ? "\n" : " ";
+      i += 1;
+    }
+  }
+
+  // Consumes up to the `}` that closes the current interpolation, masking
+  // nested strings/templates and turning comments into spaces so the masked
+  // output keeps the default output's length and line structure.
+  function maskExpression(): void {
+    let depth = 1;
+    while (i < length && depth > 0) {
+      const char = source[i] ?? "";
+      const next = source[i + 1] ?? "";
+      if (char === "/" && next === "/") {
+        while (i < length && source[i] !== "\n") {
+          out += " ";
+          i += 1;
+        }
+        continue;
+      }
+      if (char === "/" && next === "*") {
+        out += "  ";
+        i += 2;
+        while (i < length && !(source[i] === "*" && source[i + 1] === "/")) {
+          out += source[i] === "\n" ? "\n" : " ";
+          i += 1;
+        }
+        if (i < length) {
+          out += "  ";
+          i += 2;
+        }
+        continue;
+      }
+      if (char === '"' || char === "'") {
+        const quote = char;
+        out += " ";
+        i += 1;
+        while (i < length) {
+          const inner = source[i] ?? "";
+          if (inner === "\\") {
+            const escaped = source[i + 1] ?? "";
+            out += escaped === "\n" ? " \n" : "  ";
+            i += 2;
+            continue;
+          }
+          out += inner === "\n" ? "\n" : " ";
+          i += 1;
+          if (inner === quote) break;
+        }
+        continue;
+      }
+      if (char === "`") {
+        maskTemplate();
+        continue;
+      }
+      if (char === "{") depth += 1;
+      if (char === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          out += "}";
+          i += 1;
+          continue;
+        }
+      }
+      out += char;
+      i += 1;
+    }
+  }
+
   while (i < length) {
     const char = source[i] ?? "";
     const next = source[i + 1] ?? "";
@@ -238,6 +345,11 @@ function stripJsComments(source: string, maskLiterals = false): string {
       continue;
     }
     if (char === '"' || char === "'" || char === "`") {
+      if (char === "`" && maskLiterals) {
+        maskTemplate();
+        previous = "`";
+        continue;
+      }
       const quote = char;
       out += maskLiterals ? " " : char;
       i += 1;
@@ -317,26 +429,35 @@ function parseJsLocales(source: string, file: string): string[] {
   const declarationLine = starts[0] ?? 0;
 
   // Every other mention of LOCALES must be in a proven read-only position:
-  //   a. `.map(...)` (LOCALES.map(...)),
+  //   a. `.map(...)` with a single-parameter arrow callback
+  //      (LOCALES.map((l) => ...) or LOCALES.map(l => ...)),
   //   b. a `for (const ... of LOCALES)` header,
   //   c. `.length` that is not followed by a write operator (++/--/assignment;
   //      `==`/`===` are comparisons, not writes).
   // The scan is structural over the masked source (string and regex literal
-  // contents blanked, everything else one-to-one): any other identifier token
-  // fails closed, including bracket-property mutations (LOCALES["push"](...)),
-  // multiline property writes and Reflect calls. The declaration token itself
-  // is skipped; a stray occurrence on that line is already rejected by the
-  // full-line declaration regex below. A mention inside a string literal is
-  // not a reference.
+  // contents blanked, template text blanked but `${...}` code visible,
+  // everything else one-to-one): any other identifier token fails closed,
+  // including a prefix mutation (`--LOCALES.length`) and bracket-property
+  // mutations (LOCALES["push"](...)), multiline property writes and Reflect
+  // calls. The declaration token itself is skipped; a stray occurrence on
+  // that line is already rejected by the full-line declaration regex below. A
+  // mention inside a string literal is not a reference.
   for (const match of masked.matchAll(/\bLOCALES\b/g)) {
     const index = match.index ?? 0;
     const lineNumber = lineNumberAt(masked, index);
     if (lineNumber === declarationLine) continue;
     const before = masked.slice(0, index);
     const after = masked.slice(index + match[0].length);
+    if (isMutationPrefix(before)) {
+      throw new Error(
+        `${file}:${lineNumber}: unsupported reference or write to ${declaration}`,
+      );
+    }
     const lengthRead = /^\s*\.\s*length\b/.exec(after);
     const readOnly =
-      /^\s*\.\s*map\s*\(/.test(after) ||
+      /^\s*\.\s*map\s*\(\s*(?:\(\s*[A-Za-z_$][\w$]*\s*\)|[A-Za-z_$][\w$]*)\s*=>/.test(
+        after,
+      ) ||
       (/\bof\s+$/.test(before) && /^\s*\)/.test(after)) ||
       (lengthRead !== null &&
         !/^\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/.test(
@@ -438,7 +559,8 @@ function parseOgLocales(source: string, file: string): Record<string, string> {
   // with a simple identifier key (OG_LOCALES[expectedLocale]) followed by a
   // read terminator or end of source. The declaration block itself is skipped
   // by its index range (masked output has the same length and newlines as the
-  // stripped source). Anything else fails closed: property writes, quoted keys
+  // stripped source). Anything else fails closed: prefix mutations (`delete
+  // OG_LOCALES[key]`, `--OG_LOCALES.length`), property writes, quoted keys
   // and method calls (OG_LOCALES["__defineGetter__"](...)), Reflect/Object
   // helper mutations, and assignments on a later line. String literal contents
   // are masked, so text inside a string is not a reference.
@@ -447,6 +569,11 @@ function parseOgLocales(source: string, file: string): Record<string, string> {
   for (const match of masked.matchAll(/\bOG_LOCALES\b/g)) {
     const index = match.index ?? 0;
     if (index >= blockStart && index < blockEnd) continue;
+    if (isMutationPrefix(masked.slice(0, index))) {
+      throw new Error(
+        `${file}:${lineNumberAt(masked, index)}: unsupported reference or write to ${declaration}`,
+      );
+    }
     const after = masked.slice(index + match[0].length);
     const bracketRead = /^\s*\[\s*[A-Za-z_$][\w$]*\s*\]/.exec(after);
     const remainder = bracketRead
