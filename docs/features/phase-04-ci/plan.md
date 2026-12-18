@@ -291,6 +291,52 @@ The owner decided these in a governance PR that edits `.github/workflows/`:
   check that the URL serves the export, updates on push, and is gone on
   close ([provenance.md](../../pipeline/provenance.md)).
 
+## PR 04-3a notes (staged rollout)
+
+- 04-3 ships in two PRs. The comment jobs check out the default branch, so
+  a PR that adds `tools/web-preview/pr-comment.mjs` and wires it at once
+  fails its own comment jobs. #126 had both and is superseded.
+  - 04-3a (this PR) holds the tool and its tests only. It changes no
+    workflow.
+  - The wiring PR comes after 04-3a and 04-4a merge. It adds the comment
+    jobs, which run `pr-comment.mjs sync`, and its own run is the live
+    check.
+- Design change from review: the comment is derived from observed state,
+  not from the job results of the run that invokes it.
+  - The tool reads the PR, the newest Web preview run for the PR head and
+    that run's build, deploy and delete jobs.
+  - It reads the commit the preview serves from `live-commit.json`.
+  - It renders from that, skips the write when nothing changed, and
+    re-reads the PR just before writing.
+  - So every comment job, in any arrival order, writes the same text for
+    the current head. A displaced or cancelled job loses nothing, because
+    the next job derives the same state.
+  - The hidden state line is a cache of the preview URL only and is never
+    trusted for the served commit.
+- Round 1 review changes:
+  - Runs are scoped to the PR. The tool uses the run's `pull_requests`,
+    or, when GitHub leaves that list empty, the head branch and repository.
+  - The preview URL is deterministic, built from the PR number and the
+    `PREVIEW_SUBDOMAIN` setting:
+    `https://pr-<n>-guia-la-preview.<subdomain>.workers.dev`. No hint and
+    no cached value can replace it, and the hidden state line is gone.
+  - The workflow-run link names the observed run and attempt, so every
+    caller writes the same body byte for byte.
+- Round 2 review changes:
+  - Test reports are scoped to the PR the same way as preview runs.
+  - An unreadable preview after a green deploy is reported once, as "could
+    not be read, so this head is not confirmed". The body says "does not
+    serve this head" only when a served commit was read and differs.
+  - Jobs are read for the observed attempt
+    (`/actions/runs/<id>/attempts/<n>/jobs`), so the run link and the job
+    results always describe the same attempt.
+- Required for the wiring PR (04-3b): every job that runs `pr-comment.mjs
+  sync` must share one per-PR concurrency group, for example
+  `group: web-preview-comment-${{ github.event.pull_request.number }}`
+  with `cancel-in-progress: false`. Re-reading the PR before the write is a
+  preflight check, not mutual exclusion. Without the group, two syncs that
+  overlap can write in the wrong order or create two sticky comments.
+
 ## Tests that prove it
 
 Run `./scripts/check.sh` for docs, the relevant local gate commands and workflow
