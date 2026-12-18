@@ -20,8 +20,11 @@ function readScript(file: string): string {
 /**
  * Bash source with comments removed: a `# ...` outside quotes, whole-line or
  * trailing, is dropped while the line structure (and so line numbers) is kept.
- * Single and double quotes are honoured, with escapes inside double quotes, so
- * a quoted `"#keep"` survives.
+ * `#` starts a comment at line start or after a shell word separator
+ * (whitespace, `;`, `&`, `|`, `(`, `)`), but not after `{` or `$`, so parameter
+ * expansions like `${#LOCALES[@]}` and `$#` keep working. Single and double
+ * quotes are honoured, with escapes inside double quotes, so a quoted
+ * `"#keep"` survives.
  */
 function stripBashComments(source: string): string {
   return source
@@ -51,7 +54,7 @@ function stripBashComments(source: string): string {
           out += char;
           continue;
         }
-        if (char === "#" && (i === 0 || /[ \t]/.test(line[i - 1] ?? ""))) {
+        if (char === "#" && (i === 0 || /[ \t;&|()]/.test(line[i - 1] ?? ""))) {
           break;
         }
         out += char;
