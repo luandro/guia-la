@@ -41,13 +41,22 @@ function filePath(spec) {
 }
 
 /**
- * A specifier ready for filesystem resolution: TypeScript's bundler resolver
- * accepts either separator in a relative specifier, so those are normalized.
- * Package names, aliases, absolute paths and URLs are left alone.
+ * A specifier ready for filesystem resolution: local path text is
+ * percent-decoded once (Node's ESM resolver decodes it, so `%2e%2e` is `..`),
+ * and relative specifiers get their separators normalized because
+ * TypeScript's bundler resolver accepts either one. Package names, aliases and
+ * non-local URLs are left alone.
  */
 function resolvablePath(spec) {
   const target = filePath(spec);
-  return target.startsWith(".") ? target.replaceAll("\\", "/") : target;
+  if (!path.isAbsolute(target) && !target.startsWith(".")) return target;
+  let decoded = target;
+  try {
+    decoded = decodeURIComponent(target);
+  } catch {
+    // Not valid percent-encoding: keep the text as written.
+  }
+  return decoded.startsWith(".") ? decoded.replaceAll("\\", "/") : decoded;
 }
 
 /**
@@ -483,9 +492,12 @@ const rule = {
       const folded = staticSpecifier(specifier);
       if (folded === null) return;
       const { text, complete } = folded;
-      if (text === "" && !complete) return;
-      if (inPackages) checkPackage(node, text, complete);
-      else checkApp(node, text, complete);
+      // Node trims a specifier before resolving it, so classify the trimmed
+      // text (a leading space must not hide a file URL).
+      const spec = text.trim();
+      if (spec === "" && !complete) return;
+      if (inPackages) checkPackage(node, spec, complete);
+      else checkApp(node, spec, complete);
     };
 
     return {
