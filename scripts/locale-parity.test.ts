@@ -241,4 +241,107 @@ describe("locale parity", () => {
       /scripts\/s1-assert\.sh:2.*LOCALES/,
     );
   });
+
+  it("strips Bash comments outside quotes before matching LOCALES", () => {
+    const source = [
+      'LOCALES=("en" "pt-BR" "es" "fr" "nl" "de" "#keep") # comment',
+      '# LOCALES=("it")',
+      '  # LOCALES=("de")',
+      "",
+    ].join("\n");
+    expect(parseBashLocales(source, "scripts/s1-assert.sh")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+      "#keep",
+    ]);
+  });
+
+  it("names a multiline Bash LOCALES declaration as unparseable", () => {
+    const source = [
+      "LOCALES=(",
+      '  "en" "pt-BR" "es" "fr" "nl" "de"',
+      ")",
+      "",
+    ].join("\n");
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:1.*LOCALES.*(?:unparseable|multiline)/,
+    );
+  });
+
+  it("ignores a JS block-commented LOCALES declaration and rejects the multiline live declaration", () => {
+    const source = [
+      "/*",
+      'const LOCALES = ["en", "pt-BR", "es", "fr", "nl", "de"];',
+      "*/",
+      "const LOCALES = [",
+      '  "en",',
+      '  "pt-BR",',
+      '  "es",',
+      '  "fr",',
+      '  "nl",',
+      '  "de",',
+      "];",
+      "",
+    ].join("\n");
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(
+      /scripts\/s1-cluster-check\.mjs.*LOCALES.*(?:unparseable|multiline)/,
+    );
+  });
+
+  it("names a multiline JS LOCALES declaration as unparseable", () => {
+    const source = [
+      "const LOCALES = [",
+      '  "en",',
+      '  "pt-BR",',
+      '  "es",',
+      '  "fr",',
+      '  "nl",',
+      '  "de",',
+      "];",
+      "",
+    ].join("\n");
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(
+      /scripts\/s1-cluster-check\.mjs.*LOCALES.*(?:unparseable|multiline)/,
+    );
+  });
+
+  it("ignores a JS block-commented OG_LOCALES block", () => {
+    const source = [
+      "/*",
+      "const OG_LOCALES = {",
+      '  en: "en_US",',
+      '  "pt-BR": "pt_BR",',
+      '  es: "es_ES",',
+      '  fr: "fr_FR",',
+      '  nl: "nl_NL",',
+      '  de: "de_DE",',
+      "};",
+      "*/",
+      "const OG_LOCALES = {",
+      '  en: "en_GB",',
+      '  "pt-BR": "pt_BR",',
+      '  es: "es_ES",',
+      '  fr: "fr_FR",',
+      '  nl: "nl_NL",',
+      '  de: "de_DE",',
+      "};",
+      "",
+    ].join("\n");
+    expect(parseOgLocales(source, "scripts/s1-cluster-check.mjs")).toEqual({
+      en: "en_GB",
+      "pt-BR": "pt_BR",
+      es: "es_ES",
+      fr: "fr_FR",
+      nl: "nl_NL",
+      de: "de_DE",
+    });
+  });
 });
