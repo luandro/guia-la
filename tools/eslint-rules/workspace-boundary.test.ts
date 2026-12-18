@@ -272,6 +272,38 @@ describe("blocks app source paths", () => {
     );
   });
 
+  it("rejects a local path to a package directory", () => {
+    expectOne(
+      'import { Button } from "../../../packages/ui";',
+      APP,
+      "../../../packages/ui",
+    );
+  });
+
+  it("rejects a package directory through the node_modules symlink", () => {
+    expectOne(
+      'import { Button } from "../node_modules/@guia-la/ui";',
+      APP,
+      "../node_modules/@guia-la/ui",
+    );
+  });
+
+  it("rejects an app alias path to a package directory", () => {
+    expectOne(
+      'import { Button } from "@/../../../packages/ui";',
+      APP,
+      "@/../../../packages/ui",
+    );
+  });
+
+  it("rejects a direct node_modules import in app code", () => {
+    expectOne(
+      'export { parse } from "../node_modules/yaml/dist/index.js";',
+      APP,
+      "../node_modules/yaml/dist/index.js",
+    );
+  });
+
   const ALLOWED = [
     "@guia-la/core/identity",
     "@guia-la/fixtures/profile",
