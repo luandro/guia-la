@@ -11,6 +11,7 @@ const ROOT = resolve(import.meta.dirname, "../..");
 
 /** Package name -> manifest path, relative to the repo root. */
 const MANIFESTS: Record<string, string> = {
+  "api-client": "packages/api-client/package.json",
   contracts: "packages/contracts/package.json",
   "widget-sdk": "packages/widget-sdk/package.json",
 };
