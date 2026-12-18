@@ -649,6 +649,22 @@ describe("locale parity", () => {
     ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
   });
 
+  it("ignores LOCALES text inside a JS string literal", () => {
+    const source = [
+      validJsDeclaration,
+      'const note = "LOCALES.push(";',
+      "",
+    ].join("\n");
+    expect(parseJsLocales(source, "scripts/s1-cluster-check.mjs")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
+
   it("ignores a JS block-commented OG_LOCALES block", () => {
     const source = [
       "/*",
@@ -747,5 +763,21 @@ describe("locale parity", () => {
     expect(() =>
       parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
     ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
+  });
+
+  it("ignores OG_LOCALES text inside a JS string literal", () => {
+    const source = [
+      validOgDeclaration,
+      'const note = "OG_LOCALES.en =";',
+      "",
+    ].join("\n");
+    expect(parseOgLocales(source, "scripts/s1-cluster-check.mjs")).toEqual({
+      en: "en_US",
+      "pt-BR": "pt_BR",
+      es: "es_ES",
+      fr: "fr_FR",
+      nl: "nl_NL",
+      de: "de_DE",
+    });
   });
 });
