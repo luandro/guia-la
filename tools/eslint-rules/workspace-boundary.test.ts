@@ -107,6 +107,18 @@ describe("checks dependencies against the importer", () => {
     );
   });
 
+  it("rejects a declared workspace package deep src import by name", () => {
+    expectOne(
+      'import { Button } from "@guia-la/ui/src/components/hitSlop";',
+      TESTING,
+      "@guia-la/ui/src/components/hitSlop",
+    );
+  });
+
+  it("allows a declared workspace package root import by name", () => {
+    expectClean('import { Button } from "@guia-la/ui";', TESTING);
+  });
+
   it("rejects package test alias traversal into another package", () => {
     expectOne(
       'export { x } from "@/../../../packages/ui/src/index";',
