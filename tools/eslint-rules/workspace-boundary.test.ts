@@ -344,6 +344,22 @@ describe("blocks app source paths", () => {
     expectClean('import logo from "@/assets/logo.png";', APP);
   });
 
+  it("rejects app assets alias traversal that escapes the app in the test alias", () => {
+    expectOne(
+      'import { x } from "@/assets/../../../../packages/ui/src/components/hitSlop";',
+      APP,
+      "@/assets/../../../../packages/ui/src/components/hitSlop",
+    );
+  });
+
+  it("rejects an app asset alias that leaves the app directory", () => {
+    expectOne(
+      'import { x } from "@/assets/../../../../shared/file";',
+      APP,
+      "@/assets/../../../../shared/file",
+    );
+  });
+
   it("rejects a file URL into a package src directory from an app", () => {
     const url = pathToFileURL(
       join(ROOT, "packages/ui/src/components/hitSlop.ts"),
