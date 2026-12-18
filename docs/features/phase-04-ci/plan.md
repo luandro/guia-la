@@ -312,6 +312,12 @@ The owner decided these in a governance PR that edits `.github/workflows/`:
 - Diverges from the table: a stale or removed state also covers deploy
   failures and PR close, not only a failed export. The test report is
   looked up when the comment is written, so a later CI run is not linked.
+- Review round 1 changes:
+  - The served commit is read from `live-commit.json` instead of the
+    state line.
+  - A cancelled or timed-out build or deploy at the head marks the
+    comment stale.
+  - `imports.test.ts` pins the comment tool to `node:` imports.
 - Like the 04-2 tooling, the comment tool runs from the default branch. The
   PR that adds it therefore cannot show a live comment. The first PR after
   merge is the live check: a comment, an update on push and a stale mark
