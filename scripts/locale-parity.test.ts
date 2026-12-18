@@ -68,15 +68,36 @@ function stripBashComments(source: string): string {
  */
 function parseBashLocales(source: string, file: string): string[] {
   const declaration = "LOCALES";
-  const lines = stripBashComments(source).split(/\r?\n/);
+  const physicalLines = stripBashComments(source).split(/\r?\n/);
+
+  // Bash joins a physical line ending in a backslash with the next one before
+  // parsing anything, so `unset \` + `  "LOCALES[5]"` is a single command.
+  // Everything below works on logical lines (`text` plus the 1-based `line`
+  // the logical line starts on) so a continuation can neither hide a write nor
+  // move a diagnostic to the wrong line.
+  const lines: Array<{ text: string; line: number }> = [];
+  let pending: { text: string; line: number } | null = null;
+  physicalLines.forEach((physical, index) => {
+    const current = pending ?? { text: "", line: index + 1 };
+    if (physical.endsWith("\\")) {
+      pending = {
+        text: current.text + physical.slice(0, -1),
+        line: current.line,
+      };
+      return;
+    }
+    pending = null;
+    lines.push({ text: current.text + physical, line: current.line });
+  });
+  if (pending) lines.push(pending);
 
   // Count anchored assignment starts independently of the full-line parser:
   // a second assignment like `LOCALES=("en") # override` would be silently
   // ignored by the full-line match while Bash would use it.
   const starts: number[] = [];
-  lines.forEach((line, index) => {
-    if (line.startsWith(`${declaration}=`)) starts.push(index + 1);
-  });
+  for (const logical of lines) {
+    if (logical.text.startsWith(`${declaration}=`)) starts.push(logical.line);
+  }
   if (starts.length > 1) {
     throw new Error(
       `${file}:${starts[1]}: duplicate ${declaration} declarations (${starts.length})`,
@@ -84,30 +105,40 @@ function parseBashLocales(source: string, file: string): string[] {
   }
   const declarationLine = starts[0];
 
-  // Any other write to LOCALES is a bypass Bash would honour but the
+  // Every other mention of LOCALES must be a proven read-only expansion.
+  // Anything left after stripping those is a write Bash would honour but the
   // single-line parser would not: assignment or append (indented, indexed or
-  // after `then`), declare/typeset/read, and unset of the array or one of its
-  // elements (`unset LOCALES`, `unset 'LOCALES[5]'`). Array reads like
-  // "${LOCALES[@]}" have no `=` and are not writes. Full-line comments are
-  // ignored.
-  const assignment = /\bLOCALES\b(?:\[[^\]]*\])?\s*\+?=/;
-  const builtin = /\b(?:declare|typeset|read)\b[^\n]*\bLOCALES\b/;
-  const unset = /\bunset\b[^;&|\n]*\bLOCALES\b/;
-  lines.forEach((line, index) => {
-    const lineNumber = index + 1;
-    if (line.trim().startsWith("#")) return;
-    if (lineNumber === declarationLine) return;
-    if (assignment.test(line) || builtin.test(line) || unset.test(line)) {
+  // after `then`), declare/read, unset, and a quoted target (`printf -v
+  // "LOCALES[0]"`). Commands that can write through indirection without
+  // naming LOCALES fail closed too: eval/source, read/mapfile/readarray into
+  // an array, and printf -v.
+  const readOnly = /\$\{#?LOCALES(?:\[[@*]\])?\}|\$LOCALES\b/g;
+  const indirection = [
+    /(?:^|[;&|(]|\b(?:then|do|else)\b)\s*eval\b/,
+    /\b(?:mapfile|readarray)\b/,
+    /\bprintf\b[^\n]*\s-v(?:\s|$)/,
+    /\bread\b(?:\s+-[a-zA-Z]+)*\s+-[a-zA-Z]*a/,
+    /(?:^|[;&|(]|\b(?:then|do|else)\b)\s*(?:source|\.)\s+\S/,
+  ];
+  for (const logical of lines) {
+    if (logical.line === declarationLine) continue;
+    if (/\bLOCALES\b/.test(logical.text.replace(readOnly, ""))) {
       throw new Error(
-        `${file}:${lineNumber}: unexpected write to ${declaration} (only one anchored declaration is allowed)`,
+        `${file}:${logical.line}: unexpected write to ${declaration} (only one anchored declaration and read-only expansions are allowed)`,
       );
     }
-  });
+    if (indirection.some((pattern) => pattern.test(logical.text))) {
+      throw new Error(
+        `${file}:${logical.line}: unparseable ${declaration} indirection (eval, source, read/mapfile into an array or printf -v can write ${declaration})`,
+      );
+    }
+  }
 
   if (declarationLine === undefined) {
     throw new Error(`${file}: missing ${declaration} declaration`);
   }
-  const declarationText = lines[declarationLine - 1] ?? "";
+  const declarationText =
+    lines.find((logical) => logical.line === declarationLine)?.text ?? "";
   const match = /^LOCALES=\((.*)\)[ \t]*$/.exec(declarationText);
   if (!match) {
     throw new Error(
