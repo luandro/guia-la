@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const ROOT_TEST_TOOLS = new Set(["vitest", "happy-dom"]);
 const PACKAGE_SRC = /^packages\/[^/]+\/src(?:\/|$)/;
-const APP_SOURCE = /^@guia-la\/[^/]+\/src(?:\/|$)/;
+const WORKSPACE_SRC = /^@guia-la\/[^/]+\/src(?:\/|$)/;
 const NODE_MODULES = /(?:^|\/)node_modules(?:\/|$)/;
 const DECLARATION_FIELDS = [
   "dependencies",
@@ -328,6 +328,16 @@ const rule = {
         return;
       }
       if (spec.startsWith("node:") || isBuiltin(spec)) return;
+      // A workspace package's src directory is private even by name, whether
+      // the package is declared, self or undeclared: only its root is public.
+      if (WORKSPACE_SRC.test(spec)) {
+        context.report({
+          node,
+          messageId: "sibling",
+          data: { importer: rel, target: spec },
+        });
+        return;
+      }
       const root = packageRoot(spec);
       if (root === own?.name) return;
       if (declared.has(root)) return;
@@ -387,7 +397,7 @@ const rule = {
         return;
       }
       if (
-        APP_SOURCE.test(spec) ||
+        WORKSPACE_SRC.test(spec) ||
         [...targets, ...entries].some((target) => PACKAGE_SRC.test(target))
       ) {
         context.report({
