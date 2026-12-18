@@ -438,7 +438,7 @@ describe("locale parity", () => {
       "",
     ].join("\n");
     expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
-      /duplicate/,
+      /scripts\/s1-assert\.sh:2.*duplicate/,
     );
   });
 
