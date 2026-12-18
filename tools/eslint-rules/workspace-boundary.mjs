@@ -231,6 +231,7 @@ const rule = {
     const isTest = TEST_FILE.test(rel);
 
     const appSrc = path.join(cwd, "apps/app/src");
+    const appAssets = path.join(cwd, "apps/app/assets");
 
     /** A specifier resolved against a base directory, from the repo root. */
     const fromRoot = (base, spec) =>
@@ -243,9 +244,18 @@ const rule = {
     const resolved = (spec) => fromRoot(importerDir, spec);
     const resolvedCanonical = (spec) => fromRootCanonical(importerDir, spec);
     // `@/*` is the app path alias: apps/app/tsconfig.json maps it to
-    // apps/app/src, and packages/testing/tsconfig.json maps it the same way.
-    const alias = (spec) => fromRoot(appSrc, spec.slice(2));
-    const aliasCanonical = (spec) => fromRootCanonical(appSrc, spec.slice(2));
+    // apps/app/src (and also maps the more specific `@/assets/*` to
+    // apps/app/assets), while packages/testing/tsconfig.json maps it to
+    // apps/app/src only.
+    const aliasTarget = (spec) => {
+      if (inApps && spec.startsWith("@/assets/")) {
+        return path.resolve(appAssets, spec.slice("@/assets/".length));
+      }
+      return path.resolve(appSrc, spec.slice(2));
+    };
+    const alias = (spec) => posix(path.relative(cwd, aliasTarget(spec)));
+    const aliasCanonical = (spec) =>
+      posix(path.relative(cwd, canonical(aliasTarget(spec))));
     const isLocal = (spec) => spec.startsWith(".") || path.isAbsolute(spec);
 
     /** The package directory a repo-relative target enters, if any. */
@@ -326,7 +336,7 @@ const rule = {
       if (isLocal(spec)) {
         absTargets.push(path.resolve(importerDir, spec));
       } else if (spec.startsWith("@/")) {
-        absTargets.push(path.resolve(appSrc, spec.slice(2)));
+        absTargets.push(aliasTarget(spec));
       }
       const targets = absTargets.flatMap((target) => [
         posix(path.relative(cwd, target)),
