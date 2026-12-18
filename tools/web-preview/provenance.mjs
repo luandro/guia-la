@@ -57,7 +57,11 @@ const HEX256_PATTERN = /^[0-9a-f]{64}$/;
 const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const DIGITS_PATTERN = /^\d+$/;
 const PR_PATTERN = /^[1-9]\d{0,9}$/;
-const SUMS_LINE_PATTERN = /^[0-9a-f]{64}  (.+)$/;
+// The path group excludes only CR and LF: "." would also reject U+2028 and
+// U+2029, which the writer accepts (they are not line breaks for sha256sum,
+// and verifyChecksums splits lines on "\n" only), so writer and verifier
+// would disagree on such a name.
+const SUMS_LINE_PATTERN = /^[0-9a-f]{64}  ([^\r\n]+)$/;
 
 /** Throw unless `sha` is a full lowercase-hex commit SHA, naming it only. */
 function requireSha(sha, name) {
@@ -290,6 +294,8 @@ export function verifyChecksums(dist, sha) {
   }
   const content = readFileSync(sumsPath);
   const sumsSha256 = sha256(content);
+  // Lines end at LF only: U+2028 and U+2029 are ordinary characters in a
+  // path, so splitting on them would break a name the writer accepted.
   const lines = content.toString("utf8").split("\n");
   if (lines[lines.length - 1] === "") {
     lines.pop();
