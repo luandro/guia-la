@@ -5,10 +5,8 @@ import {
   MARKER,
   findTestReport,
   main,
-  parseState,
   readServedCommit,
   renderComment,
-  stateLine,
 } from "./pr-comment.mjs";
 
 /**
@@ -58,15 +56,16 @@ const deriveStatus = (
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const OLD_SHA = "fedcba9876543210fedcba9876543210fedcba98";
 const OBSERVED_SHA = "1111111111111111111111111111111111111111";
-const URL = "https://pr-12.guia-la-preview.workers.dev";
-const OLD_URL = "https://pr-11.guia-la-preview.workers.dev";
+const SUBDOMAIN = "luandro";
+const URL = `https://pr-12-guia-la-preview.${SUBDOMAIN}.workers.dev`;
+const OLD_URL = `https://pr-11-guia-la-preview.${SUBDOMAIN}.workers.dev`;
 const REPO = "owner/guia.la";
 const TOKEN = "test-token-value-not-real";
 const SECRET = "dummy-secret-value-not-real";
 const RUN_ID = "123456789";
 const API = "https://api.github.com";
-const RUN_URL = `https://github.com/${REPO}/actions/runs/${RUN_ID}`;
 const PREVIEW_RUN_ID = 200;
+const RUN_URL = `https://github.com/${REPO}/actions/runs/${PREVIEW_RUN_ID}/attempts/1`;
 
 const BUILD = "Build the web export";
 const DEPLOY = "Deploy the PR preview";
@@ -78,6 +77,7 @@ const BASE_ENV: Record<string, string> = {
   GITHUB_TOKEN: TOKEN,
   GITHUB_SERVER_URL: "https://github.com",
   GITHUB_RUN_ID: RUN_ID,
+  PREVIEW_SUBDOMAIN: SUBDOMAIN,
 };
 
 /** A preview URL hint, as the deploy job hands it to the comment job. */
@@ -109,11 +109,6 @@ function stateLineOf(state: BrowserState | null): string {
     : `<!-- web-preview-state: ${JSON.stringify(state)} -->`;
 }
 
-/** A raw state line, for tampered fixtures. */
-function rawStateLine(raw: string): string {
-  return `<!-- web-preview-state: ${raw} -->`;
-}
-
 /** A stored comment body carrying a state line as its last line. */
 function storedBody(state: BrowserState | null): string {
   return [
@@ -126,16 +121,11 @@ function storedBody(state: BrowserState | null): string {
   ].join("\n");
 }
 
-const runLine = (runId = RUN_ID): string =>
-  `- Workflow run: https://github.com/${REPO}/actions/runs/${runId}`;
+const runLine = (runId = PREVIEW_RUN_ID): string =>
+  `- Workflow run: https://github.com/${REPO}/actions/runs/${runId}/attempts/1`;
 
-/** A body with the writer-specific run link blanked out, for convergence. */
-function withoutRunLine(body: string): string {
-  return body.replace(/^- Workflow run: .*$/m, "- Workflow run: <run>");
-}
-
-function lastLine(body: string): string {
-  return body.trimEnd().split("\n").at(-1) ?? "";
+function expectNoStateLine(body: string): void {
+  expect(body).not.toContain("web-preview-state:");
 }
 
 interface FakeResponse {
@@ -176,6 +166,12 @@ interface SimRun {
   id: number;
   head_sha: string;
   jobs: SimJob[];
+  event?: string;
+  pull_requests?: Array<{ number: number }>;
+  head_branch?: string;
+  head_repository?: { full_name: string } | null;
+  run_attempt?: unknown;
+  attemptJobs?: Record<number, SimJob[]>;
 }
 
 interface SimComment {
@@ -197,8 +193,11 @@ interface SimCiRun {
 }
 
 interface Sim {
+  prNumber: number;
   prState: "open" | "closed";
   headSha: string;
+  headRef: string;
+  headRepoFullName: string;
   runs: SimRun[];
   ciRuns: SimCiRun[];
   artifacts: Map<number, SimArtifact[]>;
@@ -237,8 +236,11 @@ function payloadOf(init: FetchInit): { body?: unknown } {
  */
 function createSim(over: Partial<Sim> = {}) {
   const sim: Sim = {
+    prNumber: 12,
     prState: "open",
     headSha: SHA,
+    headRef: "feature/shared-head",
+    headRepoFullName: REPO,
     runs: [],
     ciRuns: [],
     artifacts: new Map(),
@@ -264,15 +266,27 @@ function createSim(over: Partial<Sim> = {}) {
       throw new Error(`unexpected fetch ${method} ${u.href}`);
     }
     const rest = segments.slice(3);
-    if (rest[0] === "pulls" && rest[1] === "12" && method === "GET") {
+    if (
+      rest[0] === "pulls" &&
+      rest[1] === String(sim.prNumber) &&
+      method === "GET"
+    ) {
       sim.pulls += 1;
       sim.onPull?.(sim.pulls);
       return jsonResponse(200, {
         state: sim.prState,
-        head: { sha: sim.headSha },
+        head: {
+          sha: sim.headSha,
+          ref: sim.headRef,
+          repo: { full_name: sim.headRepoFullName },
+        },
       });
     }
-    if (rest[0] === "issues" && rest[1] === "12" && rest[2] === "comments") {
+    if (
+      rest[0] === "issues" &&
+      rest[1] === String(sim.prNumber) &&
+      rest[2] === "comments"
+    ) {
       if (method === "GET") {
         const perPage = Number(u.searchParams.get("per_page") ?? "100");
         const page = Number(u.searchParams.get("page") ?? "1");
@@ -316,7 +330,13 @@ function createSim(over: Partial<Sim> = {}) {
           .map((run) => ({
             id: run.id,
             head_sha: run.head_sha,
-            event: "pull_request",
+            event: run.event ?? "pull_request",
+            pull_requests: run.pull_requests ?? [{ number: sim.prNumber }],
+            head_branch: run.head_branch ?? sim.headRef,
+            head_repository: run.head_repository ?? {
+              full_name: sim.headRepoFullName,
+            },
+            run_attempt: run.run_attempt ?? 1,
             path: ".github/workflows/web-preview.yml",
           })),
       });
@@ -334,9 +354,11 @@ function createSim(over: Partial<Sim> = {}) {
         if (run === undefined) {
           return jsonResponse(404, { message: "Not Found" });
         }
+        const attempt = Number(run.run_attempt ?? 1);
+        const jobs = run.attemptJobs?.[attempt] ?? run.jobs;
         return jsonResponse(200, {
-          total_count: run.jobs.length,
-          jobs: run.jobs.map((entry) => ({ ...entry })),
+          total_count: jobs.length,
+          jobs: jobs.map((entry) => ({ ...entry })),
         });
       }
       if (rest[3] === "artifacts") {
@@ -428,83 +450,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-describe("parseState", () => {
-  it("reads the url and commit of a valid state line", () => {
-    expect(parseState(storedBody({ url: URL, commit: SHA }))).toEqual({
-      url: URL,
-      commit: SHA,
-    });
-  });
-
-  it("reads a state line whose commit is null", () => {
-    expect(parseState(storedBody({ url: URL, commit: null }))).toEqual({
-      url: URL,
-      commit: null,
-    });
-  });
-
-  it.each([
-    ["a null state", storedBody(null)],
-    ["no state line at all", `${MARKER}\n### Web preview for #12`],
-    ["invalid JSON", rawStateLine("{nope")],
-    [
-      "a url on another host",
-      rawStateLine(
-        JSON.stringify({ url: "https://evil.example.com", commit: SHA }),
-      ),
-    ],
-    [
-      "a preview url with a path",
-      rawStateLine(JSON.stringify({ url: `${URL}/places`, commit: SHA })),
-    ],
-    [
-      "a short commit",
-      rawStateLine(JSON.stringify({ url: URL, commit: "abc123" })),
-    ],
-    [
-      "an uppercase commit",
-      rawStateLine(JSON.stringify({ url: URL, commit: SHA.toUpperCase() })),
-    ],
-    ["a missing url", rawStateLine(JSON.stringify({ commit: SHA }))],
-    [
-      "an extra key",
-      rawStateLine(JSON.stringify({ url: URL, commit: SHA, extra: true })),
-    ],
-    ["a non-object", rawStateLine('"hello"')],
-    ["an array", rawStateLine(`["${URL}","${SHA}"]`)],
-  ])("treats %s as no state", (_label, body) => {
-    expect(parseState(body)).toBeNull();
-  });
-
-  it("decides on the last line: a trailing tampered state wins", () => {
-    const body = [
-      storedBody({ url: URL, commit: SHA }),
-      rawStateLine("null"),
-    ].join("\n");
-    expect(parseState(body)).toBeNull();
-  });
-
-  it("ignores an earlier tampered line when the last line is valid", () => {
-    const body = [
-      rawStateLine("{nope"),
-      storedBody({ url: URL, commit: SHA }),
-    ].join("\n");
-    expect(parseState(body)).toEqual({ url: URL, commit: SHA });
-  });
-});
-
-describe("stateLine", () => {
-  it("renders the cache line for a url with and without a commit", () => {
-    expect(stateLine({ url: URL, commit: SHA })).toBe(
-      stateLineOf({ url: URL, commit: SHA }),
-    );
-    expect(stateLine({ url: URL, commit: null })).toBe(
-      stateLineOf({ url: URL, commit: null }),
-    );
-    expect(stateLine(null)).toBe(stateLineOf(null));
-  });
-});
-
 describe("renderComment", () => {
   const base = {
     prNumber: 12,
@@ -516,7 +461,7 @@ describe("renderComment", () => {
     },
   };
 
-  it("renders a current body with the served URL, SHA, links and cache", () => {
+  it("renders a current body with the served URL, SHA, links and no state cache", () => {
     const body = renderComment({
       ...base,
       status: "current",
@@ -536,7 +481,7 @@ describe("renderComment", () => {
       `- Test report: [test-report-${SHA}-2](https://github.com/${REPO}/actions/runs/20/artifacts/8)`,
     );
     expect(body).toContain("Known limitations:");
-    expect(lastLine(body)).toBe(stateLineOf({ url: URL, commit: SHA }));
+    expectNoStateLine(body);
   });
 
   it("names an observed commit that is not this head, never as current", () => {
@@ -554,9 +499,7 @@ describe("renderComment", () => {
     );
     expect(body).not.toContain("Current.");
     expect(body).not.toContain(OLD_SHA);
-    expect(lastLine(body)).toBe(
-      stateLineOf({ url: OLD_URL, commit: OBSERVED_SHA }),
-    );
+    expectNoStateLine(body);
   });
 
   it("says an observed head came from an unconfirmed deploy, never current", () => {
@@ -572,7 +515,7 @@ describe("renderComment", () => {
       `The preview at ${URL} serves \`${SHA}\`, this head, but this run did not confirm it.`,
     );
     expect(body).not.toContain("Current.");
-    expect(lastLine(body)).toBe(stateLineOf({ url: URL, commit: SHA }));
+    expectNoStateLine(body);
   });
 
   it("says the preview could not be read and caches no commit", () => {
@@ -588,8 +531,7 @@ describe("renderComment", () => {
       `The preview at ${OLD_URL} could not be read when this comment was written; it is not this pull request's head.`,
     );
     expect(body).not.toContain("still serves");
-    // The cache keeps the URL but never the unverified commit.
-    expect(lastLine(body)).toBe(stateLineOf({ url: OLD_URL, commit: null }));
+    expectNoStateLine(body);
   });
 
   it("renders an updating body with no preview online yet", () => {
@@ -604,7 +546,7 @@ describe("renderComment", () => {
       "No preview is recorded for this pull request; a deploy this comment did not record may still be online.",
     );
     expect(body).not.toContain("Current.");
-    expect(lastLine(body)).toBe(stateLineOf(null));
+    expectNoStateLine(body);
   });
 
   it.each(["export", "deploy"])(
@@ -626,9 +568,7 @@ describe("renderComment", () => {
         `The preview at ${OLD_URL} serves \`${OBSERVED_SHA}\`; it is not this pull request's head.`,
       );
       expect(body).not.toContain("Current.");
-      expect(lastLine(body)).toBe(
-        stateLineOf({ url: OLD_URL, commit: OBSERVED_SHA }),
-      );
+      expectNoStateLine(body);
     },
   );
 
@@ -691,7 +631,7 @@ describe("renderComment", () => {
     expect(body).not.toContain("Web export artifact:");
     expect(body).not.toContain("Test report:");
     expect(body).toContain(runLine());
-    expect(lastLine(body)).toBe(stateLineOf({ url: URL, commit: SHA }));
+    expectNoStateLine(body);
   });
 
   it("renders a removed body with the run link, no preview URL and a null cache", () => {
@@ -709,7 +649,7 @@ describe("renderComment", () => {
     expect(body).not.toContain(URL);
     expect(body).not.toContain("Web export artifact:");
     expect(body).not.toContain("Test report:");
-    expect(lastLine(body)).toBe(stateLineOf(null));
+    expectNoStateLine(body);
   });
 
   it("renders a removal-failed body naming the observed commit", () => {
@@ -725,9 +665,7 @@ describe("renderComment", () => {
       `**Removal failed.** The pull request is closed; the preview at ${OLD_URL} may still serve \`${OBSERVED_SHA}\` and is not current.`,
     );
     expect(body).not.toContain("Web export artifact:");
-    expect(lastLine(body)).toBe(
-      stateLineOf({ url: OLD_URL, commit: OBSERVED_SHA }),
-    );
+    expectNoStateLine(body);
   });
 
   it("renders a removal-failed body when the preview cannot be read", () => {
@@ -742,7 +680,7 @@ describe("renderComment", () => {
     expect(body).toContain(
       `**Removal failed.** The pull request is closed; the preview at ${OLD_URL} could not be read and may still be online; it is not current.`,
     );
-    expect(lastLine(body)).toBe(stateLineOf({ url: OLD_URL, commit: null }));
+    expectNoStateLine(body);
   });
 
   it("renders a removal-failed body with no known state", () => {
@@ -756,7 +694,7 @@ describe("renderComment", () => {
     expect(body).toContain(
       "**Removal failed.** The pull request is closed; preview pr-12 may still be online and is not current.",
     );
-    expect(lastLine(body)).toBe(stateLineOf(null));
+    expectNoStateLine(body);
   });
 
   it("throws on an unknown status, an unknown stage, or a bare current", () => {
@@ -931,7 +869,16 @@ describe("deriveStatus", () => {
 
 /** One web-preview run at the PR head with the given jobs. */
 const oneRun = (jobs: SimJob[], id = PREVIEW_RUN_ID): SimRun[] => [
-  { id, head_sha: SHA, jobs },
+  {
+    id,
+    head_sha: SHA,
+    jobs,
+    event: "pull_request",
+    pull_requests: [{ number: 12 }],
+    head_branch: "feature/shared-head",
+    head_repository: { full_name: REPO },
+    run_attempt: 1,
+  },
 ];
 
 const previewArtifacts = (
@@ -964,7 +911,7 @@ describe("main (sync)", () => {
     expect(body).toContain(
       `- Web export artifact: https://github.com/${REPO}/actions/runs/${PREVIEW_RUN_ID}/artifacts/5`,
     );
-    expect(lastLine(body)).toBe(stateLineOf({ url: URL, commit: SHA }));
+    expectNoStateLine(body);
     expect(result).toEqual({ written: true, status: "current", id: 500 });
     expect(out).toContain("pr-comment: created comment 500 (current)");
     for (const call of harness.calls.filter((entry) =>
@@ -993,11 +940,11 @@ describe("main (sync)", () => {
     );
   });
 
-  it("marks the comment as updating while the deploy runs, naming the cached preview", async () => {
+  it("uses the deterministic preview URL while the deploy runs, not the cached URL", async () => {
     const harness = createSim({
       runs: oneRun([green(BUILD), running(DEPLOY)]),
       comments: [botComment(7, storedBody({ url: OLD_URL, commit: OLD_SHA }))],
-      served: new Map([[OLD_URL, OBSERVED_SHA]]),
+      served: new Map([[URL, OBSERVED_SHA]]),
     });
 
     const { writes, out } = await sync(harness);
@@ -1005,16 +952,15 @@ describe("main (sync)", () => {
     const body = harness.bodyOf(writes[0]);
     expect(body).toContain(`**Updating to \`${SHA}\`.**`);
     expect(body).toContain(
-      `The preview at ${OLD_URL} serves \`${OBSERVED_SHA}\`; it is not this pull request's head.`,
+      `The preview at ${URL} serves \`${OBSERVED_SHA}\`; it is not this pull request's head.`,
     );
+    expect(body).not.toContain(OLD_URL);
     expect(body).not.toContain("Current.");
-    expect(lastLine(body)).toBe(
-      stateLineOf({ url: OLD_URL, commit: OBSERVED_SHA }),
-    );
+    expectNoStateLine(body);
     expect(out).toContain("pr-comment: updated comment 7 (updating)");
   });
 
-  it("ignores an invalid DEPLOYED_URL hint and falls back to the cached preview", async () => {
+  it("ignores a DEPLOYED_URL hint and legacy cached URL", async () => {
     const harness = createSim({
       runs: oneRun([queued(BUILD)]),
       comments: [botComment(7, storedBody({ url: OLD_URL, commit: OLD_SHA }))],
@@ -1023,12 +969,13 @@ describe("main (sync)", () => {
     const { writes } = await sync(harness, hintEnv("https://evil.example.com"));
 
     const body = harness.bodyOf(writes[0]);
-    expect(body).toContain(`The preview at ${OLD_URL}`);
+    expect(body).toContain(`The preview at ${URL}`);
+    expect(body).not.toContain(OLD_URL);
     expect(body).not.toContain("evil.example.com");
-    expect(lastLine(body)).toBe(stateLineOf({ url: OLD_URL, commit: OLD_SHA }));
+    expectNoStateLine(body);
   });
 
-  it("marks the comment stale in the export stage after a failed build", async () => {
+  it("marks the comment stale in the export stage and observes the deterministic URL", async () => {
     const harness = createSim({ runs: oneRun([red(BUILD)]) });
 
     const { writes } = await sync(harness);
@@ -1038,10 +985,10 @@ describe("main (sync)", () => {
       `**Stale.** The export for commit \`${SHA}\` failed.`,
     );
     expect(body).toContain(
-      "No preview is recorded for this pull request; a deploy this comment did not record may still be online.",
+      `The preview at ${URL} serves \`${SHA}\`, this head, but this run did not confirm it.`,
     );
     expect(body).not.toContain("Current.");
-    expect(lastLine(body)).toBe(stateLineOf(null));
+    expectNoStateLine(body);
   });
 
   it("marks the comment stale in the deploy stage after a failed deploy", async () => {
@@ -1061,7 +1008,24 @@ describe("main (sync)", () => {
       `The preview at ${URL} serves \`${SHA}\`, this head, but this run did not confirm it.`,
     );
     expect(body).not.toContain("Current.");
-    expect(lastLine(body)).toBe(stateLineOf({ url: URL, commit: SHA }));
+    expectNoStateLine(body);
+  });
+
+  it("marks the displaced first deploy current from the deterministic URL without a hint or cache", async () => {
+    const harness = createSim({
+      runs: oneRun([green(BUILD), green(DEPLOY)]),
+      served: new Map([[URL, SHA]]),
+    });
+
+    const { writes } = await sync(harness, BASE_ENV);
+
+    const body = harness.bodyOf(writes[0]);
+    expect(body).toContain(
+      `**Current.** The preview serves commit \`${SHA}\`.`,
+    );
+    expect(body).toContain(`Preview: ${URL}`);
+    expect(body.match(/^Preview: (.+)$/m)?.[1]).toBe(URL);
+    expectNoStateLine(body);
   });
 
   it("marks the comment stale when a green deploy does not serve the head", async () => {
@@ -1110,7 +1074,7 @@ describe("main (sync)", () => {
     );
     expect(body).not.toContain("Web export artifact:");
     expect(body).not.toContain("Test report:");
-    expect(lastLine(body)).toBe(stateLineOf(null));
+    expectNoStateLine(body);
     expect(result).toEqual({ written: true, status: "removed", id: 7 });
   });
 
@@ -1119,18 +1083,16 @@ describe("main (sync)", () => {
       prState: "closed",
       runs: oneRun([red(REMOVE)], 300),
       comments: [botComment(7, storedBody({ url: OLD_URL, commit: OLD_SHA }))],
-      served: new Map([[OLD_URL, OBSERVED_SHA]]),
+      served: new Map([[URL, OBSERVED_SHA]]),
     });
 
     const { writes } = await sync(harness);
 
     const body = harness.bodyOf(writes[0]);
     expect(body).toContain(
-      `**Removal failed.** The pull request is closed; the preview at ${OLD_URL} may still serve \`${OBSERVED_SHA}\` and is not current.`,
+      `**Removal failed.** The pull request is closed; the preview at ${URL} may still serve \`${OBSERVED_SHA}\` and is not current.`,
     );
-    expect(lastLine(body)).toBe(
-      stateLineOf({ url: OLD_URL, commit: OBSERVED_SHA }),
-    );
+    expectNoStateLine(body);
   });
 
   it("says the delete is in progress before the closed run's delete finishes", async () => {
@@ -1157,6 +1119,71 @@ describe("main (sync)", () => {
     expect(out).toContain(
       `pr-comment: no web preview run for ${SHA} yet; comment unchanged`,
     );
+  });
+
+  it("selects each PR's own run when two PRs share a head SHA", async () => {
+    const sharedRuns: SimRun[] = [
+      {
+        ...oneRun([green(BUILD), red(DEPLOY)], 200)[0]!,
+        pull_requests: [{ number: 12 }],
+      },
+      {
+        ...oneRun([green(REMOVE)], 201)[0]!,
+        pull_requests: [{ number: 13 }],
+      },
+    ];
+    const pr12 = createSim({ runs: sharedRuns, prNumber: 12 });
+    const pr13 = createSim({
+      runs: sharedRuns,
+      prNumber: 13,
+      prState: "closed",
+    });
+
+    const first = await sync(pr12, { ...BASE_ENV, PR_NUMBER: "12" });
+    const second = await sync(pr13, { ...BASE_ENV, PR_NUMBER: "13" });
+    const firstBody = pr12.bodyOf(first.writes[0]);
+    const secondBody = pr13.bodyOf(second.writes[0]);
+
+    expect(firstBody).toContain(
+      `**Stale.** The deploy for commit \`${SHA}\` failed.`,
+    );
+    expect(firstBody).not.toContain("**Removed.**");
+    expect(secondBody).toContain(
+      "**Removed.** The pull request is closed and preview pr-13 was deleted.",
+    );
+    expect(secondBody).not.toContain("deploy for commit");
+  });
+
+  it("uses branch and head-repository fallback only for an empty pull_requests list", async () => {
+    const matchingFallback: SimRun = {
+      ...oneRun([green(BUILD), green(DEPLOY)], 200)[0]!,
+      pull_requests: [],
+      head_branch: "feature/shared-head",
+      head_repository: { full_name: REPO },
+    };
+    const mismatchedFallback: SimRun = {
+      ...oneRun([red(BUILD)], 300)[0]!,
+      pull_requests: [],
+      head_branch: "another-branch",
+      head_repository: { full_name: REPO },
+    };
+    const nonPullRequest: SimRun = {
+      ...oneRun([red(BUILD)], 400)[0]!,
+      event: "push",
+      pull_requests: [],
+      head_branch: "feature/shared-head",
+      head_repository: { full_name: REPO },
+    };
+    const harness = createSim({
+      runs: [matchingFallback, mismatchedFallback, nonPullRequest],
+    });
+
+    const { writes } = await sync(harness, BASE_ENV);
+
+    expect(harness.bodyOf(writes[0])).toContain(
+      `**Current.** The preview serves commit \`${SHA}\`.`,
+    );
+    expect(harness.bodyOf(writes[0])).toContain(runLine("200"));
   });
 
   it.each([
@@ -1296,7 +1323,7 @@ describe("sticky comment lookup", () => {
     expect(writes[0]?.url).toBe(`${API}/repos/${REPO}/issues/comments/7`);
   });
 
-  it("ignores a marker comment by a person and posts a new one", async () => {
+  it("ignores a marker comment by a person and observes the deterministic preview", async () => {
     const harness = createSim({
       runs: oneRun([queued(BUILD)]),
       comments: [
@@ -1309,12 +1336,12 @@ describe("sticky comment lookup", () => {
     expect(writes).toHaveLength(1);
     expect(writes[0]?.method).toBe("POST");
     const body = harness.bodyOf(writes[0]);
-    // Its state was never read: the new body knows no preview.
+    // Its legacy state was never read; the deterministic URL is still observed.
     expect(body).toContain(
-      "No preview is recorded for this pull request; a deploy this comment did not record may still be online.",
+      `The preview at ${URL} serves \`${SHA}\`, this head, but this run did not confirm it.`,
     );
     expect(body).not.toContain(OLD_URL);
-    expect(lastLine(body)).toBe(stateLineOf(null));
+    expectNoStateLine(body);
     expect(harness.sim.comments).toHaveLength(2);
   });
 
@@ -1360,9 +1387,9 @@ describe("convergence", () => {
     await sync(harness, { ...BASE_ENV, GITHUB_RUN_ID: "100" });
 
     const final = harness.commentBody();
-    // The late job renders the newest run's state: the text is unchanged.
-    expect(withoutRunLine(final)).toBe(withoutRunLine(newestText));
-    expect(final).toContain(runLine("100"));
+    // The late caller renders the observed newest run, byte for byte.
+    expect(final).toBe(newestText);
+    expect(final).toContain(runLine());
     expect(final).toContain(
       `**Current.** The preview serves commit \`${SHA}\`.`,
     );
@@ -1392,19 +1419,16 @@ describe("convergence", () => {
         `**Stale.** The deploy for commit \`${SHA}\` failed.`,
       );
       expect(final).not.toContain("**Current.**");
-      expect(withoutRunLine(final)).toBe(
-        withoutRunLine(
-          renderComment({
-            status: "stale",
-            failedStage: "deploy",
-            prNumber: 12,
-            headSha: SHA,
-            state: { url: URL, commit: SHA },
-            servedCommit: SHA,
-            runUrl: RUN_URL,
-          }),
-        ),
-      );
+      const expected = renderComment({
+        status: "stale",
+        failedStage: "deploy",
+        prNumber: 12,
+        headSha: SHA,
+        state: { url: URL, commit: SHA },
+        servedCommit: SHA,
+        runUrl: RUN_URL,
+      });
+      expect(final).toBe(expected);
     },
   );
 
@@ -1439,6 +1463,67 @@ describe("convergence", () => {
       );
     },
   );
+
+  it.each([
+    ["caller A before the transition", ["700", "800"]],
+    ["caller B before the transition", ["800", "700"]],
+  ])(
+    "observes attempt 2 after a same-run-id re-run (%s)",
+    async (_label, callers) => {
+      const run = {
+        ...oneRun([], PREVIEW_RUN_ID)[0]!,
+        attemptJobs: {
+          1: [green(BUILD), red(DEPLOY)],
+          2: [green(BUILD), green(DEPLOY)],
+        },
+      };
+      const harness = createSim({ runs: [run] });
+
+      await sync(harness, {
+        ...BASE_ENV,
+        GITHUB_RUN_ID: callers[0],
+      });
+      expect(harness.commentBody()).toContain(
+        `**Stale.** The deploy for commit \`${SHA}\` failed.`,
+      );
+
+      run.run_attempt = 2;
+      const second = await sync(harness, {
+        ...BASE_ENV,
+        GITHUB_RUN_ID: callers[1],
+      });
+
+      const final = harness.commentBody();
+      expect(final).toContain(
+        `**Current.** The preview serves commit \`${SHA}\`.`,
+      );
+      expect(final).toContain(
+        `- Workflow run: https://github.com/${REPO}/actions/runs/${PREVIEW_RUN_ID}/attempts/2`,
+      );
+      expect(final).not.toContain("attempts/1");
+      expect(second.result).toEqual({
+        written: true,
+        status: "current",
+        id: 500,
+      });
+    },
+  );
+
+  it("omits the attempts link suffix when the observed run_attempt is not positive", async () => {
+    const run = {
+      ...oneRun([green(BUILD), green(DEPLOY)])[0]!,
+      run_attempt: 0,
+    };
+    const harness = createSim({ runs: [run] });
+
+    await sync(harness, BASE_ENV);
+
+    const body = harness.commentBody();
+    expect(body).toContain(
+      `- Workflow run: https://github.com/${REPO}/actions/runs/${PREVIEW_RUN_ID}`,
+    );
+    expect(body).not.toContain("/attempts/");
+  });
 
   it("writes nothing when the PR closes mid-run, and the next sync reports the closed run", async () => {
     const harness = createSim({ runs: oneRun([running(BUILD)]) });
@@ -1478,10 +1563,10 @@ describe("convergence", () => {
     expect(harness.commentBody()).toContain(
       "**Removed.** The pull request is closed and preview pr-12 was deleted.",
     );
-    expect(lastLine(harness.commentBody())).toBe(stateLineOf(null));
+    expectNoStateLine(harness.commentBody());
   });
 
-  it("never claims a commit other than the one the hinted preview serves", async () => {
+  it("ignores a late caller's old DEPLOYED_URL and keeps deterministic text", async () => {
     const harness = createSim({
       runs: oneRun([green(BUILD), green(DEPLOY)]),
       comments: [botComment(7, storedBody({ url: URL, commit: SHA }))],
@@ -1495,15 +1580,13 @@ describe("convergence", () => {
 
     const body = harness.bodyOf(writes[0]);
     expect(body).toContain(
-      "**Stale.** The deploy job reported success, but the preview does not serve this head.",
+      `**Current.** The preview serves commit \`${SHA}\`.`,
     );
-    expect(body).toContain(
-      `The preview at ${OLD_URL} serves \`${OLD_SHA}\`; it is not this pull request's head.`,
-    );
-    expect(body).not.toContain("**Current.**");
-    expect(body).not.toContain("Preview: ");
-    expect(body).not.toContain(`serves \`${SHA}\``);
-    expect(lastLine(body)).toBe(stateLineOf({ url: OLD_URL, commit: OLD_SHA }));
+    expect(body).toContain(`Preview: ${URL}`);
+    expect(body).not.toContain(OLD_URL);
+    expect(body).not.toContain(OLD_SHA);
+    expect(body.match(/^Preview: (.+)$/m)?.[1]).toBe(URL);
+    expectNoStateLine(body);
   });
 
   it("writes once when two syncs observe the same state", async () => {
@@ -1514,7 +1597,10 @@ describe("convergence", () => {
     const first = await sync(harness, hintEnv());
     expect(first.writes).toHaveLength(1);
 
-    const second = await sync(harness, hintEnv());
+    const second = await sync(harness, {
+      ...BASE_ENV,
+      GITHUB_RUN_ID: "987654321",
+    });
     expect(second.result).toEqual({
       written: false,
       status: "current",
@@ -1618,6 +1704,17 @@ describe("security and failure modes", () => {
     [
       "a head that is not a commit SHA",
       jsonResponse(200, { state: "open", head: { sha: "abc" } }),
+    ],
+    [
+      "a missing head ref",
+      jsonResponse(200, { state: "open", head: { sha: SHA } }),
+    ],
+    [
+      "a missing head repository",
+      jsonResponse(200, {
+        state: "open",
+        head: { sha: SHA, ref: "feature/shared-head", repo: null },
+      }),
     ],
   ])("throws when the PR read returns %s", async (_label, response) => {
     const harness = createSim({
@@ -1737,6 +1834,39 @@ describe("security and failure modes", () => {
     await expect(
       main(["sync"], { ...BASE_ENV, GITHUB_TOKEN: "" }, { fetch: fetchFn }),
     ).rejects.toThrow(/GITHUB_TOKEN is not set/);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it.each(["", "UPPER", "a.b", "-x", "x/../y"])(
+    "rejects PREVIEW_SUBDOMAIN %j without exposing the value",
+    async (value) => {
+      const fetchFn = vi.fn();
+      let message = "";
+      try {
+        await main(
+          ["sync"],
+          { ...BASE_ENV, PREVIEW_SUBDOMAIN: value },
+          { fetch: fetchFn },
+        );
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message).toMatch(/PREVIEW_SUBDOMAIN/);
+      if (value !== "") {
+        expect(message).not.toContain(value);
+      }
+      expect(fetchFn).not.toHaveBeenCalled();
+    },
+  );
+
+  it("requires PREVIEW_SUBDOMAIN before making any request", async () => {
+    const env = { ...BASE_ENV };
+    delete env.PREVIEW_SUBDOMAIN;
+    const fetchFn = vi.fn();
+
+    await expect(main(["sync"], env, { fetch: fetchFn })).rejects.toThrow(
+      /PREVIEW_SUBDOMAIN is not set/,
+    );
     expect(fetchFn).not.toHaveBeenCalled();
   });
 });
