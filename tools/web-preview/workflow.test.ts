@@ -37,6 +37,7 @@ interface Job {
   needs?: string | string[];
   "timeout-minutes"?: number;
   permissions?: Record<string, string>;
+  outputs?: Record<string, string>;
   concurrency?: { group?: string; "cancel-in-progress"?: boolean };
   steps?: Step[];
 }
@@ -56,6 +57,14 @@ const SWEEP_RUN = "node tools/web-preview/preview.mjs sweep";
 const SCAN_RUN = "node tools/bundle-scan/bundle-scan.mjs";
 const REQUIRE_RUN =
   "bash scripts/require-env.sh CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID";
+const COMMENT_GROUP =
+  "web-preview-comment-${{ github.event.pull_request.number }}";
+const COMMENT_PENDING_IF = `github.event_name == 'pull_request' && github.event.action != 'closed' && vars.WEB_PREVIEW_ENABLED == 'true' && ${PR_GUARD}`;
+const COMMENT_IF = `always() && github.event_name == 'pull_request' && github.event.action != 'closed' && vars.WEB_PREVIEW_ENABLED == 'true' && ${PR_GUARD}`;
+const COMMENT_CLOSED_IF = `always() && github.event_name == 'pull_request' && github.event.action == 'closed' && ${PR_GUARD}`;
+const COMMENT_PENDING_RUN = "node tools/web-preview/pr-comment.mjs pending";
+const COMMENT_RUN = "node tools/web-preview/pr-comment.mjs result";
+const COMMENT_CLOSED_RUN = "node tools/web-preview/pr-comment.mjs closed";
 
 function stepsOf(job: Job): Step[] {
   return job.steps ?? [];
@@ -144,6 +153,12 @@ describe("web-preview.yml triggers and permissions", () => {
       group: "web-preview-sweep",
       "cancel-in-progress": false,
     });
+    for (const name of ["comment-pending", "comment", "comment-closed"]) {
+      expect(jobs[name]?.concurrency, name).toEqual({
+        group: COMMENT_GROUP,
+        "cancel-in-progress": false,
+      });
+    }
   });
 
   it("sets a timeout on every job", () => {
@@ -157,6 +172,9 @@ describe("web-preview.yml triggers and permissions", () => {
     expect(jobs.deploy?.if).toBe(DEPLOY_IF);
     expect(jobs.remove?.if).toBe(REMOVE_IF);
     expect(jobs.sweep?.if).toBe(SWEEP_IF);
+    expect(jobs["comment-pending"]?.if).toBe(COMMENT_PENDING_IF);
+    expect(jobs.comment?.if).toBe(COMMENT_IF);
+    expect(jobs["comment-closed"]?.if).toBe(COMMENT_CLOSED_IF);
   });
 
   it("explains the trigger policy, trusted code, sweep and limits in the header", () => {
@@ -171,8 +189,22 @@ describe("web-preview.yml triggers and permissions", () => {
     expect(header).toContain("without the token");
   });
 
-  it("never mentions PREVIEW_URL polling", () => {
-    expect(raw).not.toContain("PREVIEW_URL");
+  it("mentions PREVIEW_URL only as the deploy output in the comment job", () => {
+    // The preview URL flows from the deploy step's output, never from the
+    // event: one mention, in the comment job, pinned to that output.
+    expect(raw.match(/PREVIEW_URL/g)).toHaveLength(1);
+    for (const [name, job] of Object.entries(jobs)) {
+      for (const step of stepsOf(job)) {
+        for (const [key, value] of Object.entries(step.env ?? {})) {
+          if (key === "PREVIEW_URL") {
+            expect(name).toBe("comment");
+            expect(value).toBe("${{ needs.deploy.outputs.url }}");
+          } else {
+            expect(String(value)).not.toContain("PREVIEW_URL");
+          }
+        }
+      }
+    }
   });
 });
 
@@ -397,6 +429,153 @@ describe("web-preview.yml sweep job", () => {
     );
     expect(tokenSteps(sweep)).toEqual([SWEEP_RUN]);
     expect(githubTokenSteps(sweep)).toEqual([SWEEP_RUN]);
+  });
+});
+
+describe("web-preview.yml comment jobs", () => {
+  const pending = jobs["comment-pending"] as Job;
+  const comment = jobs.comment as Job;
+  const closed = jobs["comment-closed"] as Job;
+  const PR_NUMBER = "${{ github.event.pull_request.number }}";
+  const GH_TOKEN = "${{ github.token }}";
+  const GH_REPO = "${{ github.repository }}";
+
+  it("wires the export artifact URL and the preview URL into the comment job", () => {
+    const build = jobs.build as Job;
+    const upload = stepsOf(build).find((step) =>
+      step.uses?.startsWith("actions/upload-artifact@"),
+    );
+    expect(upload?.id).toBe("upload");
+    expect(build.outputs).toEqual({
+      "export-artifact-url": "${{ steps.upload.outputs.artifact-url }}",
+    });
+
+    const deploy = jobs.deploy as Job;
+    const deployStep = stepsOf(deploy).find((step) => step.run === DEPLOY_RUN);
+    expect(deployStep?.id).toBe("deploy");
+    expect(deploy.outputs).toEqual({ url: "${{ steps.deploy.outputs.url }}" });
+  });
+
+  it("needs the pending mark and the build/deploy results, or the remove result when closed", () => {
+    expect(pending.needs).toBeUndefined();
+    const needs = comment.needs;
+    expect((Array.isArray(needs) ? [...needs] : [needs]).sort()).toEqual([
+      "build",
+      "comment-pending",
+      "deploy",
+    ]);
+    const closedNeeds = closed.needs;
+    expect(Array.isArray(closedNeeds) ? closedNeeds : [closedNeeds]).toEqual([
+      "remove",
+    ]);
+  });
+
+  it("holds pull-requests write only in the comment jobs", () => {
+    expect(pending.permissions).toEqual({
+      contents: "read",
+      actions: "read",
+      "pull-requests": "write",
+    });
+    expect(comment.permissions).toEqual({
+      contents: "read",
+      actions: "read",
+      "pull-requests": "write",
+    });
+    // No test-report lookup runs when the PR is closed: no actions read.
+    expect(closed.permissions).toEqual({
+      contents: "read",
+      "pull-requests": "write",
+    });
+
+    const writeJobs = ["comment-pending", "comment", "comment-closed"];
+    for (const [name, job] of Object.entries(jobs)) {
+      for (const value of Object.values(job.permissions ?? {})) {
+        if (value === "write") {
+          expect(writeJobs).toContain(name);
+        }
+      }
+    }
+    for (const name of ["build", "deploy", "remove", "sweep"]) {
+      expect(Object.values(jobs[name]?.permissions ?? {}), name).not.toContain(
+        "write",
+      );
+    }
+  });
+
+  it("sets a five-minute timeout on the comment jobs", () => {
+    for (const job of [pending, comment, closed]) {
+      expect(job["timeout-minutes"]).toBe(5);
+    }
+  });
+
+  it("checks out the trusted default branch and restores no pnpm cache in the comment jobs", () => {
+    for (const job of [pending, comment, closed]) {
+      const checkout = checkoutOf(job);
+      expect(checkout?.with?.ref).toBe(DEFAULT_REF);
+      expect(checkout?.with?.ref).not.toBe(HEAD_REF);
+      expect(checkout?.with?.["persist-credentials"]).toBe(false);
+      expect(setupNodeOf(job)?.with).toEqual({
+        "node-version-file": ".nvmrc",
+      });
+      expect(
+        stepsOf(job).some((step) =>
+          step.uses?.startsWith("pnpm/action-setup@"),
+        ),
+      ).toBe(false);
+      expect(
+        runSteps(job).some((step) => (step.run ?? "").includes("pnpm")),
+      ).toBe(false);
+    }
+  });
+
+  it("runs each comment command with env only", () => {
+    const pendingStep = runSteps(pending).find(
+      (step) => step.run === COMMENT_PENDING_RUN,
+    );
+    expect(pendingStep?.env).toEqual({
+      PR_NUMBER,
+      HEAD_SHA: HEAD_REF,
+      GITHUB_REPOSITORY: GH_REPO,
+      GITHUB_TOKEN: GH_TOKEN,
+    });
+
+    const commentStep = runSteps(comment).find(
+      (step) => step.run === COMMENT_RUN,
+    );
+    expect(commentStep?.env).toEqual({
+      PR_NUMBER,
+      HEAD_SHA: HEAD_REF,
+      GITHUB_REPOSITORY: GH_REPO,
+      GITHUB_TOKEN: GH_TOKEN,
+      BUILD_RESULT: "${{ needs.build.result }}",
+      DEPLOY_RESULT: "${{ needs.deploy.result }}",
+      PREVIEW_URL: "${{ needs.deploy.outputs.url }}",
+      EXPORT_ARTIFACT_URL: "${{ needs.build.outputs.export-artifact-url }}",
+    });
+
+    const closedStep = runSteps(closed).find(
+      (step) => step.run === COMMENT_CLOSED_RUN,
+    );
+    expect(closedStep?.env).toEqual({
+      PR_NUMBER,
+      GITHUB_REPOSITORY: GH_REPO,
+      GITHUB_TOKEN: GH_TOKEN,
+      REMOVE_RESULT: "${{ needs.remove.result }}",
+    });
+
+    // The runner provides these two; the workflow must not override them.
+    for (const step of [pendingStep, commentStep, closedStep]) {
+      expect(step?.env?.GITHUB_SERVER_URL).toBeUndefined();
+      expect(step?.env?.GITHUB_RUN_ID).toBeUndefined();
+    }
+  });
+
+  it("never references secrets or Cloudflare in the comment jobs", () => {
+    for (const job of [pending, comment, closed]) {
+      const serialized = JSON.stringify(job);
+      expect(serialized).not.toContain("secrets.");
+      expect(serialized).not.toContain("CLOUDFLARE");
+    }
   });
 });
 
