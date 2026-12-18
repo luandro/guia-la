@@ -5,10 +5,10 @@ color value, the type and spacing scales, and the state components. A widget
 reads tokens and passes translated strings. It does not define its own styling
 constants or copy a palette from another destination.
 
-The snippets below import from the package barrel `@guia-la/ui`. That name is
-declared in `packages/ui/package.json`. Some helpers inside this repo use deep
-paths such as `@guia-la/ui/src/components/hitSlop` in tests; widgets should not
-need them.
+The snippets below import from the package entry point `@guia-la/ui`, declared
+in `packages/ui/package.json`. Consumers import the package root rather than
+internal `src` paths: the workspace boundary lint rejects deep
+`@guia-la/ui/src/...` imports.
 
 ## Tokens and theme
 
