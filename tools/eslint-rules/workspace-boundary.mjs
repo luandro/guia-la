@@ -41,20 +41,32 @@ function filePath(spec) {
 }
 
 /**
- * A specifier ready for filesystem resolution: local path text is
- * percent-decoded once (Node's ESM resolver decodes it, so `%2e%2e` is `..`),
- * and relative specifiers get their separators normalized because
- * TypeScript's bundler resolver accepts either one. Package names, aliases and
- * non-local URLs are left alone.
+ * A specifier ready for filesystem resolution. File URLs go straight through
+ * `fileURLToPath`, which resolves the URL pathname (dropping query and
+ * fragment) and decodes it once, so its result is never decoded again. Other
+ * local path text has its query and fragment cut off before a single
+ * percent-decoding (Node's ESM resolver decodes the pathname, so `%2e%2e` is
+ * `..`), and relative text also gets its separators normalized because
+ * TypeScript's bundler resolver accepts either one. Package names and aliases
+ * are left alone.
  */
 function resolvablePath(spec) {
-  const target = filePath(spec);
+  const text = spec.trim();
+  if (/^file:/i.test(text)) return filePath(text);
+  const target = filePath(text);
   if (!path.isAbsolute(target) && !target.startsWith(".")) return target;
-  let decoded = target;
+  // Resolve the pathname only: traversal text inside a query or fragment is
+  // not part of the filesystem path.
+  const cuts = [target.indexOf("?"), target.indexOf("#")].filter(
+    (index) => index >= 0,
+  );
+  const pathname =
+    cuts.length > 0 ? target.slice(0, Math.min(...cuts)) : target;
+  let decoded = pathname;
   try {
-    decoded = decodeURIComponent(target);
+    decoded = decodeURIComponent(pathname);
   } catch {
-    // Not valid percent-encoding: keep the text as written.
+    // Not valid percent-encoding: keep the pathname as written.
   }
   return decoded.startsWith(".") ? decoded.replaceAll("\\", "/") : decoded;
 }
