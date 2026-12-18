@@ -458,6 +458,21 @@ describe("locale parity", () => {
     );
   });
 
+  // A later write to LOCALES must be reported by file and line, never
+  // silently ignored while the script would use the mutated value.
+  const validJsDeclaration =
+    'const LOCALES = ["en", "pt-BR", "es", "fr", "nl", "de"];';
+
+  it.each([
+    ["push mutation", 'LOCALES.push("it");'],
+    ["indexed assignment", 'LOCALES[6] = "it";'],
+  ])("rejects a later LOCALES %s", (_name, bypass) => {
+    const source = [validJsDeclaration, bypass, ""].join("\n");
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
+  });
+
   it("ignores a JS block-commented OG_LOCALES block", () => {
     const source = [
       "/*",
@@ -488,5 +503,28 @@ describe("locale parity", () => {
       nl: "nl_NL",
       de: "de_DE",
     });
+  });
+
+  // A later write to OG_LOCALES must be reported by file and line, never
+  // silently ignored while the script would use the mutated value.
+  const validOgDeclaration = [
+    "const OG_LOCALES = {",
+    '  en: "en_US",',
+    '  "pt-BR": "pt_BR",',
+    '  es: "es_ES",',
+    '  fr: "fr_FR",',
+    '  nl: "nl_NL",',
+    '  de: "de_DE",',
+    "};",
+  ].join("\n");
+
+  it.each([
+    ["property assignment", 'OG_LOCALES.en = "en_GB";'],
+    ["bracket assignment", 'OG_LOCALES["en"] = "en_GB";'],
+  ])("rejects a later OG_LOCALES %s", (_name, bypass) => {
+    const source = [validOgDeclaration, bypass, ""].join("\n");
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
   });
 });
