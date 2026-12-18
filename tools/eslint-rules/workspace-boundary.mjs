@@ -29,46 +29,56 @@ const DECLARATION_FIELDS = [
 
 const posix = (p) => p.split(path.sep).join("/");
 
-/** A local file: URL as a filesystem path; anything else is unchanged. */
-function filePath(spec) {
-  // URL schemes are case-insensitive: FILE:, FiLe: and file: mean the same.
-  if (!/^file:/i.test(spec)) return spec;
-  try {
-    return fileURLToPath(spec);
-  } catch {
-    return spec;
+/**
+ * The single place a specifier is normalized before classification. `target`
+ * is the trimmed original text, kept for diagnostics; `spec` is the
+ * normalized text used to resolve and match paths.
+ *
+ * Backslashes become `/`, local path text is percent-decoded once, and query
+ * or fragment text is dropped (it is not part of the filesystem path). A
+ * file: URL is parsed by fileURLToPath, which takes the URL pathname and
+ * decodes it once. A bare package specifier keeps its package name text exact
+ * (it is matched against manifests) and normalizes only its subpath.
+ */
+function normalizeSpecifier(input) {
+  const target = input.trim();
+  if (/^file:/i.test(target)) {
+    try {
+      return { target, spec: fileURLToPath(target) };
+    } catch {
+      return { target, spec: target };
+    }
   }
+  if (target.startsWith("@/") || target.startsWith("@\\")) {
+    // Alias identity stays `@/` (and so `@/assets/`): only the suffix is path.
+    return { target, spec: `@/${normalizePathText(target.slice(2))}` };
+  }
+  if (target.startsWith(".") || path.isAbsolute(target)) {
+    return { target, spec: normalizePathText(target) };
+  }
+  // Bare specifier: the package root is manifest-matching text and stays
+  // exact; only the subpath is path text.
+  const parts = target.split(/[\\/]/);
+  const rootLength = target.startsWith("@") ? 2 : 1;
+  const rest = parts.slice(rootLength).join("/");
+  if (!rest) return { target, spec: target };
+  const root = parts.slice(0, rootLength).join("/");
+  return { target, spec: `${root}/${normalizePathText(rest)}` };
 }
 
-/**
- * A specifier ready for filesystem resolution. File URLs go straight through
- * `fileURLToPath`, which resolves the URL pathname (dropping query and
- * fragment) and decodes it once, so its result is never decoded again. Other
- * local path text has its query and fragment cut off before a single
- * percent-decoding (Node's ESM resolver decodes the pathname, so `%2e%2e` is
- * `..`), and relative text also gets its separators normalized because
- * TypeScript's bundler resolver accepts either one. Package names and aliases
- * are left alone.
- */
-function resolvablePath(spec) {
-  const text = spec.trim();
-  if (/^file:/i.test(text)) return filePath(text);
-  const target = filePath(text);
-  if (!path.isAbsolute(target) && !target.startsWith(".")) return target;
-  // Resolve the pathname only: traversal text inside a query or fragment is
-  // not part of the filesystem path.
-  const cuts = [target.indexOf("?"), target.indexOf("#")].filter(
+/** Pathname text: no query/fragment, decoded once, `/` separators. */
+function normalizePathText(text) {
+  const cuts = [text.indexOf("?"), text.indexOf("#")].filter(
     (index) => index >= 0,
   );
-  const pathname =
-    cuts.length > 0 ? target.slice(0, Math.min(...cuts)) : target;
+  const pathname = cuts.length > 0 ? text.slice(0, Math.min(...cuts)) : text;
   let decoded = pathname;
   try {
     decoded = decodeURIComponent(pathname);
   } catch {
     // Not valid percent-encoding: keep the pathname as written.
   }
-  return decoded.startsWith(".") ? decoded.replaceAll("\\", "/") : decoded;
+  return decoded.replaceAll("\\", "/");
 }
 
 /**
@@ -320,10 +330,7 @@ const rule = {
     const alias = (spec) => posix(path.relative(cwd, aliasTarget(spec)));
     const aliasCanonical = (spec) =>
       posix(path.relative(cwd, canonical(aliasTarget(spec))));
-    const isLocal = (spec) => {
-      const target = filePath(spec);
-      return path.isAbsolute(target) || target.startsWith(".");
-    };
+    const isLocal = (spec) => path.isAbsolute(spec) || spec.startsWith(".");
 
     /** The package directory a repo-relative target enters, if any. */
     const packageEntry = (target) => PACKAGE_DIR.exec(target)?.[1];
@@ -333,27 +340,30 @@ const rule = {
     const entersNodeModules = (target, spec, complete) =>
       boundaryMatch(target, NODE_MODULES, spec, complete);
 
-    const checkPackage = (node, spec, complete) => {
-      const local = resolvablePath(spec);
+    const checkPackage = (node, spec, target, complete) => {
       if (isLocal(spec)) {
-        const targets = [resolved(local), resolvedCanonical(local)];
+        const targets = [resolved(spec), resolvedCanonical(spec)];
         if (
-          targets.some((target) => entersNodeModules(target, local, complete))
+          targets.some((resolvedTarget) =>
+            entersNodeModules(resolvedTarget, spec, complete),
+          )
         ) {
           context.report({
             node,
             messageId: "nodeModules",
-            data: { importer: rel, target: spec },
+            data: { importer: rel, target },
           });
           return;
         }
         if (
-          targets.some((target) => hitsOtherPackage(target, local, complete))
+          targets.some((resolvedTarget) =>
+            hitsOtherPackage(resolvedTarget, spec, complete),
+          )
         ) {
           context.report({
             node,
             messageId: "sibling",
-            data: { importer: rel, target: spec },
+            data: { importer: rel, target },
           });
         }
         return;
@@ -363,22 +373,26 @@ const rule = {
         // another package's directory or a third-party install directly.
         const targets = [alias(spec), aliasCanonical(spec)];
         if (
-          targets.some((target) => entersNodeModules(target, local, complete))
+          targets.some((resolvedTarget) =>
+            entersNodeModules(resolvedTarget, spec, complete),
+          )
         ) {
           context.report({
             node,
             messageId: "nodeModules",
-            data: { importer: rel, target: spec },
+            data: { importer: rel, target },
           });
           return;
         }
         if (
-          targets.some((target) => hitsOtherPackage(target, local, complete))
+          targets.some((resolvedTarget) =>
+            hitsOtherPackage(resolvedTarget, spec, complete),
+          )
         ) {
           context.report({
             node,
             messageId: "sibling",
-            data: { importer: rel, target: spec },
+            data: { importer: rel, target },
           });
         }
         return;
@@ -387,11 +401,11 @@ const rule = {
       // A workspace package's src directory is private even by name, whether
       // the package is declared, self or undeclared: only its root is public.
       // An incomplete prefix needs a confirmed segment boundary first.
-      if (boundaryMatch(spec, WORKSPACE_SRC, local, complete)) {
+      if (boundaryMatch(spec, WORKSPACE_SRC, spec, complete)) {
         context.report({
           node,
           messageId: "sibling",
-          data: { importer: rel, target: spec },
+          data: { importer: rel, target },
         });
         return;
       }
@@ -417,65 +431,64 @@ const rule = {
       context.report({
         node,
         messageId: "undeclared",
-        data: { importer: rel, target: spec, manifest: manifestRel },
+        data: { importer: rel, target, manifest: manifestRel },
       });
     };
 
-    const checkApp = (node, spec, complete) => {
+    const checkApp = (node, spec, target, complete) => {
       const absTargets = [];
       const isAlias = spec.startsWith("@/");
-      // Backslash relative specifiers resolve like slash ones, so segment
-      // boundaries are judged on the normalized text, not the raw specifier.
-      const matchSpec = isLocal(spec) ? resolvablePath(spec) : spec;
       if (isLocal(spec)) {
-        absTargets.push(path.resolve(importerDir, resolvablePath(spec)));
+        absTargets.push(path.resolve(importerDir, spec));
       } else if (isAlias) {
         // Metro and Vitest resolve `@/` differently: judge both mappings, and
         // an alias is safe only when each one stays inside the app.
-        for (const target of [
+        for (const aliasPath of [
           aliasTarget(spec),
           path.resolve(appSrc, spec.slice(2)),
         ]) {
-          if (!absTargets.includes(target)) absTargets.push(target);
+          if (!absTargets.includes(aliasPath)) absTargets.push(aliasPath);
         }
       }
-      const targets = absTargets.flatMap((target) => [
-        posix(path.relative(cwd, target)),
-        posix(path.relative(cwd, canonical(target))),
+      const targets = absTargets.flatMap((targetPath) => [
+        posix(path.relative(cwd, targetPath)),
+        posix(path.relative(cwd, canonical(targetPath))),
       ]);
       // A directory import resolves through its package entry, so judge the
       // entry too: packages/ui alone looks harmless but loads packages/ui/src.
       // An incomplete prefix names no directory yet: resolve no entries.
       const entries = complete
         ? absTargets
-            .filter((target) => isDirectory(target))
-            .flatMap((target) => entryFiles(target))
+            .filter((targetPath) => isDirectory(targetPath))
+            .flatMap((targetPath) => entryFiles(targetPath))
             .flatMap((entry) => [
               posix(path.relative(cwd, entry)),
               posix(path.relative(cwd, canonical(entry))),
             ])
         : [];
       if (
-        targets.some((target) => entersNodeModules(target, matchSpec, complete))
+        targets.some((resolvedTarget) =>
+          entersNodeModules(resolvedTarget, spec, complete),
+        )
       ) {
         context.report({
           node,
           messageId: "nodeModules",
-          data: { importer: rel, target: spec },
+          data: { importer: rel, target },
         });
         return;
       }
       const judged = [...targets, ...entries];
       if (
-        boundaryMatch(spec, WORKSPACE_SRC, matchSpec, complete) ||
-        judged.some((target) =>
-          boundaryMatch(target, PACKAGE_SRC, matchSpec, complete),
+        boundaryMatch(spec, WORKSPACE_SRC, spec, complete) ||
+        judged.some((resolvedTarget) =>
+          boundaryMatch(resolvedTarget, PACKAGE_SRC, spec, complete),
         )
       ) {
         context.report({
           node,
           messageId: "appSource",
-          data: { importer: rel, target: spec },
+          data: { importer: rel, target },
         });
         return;
       }
@@ -484,17 +497,19 @@ const rule = {
       // can still complete inside the app. A prefix ending in "/" has finished
       // its last segment, so only the repo root and "apps" stay open there.
       // A target that is not a prefix of apps/app is a conclusive escape.
-      const inApp = (target) =>
-        target === "apps/app" ||
-        target.startsWith("apps/app/") ||
+      const inApp = (resolvedTarget) =>
+        resolvedTarget === "apps/app" ||
+        resolvedTarget.startsWith("apps/app/") ||
         (!complete &&
-          "apps/app".startsWith(target) &&
-          (!spec.endsWith("/") || target === "" || target === "apps"));
-      if (isAlias && judged.some((target) => !inApp(target))) {
+          "apps/app".startsWith(resolvedTarget) &&
+          (!spec.endsWith("/") ||
+            resolvedTarget === "" ||
+            resolvedTarget === "apps"));
+      if (isAlias && judged.some((resolvedTarget) => !inApp(resolvedTarget))) {
         context.report({
           node,
           messageId: "appAlias",
-          data: { importer: rel, target: spec },
+          data: { importer: rel, target },
         });
       }
     };
@@ -504,12 +519,12 @@ const rule = {
       const folded = staticSpecifier(specifier);
       if (folded === null) return;
       const { text, complete } = folded;
-      // Node trims a specifier before resolving it, so classify the trimmed
-      // text (a leading space must not hide a file URL).
-      const spec = text.trim();
+      // Node trims and normalizes a specifier before resolving it; the target
+      // keeps the trimmed original spelling for diagnostics.
+      const { spec, target } = normalizeSpecifier(text);
       if (spec === "" && !complete) return;
-      if (inPackages) checkPackage(node, spec, complete);
-      else checkApp(node, spec, complete);
+      if (inPackages) checkPackage(node, spec, target, complete);
+      else checkApp(node, spec, target, complete);
     };
 
     return {
