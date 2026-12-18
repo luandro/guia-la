@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as prComment from "./pr-comment.mjs";
 import {
   MARKER,
   findTestReport,
@@ -19,6 +20,7 @@ import {
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const OLD_SHA = "fedcba9876543210fedcba9876543210fedcba98";
+const OBSERVED_SHA = "1111111111111111111111111111111111111111";
 const URL = "https://pr-12.guia-la-preview.workers.dev";
 const OLD_URL = "https://pr-11.guia-la-preview.workers.dev";
 const REPO = "owner/guia.la";
@@ -38,6 +40,7 @@ const runsUrl = (sha = SHA) =>
   `${API}/repos/${REPO}/actions/runs?head_sha=${sha}&per_page=100`;
 const artifactsUrl = (runId: number) =>
   `${API}/repos/${REPO}/actions/runs/${runId}/artifacts?per_page=100`;
+const liveCommitUrl = (url = OLD_URL) => `${url}/live-commit.json`;
 
 const BASE_ENV: Record<string, string> = {
   PR_NUMBER: "12",
@@ -107,6 +110,7 @@ interface FetchInit {
   method?: string;
   headers?: Record<string, string>;
   body?: string;
+  redirect?: string;
   signal?: unknown;
 }
 
@@ -152,6 +156,11 @@ function fakeFetch(...handlers: Handler[]) {
       if (response !== undefined) {
         return response;
       }
+    }
+    // The comment job reads this file for every known preview; a test that
+    // cares about its answer routes it explicitly before this default.
+    if (url.endsWith("/live-commit.json")) {
+      return jsonResponse(200, { commit: OLD_SHA });
     }
     throw new Error(`unexpected fetch ${url}`);
   };
@@ -695,12 +704,24 @@ describe("main", () => {
   ])(
     "writes nothing for an obsolete run (%s)",
     async (_label, mode, env, response) => {
-      const { calls, fetchFn } = fakeFetch(on(pullUrl, response));
+      const { calls, fetchFn } = fakeFetch(
+        on(pullUrl, response),
+        on(commentsUrl(1), jsonResponse(200, [])),
+      );
 
       await main([mode], env, { fetch: fetchFn });
 
       expect(writes(calls)).toHaveLength(0);
-      expect(calls).toHaveLength(1);
+      expect(calls[0]?.url).toBe(pullUrl);
+      if (mode === "result") {
+        // An obsolete result run may list the comment to record a deploy.
+        expect(calls.map((call) => call.url)).toEqual([
+          pullUrl,
+          commentsUrl(1),
+        ]);
+      } else {
+        expect(calls).toHaveLength(1);
+      }
       expect(stdout.join("")).toContain(
         "pr-comment: obsolete run (pull request #12 is",
       );
@@ -710,24 +731,9 @@ describe("main", () => {
 
   it.each([
     [
-      "build cancelled",
-      "result",
-      { ...RESULT_ENV, BUILD_RESULT: "cancelled", DEPLOY_RESULT: "skipped" },
-    ],
-    [
-      "deploy cancelled",
-      "result",
-      { ...RESULT_ENV, DEPLOY_RESULT: "cancelled" },
-    ],
-    [
       "build skipped",
       "result",
       { ...RESULT_ENV, BUILD_RESULT: "skipped", DEPLOY_RESULT: "skipped" },
-    ],
-    [
-      "remove cancelled",
-      "closed",
-      { ...CLOSED_ENV, REMOVE_RESULT: "cancelled" },
     ],
     ["remove skipped", "closed", { ...CLOSED_ENV, REMOVE_RESULT: "skipped" }],
   ])("writes nothing when %s", async (_label, mode, env) => {
@@ -742,6 +748,283 @@ describe("main", () => {
     expect(stdout.join("")).toContain(
       "pr-comment: run cancelled or skipped; comment unchanged",
     );
+  });
+
+  it("marks a cancelled build at the head as a stale export", async () => {
+    const { calls, fetchFn } = fakeFetch(
+      on(pullUrl, prOpen()),
+      on(commentsUrl(1), jsonResponse(200, [])),
+      noTestReport(),
+      on(createCommentUrl, jsonResponse(201, { id: 5 })),
+    );
+
+    await main(
+      ["result"],
+      { ...RESULT_ENV, BUILD_RESULT: "cancelled", DEPLOY_RESULT: "skipped" },
+      { fetch: fetchFn },
+    );
+
+    const body = bodyOf(writes(calls)[0]);
+    expect(body).toContain(
+      `**Stale.** The export for commit \`${SHA}\` was cancelled or timed out.`,
+    );
+    expect(body).not.toContain("failed.");
+    expect(body).toContain("No preview is online for this pull request.");
+    expect(lastLine(body)).toBe(stateLineOf(null));
+  });
+
+  it("marks a cancelled deploy at the head as a stale deploy", async () => {
+    const { calls, fetchFn } = fakeFetch(
+      on(pullUrl, prOpen()),
+      on(commentsUrl(1), jsonResponse(200, [])),
+      noTestReport(),
+      on(createCommentUrl, jsonResponse(201, { id: 5 })),
+    );
+
+    await main(
+      ["result"],
+      { ...RESULT_ENV, DEPLOY_RESULT: "cancelled" },
+      { fetch: fetchFn },
+    );
+
+    const body = bodyOf(writes(calls)[0]);
+    expect(body).toContain(
+      `**Stale.** The deploy for commit \`${SHA}\` was cancelled or timed out.`,
+    );
+    expect(body).not.toContain("failed.");
+  });
+
+  it("marks a cancelled remove as a removal failure", async () => {
+    const { calls, fetchFn } = fakeFetch(
+      on(pullUrl, prClosed()),
+      on(commentsUrl(1), jsonResponse(200, [])),
+      on(createCommentUrl, jsonResponse(201, { id: 5 })),
+    );
+
+    await main(
+      ["closed"],
+      { ...CLOSED_ENV, REMOVE_RESULT: "cancelled" },
+      { fetch: fetchFn },
+    );
+
+    const body = bodyOf(writes(calls)[0]);
+    expect(body).toContain("**Removal failed.**");
+    expect(body).toContain(
+      "preview pr-12 may still be online and is not current.",
+    );
+    expect(lastLine(body)).toBe(stateLineOf(null));
+  });
+
+  it("names the commit the preview really serves, not the one in the state line", async () => {
+    const { calls, fetchFn } = fakeFetch(
+      on(pullUrl, prOpen()),
+      on(
+        commentsUrl(1),
+        jsonResponse(200, [botComment(7, { url: OLD_URL, commit: OLD_SHA })]),
+      ),
+      noTestReport(),
+      on(liveCommitUrl(), jsonResponse(200, { commit: OBSERVED_SHA })),
+      on(commentUrl(7), jsonResponse(200, { id: 7 })),
+    );
+
+    await main(["pending"], BASE_ENV, { fetch: fetchFn });
+
+    const body = bodyOf(writes(calls)[0]);
+    expect(body).toContain(
+      `The preview at ${OLD_URL} still serves the older commit \`${OBSERVED_SHA}\`; it is not this pull request's head.`,
+    );
+    expect(body).not.toContain(OLD_SHA);
+    expect(lastLine(body)).toBe(
+      stateLineOf({ url: OLD_URL, commit: OBSERVED_SHA }),
+    );
+  });
+
+  it("says the preview could not be read instead of naming a commit", async () => {
+    const { calls, fetchFn } = fakeFetch(
+      on(pullUrl, prOpen()),
+      on(
+        commentsUrl(1),
+        jsonResponse(200, [botComment(7, { url: OLD_URL, commit: OLD_SHA })]),
+      ),
+      noTestReport(),
+      on(liveCommitUrl(), jsonResponse(404, { message: "Not Found" })),
+      on(commentUrl(7), jsonResponse(200, { id: 7 })),
+    );
+
+    await main(["pending"], BASE_ENV, { fetch: fetchFn });
+
+    const body = bodyOf(writes(calls)[0]);
+    expect(body).toContain(
+      `The preview at ${OLD_URL} could not be read when this comment was written; it is not this pull request's head.`,
+    );
+    expect(body).not.toContain("still serves the older commit");
+    // The unreadable preview keeps the state it had.
+    expect(lastLine(body)).toBe(stateLineOf({ url: OLD_URL, commit: OLD_SHA }));
+  });
+
+  it("says an observed head preview came from an unconfirmed earlier deploy, never current", async () => {
+    const { calls, fetchFn } = fakeFetch(
+      on(pullUrl, prOpen()),
+      on(
+        commentsUrl(1),
+        jsonResponse(200, [botComment(7, { url: OLD_URL, commit: OLD_SHA })]),
+      ),
+      noTestReport(),
+      on(liveCommitUrl(), jsonResponse(200, { commit: SHA })),
+      on(commentUrl(7), jsonResponse(200, { id: 7 })),
+    );
+
+    await main(["pending"], BASE_ENV, { fetch: fetchFn });
+
+    const body = bodyOf(writes(calls)[0]);
+    expect(body).toContain(
+      `The preview at ${OLD_URL} serves \`${SHA}\`, this head, from an earlier deploy that this run did not confirm.`,
+    );
+    expect(body).not.toContain("Current.");
+    expect(lastLine(body)).toBe(stateLineOf({ url: OLD_URL, commit: SHA }));
+  });
+
+  it("uses the observed commit in a stale body too", async () => {
+    const { calls, fetchFn } = fakeFetch(
+      on(pullUrl, prOpen()),
+      on(
+        commentsUrl(1),
+        jsonResponse(200, [botComment(7, { url: OLD_URL, commit: OLD_SHA })]),
+      ),
+      noTestReport(),
+      on(liveCommitUrl(), jsonResponse(200, { commit: OBSERVED_SHA })),
+      on(commentUrl(7), jsonResponse(200, { id: 7 })),
+    );
+
+    await main(
+      ["result"],
+      { ...RESULT_ENV, DEPLOY_RESULT: "failure" },
+      { fetch: fetchFn },
+    );
+
+    const body = bodyOf(writes(calls)[0]);
+    expect(body).toContain(
+      `**Stale.** The deploy for commit \`${SHA}\` failed.`,
+    );
+    expect(body).toContain(
+      `The preview at ${OLD_URL} still serves the older commit \`${OBSERVED_SHA}\`; it is not this pull request's head.`,
+    );
+    expect(lastLine(body)).toBe(
+      stateLineOf({ url: OLD_URL, commit: OBSERVED_SHA }),
+    );
+  });
+
+  it("names the observed commit in a removal-failed body", async () => {
+    const { calls, fetchFn } = fakeFetch(
+      on(pullUrl, prClosed()),
+      on(
+        commentsUrl(1),
+        jsonResponse(200, [botComment(7, { url: OLD_URL, commit: OLD_SHA })]),
+      ),
+      on(liveCommitUrl(), jsonResponse(200, { commit: OBSERVED_SHA })),
+      on(commentUrl(7), jsonResponse(200, { id: 7 })),
+    );
+
+    await main(
+      ["closed"],
+      { ...CLOSED_ENV, REMOVE_RESULT: "failure" },
+      { fetch: fetchFn },
+    );
+
+    const body = bodyOf(writes(calls)[0]);
+    expect(body).toContain(
+      `**Removal failed.** The pull request is closed; the preview at ${OLD_URL} may still serve \`${OBSERVED_SHA}\` and is not current.`,
+    );
+    expect(lastLine(body)).toBe(
+      stateLineOf({ url: OLD_URL, commit: OBSERVED_SHA }),
+    );
+  });
+
+  it("says a removal-failed preview could not be read", async () => {
+    const { calls, fetchFn } = fakeFetch(
+      on(pullUrl, prClosed()),
+      on(
+        commentsUrl(1),
+        jsonResponse(200, [botComment(7, { url: OLD_URL, commit: OLD_SHA })]),
+      ),
+      on(liveCommitUrl(), () => {
+        throw new Error("network down");
+      }),
+      on(commentUrl(7), jsonResponse(200, { id: 7 })),
+    );
+
+    await main(
+      ["closed"],
+      { ...CLOSED_ENV, REMOVE_RESULT: "failure" },
+      { fetch: fetchFn },
+    );
+
+    const body = bodyOf(writes(calls)[0]);
+    expect(body).toContain(
+      `**Removal failed.** The pull request is closed; the preview at ${OLD_URL} could not be read and may still be online; it is not current.`,
+    );
+    expect(lastLine(body)).toBe(stateLineOf({ url: OLD_URL, commit: OLD_SHA }));
+  });
+
+  it("records a successful obsolete run's deployed preview in the state line only", async () => {
+    const original = storedBody({ url: OLD_URL, commit: OLD_SHA });
+    const { calls, fetchFn } = fakeFetch(
+      on(pullUrl, prOpen(OLD_SHA)),
+      on(
+        commentsUrl(1),
+        jsonResponse(200, [
+          {
+            id: 7,
+            body: original,
+            user: { login: "github-actions[bot]", type: "Bot" },
+          },
+        ]),
+      ),
+      on(commentUrl(7), jsonResponse(200, { id: 7 })),
+    );
+
+    const result = await main(["result"], RESULT_ENV, { fetch: fetchFn });
+
+    const [write] = writes(calls);
+    expect(write?.method).toBe("PATCH");
+    expect(write?.url).toBe(commentUrl(7));
+    const before = original.split("\n");
+    const after = bodyOf(write).split("\n");
+    expect(after).toHaveLength(before.length);
+    // Every other line is kept byte-for-byte.
+    expect(after.slice(0, -1)).toEqual(before.slice(0, -1));
+    expect(after.at(-1)).toBe(stateLineOf({ url: URL, commit: SHA }));
+    expect(stdout.join("")).toContain(
+      "pr-comment: obsolete run; recorded the deployed preview in the state line only",
+    );
+    expect(result).toEqual({ written: true, status: "state-only", id: 7 });
+  });
+
+  it("writes nothing for a successful obsolete run with no sticky comment", async () => {
+    const { calls, fetchFn } = fakeFetch(
+      on(pullUrl, prOpen(OLD_SHA)),
+      on(commentsUrl(1), jsonResponse(200, [])),
+    );
+
+    const result = await main(["result"], RESULT_ENV, { fetch: fetchFn });
+
+    expect(writes(calls)).toHaveLength(0);
+    expect(result.written).toBe(false);
+    expect(stdout.join("")).toContain("pr-comment: obsolete run");
+  });
+
+  it("writes nothing for an obsolete run whose deploy failed", async () => {
+    const { calls, fetchFn } = fakeFetch(on(pullUrl, prOpen(OLD_SHA)));
+
+    const result = await main(
+      ["result"],
+      { ...RESULT_ENV, DEPLOY_RESULT: "failure" },
+      { fetch: fetchFn },
+    );
+
+    expect(writes(calls)).toHaveLength(0);
+    expect(calls.map((call) => call.url)).toEqual([pullUrl]);
+    expect(result.written).toBe(false);
   });
 
   it("edits the bot comment it finds on page 2 instead of creating a second one", async () => {
@@ -987,6 +1270,87 @@ describe("main", () => {
     expect(bodyOf(writes(calls)[0])).toContain(
       `- Test report: not found for commit \`${SHA}\` when this comment was written (the CI E2E job may still be running)`,
     );
+  });
+});
+
+describe("readServedCommit", () => {
+  // The export lands in the next commit: reading it off the namespace keeps
+  // this file loadable so each test below fails on its own.
+  const readServedCommit = (
+    prComment as unknown as {
+      readServedCommit?: (
+        url: string,
+        fetchFn: (url: string, init?: FetchInit) => Promise<FakeResponse>,
+      ) => Promise<string | null>;
+    }
+  ).readServedCommit as (
+    url: string,
+    fetchFn: (url: string, init?: FetchInit) => Promise<FakeResponse>,
+  ) => Promise<string | null>;
+
+  it("reads the served commit uncached and without following redirects", async () => {
+    const { calls, fetchFn } = fakeFetch(
+      on(liveCommitUrl(URL), jsonResponse(200, { commit: SHA })),
+    );
+
+    await expect(readServedCommit(URL, fetchFn)).resolves.toBe(SHA);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(liveCommitUrl(URL));
+    expect(calls[0]?.init.headers?.["Cache-Control"]).toBe("no-store");
+    expect(calls[0]?.init.redirect).toBe("manual");
+    expect(calls[0]?.init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("returns null when live-commit.json is not there", async () => {
+    const { fetchFn } = fakeFetch(
+      on(liveCommitUrl(URL), jsonResponse(404, { message: "Not Found" })),
+    );
+
+    await expect(readServedCommit(URL, fetchFn)).resolves.toBeNull();
+  });
+
+  it("returns null on a redirect instead of following it", async () => {
+    const { calls, fetchFn } = fakeFetch(
+      on(liveCommitUrl(URL), textResponse(301, "")),
+    );
+
+    await expect(readServedCommit(URL, fetchFn)).resolves.toBeNull();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("returns null for a non-JSON body", async () => {
+    const { fetchFn } = fakeFetch(
+      on(liveCommitUrl(URL), textResponse(200, "not json")),
+    );
+
+    await expect(readServedCommit(URL, fetchFn)).resolves.toBeNull();
+  });
+
+  it.each([
+    ["an uppercase commit", SHA.toUpperCase()],
+    ["a short commit", SHA.slice(0, 7)],
+    ["a non-string commit", 42],
+    ["a missing commit", undefined],
+  ])("returns null for %s", async (_label, commit) => {
+    const { fetchFn } = fakeFetch(
+      on(
+        liveCommitUrl(URL),
+        jsonResponse(200, commit === undefined ? {} : { commit }),
+      ),
+    );
+
+    await expect(readServedCommit(URL, fetchFn)).resolves.toBeNull();
+  });
+
+  it("returns null when the fetch throws", async () => {
+    const { fetchFn } = fakeFetch(
+      on(liveCommitUrl(URL), () => {
+        throw new Error("network down");
+      }),
+    );
+
+    await expect(readServedCommit(URL, fetchFn)).resolves.toBeNull();
   });
 });
 
