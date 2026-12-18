@@ -288,33 +288,37 @@ function parseJsLocales(source: string, file: string): string[] {
   }
   const declarationLine = starts[0] ?? 0;
 
-  // Any other write to LOCALES is a bypass the script would honour but the
-  // single-line parser would not: mutation methods and assignment (direct,
-  // indexed, property, compound, ++/--). Reads (LOCALES.map, for..of over
-  // LOCALES, LOCALES.length) and comparisons (===, ==) carry no write
-  // operator and are ignored, as is the declaration line itself. The scan
-  // runs over the whole stripped source, so an operator or property on the
-  // next line (LOCALES\n  .push(...)) is caught, and reports the line the
-  // earliest match starts on.
-  const patterns = [
-    /\bLOCALES\s*\.\s*(?:push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin)\s*\(/g,
-    /\bLOCALES\b(?:\s*\[[^\]]*\]|\s*\.[A-Za-z_$][\w$]*)*\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/g,
-  ];
-  let earliest: { index: number; line: number } | null = null;
-  for (const pattern of patterns) {
-    for (const match of stripped.matchAll(pattern)) {
-      const index = match.index ?? 0;
-      const lineNumber = lineNumberAt(stripped, index);
-      if (lineNumber === declarationLine) continue;
-      if (earliest === null || index < earliest.index) {
-        earliest = { index, line: lineNumber };
-      }
+  // Every other mention of LOCALES must be in a proven read-only position:
+  //   a. `.map(...)` (LOCALES.map(...)),
+  //   b. a `for (const ... of LOCALES)` header,
+  //   c. `.length` that is not followed by a write operator (++/--/assignment;
+  //      `==`/`===` are comparisons, not writes).
+  // The scan is structural over the comment-stripped source: any other
+  // identifier token fails closed, including bracket-property mutations
+  // (LOCALES["push"](...)), multiline property writes and Reflect calls. The
+  // declaration token itself is skipped; a stray occurrence on that line is
+  // already rejected by the full-line declaration regex below. String
+  // contents are not masked (yet), so a mention inside a string is treated
+  // as a reference too.
+  for (const match of stripped.matchAll(/\bLOCALES\b/g)) {
+    const index = match.index ?? 0;
+    const lineNumber = lineNumberAt(stripped, index);
+    if (lineNumber === declarationLine) continue;
+    const before = stripped.slice(0, index);
+    const after = stripped.slice(index + match[0].length);
+    const lengthRead = /^\s*\.\s*length\b/.exec(after);
+    const readOnly =
+      /^\s*\.\s*map\s*\(/.test(after) ||
+      (/\bof\s+$/.test(before) && /^\s*\)/.test(after)) ||
+      (lengthRead !== null &&
+        !/^\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/.test(
+          after.slice(lengthRead[0].length),
+        ));
+    if (!readOnly) {
+      throw new Error(
+        `${file}:${lineNumber}: unsupported reference or write to ${declaration}`,
+      );
     }
-  }
-  if (earliest) {
-    throw new Error(
-      `${file}:${earliest.line}: unexpected write to ${declaration} (only one const declaration is allowed)`,
-    );
   }
 
   const declarationText = lines[declarationLine - 1] ?? "";
@@ -401,35 +405,28 @@ function parseOgLocales(source: string, file: string): Record<string, string> {
     entries.push([key, value]);
   }
 
-  // Any later write to OG_LOCALES is a bypass the block parser would not see:
-  // property/index assignment (direct, compound, ++/--), reassignment, delete
-  // and Object.assign/defineProperty. Reads (OG_LOCALES[expectedLocale]) and
-  // the declaration header line are ignored. The scan runs over the whole
-  // stripped source, so an operator on the next line (OG_LOCALES.en\n  = ...)
-  // is caught, and reports the line the earliest match starts on.
-  const lines = stripped.split(/\r?\n/);
-  const declarationLine =
-    lines.findIndex((line) => /^const OG_LOCALES = \{/.test(line)) + 1;
-  const patterns = [
-    /\bOG_LOCALES\b(?:\s*\[[^\]]*\]|\s*\.[A-Za-z_$][\w$]*)*\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/g,
-    /\bdelete\s+OG_LOCALES\b/g,
-    /\bObject\s*\.\s*(?:assign|defineProperty)\s*\(\s*OG_LOCALES\b/g,
-  ];
-  let earliest: { index: number; line: number } | null = null;
-  for (const pattern of patterns) {
-    for (const match of stripped.matchAll(pattern)) {
-      const index = match.index ?? 0;
-      const lineNumber = lineNumberAt(stripped, index);
-      if (lineNumber === declarationLine) continue;
-      if (earliest === null || index < earliest.index) {
-        earliest = { index, line: lineNumber };
-      }
+  // Every later mention of OG_LOCALES must be a proven read-only bracket read
+  // with a simple identifier key (OG_LOCALES[expectedLocale]) followed by a
+  // read terminator or end of source. The declaration block itself is skipped.
+  // Anything else fails closed: property writes, quoted keys and method calls
+  // (OG_LOCALES["__defineGetter__"](...)), Reflect/Object helper mutations,
+  // and assignments on a later line.
+  const blockStart = matches[0]?.index ?? 0;
+  const blockEnd = blockStart + (matches[0]?.[0].length ?? 0);
+  for (const match of stripped.matchAll(/\bOG_LOCALES\b/g)) {
+    const index = match.index ?? 0;
+    if (index >= blockStart && index < blockEnd) continue;
+    const after = stripped.slice(index + match[0].length);
+    const bracketRead = /^\s*\[\s*[A-Za-z_$][\w$]*\s*\]/.exec(after);
+    const remainder = bracketRead
+      ? after.slice(bracketRead[0].length).trimStart()
+      : "";
+    const terminated = remainder.length === 0 || /^[;),\]}]/.test(remainder);
+    if (bracketRead === null || !terminated) {
+      throw new Error(
+        `${file}:${lineNumberAt(stripped, index)}: unsupported reference or write to ${declaration}`,
+      );
     }
-  }
-  if (earliest) {
-    throw new Error(
-      `${file}:${earliest.line}: unexpected write to ${declaration} (only the single declaration block is allowed)`,
-    );
   }
 
   return Object.fromEntries(entries);
