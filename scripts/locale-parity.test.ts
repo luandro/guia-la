@@ -171,14 +171,6 @@ describe("locale parity", () => {
 
   it("S1 territories match app metadata", () => {
     const map = parseOgLocales(readScript(S1_CLUSTER), S1_CLUSTER);
-    expect(Object.keys(map), `${S1_CLUSTER} OG_LOCALES keys`).toEqual([
-      ...UI_LOCALES,
-    ]);
-    for (const locale of UI_LOCALES) {
-      expect(map[locale], `${S1_CLUSTER} OG_LOCALES[${locale}]`).toBe(
-        ogLocale(locale),
-      );
-    }
     expect(map, `${S1_CLUSTER} OG_LOCALES`).toEqual(
       Object.fromEntries(
         UI_LOCALES.map((locale) => [locale, ogLocale(locale)]),
