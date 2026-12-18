@@ -24,13 +24,22 @@ function readScript(file: string): string {
  */
 function parseBashLocales(source: string, file: string): string[] {
   const declaration = "LOCALES";
-  const matches = [...source.matchAll(/^LOCALES=\((.*)\)[ \t]*$/gm)];
-  if (matches.length === 0) {
+  // Count anchored assignment starts independently of the full-line parser:
+  // a second assignment like `LOCALES=("en") # override` would be silently
+  // ignored by the full-line match while Bash would use it.
+  const starts = [...source.matchAll(/^LOCALES=/gm)];
+  if (starts.length === 0) {
     throw new Error(`${file}: missing ${declaration} declaration`);
   }
-  if (matches.length > 1) {
+  if (starts.length > 1) {
     throw new Error(
-      `${file}: duplicate ${declaration} declarations (${matches.length})`,
+      `${file}: duplicate ${declaration} declarations (${starts.length})`,
+    );
+  }
+  const matches = [...source.matchAll(/^LOCALES=\((.*)\)[ \t]*$/gm)];
+  if (matches.length !== 1) {
+    throw new Error(
+      `${file}: ${declaration} declaration has unexpected syntax or could not be parsed`,
     );
   }
   const inner = matches[0]?.[1]?.trim() ?? "";
