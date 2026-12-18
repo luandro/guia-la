@@ -10,6 +10,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const ROOT_TEST_TOOLS = new Set(["vitest", "happy-dom"]);
@@ -24,6 +25,16 @@ const DECLARATION_FIELDS = [
 ];
 
 const posix = (p) => p.split(path.sep).join("/");
+
+/** A local file: URL as a filesystem path; anything else is unchanged. */
+function filePath(spec) {
+  if (!spec.startsWith("file:")) return spec;
+  try {
+    return fileURLToPath(spec);
+  } catch {
+    return spec;
+  }
+}
 
 /**
  * The real path of a target: symlinks in its longest existing ancestor are
@@ -256,7 +267,10 @@ const rule = {
     const alias = (spec) => posix(path.relative(cwd, aliasTarget(spec)));
     const aliasCanonical = (spec) =>
       posix(path.relative(cwd, canonical(aliasTarget(spec))));
-    const isLocal = (spec) => spec.startsWith(".") || path.isAbsolute(spec);
+    const isLocal = (spec) => {
+      const target = filePath(spec);
+      return path.isAbsolute(target) || target.startsWith(".");
+    };
 
     /** The package directory a repo-relative target enters, if any. */
     const packageEntry = (target) =>
@@ -268,8 +282,9 @@ const rule = {
     const entersNodeModules = (target) => NODE_MODULES.test(target);
 
     const checkPackage = (node, spec) => {
+      const local = filePath(spec);
       if (isLocal(spec)) {
-        const targets = [resolved(spec), resolvedCanonical(spec)];
+        const targets = [resolved(local), resolvedCanonical(local)];
         if (targets.some(entersNodeModules)) {
           context.report({
             node,
@@ -334,7 +349,7 @@ const rule = {
     const checkApp = (node, spec) => {
       const absTargets = [];
       if (isLocal(spec)) {
-        absTargets.push(path.resolve(importerDir, spec));
+        absTargets.push(path.resolve(importerDir, filePath(spec)));
       } else if (spec.startsWith("@/")) {
         absTargets.push(aliasTarget(spec));
       }
