@@ -394,7 +394,7 @@ function exportArtifactUrl(repo, raw) {
  * Find the CI test-report artifact for a commit, or null.
  *
  * Reads the runs for the SHA, keeps the ci.yml ones for that SHA newest
- * first, and returns the highest attempt named `test-report-<sha>-<attempt>`
+ * first, and returns the highest attempt named `test-report-<40 hex>-<attempt>`
  * (unexpired) of the first run that has one. Any error, or no match, is
  * null: this lookup never fails the comment job.
  *
@@ -426,7 +426,10 @@ export async function findTestReport(repo, token, sha, fetchFn) {
           run.id > 0,
       )
       .sort((a, b) => b.id - a.id);
-    const namePattern = new RegExp(`^test-report-${sha}-(\\d+)$`);
+    // ci.yml names the report with github.sha, which on pull_request is the
+    // merge commit, not the PR head these runs are filtered by: accept any
+    // full SHA inside a run that is already this head's ci.yml run.
+    const namePattern = /^test-report-[0-9a-f]{40}-(\d+)$/;
     for (const run of runs) {
       const artifactsResponse = await fetchFn(
         `${API}/repos/${repo}/actions/runs/${run.id}/artifacts?per_page=100`,
@@ -516,7 +519,7 @@ function olderPreviewSentence(state, headSha, servedCommit) {
   }
   const commit = servedCommit ?? state.commit;
   if (servedCommit !== undefined && commit === headSha) {
-    return `The preview at ${state.url} serves \`${commit}\`, this head, from an earlier deploy that this run did not confirm.`;
+    return `The preview at ${state.url} serves \`${commit}\`, this head, but this run did not confirm it.`;
   }
   return `The preview at ${state.url} still serves the older commit \`${commit}\`; it is not this pull request's head.`;
 }
@@ -574,7 +577,7 @@ export function renderComment({
     lines.push(`**Updating to \`${headSha}\`.**`);
     lines.push(
       state === null || state === undefined
-        ? "No preview is online yet."
+        ? "No preview is recorded for this pull request; a deploy this comment did not record may still be online."
         : olderPreviewSentence(state, headSha, servedCommit),
     );
   } else if (status === "stale") {
@@ -590,7 +593,7 @@ export function renderComment({
     );
     lines.push(
       state === null || state === undefined
-        ? "No preview is online for this pull request."
+        ? "No preview is recorded for this pull request; a deploy this comment did not record may still be online."
         : olderPreviewSentence(state, headSha, servedCommit),
     );
   } else if (status === "removed") {
@@ -814,7 +817,10 @@ export async function main(argv = [], env = process.env, deps = {}) {
     if (pr.state !== "closed") {
       return obsolete();
     }
-  } else if (pr.state !== "open" || pr.head?.sha !== config.headSha) {
+  } else if (pr.state !== "open") {
+    // A closed PR's comment belongs to comment-closed; record nothing.
+    return obsolete();
+  } else if (pr.head?.sha !== config.headSha) {
     const recorded = await recordDeployedStateOnly();
     return recorded ?? obsolete();
   }
