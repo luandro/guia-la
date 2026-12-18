@@ -458,14 +458,17 @@ const rule = {
         });
         return;
       }
-      // Segment-boundary reasoning: an incomplete prefix may stop at an
-      // ancestor of apps/app (the repo root or "apps"), and the dynamic tail
-      // can still complete inside the app. Only a target beyond those
-      // boundaries is a conclusive escape.
+      // Segment-boundary reasoning: an incomplete prefix may stop on an
+      // unfinished segment or an ancestor of apps/app, and the dynamic tail
+      // can still complete inside the app. A prefix ending in "/" has finished
+      // its last segment, so only the repo root and "apps" stay open there.
+      // A target that is not a prefix of apps/app is a conclusive escape.
       const inApp = (target) =>
         target === "apps/app" ||
         target.startsWith("apps/app/") ||
-        (!complete && (target === "" || target === "apps"));
+        (!complete &&
+          "apps/app".startsWith(target) &&
+          (!spec.endsWith("/") || target === "" || target === "apps"));
       if (isAlias && judged.some((target) => !inApp(target))) {
         context.report({
           node,
