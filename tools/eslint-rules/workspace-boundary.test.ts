@@ -109,6 +109,17 @@ describe("checks dependencies against the importer", () => {
     );
   });
 
+  it("treats backslash and slash relative specifiers the same in a package", () => {
+    const slash = "../../ui/src/components/Button";
+    const backslash = "..\\..\\ui\\src\\components\\Button";
+    expectOne(`export { x } from ${JSON.stringify(slash)};`, CORE, slash);
+    expectOne(
+      `export { x } from ${JSON.stringify(backslash)};`,
+      CORE,
+      backslash,
+    );
+  });
+
   it("rejects a declared workspace package deep src import by name", () => {
     expectOne(
       'import { Button } from "@guia-la/ui/src/components/hitSlop";',
@@ -324,6 +335,17 @@ describe("blocks app source paths", () => {
       'import { x } from "../../../packages/ui/src/components/Button";',
       APP,
       "../../../packages/ui/src/components/Button",
+    );
+  });
+
+  it("treats backslash and slash relative specifiers the same in an app", () => {
+    const slash = "../../../packages/ui/src/components/hitSlop";
+    const backslash = "..\\..\\..\\packages\\ui\\src\\components\\hitSlop";
+    expectOne(`const ui = import(${JSON.stringify(slash)});`, APP, slash);
+    expectOne(
+      `const ui = import(${JSON.stringify(backslash)});`,
+      APP,
+      backslash,
     );
   });
 
