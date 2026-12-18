@@ -24,25 +24,50 @@ function readScript(file: string): string {
  */
 function parseBashLocales(source: string, file: string): string[] {
   const declaration = "LOCALES";
+  const lines = source.split(/\r?\n/);
+
   // Count anchored assignment starts independently of the full-line parser:
   // a second assignment like `LOCALES=("en") # override` would be silently
   // ignored by the full-line match while Bash would use it.
-  const starts = [...source.matchAll(/^LOCALES=/gm)];
-  if (starts.length === 0) {
-    throw new Error(`${file}: missing ${declaration} declaration`);
-  }
+  const starts: number[] = [];
+  lines.forEach((line, index) => {
+    if (line.startsWith(`${declaration}=`)) starts.push(index + 1);
+  });
   if (starts.length > 1) {
     throw new Error(
       `${file}: duplicate ${declaration} declarations (${starts.length})`,
     );
   }
-  const matches = [...source.matchAll(/^LOCALES=\((.*)\)[ \t]*$/gm)];
-  if (matches.length !== 1) {
+  const declarationLine = starts[0];
+
+  // Any other write to LOCALES is a bypass Bash would honour but the
+  // single-line parser would not: assignment or append (indented, indexed or
+  // after `then`), and declare/typeset/read. Array reads like "${LOCALES[@]}"
+  // have no `=` and are not writes. Full-line comments are ignored.
+  const assignment = /\bLOCALES\b(?:\[[^\]]*\])?\s*\+?=/;
+  const builtin = /\b(?:declare|typeset|read)\b[^\n]*\bLOCALES\b/;
+  lines.forEach((line, index) => {
+    const lineNumber = index + 1;
+    if (line.trim().startsWith("#")) return;
+    if (lineNumber === declarationLine) return;
+    if (assignment.test(line) || builtin.test(line)) {
+      throw new Error(
+        `${file}:${lineNumber}: unexpected write to ${declaration} (only one anchored declaration is allowed)`,
+      );
+    }
+  });
+
+  if (declarationLine === undefined) {
+    throw new Error(`${file}: missing ${declaration} declaration`);
+  }
+  const declarationText = lines[declarationLine - 1] ?? "";
+  const match = /^LOCALES=\((.*)\)[ \t]*$/.exec(declarationText);
+  if (!match) {
     throw new Error(
-      `${file}: ${declaration} declaration has unexpected syntax or could not be parsed`,
+      `${file}:${declarationLine}: ${declaration} declaration has unexpected syntax or could not be parsed`,
     );
   }
-  const inner = matches[0]?.[1]?.trim() ?? "";
+  const inner = match[1]?.trim() ?? "";
   const values: string[] = [];
   let rest = inner;
   while (rest.length > 0) {
