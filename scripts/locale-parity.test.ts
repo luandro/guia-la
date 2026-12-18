@@ -1,0 +1,1008 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+import { UI_LOCALES } from "../packages/core/src/index";
+import { REQUIRED_LOCALES } from "../tools/i18n-check/i18n-check.mjs";
+import { ogLocale } from "../apps/app/src/lib/metadata";
+
+// Repo root relative to this test file, so the guard also runs from a
+// disposable copy of the tree (no cwd assumption).
+const repoRoot = join(import.meta.dirname, "..");
+
+const S1_ASSERT = "scripts/s1-assert.sh";
+const S1_CLUSTER = "scripts/s1-cluster-check.mjs";
+
+function readScript(file: string): string {
+  return readFileSync(join(repoRoot, file), "utf8");
+}
+
+/**
+ * Bash source with comments removed: a `# ...` outside quotes, whole-line or
+ * trailing, is dropped while the line structure (and so line numbers) is kept.
+ * `#` starts a comment at line start or after a shell word separator
+ * (whitespace, `;`, `&`, `|`, `(`, `)`), but not after `{` or `$`, so parameter
+ * expansions like `${#LOCALES[@]}` and `$#` keep working. Single and double
+ * quotes are honoured, with escapes inside double quotes, so a quoted
+ * `"#keep"` survives.
+ */
+function stripBashComments(source: string): string {
+  return source
+    .split("\n")
+    .map((line) => {
+      let out = "";
+      let quote: '"' | "'" | null = null;
+      for (let i = 0; i < line.length; i += 1) {
+        const char = line[i] ?? "";
+        if (quote === "'") {
+          out += char;
+          if (char === "'") quote = null;
+          continue;
+        }
+        if (quote === '"') {
+          if (char === "\\") {
+            out += char + (line[i + 1] ?? "");
+            i += 1;
+            continue;
+          }
+          out += char;
+          if (char === '"') quote = null;
+          continue;
+        }
+        if (char === '"' || char === "'") {
+          quote = char;
+          out += char;
+          continue;
+        }
+        if (char === "#" && (i === 0 || /[ \t;&|()]/.test(line[i - 1] ?? ""))) {
+          break;
+        }
+        out += char;
+      }
+      return out;
+    })
+    .join("\n");
+}
+
+/**
+ * Values of the single-line Bash declaration `LOCALES=("en" "pt-BR" ...)`.
+ * Never evaluates the script: only quoted elements separated by whitespace
+ * are accepted; anything else is a named syntax error.
+ */
+function parseBashLocales(source: string, file: string): string[] {
+  const declaration = "LOCALES";
+  const physicalLines = stripBashComments(source).split(/\r?\n/);
+
+  // Bash joins a physical line ending in a backslash with the next one before
+  // parsing anything, so `unset \` + `  "LOCALES[5]"` is a single command.
+  // Everything below works on logical lines (`text` plus the 1-based `line`
+  // the logical line starts on) so a continuation can neither hide a write nor
+  // move a diagnostic to the wrong line.
+  const lines: Array<{ text: string; line: number }> = [];
+  let pending: { text: string; line: number } | null = null;
+  physicalLines.forEach((physical, index) => {
+    const current = pending ?? { text: "", line: index + 1 };
+    if (physical.endsWith("\\")) {
+      pending = {
+        text: current.text + physical.slice(0, -1),
+        line: current.line,
+      };
+      return;
+    }
+    pending = null;
+    lines.push({ text: current.text + physical, line: current.line });
+  });
+  if (pending) lines.push(pending);
+
+  // Count anchored assignment starts independently of the full-line parser:
+  // a second assignment like `LOCALES=("en") # override` would be silently
+  // ignored by the full-line match while Bash would use it.
+  const starts: number[] = [];
+  for (const logical of lines) {
+    if (logical.text.startsWith(`${declaration}=`)) starts.push(logical.line);
+  }
+  if (starts.length > 1) {
+    throw new Error(
+      `${file}:${starts[1]}: duplicate ${declaration} declarations (${starts.length})`,
+    );
+  }
+  const declarationLine = starts[0];
+
+  // Every other mention of LOCALES must be a proven read-only expansion.
+  // Anything left after stripping those is a write Bash would honour but the
+  // single-line parser would not: assignment or append (indented, indexed or
+  // after `then`), declare/read, unset, and a quoted target (`printf -v
+  // "LOCALES[0]"`). Commands that can write through indirection without
+  // naming LOCALES fail closed too: eval/source, read/mapfile/readarray into
+  // an array, and printf -v.
+  const readOnly = /\$\{#?LOCALES(?:\[[@*]\])?\}|\$LOCALES\b/g;
+  // Bash command position: the start of a logical line or anything that opens
+  // a new command (separator, compound-command keyword, `time`, `!`).
+  // `if`/`elif`/`while`/`until` run their command like a bare one, so a
+  // fail-closed pattern must match there too, not only after `;`.
+  const commandStart =
+    "(?:^|[;&|(]|!|\\b(?:then|do|else|if|elif|while|until|time)\\b)";
+  const indirection = [
+    new RegExp(`${commandStart}\\s*eval\\b`),
+    /\b(?:mapfile|readarray)\b/,
+    /\bprintf\b[^\n]*\s-v(?:\s|$)/,
+    /\bread\b(?:\s+-[a-zA-Z]+)*\s+-[a-zA-Z]*a/,
+    new RegExp(`${commandStart}\\s*(?:source|\\.)\\s+\\S`),
+    // A write-target builtin whose target is computed: `unset` always (it can
+    // take an expansion or an array element), and the declaring builtins when
+    // their first operand is quoted or expanded. `local file="$1"` names a
+    // static variable and stays allowed (s1-assert.sh uses it), `local
+    // "$target"` does not.
+    new RegExp(`${commandStart}\\s*unset\\b`),
+    new RegExp(
+      `${commandStart}\\s*(?:declare|typeset|local|let)\\b\\s+(?:-[A-Za-z]+\\s+)*["'$]`,
+    ),
+  ];
+  for (const logical of lines) {
+    if (logical.line === declarationLine) continue;
+    if (/\bLOCALES\b/.test(logical.text.replace(readOnly, ""))) {
+      throw new Error(
+        `${file}:${logical.line}: unexpected write to ${declaration} (only one anchored declaration and read-only expansions are allowed)`,
+      );
+    }
+    if (indirection.some((pattern) => pattern.test(logical.text))) {
+      throw new Error(
+        `${file}:${logical.line}: unparseable ${declaration} indirection (eval, source, read/mapfile into an array or printf -v can write ${declaration})`,
+      );
+    }
+  }
+
+  if (declarationLine === undefined) {
+    throw new Error(`${file}: missing ${declaration} declaration`);
+  }
+  const declarationText =
+    lines.find((logical) => logical.line === declarationLine)?.text ?? "";
+  const match = /^LOCALES=\((.*)\)[ \t]*$/.exec(declarationText);
+  if (!match) {
+    throw new Error(
+      `${file}:${declarationLine}: ${declaration} declaration is unparseable or multiline (expected a single-line LOCALES=("...") array)`,
+    );
+  }
+  const inner = match[1]?.trim() ?? "";
+  const values: string[] = [];
+  let rest = inner;
+  while (rest.length > 0) {
+    const token = /^(?:"([^"]*)"|'([^']*)')(?:[ \t]+|$)/.exec(rest);
+    if (!token) {
+      throw new Error(
+        `${file}: ${declaration} has unexpected syntax near ${JSON.stringify(rest)}`,
+      );
+    }
+    values.push(token[1] ?? token[2] ?? "");
+    rest = rest.slice(token[0].length);
+  }
+  const seen = new Set<string>();
+  for (const value of values) {
+    if (seen.has(value)) {
+      throw new Error(
+        `${file}: duplicate ${declaration} entry ${JSON.stringify(value)}`,
+      );
+    }
+    seen.add(value);
+  }
+  return values;
+}
+
+/**
+ * Whether a `/` after `previous` (the last significant character) starts a
+ * regex literal rather than a division: true unless it follows something a
+ * value can end with (identifier, number, closing bracket, string).
+ */
+function regexCanStartAfter(previous: string): boolean {
+  if (previous === "") return true;
+  return !/[A-Za-z0-9_$)\]"'`]/.test(previous);
+}
+
+/** 1-based line number of `offset` in `source` (counts the newlines before it). */
+function lineNumberAt(source: string, offset: number): number {
+  let line = 1;
+  for (let i = 0; i < offset; i += 1) {
+    if (source[i] === "\n") line += 1;
+  }
+  return line;
+}
+
+/**
+ * Whether the code immediately before an identifier turns the would-be read
+ * into a write: a prefix/postfix `++`/`--` (`--LOCALES.length`) or the
+ * `delete` keyword (`delete OG_LOCALES[key]`). Both mutate whatever follows,
+ * so they are rejected before the read allowlist is applied.
+ */
+function isMutationPrefix(before: string): boolean {
+  return /(?:\+\+|--)\s*$/.test(before) || /\bdelete\s*$/.test(before);
+}
+
+/**
+ * JS source with `// ...` and `/* ... *\/` comments removed, preserving
+ * newlines so line numbers stay exact. Single, double and backtick strings
+ * (with escapes) and regex literals are skipped, so quotes and slashes inside
+ * them never fool the scanner. With `maskLiterals` the contents of those
+ * literals are replaced by spaces (newlines kept) while every other character
+ * maps one-to-one, so the result has the same length and line structure as the
+ * default output and can be used for structural token scans. Template literal
+ * text is masked the same way, but the code inside `${ ... }` stays visible
+ * (its own strings and comments masked, braces balanced) so an executable
+ * interpolation still reaches the token scan.
+ */
+function stripJsComments(source: string, maskLiterals = false): string {
+  const length = source.length;
+  let out = "";
+  let previous = "";
+  let i = 0;
+
+  // Mask-mode template scan: literal text becomes one space per character
+  // (newlines kept) while `${ ... }` expressions are kept visible.
+  function maskTemplate(): void {
+    out += " ";
+    i += 1;
+    while (i < length) {
+      const char = source[i] ?? "";
+      if (char === "\\") {
+        const escaped = source[i + 1] ?? "";
+        out += escaped === "\n" ? " \n" : "  ";
+        i += 2;
+        continue;
+      }
+      if (char === "`") {
+        out += " ";
+        i += 1;
+        return;
+      }
+      if (char === "$" && (source[i + 1] ?? "") === "{") {
+        out += "${";
+        i += 2;
+        maskExpression();
+        continue;
+      }
+      out += char === "\n" ? "\n" : " ";
+      i += 1;
+    }
+  }
+
+  // Consumes up to the `}` that closes the current interpolation, masking
+  // nested strings/templates and turning comments into spaces so the masked
+  // output keeps the default output's length and line structure.
+  function maskExpression(): void {
+    let depth = 1;
+    while (i < length && depth > 0) {
+      const char = source[i] ?? "";
+      const next = source[i + 1] ?? "";
+      if (char === "/" && next === "/") {
+        while (i < length && source[i] !== "\n") {
+          out += " ";
+          i += 1;
+        }
+        continue;
+      }
+      if (char === "/" && next === "*") {
+        out += "  ";
+        i += 2;
+        while (i < length && !(source[i] === "*" && source[i + 1] === "/")) {
+          out += source[i] === "\n" ? "\n" : " ";
+          i += 1;
+        }
+        if (i < length) {
+          out += "  ";
+          i += 2;
+        }
+        continue;
+      }
+      if (char === '"' || char === "'") {
+        const quote = char;
+        out += " ";
+        i += 1;
+        while (i < length) {
+          const inner = source[i] ?? "";
+          if (inner === "\\") {
+            const escaped = source[i + 1] ?? "";
+            out += escaped === "\n" ? " \n" : "  ";
+            i += 2;
+            continue;
+          }
+          out += inner === "\n" ? "\n" : " ";
+          i += 1;
+          if (inner === quote) break;
+        }
+        continue;
+      }
+      if (char === "`") {
+        maskTemplate();
+        continue;
+      }
+      if (char === "{") depth += 1;
+      if (char === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          out += "}";
+          i += 1;
+          continue;
+        }
+      }
+      out += char;
+      i += 1;
+    }
+  }
+
+  while (i < length) {
+    const char = source[i] ?? "";
+    const next = source[i + 1] ?? "";
+    if (char === "/" && next === "/") {
+      while (i < length && source[i] !== "\n") i += 1;
+      continue;
+    }
+    if (char === "/" && next === "*") {
+      i += 2;
+      while (i < length && !(source[i] === "*" && source[i + 1] === "/")) {
+        if (source[i] === "\n") out += "\n";
+        i += 1;
+      }
+      i += 2;
+      continue;
+    }
+    if (char === '"' || char === "'" || char === "`") {
+      if (char === "`" && maskLiterals) {
+        maskTemplate();
+        previous = "`";
+        continue;
+      }
+      const quote = char;
+      out += maskLiterals ? " " : char;
+      i += 1;
+      while (i < length) {
+        const inner = source[i] ?? "";
+        if (inner === "\\") {
+          const escaped = source[i + 1] ?? "";
+          out += maskLiterals
+            ? " " + (escaped === "\n" ? "\n" : " ")
+            : inner + escaped;
+          i += 2;
+          continue;
+        }
+        out += maskLiterals && inner !== "\n" ? " " : inner;
+        i += 1;
+        if (inner === quote) break;
+      }
+      previous = quote;
+      continue;
+    }
+    if (char === "/" && regexCanStartAfter(previous)) {
+      out += maskLiterals ? " " : char;
+      i += 1;
+      let inClass = false;
+      while (i < length) {
+        const inner = source[i] ?? "";
+        if (inner === "\n") break;
+        if (inner === "\\") {
+          const escaped = source[i + 1] ?? "";
+          out += maskLiterals
+            ? " " + (escaped === "\n" ? "\n" : " ")
+            : inner + escaped;
+          i += 2;
+          continue;
+        }
+        out += maskLiterals ? " " : inner;
+        i += 1;
+        if (inner === "[") inClass = true;
+        else if (inner === "]") inClass = false;
+        else if (inner === "/" && !inClass) break;
+      }
+      while (i < length && /[a-z]/.test(source[i] ?? "")) {
+        out += maskLiterals ? " " : (source[i] ?? "");
+        i += 1;
+      }
+      previous = "/";
+      continue;
+    }
+    out += char;
+    if (!/\s/.test(char)) previous = char;
+    i += 1;
+  }
+  return out;
+}
+
+/**
+ * Values of the single-line JS declaration `const LOCALES = [...];`, parsed
+ * as JSON text (no script evaluation).
+ */
+function parseJsLocales(source: string, file: string): string[] {
+  const declaration = "LOCALES";
+  const stripped = stripJsComments(source);
+  const masked = stripJsComments(source, true);
+  const lines = stripped.split(/\r?\n/);
+  const starts: number[] = [];
+  lines.forEach((line, index) => {
+    if (/^const\s+LOCALES\s*=/.test(line)) starts.push(index + 1);
+  });
+  if (starts.length === 0) {
+    throw new Error(`${file}: missing ${declaration} declaration`);
+  }
+  if (starts.length > 1) {
+    throw new Error(
+      `${file}: duplicate ${declaration} declarations (${starts.length})`,
+    );
+  }
+  const declarationLine = starts[0] ?? 0;
+
+  // Every other mention of LOCALES must be in a proven read-only position:
+  //   a. `.map(...)` with a single-parameter arrow callback
+  //      (LOCALES.map((l) => ...) or LOCALES.map(l => ...)),
+  //   b. a `for (const ... of LOCALES)` header,
+  //   c. `.length` that is not followed by a write operator (++/--/assignment;
+  //      `==`/`===` are comparisons, not writes).
+  // The scan is structural over the masked source (string and regex literal
+  // contents blanked, template text blanked but `${...}` code visible,
+  // everything else one-to-one): any other identifier token fails closed,
+  // including a prefix mutation (`--LOCALES.length`) and bracket-property
+  // mutations (LOCALES["push"](...)), multiline property writes and Reflect
+  // calls. The declaration token itself is skipped; a stray occurrence on
+  // that line is already rejected by the full-line declaration regex below. A
+  // mention inside a string literal is not a reference.
+  for (const match of masked.matchAll(/\bLOCALES\b/g)) {
+    const index = match.index ?? 0;
+    const lineNumber = lineNumberAt(masked, index);
+    if (lineNumber === declarationLine) continue;
+    const before = masked.slice(0, index);
+    const after = masked.slice(index + match[0].length);
+    if (isMutationPrefix(before)) {
+      throw new Error(
+        `${file}:${lineNumber}: unsupported reference or write to ${declaration}`,
+      );
+    }
+    const lengthRead = /^\s*\.\s*length\b/.exec(after);
+    const readOnly =
+      /^\s*\.\s*map\s*\(\s*(?:\(\s*[A-Za-z_$][\w$]*\s*\)|[A-Za-z_$][\w$]*)\s*=>/.test(
+        after,
+      ) ||
+      (/\bof\s+$/.test(before) && /^\s*\)/.test(after)) ||
+      (lengthRead !== null &&
+        !/^\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/.test(
+          after.slice(lengthRead[0].length),
+        ));
+    if (!readOnly) {
+      throw new Error(
+        `${file}:${lineNumber}: unsupported reference or write to ${declaration}`,
+      );
+    }
+  }
+
+  const declarationText = lines[declarationLine - 1] ?? "";
+  const match = /^const LOCALES\s*=\s*(\[[^\n]*\]);[ \t]*$/.exec(
+    declarationText,
+  );
+  if (!match) {
+    throw new Error(
+      `${file}:${declarationLine}: ${declaration} declaration is unparseable or multiline (expected a single-line const LOCALES = [...]; array)`,
+    );
+  }
+  const literal = match[1] ?? "";
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(literal);
+  } catch (error) {
+    throw new Error(
+      `${file}: ${declaration} is not parseable JSON (${(error as Error).message})`,
+    );
+  }
+  if (
+    !Array.isArray(parsed) ||
+    parsed.some((value) => typeof value !== "string" || value.length === 0)
+  ) {
+    throw new Error(
+      `${file}: ${declaration} must be an array of non-empty strings`,
+    );
+  }
+  const values = parsed as string[];
+  const seen = new Set<string>();
+  for (const value of values) {
+    if (seen.has(value)) {
+      throw new Error(
+        `${file}: duplicate ${declaration} entry ${JSON.stringify(value)}`,
+      );
+    }
+    seen.add(value);
+  }
+  return values;
+}
+
+/**
+ * Entries of the JS block `const OG_LOCALES = { ... };`, parsed line by line
+ * (no script evaluation). Keys are identifiers or double-quoted strings;
+ * values must be double-quoted strings.
+ */
+function parseOgLocales(source: string, file: string): Record<string, string> {
+  const declaration = "OG_LOCALES";
+  const stripped = stripJsComments(source);
+  const masked = stripJsComments(source, true);
+  const matches = [
+    ...stripped.matchAll(/^const OG_LOCALES = \{\r?\n([\s\S]*?)^\};[ \t]*$/gm),
+  ];
+  if (matches.length === 0) {
+    throw new Error(`${file}: missing ${declaration} declaration`);
+  }
+  if (matches.length > 1) {
+    throw new Error(
+      `${file}: duplicate ${declaration} declarations (${matches.length})`,
+    );
+  }
+  const body = matches[0]?.[1] ?? "";
+  const entries: Array<[string, string]> = [];
+  const seen = new Set<string>();
+  for (const line of body.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) continue;
+    const entry =
+      /^(?:"([^"]+)"|([A-Za-z_$][A-Za-z0-9_$]*))\s*:\s*"([^"]*)"\s*,?$/.exec(
+        trimmed,
+      );
+    if (!entry) {
+      throw new Error(
+        `${file}: ${declaration} has unparsed entry ${JSON.stringify(trimmed)}`,
+      );
+    }
+    const key = entry[1] ?? entry[2] ?? "";
+    const value = entry[3] ?? "";
+    if (seen.has(key)) {
+      throw new Error(
+        `${file}: duplicate ${declaration} key ${JSON.stringify(key)}`,
+      );
+    }
+    seen.add(key);
+    entries.push([key, value]);
+  }
+
+  // Every later mention of OG_LOCALES must be a proven read-only bracket read
+  // with a simple identifier key (OG_LOCALES[expectedLocale]) followed by a
+  // read terminator or end of source. The declaration block itself is skipped
+  // by its index range (masked output has the same length and newlines as the
+  // stripped source). Anything else fails closed: prefix mutations (`delete
+  // OG_LOCALES[key]`, `--OG_LOCALES.length`), property writes, quoted keys
+  // and method calls (OG_LOCALES["__defineGetter__"](...)), Reflect/Object
+  // helper mutations, and assignments on a later line. String literal contents
+  // are masked, so text inside a string is not a reference.
+  const blockStart = matches[0]?.index ?? 0;
+  const blockEnd = blockStart + (matches[0]?.[0].length ?? 0);
+  for (const match of masked.matchAll(/\bOG_LOCALES\b/g)) {
+    const index = match.index ?? 0;
+    if (index >= blockStart && index < blockEnd) continue;
+    if (isMutationPrefix(masked.slice(0, index))) {
+      throw new Error(
+        `${file}:${lineNumberAt(masked, index)}: unsupported reference or write to ${declaration}`,
+      );
+    }
+    const after = masked.slice(index + match[0].length);
+    const bracketRead = /^\s*\[\s*[A-Za-z_$][\w$]*\s*\]/.exec(after);
+    const remainder = bracketRead
+      ? after.slice(bracketRead[0].length).trimStart()
+      : "";
+    const terminated = remainder.length === 0 || /^[;),\]}]/.test(remainder);
+    if (bracketRead === null || !terminated) {
+      throw new Error(
+        `${file}:${lineNumberAt(masked, index)}: unsupported reference or write to ${declaration}`,
+      );
+    }
+  }
+
+  return Object.fromEntries(entries);
+}
+
+describe("locale parity", () => {
+  it("catalog checker matches core", () => {
+    expect(
+      REQUIRED_LOCALES,
+      "tools/i18n-check/i18n-check.mjs REQUIRED_LOCALES",
+    ).toEqual([...UI_LOCALES]);
+  });
+
+  it("S1 page locales match core", () => {
+    const locales = parseBashLocales(readScript(S1_ASSERT), S1_ASSERT);
+    expect(locales, `${S1_ASSERT} LOCALES`).toEqual([...UI_LOCALES]);
+  });
+
+  it("S1 cluster locales match core", () => {
+    const locales = parseJsLocales(readScript(S1_CLUSTER), S1_CLUSTER);
+    expect(locales, `${S1_CLUSTER} LOCALES`).toEqual([...UI_LOCALES]);
+  });
+
+  it("S1 territories match app metadata", () => {
+    const map = parseOgLocales(readScript(S1_CLUSTER), S1_CLUSTER);
+    expect(map, `${S1_CLUSTER} OG_LOCALES`).toEqual(
+      Object.fromEntries(
+        UI_LOCALES.map((locale) => [locale, ogLocale(locale)]),
+      ),
+    );
+  });
+
+  it("rejects a duplicate Bash declaration hidden by a trailing comment", () => {
+    const source = [
+      'LOCALES=("en" "pt-BR" "es" "fr" "nl" "de")',
+      'LOCALES=("en") # override',
+      "",
+    ].join("\n");
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:2.*duplicate/,
+    );
+  });
+
+  // Bash can write LOCALES in more ways than a column-0 `LOCALES=` start.
+  // A bypass on line 2 must be reported by file and line, never silently
+  // ignored while Bash would use it.
+  const validDeclaration = 'LOCALES=("en" "pt-BR" "es" "fr" "nl" "de")';
+
+  it.each([
+    ["indented reassignment", '  LOCALES=("en")'],
+    ["append assignment", 'LOCALES+=("it")'],
+    ["indexed assignment", 'LOCALES[6]="it"'],
+    ["declare builtin", "declare -a LOCALES=(en)"],
+    ["read builtin", "read -r -a LOCALES"],
+    ["one-line conditional assignment", 'if true; then LOCALES=("en"); fi'],
+    ["unset of an array element", "unset 'LOCALES[5]'"],
+    ["unset of the whole array", "unset LOCALES"],
+  ])("rejects a Bash LOCALES bypass: %s", (_name, bypass) => {
+    const source = [validDeclaration, bypass, ""].join("\n");
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:2.*LOCALES/,
+    );
+  });
+
+  // A printf -v write into an element is a bypass too, and a line
+  // continuation must not hide an unset of the array.
+  it.each([["printf -v into an element", 'printf -v "LOCALES[0]" %s it']])(
+    "rejects a Bash LOCALES bypass: %s",
+    (_name, bypass) => {
+      const source = [validDeclaration, bypass, ""].join("\n");
+      expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+        /scripts\/s1-assert\.sh:2.*LOCALES/,
+      );
+    },
+  );
+
+  it("rejects a Bash unset split by a line continuation", () => {
+    const source = [validDeclaration, "unset \\", '  "LOCALES[5]"', ""].join(
+      "\n",
+    );
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:2.*LOCALES/,
+    );
+  });
+
+  it("rejects an indirect Bash unset through a concatenated target", () => {
+    const source = [
+      validDeclaration,
+      'target=LOC"ALES"; unset "$target"',
+      "",
+    ].join("\n");
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:2.*LOCALES/,
+    );
+  });
+
+  // Writes and code execution the parser cannot follow must fail closed: the
+  // target of these commands could be LOCALES, so they are rejected by file
+  // and line instead of being silently ignored.
+  it.each([
+    ["printf -v target", "printf -v TARGET %s it"],
+    ["read into an array", "read -a TARGET"],
+    ["mapfile", "mapfile -t TARGET"],
+    ["readarray", "readarray -t TARGET"],
+    ["eval", 'eval "$CMD"'],
+    ["source", "source ./override.sh"],
+    ["dot source", ". ./override.sh"],
+  ])("rejects a Bash fail-closed indirection: %s", (_name, bypass) => {
+    const source = [validDeclaration, bypass, ""].join("\n");
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:2.*LOCALES/,
+    );
+  });
+
+  it.each([
+    ["source in if condition", "if source ./override.sh; then :; fi"],
+    ["eval in if condition", 'if eval "$CMD"; then :; fi'],
+  ])("rejects a Bash conditional indirection: %s", (_name, bypass) => {
+    const source = [validDeclaration, bypass, ""].join("\n");
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:2.*LOCALES/,
+    );
+  });
+
+  it("strips Bash comments outside quotes before matching LOCALES", () => {
+    const source = [
+      'LOCALES=("en" "pt-BR" "es" "fr" "nl" "de" "#keep") # comment',
+      '# LOCALES=("it")',
+      '  # LOCALES=("de")',
+      "",
+    ].join("\n");
+    expect(parseBashLocales(source, "scripts/s1-assert.sh")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+      "#keep",
+    ]);
+  });
+
+  it("ignores a Bash comment after a semicolon", () => {
+    const source = [validDeclaration, ":;# LOCALES=(it)", ""].join("\n");
+    expect(parseBashLocales(source, "scripts/s1-assert.sh")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
+
+  it("names a multiline Bash LOCALES declaration as unparseable", () => {
+    const source = [
+      "LOCALES=(",
+      '  "en" "pt-BR" "es" "fr" "nl" "de"',
+      ")",
+      "",
+    ].join("\n");
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:1.*LOCALES.*(?:unparseable|multiline)/,
+    );
+  });
+
+  it("ignores a JS block-commented LOCALES declaration and rejects the multiline live declaration", () => {
+    const source = [
+      "/*",
+      'const LOCALES = ["en", "pt-BR", "es", "fr", "nl", "de"];',
+      "*/",
+      "const LOCALES = [",
+      '  "en",',
+      '  "pt-BR",',
+      '  "es",',
+      '  "fr",',
+      '  "nl",',
+      '  "de",',
+      "];",
+      "",
+    ].join("\n");
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(
+      /scripts\/s1-cluster-check\.mjs.*LOCALES.*(?:unparseable|multiline)/,
+    );
+  });
+
+  it("names a multiline JS LOCALES declaration as unparseable", () => {
+    const source = [
+      "const LOCALES = [",
+      '  "en",',
+      '  "pt-BR",',
+      '  "es",',
+      '  "fr",',
+      '  "nl",',
+      '  "de",',
+      "];",
+      "",
+    ].join("\n");
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(
+      /scripts\/s1-cluster-check\.mjs.*LOCALES.*(?:unparseable|multiline)/,
+    );
+  });
+
+  // A later write to LOCALES must be reported by file and line, never
+  // silently ignored while the script would use the mutated value.
+  const validJsDeclaration =
+    'const LOCALES = ["en", "pt-BR", "es", "fr", "nl", "de"];';
+
+  it.each([
+    ["push mutation", 'LOCALES.push("it");'],
+    ["indexed assignment", 'LOCALES[6] = "it";'],
+  ])("rejects a later LOCALES %s", (_name, bypass) => {
+    const source = [validJsDeclaration, bypass, ""].join("\n");
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
+  });
+
+  it("rejects a multiline LOCALES push mutation", () => {
+    const source = [validJsDeclaration, "LOCALES", '  .push("it");', ""].join(
+      "\n",
+    );
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
+  });
+
+  it("rejects a bracket-property LOCALES mutation", () => {
+    const source = [validJsDeclaration, 'LOCALES["push"]("it");', ""].join(
+      "\n",
+    );
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
+  });
+
+  it("rejects a prefix-decrement LOCALES mutation", () => {
+    const source = [validJsDeclaration, "--LOCALES.length;", ""].join("\n");
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
+  });
+
+  it("rejects a map-callback array mutation", () => {
+    const source = [
+      validJsDeclaration,
+      "LOCALES.map((x, i, a) => a.pop());",
+      "",
+    ].join("\n");
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
+  });
+
+  it("rejects a template-interpolation LOCALES mutation", () => {
+    const source = [
+      validJsDeclaration,
+      "const x = `${LOCALES.pop()}`;",
+      "",
+    ].join("\n");
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
+  });
+
+  it("ignores LOCALES text inside a JS string literal", () => {
+    const source = [
+      validJsDeclaration,
+      'const note = "LOCALES.push(";',
+      "",
+    ].join("\n");
+    expect(parseJsLocales(source, "scripts/s1-cluster-check.mjs")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
+
+  it("ignores a JS block-commented OG_LOCALES block", () => {
+    const source = [
+      "/*",
+      "const OG_LOCALES = {",
+      '  en: "en_US",',
+      '  "pt-BR": "pt_BR",',
+      '  es: "es_ES",',
+      '  fr: "fr_FR",',
+      '  nl: "nl_NL",',
+      '  de: "de_DE",',
+      "};",
+      "*/",
+      "const OG_LOCALES = {",
+      '  en: "en_GB",',
+      '  "pt-BR": "pt_BR",',
+      '  es: "es_ES",',
+      '  fr: "fr_FR",',
+      '  nl: "nl_NL",',
+      '  de: "de_DE",',
+      "};",
+      "",
+    ].join("\n");
+    expect(parseOgLocales(source, "scripts/s1-cluster-check.mjs")).toEqual({
+      en: "en_GB",
+      "pt-BR": "pt_BR",
+      es: "es_ES",
+      fr: "fr_FR",
+      nl: "nl_NL",
+      de: "de_DE",
+    });
+  });
+
+  // A later write to OG_LOCALES must be reported by file and line, never
+  // silently ignored while the script would use the mutated value.
+  const validOgDeclaration = [
+    "const OG_LOCALES = {",
+    '  en: "en_US",',
+    '  "pt-BR": "pt_BR",',
+    '  es: "es_ES",',
+    '  fr: "fr_FR",',
+    '  nl: "nl_NL",',
+    '  de: "de_DE",',
+    "};",
+  ].join("\n");
+
+  it.each([
+    ["property assignment", 'OG_LOCALES.en = "en_GB";'],
+    ["bracket assignment", 'OG_LOCALES["en"] = "en_GB";'],
+  ])("rejects a later OG_LOCALES %s", (_name, bypass) => {
+    const source = [validOgDeclaration, bypass, ""].join("\n");
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
+  });
+
+  it("rejects a multiline OG_LOCALES property assignment", () => {
+    const source = [
+      validOgDeclaration,
+      "OG_LOCALES.en",
+      '  = "en_GB";',
+      "",
+    ].join("\n");
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
+  });
+
+  it("rejects a Reflect.deleteProperty mutation of OG_LOCALES", () => {
+    const source = [
+      validOgDeclaration,
+      'Reflect.deleteProperty(OG_LOCALES, "en");',
+      "",
+    ].join("\n");
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
+  });
+
+  it("rejects a Reflect.set mutation of OG_LOCALES", () => {
+    const source = [
+      validOgDeclaration,
+      'Reflect.set(OG_LOCALES, "en", "en_GB");',
+      "",
+    ].join("\n");
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
+  });
+
+  it("rejects an OG_LOCALES bracket-property method mutation", () => {
+    const source = [
+      validOgDeclaration,
+      'OG_LOCALES["__defineGetter__"]("en", () => "x");',
+      "",
+    ].join("\n");
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
+  });
+
+  it("rejects a delete of an OG_LOCALES entry", () => {
+    const source = [validOgDeclaration, "delete OG_LOCALES[key];", ""].join(
+      "\n",
+    );
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
+  });
+
+  it("rejects a template-interpolation OG_LOCALES mutation", () => {
+    const source = [
+      validOgDeclaration,
+      'const x = `${OG_LOCALES.en = "x"}`;',
+      "",
+    ].join("\n");
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
+  });
+
+  it("ignores OG_LOCALES text inside a JS string literal", () => {
+    const source = [
+      validOgDeclaration,
+      'const note = "OG_LOCALES.en =";',
+      "",
+    ].join("\n");
+    expect(parseOgLocales(source, "scripts/s1-cluster-check.mjs")).toEqual({
+      en: "en_US",
+      "pt-BR": "pt_BR",
+      es: "es_ES",
+      fr: "fr_FR",
+      nl: "nl_NL",
+      de: "de_DE",
+    });
+  });
+});
