@@ -77,6 +77,15 @@
 # Worker; live-commit.json inside the export names the commit being served,
 # and the deploy step polls it before reporting the URL. A failed build
 # leaves the previous preview serving its old commit untouched.
+#
+# Provenance (04-4): the export artifact is named web-export-<head sha>-
+# preview, and SHA256SUMS (GNU sha256sum format, hidden files included)
+# lists every file in it. The deploy job verifies SHA256SUMS before
+# deploying (no mismatch, no missing file, no extra file), and after a
+# successful deploy it writes a live-commit record: a JSON artifact named
+# web-preview-live-commit-<head sha>-preview-<attempt> (30 days) and a table
+# in the job summary. The artifact digest covers the uploaded zip only, so
+# the record keeps both it and the SHA256SUMS digest.
 # See docs/pipeline/provenance.md.
 
 name: Web preview
@@ -97,6 +106,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       export-artifact-url: ${{ steps.upload.outputs.artifact-url }}
+      export-artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
     concurrency:
       group: web-preview-build-${{ github.event.pull_request.number }}
       cancel-in-progress: true
@@ -120,6 +130,8 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node tools/web-preview/preview.mjs stamp apps/app/dist "$HEAD_SHA"
+      - name: Record the export checksums
+        run: node tools/web-preview/provenance.mjs checksums apps/app/dist
       - name: Scan the bundle for secrets
         run: pnpm bundle:scan
       - name: Check no credential prompt is on the exported pages
@@ -128,7 +140,7 @@ jobs:
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: web-preview-dist
+          name: web-export-${{ github.event.pull_request.head.sha }}-preview
           path: apps/app/dist
           # The export keeps images under assets/__node_modules/.pnpm/;
           # upload-artifact skips hidden files unless this is set.
@@ -165,8 +177,12 @@ jobs:
       - name: Download the scanned export
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: web-preview-dist
+          name: web-export-${{ github.event.pull_request.head.sha }}-preview
           path: apps/app/dist
+      - name: Verify the export checksums
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/web-preview/provenance.mjs verify apps/app/dist "$HEAD_SHA"
       - name: Require the Cloudflare env names
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -190,6 +206,25 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: node tools/web-preview/preview.mjs deploy
+      - name: Write the live-commit record
+        id: record
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PREVIEW_URL: ${{ steps.deploy.outputs.url }}
+          ARTIFACT_NAME: web-export-${{ github.event.pull_request.head.sha }}-preview
+          ARTIFACT_DIGEST: ${{ needs.build.outputs.export-artifact-digest }}
+          DIST: apps/app/dist
+          RECORD_PATH: ${{ runner.temp }}/live-commit-record.json
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node tools/web-preview/provenance.mjs record
+      - name: Upload the live-commit record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.record.outputs.record-name }}
+          path: ${{ runner.temp }}/live-commit-record.json
+          if-no-files-found: error
+          retention-days: 30
 
   # The sticky PR comment (PR 04-3): one comment, edited in place. These
   # three jobs are the only ones holding pull-requests: write, they run

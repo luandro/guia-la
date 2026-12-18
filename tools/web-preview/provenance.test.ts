@@ -184,7 +184,9 @@ describe("writeChecksums", () => {
     expect(result.sumsSha256).toBe(
       createHash("sha256").update(written).digest("hex"),
     );
-    expect(written.toString("utf8")).toMatch(/^[0-9a-f]{64}  index\.html\n/);
+    expect(written.toString("utf8")).toMatch(
+      /^[0-9a-f]{64}  assets\/app\.js\n/,
+    );
   });
 
   it.skipIf(!HAS_SHA256SUM)("passes sha256sum --check --strict", () => {
@@ -194,6 +196,8 @@ describe("writeChecksums", () => {
     const check = spawnSync("sha256sum", ["--check", "--strict", SUMS_FILE], {
       cwd: dist,
       encoding: "utf8",
+      // SHA256SUMS is locale-independent; the OK/SUCESSO text is not.
+      env: { ...process.env, LC_ALL: "C" },
     });
 
     expect(check.status).toBe(0);
