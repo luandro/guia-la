@@ -113,17 +113,23 @@ there are several. A marker comment by anyone else is ignored. The comment
 states one of these:
 
 - **Updating**: written by `comment-pending` before build and deploy. It
-  names the new head SHA. If a preview is online, it says that preview
-  serves an older commit and is not the pull request's head.
+  names the new head SHA. If a preview is known, it names the commit that
+  preview serves and says it is not the pull request's head.
 - **Current**: written by `comment` after a green build and deploy, with a
   valid `*.workers.dev` URL. It names the preview URL and the commit it
   serves.
-- **Stale**: written by `comment` after the export or the deploy failed.
-  It names the failing SHA and the stage. If an older preview is still
-  online, it names that preview's URL and its older commit, and says it is
-  not the head.
+- **Stale**: written by `comment` after the export or the deploy failed,
+  or was cancelled or timed out at the current head (GitHub reports a
+  `timeout-minutes` expiry as cancelled). It names the failing SHA and the
+  stage. If an older preview is known, it names that preview's URL and
+  the commit it serves, and says it is not the head.
 - **Removed** or **Removal failed**: written by `comment-closed` after
-  the remove job.
+  the remove job. A cancelled remove counts as a failed one.
+
+The commit an updating, stale or removal-failed comment says the preview
+serves is observed, not inferred. The tool reads
+`<preview url>/live-commit.json` (no-store, no redirects, 10 s). If that
+cannot be read, the comment says so and names no commit.
 
 Every state except the two close states also lists:
 
@@ -137,7 +143,9 @@ Every state except the two close states also lists:
 The last line keeps the last preview a deploy proved live, as
 `<!-- web-preview-state: {"url":…,"commit":…} -->`. It is parsed strictly:
 a URL that fails the `*.workers.dev` check or a malformed SHA counts as no
-preview.
+preview. A result run that turns obsolete after a green deploy still
+records its preview in that line, and changes nothing else. The next run
+can then find the URL.
 
 The comment holds fixed text, validated URLs, SHAs and numbers only. It
 never holds an env value, a token, or PR-controlled text such as the title,
@@ -155,8 +163,18 @@ does not). They:
 Before writing, the tool re-reads the pull request. An updating or result
 write needs the PR open at the run's head SHA. A close write needs the PR
 closed. Otherwise the run is obsolete and leaves the comment to the newer
-run. A cancelled or skipped run changes nothing. Fork and Dependabot pull
-requests get no comment, like they get no preview.
+run. A skipped build (previews switched off) changes nothing. Fork and
+Dependabot pull requests get no comment, like they get no preview.
+
+The three jobs share one concurrency group with `cancel-in-progress:
+false`. GitHub keeps only one pending job per group, so a newer run can
+cancel an older run's pending comment job. That older run then shows a
+cancelled job, which is expected. The newer run writes the comment, and
+the PR re-read keeps the older one from overwriting it.
+
+`pr-comment.mjs` and `preview.mjs` may import only `node:` modules and
+`./preview.mjs`, because the comment jobs install nothing.
+`tools/web-preview/imports.test.ts` enforces this.
 
 ## Trusted code and stale runs
 
