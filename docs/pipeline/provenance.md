@@ -89,17 +89,23 @@ Every state except the two close states also lists:
 
 - the workflow run;
 - the web export artifact;
-- the CI test report (`test-report-<sha>-<attempt>` from the `e2e` job of
-  `ci.yml`, the highest attempt of the newest run for that commit), if one
-  exists when the comment is written;
+- the CI test report, if one exists when the comment is written. It is
+  the `test-report-<sha>-<attempt>` artifact from the `e2e` job of
+  `ci.yml`, taken from the newest `ci.yml` run for the PR head, at the
+  highest attempt. On `pull_request`, `<sha>` in the name is GitHub's
+  merge commit, not the head, so any full SHA is accepted inside that
+  run;
 - known limitations.
 
 The last line keeps the last preview a deploy proved live, as
 `<!-- web-preview-state: {"url":…,"commit":…} -->`. It is parsed strictly:
 a URL that fails the `*.workers.dev` check or a malformed SHA counts as no
 preview. A result run that turns obsolete after a green deploy still
-records its preview in that line, and changes nothing else. The next run
-can then find the URL.
+records its preview in that line, and changes nothing else, while the PR
+is open; it records nothing on a closed PR. The next run can then find
+the URL. When no preview is recorded, the comment says so and that a
+deploy it did not record may still be online. It never says that no
+preview is online.
 
 The comment holds fixed text, validated URLs, SHAs and numbers only. It
 never holds an env value, a token, or PR-controlled text such as the title,
