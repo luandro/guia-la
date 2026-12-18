@@ -463,6 +463,45 @@ describe("locale parity", () => {
     );
   });
 
+  // A printf -v write into an element is a bypass too, and a line
+  // continuation must not hide an unset of the array.
+  it.each([["printf -v into an element", 'printf -v "LOCALES[0]" %s it']])(
+    "rejects a Bash LOCALES bypass: %s",
+    (_name, bypass) => {
+      const source = [validDeclaration, bypass, ""].join("\n");
+      expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+        /scripts\/s1-assert\.sh:2.*LOCALES/,
+      );
+    },
+  );
+
+  it("rejects a Bash unset split by a line continuation", () => {
+    const source = [validDeclaration, "unset \\", '  "LOCALES[5]"', ""].join(
+      "\n",
+    );
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:2.*LOCALES/,
+    );
+  });
+
+  // Writes and code execution the parser cannot follow must fail closed: the
+  // target of these commands could be LOCALES, so they are rejected by file
+  // and line instead of being silently ignored.
+  it.each([
+    ["printf -v target", "printf -v TARGET %s it"],
+    ["read into an array", "read -a TARGET"],
+    ["mapfile", "mapfile -t TARGET"],
+    ["readarray", "readarray -t TARGET"],
+    ["eval", 'eval "$CMD"'],
+    ["source", "source ./override.sh"],
+    ["dot source", ". ./override.sh"],
+  ])("rejects a Bash fail-closed indirection: %s", (_name, bypass) => {
+    const source = [validDeclaration, bypass, ""].join("\n");
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:2.*LOCALES/,
+    );
+  });
+
   it("strips Bash comments outside quotes before matching LOCALES", () => {
     const source = [
       'LOCALES=("en" "pt-BR" "es" "fr" "nl" "de" "#keep") # comment',
