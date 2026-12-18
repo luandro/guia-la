@@ -137,6 +137,19 @@ describe("checks dependencies against the importer", () => {
     );
   });
 
+  it("leaves an incomplete package src prefix with an open segment unchecked", () => {
+    expectClean("const ui = import(`@guia-la/ui/src${suffix}`);", CORE);
+    expectClean("const ui = import(`@guia-la/ui/src${suffix}`);", TESTING);
+  });
+
+  it("rejects a package src prefix with a confirmed segment boundary", () => {
+    expectOne(
+      "const ui = import(`@guia-la/ui/src/${suffix}`);",
+      CORE,
+      "@guia-la/ui/src/",
+    );
+  });
+
   it("rejects package test alias traversal into another package", () => {
     expectOne(
       'export { x } from "@/../../../packages/ui/src/index";',
@@ -447,6 +460,30 @@ describe("blocks app source paths", () => {
       'const ui = import("@guia-la/ui/src/components/" + name);',
       APP,
       "@guia-la/ui/src/components/",
+    );
+  });
+
+  it("leaves an incomplete package src prefix with an open segment unchecked in an app", () => {
+    expectClean("const ui = import(`@guia-la/ui/src${suffix}`);", APP);
+  });
+
+  it("rejects a package src prefix with a confirmed segment boundary in an app", () => {
+    expectOne(
+      "const ui = import(`@guia-la/ui/src/${suffix}`);",
+      APP,
+      "@guia-la/ui/src/",
+    );
+  });
+
+  it("leaves an incomplete relative package prefix unchecked in an app", () => {
+    expectClean("const mod = import(`../../../packages/ui/${filename}`);", APP);
+  });
+
+  it("rejects a relative package src prefix with a confirmed segment boundary in an app", () => {
+    expectOne(
+      "const mod = import(`../../../packages/ui/src/${filename}`);",
+      APP,
+      "../../../packages/ui/src/",
     );
   });
 
