@@ -183,6 +183,14 @@ describe("checks dependencies against the importer", () => {
     expectClean(`export { x } from ${JSON.stringify(url)};`, CORE);
   });
 
+  it("treats uppercase and mixed-case file URLs like absolute paths in a package", () => {
+    const url = pathToFileURL(join(ROOT, "packages/core/src/index.ts")).href;
+    const upper = url.replace(/^file:/, "FILE:");
+    const mixed = url.replace(/^file:/, "FiLe:");
+    expectClean(`export { x } from ${JSON.stringify(upper)};`, CORE);
+    expectClean(`export { x } from ${JSON.stringify(mixed)};`, CORE);
+  });
+
   it("rejects a statically known concatenated dynamic import", () => {
     expectOne(
       'const ui = import("@guia-la/ui" + "/src/x");',
@@ -372,6 +380,16 @@ describe("blocks app source paths", () => {
     const url = pathToFileURL(abs).href;
     expectOne(`const ui = import(${JSON.stringify(abs)});`, APP, abs);
     expectOne(`const ui = import(${JSON.stringify(url)});`, APP, url);
+  });
+
+  it("rejects uppercase and mixed-case file URLs into a package src directory from an app", () => {
+    const url = pathToFileURL(
+      join(ROOT, "packages/ui/src/components/hitSlop.ts"),
+    ).href;
+    const upper = url.replace(/^file:/, "FILE:");
+    const mixed = url.replace(/^file:/, "FiLe:");
+    expectOne(`const ui = import(${JSON.stringify(upper)});`, APP, upper);
+    expectOne(`const ui = import(${JSON.stringify(mixed)});`, APP, mixed);
   });
 
   it("leaves unknown computed specifiers unchecked", () => {
