@@ -56,6 +56,8 @@ PR 04-4 (`tools/web-preview/provenance.mjs`).
   ```
 
   Every line must end in `OK`; with a non-English locale, set `LC_ALL=C`.
+  This needs GNU coreutils `sha256sum`. On macOS, use `gsha256sum` or
+  `shasum -a 256 -c`. The unit tests call GNU `sha256sum` too.
   For a live preview, compare `<preview url>/SHA256SUMS` with the
   `sums_sha256` of its record (`curl -s <url>/SHA256SUMS | sha256sum`).
 - **Live-commit record.** After a successful deploy, the step "Write the
@@ -219,6 +221,14 @@ the PR re-read keeps the older one from overwriting it.
   preview tool. The pull request that adds it therefore fails at "Verify
   the export checksums" and deploys no preview. The first pull request
   after merge is the live check.
+- Build runs `provenance.mjs checksums` from the PR head. After merge, an
+  already-open pull request whose head has no `provenance.mjs` fails its
+  build at "Record the export checksums" and gets no new preview. Merge
+  `main` into that branch to fix it.
+- The record and its upload run after the preview is verified live. If
+  either fails, the deploy job turns red even though the preview serves
+  the right commit. The live-commit check and the smoke checks already
+  passed by then. Re-run the job to get the record.
 - A green delete job does not prove the URL is gone: remove does not
   poll the URL after deleting.
 - Anyone with write access can edit a workflow on a branch and so reach
