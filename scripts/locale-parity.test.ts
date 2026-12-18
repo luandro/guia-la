@@ -177,4 +177,15 @@ describe("locale parity", () => {
       ),
     );
   });
+
+  it("rejects a duplicate Bash declaration hidden by a trailing comment", () => {
+    const source = [
+      'LOCALES=("en" "pt-BR" "es" "fr" "nl" "de")',
+      'LOCALES=("en") # override',
+      "",
+    ].join("\n");
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /duplicate/,
+    );
+  });
 });
