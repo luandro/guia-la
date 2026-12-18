@@ -453,12 +453,14 @@ const rule = {
         });
         return;
       }
-      // An incomplete prefix may stop just above the app (e.g. "apps"): the
-      // dynamic tail can still complete inside it, so that is not an escape.
+      // Segment-boundary reasoning: an incomplete prefix may stop at an
+      // ancestor of apps/app (the repo root or "apps"), and the dynamic tail
+      // can still complete inside the app. Only a target beyond those
+      // boundaries is a conclusive escape.
       const inApp = (target) =>
         target === "apps/app" ||
         target.startsWith("apps/app/") ||
-        (!complete && target === "apps");
+        (!complete && (target === "" || target === "apps"));
       if (isAlias && judged.some((target) => !inApp(target))) {
         context.report({
           node,
