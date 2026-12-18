@@ -391,6 +391,35 @@ describe("blocks app source paths", () => {
     expectClean(`const m = import(${JSON.stringify(" " + own)});`, APP);
   });
 
+  it("rejects a query-bearing encoded relative traversal into a package src directory", () => {
+    const spec = "./%2e%2e/../../packages/ui/src/components/hitSlop.ts?x=%";
+    expectOne(
+      `const ui = import(${JSON.stringify(spec)});`,
+      "apps/api/src/index.ts",
+      spec,
+    );
+  });
+
+  it("rejects a query-bearing relative traversal whose query contains traversal text", () => {
+    const spec =
+      "../../../packages/ui/src/components/hitSlop.ts?x=/../../../../outside";
+    expectOne(
+      `const ui = import(${JSON.stringify(spec)});`,
+      "apps/api/src/index.ts",
+      spec,
+    );
+  });
+
+  it("keeps legitimate query-bearing local imports clean", () => {
+    expectClean('const m = import("./%2e/helper?x=1");', APP);
+    expectClean('const m = import("./helper?x=/../../../../outside");', APP);
+    const own =
+      pathToFileURL(join(ROOT, "apps/app/src/lib/link-target-style.ts")).href +
+      "?v=1";
+    expectClean(`const m = import(${JSON.stringify(own)});`, APP);
+    expectClean('export { x } from "./%2e/sample?cache=1#frag";', CORE);
+  });
+
   it("treats backslash and slash incomplete relative prefixes the same in an app", () => {
     const slash = "../../../packages/ui/src/";
     expectOne(
