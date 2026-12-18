@@ -237,7 +237,7 @@ expiry journeys.
 
 ### Android activation boundaries
 
-Activation is pending owner decision under the [Phase 05 deferral](../../pipeline/simulators.md#phase-05-outcome-deferred).
+Activation is pending owner decision under the [Phase 05 native E2E outcome](../../pipeline/simulators.md#phase-05-outcome-prototype-measured-decision-pending).
 Recommend Option B with a runner-built Android app. Agree the S13 acceptance
 criterion before measurement and record the decision, evidence and approved
 cadence with the prototype results. Use release-candidate runs for Phase 08

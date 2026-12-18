@@ -34,7 +34,7 @@ Source for all three: [pricing](https://expo.dev/pricing), plain text at [pricin
 | Id | Question | Status |
 | --- | --- | --- |
 | S12 | Real EAS build minutes per workflow | **First samples (PR #96 and PR #108).** Submit to finish, queue time included: Android `development` 20 and 13 minutes, iOS `development-simulator` 8 and 13 minutes. Two builds each, so not a trend. |
-| S13 | Flake rate of a Maestro smoke flow on the GitHub Actions emulator | **Not measured.** Phase 04 has no Maestro flow; Phase 05 task 8 writes the first one. |
+| S13 | Flake rate of a Maestro smoke flow on the GitHub Actions emulator | **Measured on Android, 2026-12-18 (PR 05-8 prototype).** Before the launch fix: 18 of 20 iterations of `.maestro/smoke.yaml` passed, 2 failed. The failure with logs was a Maestro `launchApp` race, not an app defect; the other has no captured cause (unclassified). After the fix (state cleared in `run-flows.sh`, `launchApp` without `clearState` or `stopApp`): 20 of 20 passed. A workflow run took 15 to 21 runner minutes before and about 18 after, build included, at $0 ([evidence](../evidence/2026-12/p05-8-emulator-proto/README.md)). iOS is not measured. |
 
 Phase 05 can measure both without spending money:
 
@@ -51,32 +51,70 @@ Phase 05 can measure both without spending money:
 
 Agent recommendation, not a decision: choose option B with a build on the runner. It costs nothing and spends no EAS builds. Accept it only if S13 shows an acceptable flake rate.
 
-## Phase 05 outcome: deferred
+## Phase 05 outcome: prototype measured, decision pending
 
-Phase 05, PR 05-8. Task 8 is deferred, not decided
-([phase-05.md:81](../../planning/src/phases/phase-05.md#L81)); the gate reads
-"native E2E pending — S13/budget/credentials", never a pass
-([budgets.md](../quality/budgets.md#native-e2e)).
+Phase 05, PR 05-8. On 2026-12-17 the owner authorised route (b), the $0
+prototype: "build on the GitHub runner, Android emulator, one Maestro flow run
+20 times. It stays non-required on pull requests. No paid plan"
+([PR #52](https://github.com/luandro/guia-la/pull/52#issuecomment-7819061989)).
 
-- The first EAS builds ran on 2026-12-15, so S12 has its first samples
-  (S12 above). `EXPO_TOKEN` and the project link exist
-  ([credentials](credentials.md)).
-- S13 stays unmeasured: no Maestro flow exists yet (S13 above).
-- The free plan has no Maestro jobs ([budget.md:25](budget.md#L25)); Option A
-  remains a paid-plan decision.
+What exists now:
 
-Either activation route lifts it: (a) the owner chooses an EAS build as the
-binary source (available since 2026-12-15) and S13 is measured on it; or (b) the owner authorises the $0
-prototype, Option B with a build on the runner, and S13 is measured on the
-Android emulator ([Option B](#options), [build on the runner](#where-option-b-gets-its-app-binary)
-and the measurement above).
+- `.maestro/smoke.yaml`: one flow with three checkpoints over the synthetic
+  fixtures: the app opens, the destination renders, a place detail opens.
+- `.github/workflows/native-e2e.yml` builds a release APK on the runner with
+  `expo prebuild` and Gradle, signed with the template's debug keystore. It
+  needs no EAS build, no `EXPO_TOKEN` and no other secret. It boots an API 34
+  emulator and runs the flow `repeat` times. It uploads screenshots, logs and
+  JUnit files as `native-e2e-android-<sha>-<attempt>`.
+- The workflow triggers only on `workflow_dispatch` and a weekly schedule
+  (Wednesday 06:41 UTC). It never runs per pull request or per push (review
+  §8.4), and it is not a required check.
 
-Owner approvals: the real-device smoke list for RC
-([phase-05.md:73](../../planning/src/phases/phase-05.md#L73)) and the
-prototype-or-defer route. Re-check at the first EAS build, the Phase 06
-kickoff, or 2027-01-05, whichever comes first; the deferral does not expire
-into a pass. The first EAS build triggered the re-check on 2026-12-15: the
-deferral stands, and the owner's route choice is pending.
+S13 on Android was measured twice
+([evidence](../evidence/2026-12/p05-8-emulator-proto/README.md)):
+
+1. **Before the launch fix: 18 of 20 passed, 2 failed.** Both stopped at the
+   splash screen. The failure with full logs was a Maestro race. `launchApp`
+   with `clearState` runs `pm clear`, then `am force-stop`, then the launch,
+   back to back. Android's task cleanup killed the new app process 25 ms after
+   it started, so the app did not fail. The other failure has no captured
+   cause (unclassified).
+2. **After the launch fix: 20 of 20 passed.** `scripts/native-e2e/run-flows.sh`
+   now runs `pm clear` before each iteration and waits until the app process
+   is gone. The flow's `launchApp` sets `clearState: false` and
+   `stopApp: false`.
+
+The scheduled run is one batch of 20 iterations. The job fails if any
+iteration fails. A batch with more than 1 failed iteration exceeds the owner's
+threshold and triggers the quarantine protocol
+([flaky-protocol.md](../quality/flaky-protocol.md)).
+
+Emulator setup failures are a separate infrastructure class. One example is
+`An error occurred while preparing SDK package Android Emulator: Premature EOF`,
+seen on run 50328780134 attempt 2. It happens before any iteration starts, so
+it is not a smoke iteration result and does not count toward the owner's
+threshold. A scheduled run that hits it is rerun once. It is reported
+separately from the iteration counts
+([evidence](../evidence/2026-12/p05-8-emulator-proto/README.md#verification-at-e506e81)).
+
+Zero failures in 20 runs is a small sample. It does not prove the race is
+gone. Observed failures went from 2/20 to 0/20 across a small number of
+emulator boots (4 before, 2 after). A workflow run takes 15 to 21 runner
+minutes, build included. The weekly batch of 20 is estimated at about 18 to 31
+minutes: build 11 to 16.5, emulator boot 1.5 to 2, and 16 to 37 s per passing
+iteration (about 5.3 to 12.3 minutes for 20), with failing iterations about
+72 s. It is an estimate, not measured. All of it is $0 while the repository is
+public.
+
+Still open:
+
+- **Threshold (owner, 2026-12-18, [PR #129](https://github.com/luandro/guia-la/pull/129#issuecomment-7837070136)):** "the weekly Android emulator smoke (S13) may fail at most 1 in 20 runs (5%) after the launch-race fix; above that, use the quarantine protocol". The re-measure after the fix,
+  0 of 20 failed, is within it; the first measurement (2 of 20, before the fix) would not be.
+- **iOS stays deferred.** The owner's approval covers the Android emulator
+  only, and no iOS simulator build or flow has run.
+- The Phase 05 acceptance item for task 8 stays unchecked until the owner
+  accepts the measurement.
 
 ## Open questions
 

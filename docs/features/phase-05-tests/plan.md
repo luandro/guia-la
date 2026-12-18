@@ -18,7 +18,7 @@ task rebuilds an existing gate. Each gate names the failure class it catches
 | 05-5 | 05-2 | `pnpm a11y` runs axe over every story; `pnpm a11y:app` runs axe over the six exported list pages and checks label-in-name; both run in the existing non-required job ([ci.yml:82-115](../../../.github/workflows/ci.yml#L82)); story-render detection refuses empty stories ([story-render.mjs](../../../tools/a11y-check/story-render.mjs)). | Extend the app gate to the root page and one detail page per locale; write the zero-critical policy (the current serious-or-critical bar is kept); make the job required is an owner branch-protection action. No new job. | No workflow edit; owner action to require ([decisions.md:133](../../../planning/decisions.md#L133)). Evidence: a planted unlabeled button or contrast failure fails with rule and page. Risk: duplicate axe runs with the Storybook addon; keep the busy-retry helper. |
 | 05-6 | 05-2 | `pnpm visual` and `pnpm visual:update`, the pinned Playwright image, 91 committed story baselines, the non-required CI job with diff upload, and the threshold/update policy in the README ([scripts/visual.sh:1-30](../../../scripts/visual.sh#L1), [visual README:38-46](../../../tools/visual-check/README.md#L38)). | Capture the key pages (root, list, detail) in the same Chromium suite; extend `scripts/visual.sh` to export and serve the app; link the policy from `docs/quality/`. Required status is an owner action. | No workflow edit; the job already calls `scripts/visual.sh` ([ci.yml:122-140](../../../.github/workflows/ci.yml#L122)). Evidence: a padding change fails, `visual:update` is the only writer, baseline images get owner review. Risk: font/anti-aliasing noise and a longer run against the 30-minute job timeout. |
 | 05-7 | Phase 04 | **Split (recorded in 05-7a/05-7b below).**  trufflehog on staged files and full history ([.pre-commit-config.yaml:9-20](../../../.pre-commit-config.yaml#L9), [ci.yml:16-27](../../../.github/workflows/ci.yml#L16)); `pnpm bundle:scan` inside the Fast-gate workspace job ([ci.yml:61-70](../../../.github/workflows/ci.yml#L61), [tools/bundle-scan](../../../tools/bundle-scan)); `pnpm audit --prod --audit-level high` and `pnpm deps:check`; CodeQL for `actions` and `javascript-typescript`; the i18n completeness check. | gitleaks CI job running the MIT binary pinned by checksum with `--redact`; a dependency-review job that always runs and decides inside itself (event and changed-file check, success as “not applicable” on push or no manifest/lockfile change, action only when applicable, `fail-on-severity: high`, no `warn-only`); both jobs added to the Fast gate's `needs` ([ci.yml:177](../../../.github/workflows/ci.yml#L177)), where the all-success rule ([ci.yml:186](../../../.github/workflows/ci.yml#L186)) makes them required, never advisory; no-credential-prompt check over exported public pages; ESLint rule for hardcoded user-facing strings. Document the existing bundle scan as a standing rule, not a new job. | **Workflow PR: recorded owner approval before merge.** No job-level path filter or `continue-on-error`: a skipped job is not `success` and would fail the gate, so applicability lives in the first step. The binary avoids gitleaks-action, which needs a free `GITLEAKS_LICENSE` for organization-owned repos and is not MIT since v2 ([action README](https://github.com/gitleaks/gitleaks-action#license-change)); the binary is MIT ([gitleaks](https://github.com/gitleaks/gitleaks)). Dependency review is free on public repositories and needs the dependency graph, on by default there (inferred; verify in Settings > Advanced Security) ([GitHub docs](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/about-dependency-review)). Evidence: a canary fails gitleaks and the bundle scan, each naming the file and never the value; a planted literal fails lint; a vulnerable dependency fails review; a PR without lockfile changes still shows the job green. Risk: duplicate scanner noise; lockfile API dependence; the public-repo condition ([phase-05.md:72,126](../../../planning/src/phases/phase-05.md#L72)). |
-| 05-8 | 04b or explicit deferral | `docs/pipeline/simulators.md` records the options, the $0 conclusion, the first S12 samples and S13 as unmeasured; `native-builds.yml` is weekly/manual and fails closed without `EXPO_TOKEN` ([simulators.md:3-7](../../pipeline/simulators.md#L3), [native-builds.yml:108-111](../../../.github/workflows/native-builds.yml#L108)). | No `.maestro/` flows in this phase. Record the deferral in `docs/quality/budgets.md` and the pipeline note: S13 is unmeasured, the owner has not chosen a route, and the free plan has no Maestro jobs. EAS builds run since 2026-12-15 (#96). Name both activation routes: the owner chooses the EAS binary source and S13 is measured on an EAS build, or the owner authorises the $0 S13 prototype on a runner build ([simulators.md:30,52](../../pipeline/simulators.md#L30)); either one unblocks the flow. | Docs-only, no workflow. The owner approves the real-device smoke list and picks the prototype-or-defer route. Evidence: the recorded blocker reads “native E2E pending — S13/budget/credentials”, never a pass ([phase-05.md:73,81,209](../../../planning/src/phases/phase-05.md#L73)). Risk: a deferral with no activation trigger becomes permanent. |
+| 05-8 | 04b or explicit deferral | `docs/pipeline/simulators.md` records the options, the $0 conclusion and the first S12 samples; `native-builds.yml` is weekly/manual and fails closed without `EXPO_TOKEN` ([simulators.md:3-7](../../pipeline/simulators.md#L3), [native-builds.yml:108-111](../../../.github/workflows/native-builds.yml#L108)). | The route B prototype. `.maestro/smoke.yaml` checks three things over the synthetic fixtures: the app opens, the destination renders, a place detail opens. `scripts/native-e2e/run-flows.sh` validates `REPEAT` (canonical decimal 1..20) and `APP_ID`, clears the app state and waits for the process to exit before each iteration (preparation failures are recorded as 90/91 and skip Maestro), and records per-iteration results. `.github/workflows/native-e2e.yml` builds the APK on the runner with `expo prebuild` and Gradle, runs the flow on an API 34 emulator, triggers only on manual dispatch and a weekly batch of 20, and is not a required check. S13 on Android: 2/20 failed before the launch fix, 0/20 after ([evidence](../../evidence/2026-12/p05-8-emulator-proto/README.md)). | **Workflow PR.** Governance: the owner approved route B ([PR #52](https://github.com/luandro/guia-la/pull/52#issuecomment-7819061989)) and the S13 threshold of at most 1 failure in 20 ([PR #129](https://github.com/luandro/guia-la/pull/129#issuecomment-7837070136)), recorded in [budgets.md](../../quality/budgets.md#native-e2e). Evidence: the two S13 measurements and the red/green runs in `tools/native-e2e`. Risk: emulator flake, and the weekly batch is estimated at 18 to 31 runner minutes ($0 while the repository is public). The task 8 acceptance item stays unchecked ([phase-05.md:73,81,209](../../../planning/src/phases/phase-05.md#L73)). |
 | 05-9 | 05-4, 05-7 | Earlier deliberate-failure demos exist: the S1 export/OG demo (02-11a), the planted a11y violation, and the bundle canary CI run 46720870537 ([phase-04 plan.md:70-84](../phase-04-ci/plan.md#L70)). None of the four Phase 05 demonstrations is archived in `docs/quality/`. | Four demonstrations with the exact failing step and output, then the green run after revert: broken error state → E2E; type error → `pnpm typecheck`; canary → gitleaks and `pnpm bundle:scan`; OG/hreflang regression → `pnpm s1` against the static export (no preview exists). Add the TDD pair (one behavior, one bug fix) and archive in `docs/quality/red-green-demo.md` and the PR body. | No workflow; throwaway branch, human reviews the evidence. Evidence: failing and passing excerpts, secrets redacted. Risk: failing the wrong step is itself a defect; evidence leaks a canary value ([phase-05.md:74,82,191-193](../../../planning/src/phases/phase-05.md#L74)). |
 | 05-10 | 05-9 | `review.md` §5 defines the gate table, the under-10-minute target and the quarantine line; `SPEC.md` repeats both; `docs/pipeline/budget.md` holds the spend ceiling and actuals; `docs/pipeline/retention.md` holds artifact retention ([review.md:90-101](../../../planning/review.md#L90), [SPEC.md:126-131](../../../SPEC.md#L126)). `docs/quality/` does not exist. | `docs/quality/budgets.md`: gate composition, the fast-gate time measured from the last 20 CI runs at $0 (p50/p95 from `gh run list`), and trap-class coverage instead of a percentage. `docs/quality/flaky-protocol.md`: quarantine label, linked issue, 7-day expiry that fails the run, and that every skip, delete or quarantine needs a recorded owner yes ([APPROVAL-LIST.md:21](../../security/APPROVAL-LIST.md#L21)). Real-device smoke list for RC. | No workflow; owner approval recorded on the PR, since the protocol binds future agents ([phase-05.md:20,75,233](../../../planning/src/phases/phase-05.md#L75)). Evidence: approval plus the expiry check's own test. Risk: a protocol with no enforcement; the expiry must be scripted, not prose. |
 | 05-11 | 05-4 | The visual job uploads diff images on failure and `docs/pipeline/retention.md` records that artifact; native evidence has its own artifact. No test report reporter or upload exists; Playwright uses the `list` reporter ([ci.yml:133-140](../../../.github/workflows/ci.yml#L133), [playwright.visual.config.ts:20](../../../playwright.visual.config.ts#L20)). | Vitest and Playwright HTML reports, a SHA-named artifact, a job-summary link, and a link line in `.github/PULL_REQUEST_TEMPLATE.md` so every PR carries the report; the demo PR is evidence, not the mechanism. Add a retention row. Pending traps render as “pending — Phase 08”; quarantined tests show label, issue and expiry. Add the preview URL only when 04-2/04-3 land; until then the PR body links the report alone. | Workflow edits are folded into 05-4's single workflow PR, so one owner approval covers both; splitting them adds a second approval. Evidence: the job summary on a real run, and the template line filled on the next PR. Risk: artifact size/retention; fork PR artifact permissions ([phase-05.md:76,152,172](../../../planning/src/phases/phase-05.md#L76)). |
@@ -202,29 +202,46 @@ declaring an unstarted one ([phase-05.md:57,119](../../../planning/src/phases/ph
 The same shape covers `legacy-64`. The report (05-11) must render both entries
 as pending.
 
-## Deferred native E2E (05-8)
+## Native E2E prototype (05-8)
 
-Task 8 is explicitly deferred under phase note 2
-([phase-05.md:81](../../../planning/src/phases/phase-05.md#L81)). The blocking
-reasons: S13 is unmeasured
-([simulators.md:37](../../pipeline/simulators.md#L37)); the owner has not
-chosen a route; and the free plan has no Maestro jobs ([budget.md:25](../../pipeline/budget.md#L25)),
-while D-16 requires weekly/manual native builds, never nightly
-([decisions.md:146](../../../planning/decisions.md#L146)).
-The deliverable is a recorded blocker with an activation condition, not a
-`.maestro/` file that cannot run. One route spends no EAS build: S13 can be
-measured now, at $0, by building on the runner and running
-one flow about 20 times on the Android emulator
-([simulators.md:30,39-41,52](../../pipeline/simulators.md#L30)). The owner
-chooses that prototype, the EAS binary route (available since 2026-12-15,
-[budgets.md](../../quality/budgets.md#activation-routes)) or the deferral. Either
-route needs an acceptable S13 result before the flow is wired. If the prototype runs, 05-8 still
-lands as a deferral and records the measurement, and wiring the flow follows
-as its own PR once S13 is acceptable.
+Task 8 was deferred under phase note 2
+([phase-05.md:81](../../../planning/src/phases/phase-05.md#L81)) until the owner
+chose a route. On 2026-12-17 the owner authorised the $0 route B prototype
+([PR #52](https://github.com/luandro/guia-la/pull/52#issuecomment-7819061989)):
+"build on the GitHub runner, Android emulator, one Maestro flow run 20 times.
+It stays non-required on pull requests. No paid plan."
 
-Until 2026-12-15 this section also listed the missing `EXPO_TOKEN`, the missing
-EAS build and an unmeasured S12. The token was added on 2026-12-12; #96 added
-the project link and gave the first builds and S12 samples.
+PR 05-8 lands that prototype and the S13 measurement:
+
+- `.maestro/smoke.yaml`: one flow, three checkpoints (the app opens, the
+  destination renders, a place detail opens) over the synthetic fixtures.
+  `tools/native-e2e/flow.test.ts` derives its strings from `en.json` and the
+  Cotijuba fixtures.
+- `.github/workflows/native-e2e.yml`: `expo prebuild` plus a Gradle release
+  build on `ubuntu-latest`, with no EAS and no secrets. Then an API 34
+  emulator, the flow run `repeat` times through
+  `scripts/native-e2e/run-flows.sh`, and SHA-named artifacts. Triggers are
+  `workflow_dispatch` and a weekly schedule only (D-16, review §8.4). It is
+  not a required check. `tools/native-e2e/workflow.test.ts` pins these
+  properties.
+- S13 on Android, first measurement: 18 of 20 iterations passed. Both
+  stopped at the first checkpoint, and the one with logs was a Maestro launch
+  race: `launchApp` with `clearState` killed the just-started process. The
+  other has no captured cause (unclassified).
+- Launch fix: `run-flows.sh` now clears state with `pm clear` before each
+  iteration and waits for the process to exit. `launchApp` runs without
+  `clearState` or `stopApp`. Second measurement: 20 of 20 passed
+  ([evidence](../../evidence/2026-12/p05-8-emulator-proto/README.md)).
+
+Why a release build instead of a debug one: a debug APK loads JavaScript from
+Metro, and `expo-dev-client` would open its launcher instead of the app. The
+release variant embeds the bundle and is signed with the template's debug
+keystore.
+
+Still deferred: iOS, because the approval covers the Android emulator only.
+The owner set the S13 threshold on 2026-12-18 (at most 1 failure in 20 after
+the fix); the flow is still not a gate ([budgets.md](../../quality/budgets.md#native-e2e)). The task 8
+acceptance item stays unchecked until then.
 
 ## 05-4 notes: what the E2E cannot test yet
 
