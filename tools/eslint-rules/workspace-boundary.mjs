@@ -28,7 +28,8 @@ const posix = (p) => p.split(path.sep).join("/");
 
 /** A local file: URL as a filesystem path; anything else is unchanged. */
 function filePath(spec) {
-  if (!spec.startsWith("file:")) return spec;
+  // URL schemes are case-insensitive: FILE:, FiLe: and file: mean the same.
+  if (!/^file:/i.test(spec)) return spec;
   try {
     return fileURLToPath(spec);
   } catch {
