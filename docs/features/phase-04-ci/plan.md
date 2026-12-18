@@ -317,6 +317,25 @@ The owner decided these in a governance PR that edits `.github/workflows/`:
   merge is the live check: a comment, an update on push and a stale mark
   on a failed export.
 
+## PR 04-4 notes
+
+- `tools/web-preview/provenance.mjs`:
+  - names the export artifact `web-export-<sha>-preview`;
+  - writes `SHA256SUMS` in build, after the stamp and before the scan;
+  - verifies it in deploy, right after the download (no mismatch, missing or
+    extra file, and the stamp must name the head);
+  - after the deploy, writes the live-commit record: a JSON artifact
+    `web-preview-live-commit-<sha>-preview-<attempt>` kept 30 days, plus a
+    job summary table
+    ([provenance.md](../../pipeline/provenance.md#artifact-names-checksums-and-the-live-commit-record)).
+- The record step reads the preview URL as `DEPLOYED_URL`, so the 04-2
+  guard against `PREVIEW_URL` stays as it was.
+- Diverges from the table: the profile in web artifact names is always
+  `preview`; native artifacts already embed platform and SHA (04-10). The
+  tool runs from the default branch, so the PR that adds it deploys no
+  preview. The first PR after merge is the live check against
+  `sha256sum`, the record and the summary.
+
 ## Tests that prove it
 
 Run `./scripts/check.sh` for docs, the relevant local gate commands and workflow

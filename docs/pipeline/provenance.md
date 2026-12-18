@@ -24,6 +24,52 @@ A preview still serving an older commit, or one that cannot be reached,
 fails the job instead of
 being reported as fresh.
 
+## Artifact names, checksums and the live-commit record
+
+PR 04-4 (`tools/web-preview/provenance.mjs`).
+
+- **Naming.** Each artifact name embeds the head commit SHA and the
+  profile. For web previews the profile is always `preview`, the only web
+  deploy profile in Phase 04:
+  - `web-export-<head sha>-preview` is the stamped export that build hands
+    to deploy (1 day).
+  - `web-preview-live-commit-<head sha>-preview-<attempt>` is the
+    live-commit record (30 days).
+- **Checksums.** After the stamp and before the bundle scan, build writes
+  `SHA256SUMS` into the export. It has one GNU `sha256sum` line per file,
+  hidden files included, sorted by path. `SHA256SUMS` does not list itself.
+  The build fails on a symlink or on a path with a newline or backslash.
+  Right after the download, deploy runs `provenance.mjs verify`. It fails
+  on:
+  - a changed file;
+  - a missing file;
+  - an extra file;
+  - a malformed, duplicate or `..` line;
+  - a `live-commit.json` that names another commit.
+
+  The file is served with the preview, so anyone can check an export by
+  hand:
+
+  ```sh
+  gh run download <run id> -n web-export-<sha>-preview -D export
+  cd export && sha256sum --check --strict SHA256SUMS
+  ```
+
+  Every line must end in `OK`; with a non-English locale, set `LC_ALL=C`.
+  For a live preview, compare `<preview url>/SHA256SUMS` with the
+  `sums_sha256` of its record (`curl -s <url>/SHA256SUMS | sha256sum`).
+- **Live-commit record.** After a successful deploy, the step "Write the
+  live-commit record" verifies the checksums again. It then writes
+  `live-commit-record.json` with these keys: `schema`, `pr`, `commit`,
+  `profile`, `preview_url`, `artifact`, `artifact_digest` (the
+  upload-artifact `sha256:` digest of the zip), `sums_sha256` (the digest
+  of `SHA256SUMS`, which covers the deployed files), `run_url`,
+  `run_attempt` and `recorded_at`. It also adds the same fields as a
+  "Live commit" table to the job summary, and uploads the file as the
+  record artifact. Every value is validated, and the step holds no token.
+  The served `live-commit.json` (below) still names the commit; the record
+  is the durable, per-deploy copy.
+
 ## Lifecycle
 
 - Opened, pushed to, or reopened: the build job exports the head commit,
@@ -151,6 +197,10 @@ requests get no comment, like they get no preview.
   first adds it gets no comment (its comment jobs fail).
 - The test report link is looked up once, when the comment is written. If
   the CI E2E job finishes later, the comment does not link its report.
+- The provenance tool runs from the default branch in deploy, like the
+  preview tool. The pull request that adds it therefore fails at "Verify
+  the export checksums" and deploys no preview. The first pull request
+  after merge is the live check.
 - A green delete job does not prove the URL is gone: remove does not
   poll the URL after deleting.
 - Anyone with write access can edit a workflow on a branch and so reach
