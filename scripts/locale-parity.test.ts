@@ -1005,4 +1005,58 @@ describe("locale parity", () => {
       de: "de_DE",
     });
   });
+
+  // The static parser reads the source; the guard must also compare what Bash
+  // and Node actually execute, so a write it cannot follow still fails.
+  it("uses executed Bash values when a quoted read modifies LOCALES", () => {
+    const source = [validDeclaration, 'read -r LOC"ALES" <<< it', ""].join(
+      "\n",
+    );
+    expect(executeBashLocales(source)).toEqual([
+      "it",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
+
+  it("uses executed JS values when a length assignment changes LOCALES", () => {
+    const source = [validJsDeclaration, "(LOCALES.length) = 1;", ""].join("\n");
+    expect(executeJsGlobals(source).LOCALES).toEqual(["en"]);
+  });
+
+  it("uses executed JS values when destructuring changes OG_LOCALES", () => {
+    const source = [
+      validOgDeclaration,
+      'const key = "en";',
+      '[OG_LOCALES[key]] = ["en_GB"];',
+    ].join("\n");
+    expect(executeJsGlobals(source).OG_LOCALES).toEqual({
+      en: "en_GB",
+      "pt-BR": "pt_BR",
+      es: "es_ES",
+      fr: "fr_FR",
+      nl: "nl_NL",
+      de: "de_DE",
+    });
+  });
+
+  it("executes a Bash multiline quoted string without a false duplicate", () => {
+    const source = [
+      validDeclaration,
+      'printf "%s\\n" "LOCALES=(it)',
+      'LOCALES=(de)" >/dev/null',
+      "",
+    ].join("\n");
+    expect(executeBashLocales(source)).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
 });
