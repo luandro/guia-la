@@ -1,4 +1,6 @@
 import { ESLint, Linter } from "eslint";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import tseslint from "typescript-eslint";
@@ -22,8 +24,8 @@ const TESTING_REGRESSION =
   "packages/testing/regressions/legacy-60-spinner.test.ts";
 const APP = "apps/app/src/sample.ts";
 
-function lint(source: string, filename: string) {
-  return new Linter().verify(
+function lint(source: string, filename: string, cwd?: string) {
+  return new Linter(cwd ? { cwd } : {}).verify(
     source,
     [
       {
@@ -446,6 +448,36 @@ describe("blocks app source paths", () => {
       APP,
       "@guia-la/ui/src/components/",
     );
+  });
+
+  it("ignores a nested empty packages/apps pair and still reports", () => {
+    const root = mkdtempSync(join(tmpdir(), "workspace-boundary-"));
+    try {
+      writeFileSync(
+        join(root, "pnpm-workspace.yaml"),
+        "packages:\n  - apps/*\n  - packages/*\n",
+      );
+      const nested = join(root, "apps", "app", "nested");
+      mkdirSync(join(nested, "packages"), { recursive: true });
+      mkdirSync(join(nested, "apps"), { recursive: true });
+      const importer = join(nested, "src", "sample.ts");
+      const messages = lint(
+        'export { x } from "@guia-la/ui/src/components/hitSlop";',
+        importer,
+        root,
+      );
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toMatchObject({
+        ruleId: "workspace/boundary",
+        severity: 2,
+      });
+      expect(messages[0].message).toContain("apps/app/nested/src/sample.ts");
+      expect(messages[0].message).toContain(
+        "@guia-la/ui/src/components/hitSlop",
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   const ALLOWED = [
