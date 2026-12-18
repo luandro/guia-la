@@ -2,7 +2,7 @@
 // manifest declares (plus itself, Node built-ins and local files), and an app
 // may not reach a package's src directory. Paths are judged from where the
 // importer sits in the workspace, so every report names both ends of the edge.
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import path from "node:path";
 
@@ -42,6 +42,15 @@ function canonical(abs) {
   }
 }
 
+/** Whether an absolute path names a directory (a missing one is not). */
+function isDirectory(abs) {
+  try {
+    return statSync(abs).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /** Parsed manifests by absolute path: the repo's files do not change mid-run. */
 const manifests = new Map();
 function manifest(file) {
@@ -55,6 +64,57 @@ function manifest(file) {
     manifests.set(file, json);
   }
   return manifests.get(file);
+}
+
+/** The first string target of an `exports` value, in condition priority order. */
+function exportTarget(value) {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const target = exportTarget(item);
+      if (target) return target;
+    }
+    return null;
+  }
+  if (value && typeof value === "object") {
+    for (const key of ["default", "types", "import", "require", "node"]) {
+      const target = exportTarget(value[key]);
+      if (target) return target;
+    }
+    for (const item of Object.values(value)) {
+      const target = exportTarget(item);
+      if (target) return target;
+    }
+  }
+  return null;
+}
+
+/**
+ * Absolute entry files a package directory resolves to when imported: its
+ * root `exports`, its `main`, or an existing `src/index.*`.
+ */
+function entryFiles(absDir) {
+  const files = [];
+  const json = manifest(path.join(absDir, "package.json"));
+  if (json) {
+    let exported = null;
+    if (typeof json.exports === "string") {
+      exported = json.exports;
+    } else if (json.exports && typeof json.exports === "object") {
+      exported = exportTarget(json.exports["."] ?? json.exports);
+    }
+    if (exported) files.push(path.resolve(absDir, exported));
+    if (typeof json.main === "string") {
+      files.push(path.resolve(absDir, json.main));
+    }
+  }
+  if (files.length === 0) {
+    for (const ext of ["ts", "tsx", "js", "jsx", "mjs", "cjs"]) {
+      const candidate = path.join(absDir, "src", `index.${ext}`);
+      if (existsSync(candidate)) files.push(candidate);
+    }
+  }
+  return files;
 }
 
 /** Every dependency name a manifest declares, in any of the four fields. */
@@ -217,15 +277,36 @@ const rule = {
     };
 
     const checkApp = (node, spec) => {
-      const targets = [];
+      const absTargets = [];
       if (isLocal(spec)) {
-        targets.push(resolved(spec), resolvedCanonical(spec));
+        absTargets.push(path.resolve(importerDir, spec));
       } else if (spec.startsWith("@/")) {
-        targets.push(alias(spec), aliasCanonical(spec));
+        absTargets.push(path.resolve(appSrc, spec.slice(2)));
+      }
+      const targets = absTargets.flatMap((target) => [
+        posix(path.relative(cwd, target)),
+        posix(path.relative(cwd, canonical(target))),
+      ]);
+      // A directory import resolves through its package entry, so judge the
+      // entry too: packages/ui alone looks harmless but loads packages/ui/src.
+      const entries = absTargets
+        .filter((target) => isDirectory(target))
+        .flatMap((target) => entryFiles(target))
+        .flatMap((entry) => [
+          posix(path.relative(cwd, entry)),
+          posix(path.relative(cwd, canonical(entry))),
+        ]);
+      if (targets.some(entersNodeModules)) {
+        context.report({
+          node,
+          messageId: "nodeModules",
+          data: { importer: rel, target: spec },
+        });
+        return;
       }
       if (
         APP_SOURCE.test(spec) ||
-        targets.some((target) => PACKAGE_SRC.test(target))
+        [...targets, ...entries].some((target) => PACKAGE_SRC.test(target))
       ) {
         context.report({
           node,
