@@ -30,7 +30,7 @@
 //   node tools/web-preview/pr-comment.mjs pending|result|closed
 //     env: PR_NUMBER, GITHUB_REPOSITORY, GITHUB_TOKEN, GITHUB_SERVER_URL,
 //          GITHUB_RUN_ID, HEAD_SHA (pending/result),
-//          BUILD_RESULT, DEPLOY_RESULT, PREVIEW_URL, EXPORT_ARTIFACT_URL
+//          BUILD_RESULT, DEPLOY_RESULT, DEPLOYED_URL, EXPORT_ARTIFACT_URL
 //          (result), REMOVE_RESULT (closed)
 
 import { pathToFileURL } from "node:url";
@@ -144,7 +144,7 @@ function readEnv(env, mode) {
     config.buildResult = requireJobResult(env, "BUILD_RESULT");
     config.deployResult = requireJobResult(env, "DEPLOY_RESULT");
     config.previewUrl =
-      typeof env?.PREVIEW_URL === "string" ? env.PREVIEW_URL : "";
+      typeof env?.DEPLOYED_URL === "string" ? env.DEPLOYED_URL : "";
     config.exportArtifactUrl =
       typeof env?.EXPORT_ARTIFACT_URL === "string"
         ? env.EXPORT_ARTIFACT_URL

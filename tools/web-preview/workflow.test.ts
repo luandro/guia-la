@@ -189,22 +189,22 @@ describe("web-preview.yml triggers and permissions", () => {
     expect(header).toContain("without the token");
   });
 
-  it("mentions PREVIEW_URL only as the deploy output in the comment job", () => {
-    // The preview URL flows from the deploy step's output, never from the
-    // event: one mention, in the comment job, pinned to that output.
-    expect(raw.match(/PREVIEW_URL/g)).toHaveLength(1);
+  it("never mentions PREVIEW_URL polling", () => {
+    expect(raw).not.toContain("PREVIEW_URL");
+  });
+
+  it("feeds DEPLOYED_URL only from the deploy output, only in the comment job", () => {
     for (const [name, job] of Object.entries(jobs)) {
       for (const step of stepsOf(job)) {
         for (const [key, value] of Object.entries(step.env ?? {})) {
-          if (key === "PREVIEW_URL") {
+          if (key === "DEPLOYED_URL") {
             expect(name).toBe("comment");
             expect(value).toBe("${{ needs.deploy.outputs.url }}");
-          } else {
-            expect(String(value)).not.toContain("PREVIEW_URL");
           }
         }
       }
     }
+    expect(raw.match(/DEPLOYED_URL/g)).toHaveLength(1);
   });
 });
 
@@ -549,7 +549,7 @@ describe("web-preview.yml comment jobs", () => {
       GITHUB_TOKEN: GH_TOKEN,
       BUILD_RESULT: "${{ needs.build.result }}",
       DEPLOY_RESULT: "${{ needs.deploy.result }}",
-      PREVIEW_URL: "${{ needs.deploy.outputs.url }}",
+      DEPLOYED_URL: "${{ needs.deploy.outputs.url }}",
       EXPORT_ARTIFACT_URL: "${{ needs.build.outputs.export-artifact-url }}",
     });
 

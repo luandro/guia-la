@@ -58,7 +58,7 @@ const RESULT_ENV: Record<string, string> = {
   ...BASE_ENV,
   BUILD_RESULT: "success",
   DEPLOY_RESULT: "success",
-  PREVIEW_URL: URL,
+  DEPLOYED_URL: URL,
 };
 
 interface BrowserState {
@@ -539,7 +539,7 @@ describe("main", () => {
   });
 
   it.each(["", "https://evil.example.com", `${URL}/places`])(
-    "treats PREVIEW_URL %j after success as a deploy failure",
+    "treats DEPLOYED_URL %j after success as a deploy failure",
     async (previewUrl) => {
       const { calls, fetchFn } = fakeFetch(
         on(pullUrl, prOpen()),
@@ -553,7 +553,7 @@ describe("main", () => {
 
       await main(
         ["result"],
-        { ...RESULT_ENV, PREVIEW_URL: previewUrl },
+        { ...RESULT_ENV, DEPLOYED_URL: previewUrl },
         { fetch: fetchFn },
       );
 

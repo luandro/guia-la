@@ -253,7 +253,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           BUILD_RESULT: ${{ needs.build.result }}
           DEPLOY_RESULT: ${{ needs.deploy.result }}
-          PREVIEW_URL: ${{ needs.deploy.outputs.url }}
+          DEPLOYED_URL: ${{ needs.deploy.outputs.url }}
           EXPORT_ARTIFACT_URL: ${{ needs.build.outputs.export-artifact-url }}
         run: node tools/web-preview/pr-comment.mjs result
 
