@@ -119,6 +119,22 @@ describe("checks dependencies against the importer", () => {
     expectClean('import { Button } from "@guia-la/ui";', TESTING);
   });
 
+  it("rejects a conclusive deep import template prefix in a package", () => {
+    expectOne(
+      "const ui = import(`@guia-la/ui/src/components/${name}`);",
+      CORE,
+      "@guia-la/ui/src/components/",
+    );
+  });
+
+  it("rejects a conclusive node_modules traversal template prefix in a package test", () => {
+    expectOne(
+      "const ui = import(`@/../../../node_modules/${name}`);",
+      TESTING_REGRESSION,
+      "@/../../../node_modules/",
+    );
+  });
+
   it("rejects package test alias traversal into another package", () => {
     expectOne(
       'export { x } from "@/../../../packages/ui/src/index";',
@@ -404,10 +420,31 @@ describe("blocks app source paths", () => {
     expectOne(`const ui = import(${JSON.stringify(mixed)});`, APP, mixed);
   });
 
-  it("leaves unknown computed specifiers unchecked", () => {
+  it("leaves wholly unknown computed specifiers unchecked", () => {
+    expectClean("const ui = import(name);", APP);
+  });
+
+  it("leaves a non-conclusive static prefix unchecked", () => {
     expectClean(
-      'const ui = import(name);\nconst partial = import("@guia-la/ui/src/" + name);\nconst templated = import(`@guia-la/ui/src/${name}`);',
+      'const ui = import(`@guia-la/ui/components/${name}`);\nconst dynamic = import("@guia-la/ui/components/" + name);',
       APP,
+    );
+    expectClean("const ui = import(`@guia-la/ui/components/${name}`);", CORE);
+  });
+
+  it("rejects a conclusive deep import template prefix in an app", () => {
+    expectOne(
+      "const ui = import(`@guia-la/ui/src/components/${name}`);",
+      APP,
+      "@guia-la/ui/src/components/",
+    );
+  });
+
+  it("rejects a conclusive deep import concatenation prefix in an app", () => {
+    expectOne(
+      'const ui = import("@guia-la/ui/src/components/" + name);',
+      APP,
+      "@guia-la/ui/src/components/",
     );
   });
 
