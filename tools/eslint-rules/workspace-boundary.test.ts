@@ -122,6 +122,22 @@ describe("checks dependencies against the importer", () => {
     );
   });
 
+  it("rejects a direct node_modules import in package code", () => {
+    expectOne(
+      'export { parse } from "../../../node_modules/yaml/dist/index.js";',
+      CORE,
+      "../../../node_modules/yaml/dist/index.js",
+    );
+  });
+
+  it("rejects a direct node_modules import through the test alias", () => {
+    expectOne(
+      'export { parse } from "@/../../../node_modules/yaml/dist/index.js";',
+      TESTING_REGRESSION,
+      "@/../../../node_modules/yaml/dist/index.js",
+    );
+  });
+
   it("rejects root dependencies when the package manifest is missing", () => {
     expectOne(
       'import { parse } from "yaml";',
