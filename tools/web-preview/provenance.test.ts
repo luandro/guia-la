@@ -494,6 +494,46 @@ describe("verifyChecksums", () => {
   });
 });
 
+describe("paths with line or paragraph separators", () => {
+  // Built at run time: a literal separator in source is invisible (and a
+  // hook may rewrite the escape), so the code point is spelled out.
+  const SEPARATORS: [string, string][] = [
+    ["U+2028 LINE SEPARATOR", String.fromCodePoint(0x2028)],
+    ["U+2029 PARAGRAPH SEPARATOR", String.fromCodePoint(0x2029)],
+  ];
+
+  it.each(SEPARATORS)(
+    "round-trips a file name with %s through SHA256SUMS",
+    (_label, separator) => {
+      const name = `sep${separator}name.txt`;
+      const dist = stampedDist({ [name]: "x\n" });
+
+      const lines = readFileSync(join(dist, SUMS_FILE), "utf8")
+        .split("\n")
+        .filter((line) => line !== "");
+      expect(lines.filter((line) => line.endsWith(name))).toHaveLength(1);
+
+      // The writer accepted the name, so the verifier must too.
+      expect(verifyChecksums(dist, SHA).files).toBe(3);
+    },
+  );
+
+  it("passes sha256sum --check --strict for a file name with U+2028", () => {
+    const name = `sep${String.fromCodePoint(0x2028)}name.txt`;
+    const dist = makeDist({ [name]: "x\n" });
+    writeChecksums(dist);
+
+    const check = spawnSync("sha256sum", ["--check", "--strict", SUMS_FILE], {
+      cwd: dist,
+      encoding: "utf8",
+      env: { ...process.env, LC_ALL: "C" },
+    });
+
+    expect(check.status).toBe(0);
+    expect(check.stderr).toBe("");
+  });
+});
+
 describe("buildRecord", () => {
   const NOW = new Date("2026-12-17T12:34:56.000Z");
 
