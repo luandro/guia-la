@@ -65,9 +65,10 @@
 # three jobs hold pull-requests: write, they check out the default branch
 # (never the PR head), they get no Cloudflare token, and the tool re-reads
 # the PR before writing, so an older run leaves the comment to the newer
-# one. A failed export or deploy marks it stale, naming the failing commit
-# and the older commit the preview still serves; it is never shown as
-# current. The comment tool takes effect only after merge. A green delete
+# one. A failed, cancelled or timed-out export or deploy marks it stale,
+# naming the failing commit and the commit the preview serves, read from
+# its live-commit.json (or saying it could not be read); it is never shown
+# as current. The comment tool takes effect only after merge. A green delete
 # job does not prove the URL is gone (delete is not polled). Remaining
 # limit: anyone with write access can edit a workflow on a branch
 # and so reach repository secrets; that is why the Cloudflare token
