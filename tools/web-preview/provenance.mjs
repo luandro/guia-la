@@ -311,6 +311,8 @@ export function verifyChecksums(dist, sha) {
         `web-preview: ${JSON.stringify(path)} is listed in ${SUMS_FILE} but missing`,
       );
     }
+    // Second guard: walkFiles already refused symlinks and special files,
+    // so these checks only fire if that walk ever changes.
     const stats = lstatSync(full);
     if (stats.isSymbolicLink()) {
       throw new Error(
