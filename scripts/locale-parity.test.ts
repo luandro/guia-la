@@ -86,15 +86,18 @@ function parseBashLocales(source: string, file: string): string[] {
 
   // Any other write to LOCALES is a bypass Bash would honour but the
   // single-line parser would not: assignment or append (indented, indexed or
-  // after `then`), and declare/typeset/read. Array reads like "${LOCALES[@]}"
-  // have no `=` and are not writes. Full-line comments are ignored.
+  // after `then`), declare/typeset/read, and unset of the array or one of its
+  // elements (`unset LOCALES`, `unset 'LOCALES[5]'`). Array reads like
+  // "${LOCALES[@]}" have no `=` and are not writes. Full-line comments are
+  // ignored.
   const assignment = /\bLOCALES\b(?:\[[^\]]*\])?\s*\+?=/;
   const builtin = /\b(?:declare|typeset|read)\b[^\n]*\bLOCALES\b/;
+  const unset = /\bunset\b[^;&|\n]*\bLOCALES\b/;
   lines.forEach((line, index) => {
     const lineNumber = index + 1;
     if (line.trim().startsWith("#")) return;
     if (lineNumber === declarationLine) return;
-    if (assignment.test(line) || builtin.test(line)) {
+    if (assignment.test(line) || builtin.test(line) || unset.test(line)) {
       throw new Error(
         `${file}:${lineNumber}: unexpected write to ${declaration} (only one anchored declaration is allowed)`,
       );
