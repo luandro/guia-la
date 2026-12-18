@@ -1,39 +1,73 @@
 #!/usr/bin/env node
 // Sticky web-preview PR comment (Phase 04, PR 04-3).
 //
-// One comment per pull request, edited in place on every push (never a
-// second one). It names the preview URL, the commit that preview serves, the
-// workflow run, the web export artifact, the CI test report artifact when one
-// exists for that commit, and its known limitations. The last line records
-// the state as JSON:
+// One comment per pull request, edited in place (never a second one), derived
+// from observed API state rather than from the invoking job's results: every
+// `sync` reads the pull request, the newest web-preview run for its head and
+// that run's jobs, so any job that runs, in any order, renders the same text
+// for the same state. A late job from an older run, a re-run at the same head
+// or a displaced terminal job cannot overwrite a newer state: it observes the
+// same newest run and writes the same text, or writes nothing.
 //
-//   <!-- web-preview-state: {"url":"<url>","commit":"<sha>"} -->
+// Observation (GitHub API; the token travels only in the Authorization
+// header):
+//   1. GET /repos/{repo}/pulls/{n}
+//        -> state (open|closed) and head.sha; unreadable throws.
+//   2. GET /repos/{repo}/actions/workflows/web-preview.yml/runs
+//          ?head_sha={sha}&event=pull_request&per_page=100
+//        -> the run with the highest id, whose jobs reflect its latest
+//           attempt; unreadable throws, none writes nothing.
+//   3. GET /repos/{repo}/actions/runs/{id}/jobs?filter=latest&per_page=100
+//        -> the "Build the web export", "Deploy the PR preview" and "Delete
+//           the PR preview" jobs by exact name.
+//   4. the preview URL: DEPLOYED_URL when it passes validatePreviewUrl, else
+//      the url in the hidden state line of the existing sticky comment (a
+//      cache only), else none.
+//   5. GET <url>/live-commit.json -> the commit the preview really serves
+//      (uncached, no redirects; unreadable is null, never a guess).
+//   6. the CI test report for the head and this run's export artifact; a
+//      lookup error omits the line, it never fails the job.
 //
-// or `<!-- web-preview-state: null -->`. The state is the last preview a
-// deploy proved live or a run observed serving a commit, so an updating or
-// stale comment can never present an older preview as the current one; a
-// deploy that fails keeps the old state and says so. Updating and stale
-// bodies read `<url>/live-commit.json` first, so they name the commit the
-// preview really serves rather than the one the state line last saw.
+// Status table (deriveStatus, pure; null = write nothing):
+//   PR open
+//     build missing or skipped                       -> nothing (previews off)
+//     build queued or in progress                    -> updating
+//     build failed or timed out                      -> stale, export
+//     build cancelled                                -> stale, export, cancelled
+//     build green, deploy missing/queued/in progress -> updating
+//     deploy failed, timed out or skipped            -> stale, deploy
+//     deploy cancelled                               -> stale, deploy, cancelled
+//     deploy green, preview serves the head          -> current
+//     deploy green, preview serves another commit    -> stale, deploy, "the
+//        deploy job reported success, but the preview does not serve this
+//        head", plus the observed served-commit sentence
+//   PR closed (merged PRs report closed too)
+//     delete succeeded                               -> removed
+//     delete failed, cancelled, timed out or skipped -> remove-failed
+//     delete missing, queued or in progress          -> removing
 //
-// Three modes, run by the three comment jobs of .github/workflows/
-// web-preview.yml:
-//   pending  before build/deploy: mark the comment as updating
-//   result   after them: current on success, stale on a failed export/deploy
-//   closed   after the delete: removed, or removal failed
+// Convergence: the rendered body is compared byte for byte with the stored
+// one (an identical body writes nothing), and the pull request is re-read
+// immediately before the POST/PATCH: when its state or head moved since the
+// observation, nothing is written and the comment is left to the next job.
 //
-// Every run re-reads the PR first and writes nothing when it is not the run
-// for the PR's current state (obsolete run): the newer run owns the comment.
-// The GITHUB_TOKEN is sent only as a bearer header to the GitHub API and is
-// never printed; the body holds only validated URLs, SHAs, numbers and fixed
-// English text, never PR titles, branch names, bodies or env values.
+// The served-commit sentence always comes from the observed live-commit.json,
+// never from the hidden state line. The state line is a cache of
+// {"url": <url>, "commit": <observed commit|null>} used only to find the
+// preview URL: when a read fails it keeps the commit the previous body
+// recorded for that same url, and a removed preview clears it. No sentence
+// ever reads the cache.
+//
+// The body holds fixed English text, validated URLs, SHAs and numbers only:
+// never a PR title, body, branch name or env value. The GITHUB_TOKEN is sent
+// only as a bearer header to the GitHub API and is never printed.
 //
 // Usage:
-//   node tools/web-preview/pr-comment.mjs pending|result|closed
+//   node tools/web-preview/pr-comment.mjs sync
 //     env: PR_NUMBER, GITHUB_REPOSITORY, GITHUB_TOKEN, GITHUB_SERVER_URL,
-//          GITHUB_RUN_ID, HEAD_SHA (pending/result),
-//          BUILD_RESULT, DEPLOY_RESULT, DEPLOYED_URL, EXPORT_ARTIFACT_URL
-//          (result), REMOVE_RESULT (closed)
+//          GITHUB_RUN_ID (logging and the "written by run" link),
+//          DEPLOYED_URL (optional preview URL hint; ignored unless it passes
+//          validatePreviewUrl). Job-result variables are not read at all.
 
 import { pathToFileURL } from "node:url";
 
@@ -55,13 +89,24 @@ const BOT_TYPE = "Bot";
 /** The CI workflow whose test-report artifact is linked. */
 const CI_WORKFLOW = ".github/workflows/ci.yml";
 
+/** The workflow whose runs the comment describes. */
+const PREVIEW_WORKFLOW = "web-preview.yml";
+
+/** The jobs the status table reads, by their exact names. */
+const BUILD_JOB = "Build the web export";
+const DEPLOY_JOB = "Deploy the PR preview";
+const DELETE_JOB = "Delete the PR preview";
+
+/** The export artifact the deploy job consumes. */
+const EXPORT_ARTIFACT = "web-preview-dist";
+const EXPORT_ARTIFACT_PATTERN = /^web-export-[0-9a-f]{40}-preview(-\d+)?$/;
+
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
 const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const PR_NUMBER_PATTERN = /^[1-9]\d{0,9}$/;
 const RUN_ID_PATTERN = /^\d+$/;
-const JOB_RESULTS = new Set(["success", "failure", "cancelled", "skipped"]);
 
-/** Timeout for every GitHub API call, in ms. */
+/** Timeout for every GitHub API and preview call, in ms. */
 const FETCH_TIMEOUT_MS = 10_000;
 
 /** The state line's prefix and suffix; its payload is JSON or `null`. */
@@ -100,33 +145,12 @@ function requireRepo(env) {
   return repo;
 }
 
-/** Read a required commit SHA (40 lowercase hex). */
-function requireSha(env, name) {
-  const value = requireEnv(env, name);
-  if (!SHA_PATTERN.test(value)) {
-    throw new Error(
-      `pr-comment: ${name} must be 40 lowercase hex characters (a commit SHA)`,
-    );
-  }
-  return value;
-}
-
-/** Read a required GitHub job result. */
-function requireJobResult(env, name) {
-  const value = requireEnv(env, name);
-  if (!JOB_RESULTS.has(value)) {
-    throw new Error(
-      `pr-comment: ${name} must be one of success, failure, cancelled, skipped`,
-    );
-  }
-  return value;
-}
-
 /**
- * Validate the mode's environment and return it (naming, never echoing,
- * an invalid variable).
+ * Validate the environment and return it (naming, never echoing, an invalid
+ * variable). DEPLOYED_URL is only a hint: an invalid one is ignored, so a
+ * stale or malformed value can never become the URL this tool reads or names.
  */
-function readEnv(env, mode) {
+function readEnv(env) {
   const number = requirePrNumber(env);
   const repo = requireRepo(env);
   const token = requireEnv(env, "GITHUB_TOKEN");
@@ -138,24 +162,16 @@ function readEnv(env, mode) {
   if (!RUN_ID_PATTERN.test(runId)) {
     throw new Error("pr-comment: GITHUB_RUN_ID must be digits only");
   }
-  const config = { number, repo, token, runId };
-  if (mode !== "closed") {
-    config.headSha = requireSha(env, "HEAD_SHA");
+  let previewUrl = "";
+  const hint = env?.DEPLOYED_URL;
+  if (typeof hint === "string" && hint !== "") {
+    try {
+      previewUrl = validatePreviewUrl(hint);
+    } catch {
+      previewUrl = "";
+    }
   }
-  if (mode === "result") {
-    config.buildResult = requireJobResult(env, "BUILD_RESULT");
-    config.deployResult = requireJobResult(env, "DEPLOY_RESULT");
-    config.previewUrl =
-      typeof env?.DEPLOYED_URL === "string" ? env.DEPLOYED_URL : "";
-    config.exportArtifactUrl =
-      typeof env?.EXPORT_ARTIFACT_URL === "string"
-        ? env.EXPORT_ARTIFACT_URL
-        : "";
-  }
-  if (mode === "closed") {
-    config.removeResult = requireJobResult(env, "REMOVE_RESULT");
-  }
-  return config;
+  return { number, repo, token, runId, previewUrl };
 }
 
 /**
@@ -178,14 +194,20 @@ function apiInit(token, extra = {}) {
 /**
  * Read one PR from the GitHub API through the injected fetch.
  *
- * An unreadable answer (transport error, non-200, non-JSON, no state)
- * throws: a run that cannot prove its PR state must not write the comment.
+ * An unreadable answer (transport error, non-200, non-JSON, a state that is
+ * neither open nor closed, a head that is not a commit SHA) throws: a run
+ * that cannot prove its PR state must not write the comment.
+ *
+ * @returns {Promise<{ state: "open" | "closed", headSha: string }>}
  */
 async function fetchPullRequest(repo, token, number, fetchFn) {
-  const url = `${API}/repos/${repo}/pulls/${number}`;
+  const unreadable = `pr-comment: could not verify pull request #${number} state: unreadable GitHub API answer`;
   let response;
   try {
-    response = await fetchFn(url, apiInit(token));
+    response = await fetchFn(
+      `${API}/repos/${repo}/pulls/${number}`,
+      apiInit(token),
+    );
   } catch (error) {
     throw new Error(
       `pr-comment: could not verify pull request #${number} state: ${messageOf(error)}`,
@@ -200,16 +222,117 @@ async function fetchPullRequest(repo, token, number, fetchFn) {
   try {
     parsed = JSON.parse(await response.text());
   } catch {
+    throw new Error(unreadable);
+  }
+  const state = parsed?.state;
+  if (state !== "open" && state !== "closed") {
+    throw new Error(unreadable);
+  }
+  const headSha = parsed?.head?.sha;
+  if (typeof headSha !== "string" || !SHA_PATTERN.test(headSha)) {
+    throw new Error(unreadable);
+  }
+  return { state, headSha };
+}
+
+/**
+ * Find the newest web-preview run for a head, or null when there is none.
+ *
+ * The list is filtered by the API (head_sha, event=pull_request) and by this
+ * function (the same head, a positive integer id). The highest id wins: its
+ * jobs reflect its latest attempt, so a re-run is described, not the attempt
+ * it replaced. An unreadable answer throws.
+ *
+ * @returns {Promise<{ id: number } | null>}
+ */
+async function fetchNewestPreviewRun(repo, token, sha, fetchFn) {
+  const unreadable = `pr-comment: could not list the web preview runs for ${sha}: unreadable GitHub API answer`;
+  const url = `${API}/repos/${repo}/actions/workflows/${PREVIEW_WORKFLOW}/runs?head_sha=${sha}&event=pull_request&per_page=100`;
+  let response;
+  try {
+    response = await fetchFn(url, apiInit(token));
+  } catch (error) {
     throw new Error(
-      `pr-comment: could not verify pull request #${number} state: unreadable GitHub API answer`,
+      `pr-comment: could not list the web preview runs for ${sha}: ${messageOf(error)}`,
     );
   }
-  if (typeof parsed?.state !== "string" || parsed.state === "") {
+  if (response?.status !== 200) {
     throw new Error(
-      `pr-comment: could not verify pull request #${number} state: unreadable GitHub API answer`,
+      `pr-comment: could not list the web preview runs for ${sha}: GitHub API returned ${response?.status ?? "no response"}`,
     );
   }
-  return parsed;
+  let listed;
+  try {
+    listed = JSON.parse(await response.text())?.workflow_runs;
+  } catch {
+    throw new Error(unreadable);
+  }
+  if (!Array.isArray(listed)) {
+    throw new Error(unreadable);
+  }
+  let best;
+  for (const run of listed) {
+    if (run?.head_sha !== sha) {
+      continue;
+    }
+    if (!Number.isInteger(run?.id) || run.id <= 0) {
+      continue;
+    }
+    if (best === undefined || run.id > best) {
+      best = run.id;
+    }
+  }
+  return best === undefined ? null : { id: best };
+}
+
+/**
+ * Read a run's latest-attempt jobs as the three the status table needs.
+ *
+ * Each entry is `{ status, conclusion }`; a missing job is undefined. An
+ * unreadable answer throws: a run that cannot see the jobs cannot say what
+ * state the comment describes.
+ */
+async function fetchRunJobs(repo, token, runId, fetchFn) {
+  const unreadable = `pr-comment: could not read the jobs of run ${runId}: unreadable GitHub API answer`;
+  const url = `${API}/repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`;
+  let response;
+  try {
+    response = await fetchFn(url, apiInit(token));
+  } catch (error) {
+    throw new Error(
+      `pr-comment: could not read the jobs of run ${runId}: ${messageOf(error)}`,
+    );
+  }
+  if (response?.status !== 200) {
+    throw new Error(
+      `pr-comment: could not read the jobs of run ${runId}: GitHub API returned ${response?.status ?? "no response"}`,
+    );
+  }
+  let jobs;
+  try {
+    jobs = JSON.parse(await response.text())?.jobs;
+  } catch {
+    throw new Error(unreadable);
+  }
+  if (!Array.isArray(jobs)) {
+    throw new Error(unreadable);
+  }
+  const found = {};
+  for (const job of jobs) {
+    const name = job?.name;
+    if (name !== BUILD_JOB && name !== DEPLOY_JOB && name !== DELETE_JOB) {
+      continue;
+    }
+    found[name] = {
+      status: typeof job.status === "string" ? job.status : "",
+      conclusion: typeof job.conclusion === "string" ? job.conclusion : null,
+    };
+  }
+  return {
+    build: found[BUILD_JOB],
+    deploy: found[DEPLOY_JOB],
+    remove: found[DELETE_JOB],
+  };
 }
 
 /**
@@ -278,13 +401,15 @@ async function findStickyComment(repo, token, number, fetchFn) {
 /**
  * Parse the state line at the end of a comment body, strictly.
  *
- * Only the last non-empty line is read. Its payload must be `null` or a
- * JSON object with exactly `url` and `commit`: the url must pass
- * validatePreviewUrl and the commit must be 40 lowercase hex. Anything else
- * (a tampered line, invalid JSON, a foreign host, a short SHA) is no state.
+ * Only the last non-empty line is read. Its payload must be `null` or a JSON
+ * object with exactly `url` and `commit`: the url must pass
+ * validatePreviewUrl, and the commit must be 40 lowercase hex or null. The
+ * line is a cache of which preview to look at, never proof of what it
+ * serves, so a null commit is valid. Anything else (a tampered line, invalid
+ * JSON, a foreign host, a short SHA) is no state.
  *
  * @param {string} body
- * @returns {{ url: string, commit: string } | null}
+ * @returns {{ url: string, commit: string | null } | null}
  */
 export function parseState(body) {
   if (typeof body !== "string") {
@@ -315,7 +440,10 @@ export function parseState(body) {
   if (keys.length !== 2 || keys[0] !== "commit" || keys[1] !== "url") {
     return null;
   }
-  if (typeof parsed.commit !== "string" || !SHA_PATTERN.test(parsed.commit)) {
+  if (
+    parsed.commit !== null &&
+    (typeof parsed.commit !== "string" || !SHA_PATTERN.test(parsed.commit))
+  ) {
     return null;
   }
   if (typeof parsed.url !== "string" || parsed.url === "") {
@@ -333,38 +461,14 @@ export function parseState(body) {
 /**
  * The state line that ends every comment body.
  *
- * @param {{ url: string, commit: string } | null} state
+ * @param {{ url: string, commit: string | null } | null} state
  * @returns {string}
  */
 export function stateLine(state) {
   if (state === null || state === undefined) {
     return `${STATE_PREFIX}null${STATE_SUFFIX}`;
   }
-  return `${STATE_PREFIX}${JSON.stringify({ url: state.url, commit: state.commit })}${STATE_SUFFIX}`;
-}
-
-/**
- * Replace only the state line ending a comment body: every other line is
- * kept byte-for-byte. Returns null when the body has no state line.
- *
- * @param {string} body
- * @param {{ url: string, commit: string }} state
- * @returns {string | null}
- */
-function replaceStateLine(body, state) {
-  const lines = body.split("\n");
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const line = lines[index].trim();
-    if (line === "") {
-      continue;
-    }
-    if (!line.startsWith(STATE_PREFIX) || !line.endsWith(STATE_SUFFIX)) {
-      return null;
-    }
-    lines[index] = stateLine(state);
-    return lines.join("\n");
-  }
-  return null;
+  return `${STATE_PREFIX}${JSON.stringify({ url: state.url, commit: state.commit ?? null })}${STATE_SUFFIX}`;
 }
 
 /** Escape a literal string for use inside a RegExp. */
@@ -388,6 +492,61 @@ function exportArtifactUrl(repo, raw) {
     `^https://github\\.com/${escapeRegExp(repo)}/actions/runs/\\d+/artifacts/\\d+$`,
   );
   return pattern.test(raw) ? raw : "";
+}
+
+/**
+ * Find this run's export artifact link, or "".
+ *
+ * Keeps the unexpired artifacts named `web-preview-dist` (the build job's
+ * upload) or `web-export-<40 hex>-preview[-<n>]`, and returns the link of the
+ * highest id. Any error, or no match, is "": this lookup never fails the
+ * comment job.
+ *
+ * @param {string} repo
+ * @param {string} token
+ * @param {number} runId
+ * @param {Function} fetchFn
+ * @returns {Promise<string>}
+ */
+async function findExportArtifact(repo, token, runId, fetchFn) {
+  try {
+    const response = await fetchFn(
+      `${API}/repos/${repo}/actions/runs/${runId}/artifacts?per_page=100`,
+      apiInit(token),
+    );
+    if (response?.status !== 200) {
+      return "";
+    }
+    const artifacts = JSON.parse(await response.text())?.artifacts;
+    if (!Array.isArray(artifacts)) {
+      return "";
+    }
+    let best;
+    for (const artifact of artifacts) {
+      if (artifact?.expired !== false) {
+        continue;
+      }
+      const name = typeof artifact?.name === "string" ? artifact.name : "";
+      if (name !== EXPORT_ARTIFACT && !EXPORT_ARTIFACT_PATTERN.test(name)) {
+        continue;
+      }
+      if (!Number.isInteger(artifact?.id) || artifact.id <= 0) {
+        continue;
+      }
+      if (best === undefined || artifact.id > best) {
+        best = artifact.id;
+      }
+    }
+    if (best === undefined) {
+      return "";
+    }
+    return exportArtifactUrl(
+      repo,
+      `${GITHUB_SERVER}/${repo}/actions/runs/${runId}/artifacts/${best}`,
+    );
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -507,45 +666,162 @@ export async function readServedCommit(url, fetchFn) {
 }
 
 /**
- * The "older preview" sentence: it is never presented as current.
+ * A job's outcome for the status table (pure).
  *
- * `servedCommit` is the observed live commit, null when it could not be
- * read, or undefined when it was not read. An observed head is still not
- * called current: this run did not deploy it.
+ * queued and in_progress are "running"; a completed job is judged by its
+ * conclusion, and an unknown conclusion counts as running: the comment never
+ * claims a terminal state a job did not report.
+ *
+ * @param {{ status?: string, conclusion?: string | null } | undefined} job
+ * @returns {"missing" | "running" | "success" | "failure" | "cancelled" | "timed_out" | "skipped"}
  */
-function olderPreviewSentence(state, headSha, servedCommit) {
-  if (servedCommit === null) {
+function jobOutcome(job) {
+  if (job === undefined || job === null) {
+    return "missing";
+  }
+  if (job.status !== "completed") {
+    return "running";
+  }
+  switch (job.conclusion) {
+    case "success":
+      return "success";
+    case "failure":
+      return "failure";
+    case "cancelled":
+      return "cancelled";
+    case "timed_out":
+      return "timed_out";
+    case "skipped":
+      return "skipped";
+    default:
+      return "running";
+  }
+}
+
+/**
+ * Derive the comment status from observed state (pure).
+ *
+ * `jobs` holds the observed run's jobs by role ({ build, deploy, remove }),
+ * `servedCommit` is what the preview answers for the head of the PR (null
+ * when it could not be read, undefined when no preview URL is known). The
+ * result is null when the comment has nothing to say (the build job did not
+ * run: previews are off), and every other value is a function of the
+ * observation alone, so any job that observes the same state derives the
+ * same status.
+ *
+ * @param {{
+ *   prState?: string,
+ *   headSha?: string,
+ *   jobs?: {
+ *     build?: { status?: string, conclusion?: string | null },
+ *     deploy?: { status?: string, conclusion?: string | null },
+ *     remove?: { status?: string, conclusion?: string | null },
+ *   },
+ *   servedCommit?: string | null,
+ * }} observed
+ * @returns {{
+ *   status: "updating" | "current" | "stale" | "removing" | "removed" | "remove-failed",
+ *   failedStage?: "export" | "deploy",
+ *   cancelled?: boolean,
+ *   deployReportedSuccess?: boolean,
+ * } | null}
+ */
+export function deriveStatus(observed = {}) {
+  const { prState, headSha, jobs = {}, servedCommit } = observed;
+  if (prState === "closed") {
+    // Merged PRs report "closed" too: the delete job decides, never the build.
+    switch (jobOutcome(jobs.remove)) {
+      case "success":
+        return { status: "removed" };
+      case "missing":
+      case "running":
+        return { status: "removing" };
+      default:
+        // failed, cancelled, timed out or skipped: nothing proved a delete.
+        return { status: "remove-failed" };
+    }
+  }
+  switch (jobOutcome(jobs.build)) {
+    case "missing":
+    case "skipped":
+      return null;
+    case "running":
+      return { status: "updating" };
+    case "failure":
+    case "timed_out":
+      return { status: "stale", failedStage: "export" };
+    case "cancelled":
+      // GitHub reports a manual cancel and a timeout-minutes expiry alike.
+      return { status: "stale", failedStage: "export", cancelled: true };
+    default:
+      break;
+  }
+  switch (jobOutcome(jobs.deploy)) {
+    case "success":
+      return servedCommit === headSha
+        ? { status: "current" }
+        : {
+            status: "stale",
+            failedStage: "deploy",
+            deployReportedSuccess: true,
+          };
+    case "failure":
+    case "timed_out":
+    case "skipped":
+      return { status: "stale", failedStage: "deploy" };
+    case "cancelled":
+      return { status: "stale", failedStage: "deploy", cancelled: true };
+    default:
+      // Missing, queued or in progress: the deploy has not reported yet.
+      return { status: "updating" };
+  }
+}
+
+/**
+ * The one sentence an updating or stale body spends on the preview.
+ *
+ * It comes from the observed served commit only: a commit that is not this
+ * head is said so plainly, an observed head is still not called current (no
+ * green deploy of this head was observed), an unreadable preview says so,
+ * and no known URL says no preview is recorded. Nothing here may present an
+ * older commit as current.
+ */
+function previewSentence(state, headSha, servedCommit) {
+  if (state === null || state === undefined) {
+    return "No preview is recorded for this pull request; a deploy this comment did not record may still be online.";
+  }
+  if (typeof servedCommit !== "string") {
     return `The preview at ${state.url} could not be read when this comment was written; it is not this pull request's head.`;
   }
-  const commit = servedCommit ?? state.commit;
-  if (servedCommit !== undefined && commit === headSha) {
-    return `The preview at ${state.url} serves \`${commit}\`, this head, but this run did not confirm it.`;
+  if (servedCommit === headSha) {
+    return `The preview at ${state.url} serves \`${servedCommit}\`, this head, but this run did not confirm it.`;
   }
-  return `The preview at ${state.url} still serves the older commit \`${commit}\`; it is not this pull request's head.`;
+  return `The preview at ${state.url} serves \`${servedCommit}\`; it is not this pull request's head.`;
 }
 
 /**
  * Render the sticky comment body (pure).
  *
- * `state` is the preview the body may name: for current, the state just
- * proved live; for updating and stale, the last live one (or null); for
- * removed, null; for remove-failed, the last live one. The last line is
- * always the state line for the new state. Fixed English text only: no PR
- * title, branch name or body ever reaches this body.
- *
- * `servedCommit` is what live-commit.json answered for state.url (null when
- * unreadable, undefined when not read): a read commit is both named and
- * recorded. `cancelled` marks a stale headline whose stage was cancelled or
- * timed out rather than failed.
+ * `state` is the preview URL this body may name (null when none is known);
+ * `servedCommit` is what that preview answered (null when unreadable,
+ * undefined when it was not read). The last line is always the state line,
+ * the cache for the next run: the url with the observed commit. When this
+ * run could not read the preview the cache keeps `cachedCommit` (the commit
+ * the previous body recorded for that same url) instead of inventing one,
+ * and for a current body the head is the observed commit by definition. The
+ * cache is never a source for any sentence, and a removal clears it. Fixed
+ * English text only: no PR title, branch name or body ever reaches this body.
  *
  * @param {{
- *   status: "updating" | "current" | "stale" | "removed" | "remove-failed",
+ *   status: "updating" | "current" | "stale" | "removing" | "removed" | "remove-failed",
  *   prNumber: string | number,
  *   headSha?: string,
- *   state?: { url: string, commit: string } | null,
+ *   state?: { url: string, commit: string | null } | null,
  *   servedCommit?: string | null,
+ *   cachedCommit?: string | null,
  *   failedStage?: "export" | "deploy",
  *   cancelled?: boolean,
+ *   deployReportedSuccess?: boolean,
  *   runUrl: string,
  *   exportArtifactUrl?: string,
  *   testReport?: { name: string, url: string } | null,
@@ -558,8 +834,10 @@ export function renderComment({
   headSha,
   state = null,
   servedCommit,
+  cachedCommit = null,
   failedStage,
   cancelled = false,
+  deployReportedSuccess = false,
   runUrl,
   exportArtifactUrl = "",
   testReport = null,
@@ -575,26 +853,30 @@ export function renderComment({
     );
   } else if (status === "updating") {
     lines.push(`**Updating to \`${headSha}\`.**`);
-    lines.push(
-      state === null || state === undefined
-        ? "No preview is recorded for this pull request; a deploy this comment did not record may still be online."
-        : olderPreviewSentence(state, headSha, servedCommit),
-    );
+    lines.push(previewSentence(state, headSha, servedCommit));
   } else if (status === "stale") {
     if (failedStage !== "export" && failedStage !== "deploy") {
       throw new Error(
         `pr-comment: unknown failed stage ${JSON.stringify(failedStage)}`,
       );
     }
+    if (cancelled) {
+      lines.push(
+        `**Stale.** The ${failedStage} for commit \`${headSha}\` was cancelled or timed out.`,
+      );
+    } else if (deployReportedSuccess) {
+      lines.push(
+        "**Stale.** The deploy job reported success, but the preview does not serve this head.",
+      );
+    } else {
+      lines.push(
+        `**Stale.** The ${failedStage} for commit \`${headSha}\` failed.`,
+      );
+    }
+    lines.push(previewSentence(state, headSha, servedCommit));
+  } else if (status === "removing") {
     lines.push(
-      cancelled
-        ? `**Stale.** The ${failedStage} for commit \`${headSha}\` was cancelled or timed out.`
-        : `**Stale.** The ${failedStage} for commit \`${headSha}\` failed.`,
-    );
-    lines.push(
-      state === null || state === undefined
-        ? "No preview is recorded for this pull request; a deploy this comment did not record may still be online."
-        : olderPreviewSentence(state, headSha, servedCommit),
+      `**Closed.** Deleting preview pr-${prNumber} is in progress or has not run yet.`,
     );
   } else if (status === "removed") {
     lines.push(
@@ -605,13 +887,13 @@ export function renderComment({
       lines.push(
         `**Removal failed.** The pull request is closed; preview pr-${prNumber} may still be online and is not current.`,
       );
-    } else if (servedCommit === null) {
+    } else if (typeof servedCommit !== "string") {
       lines.push(
         `**Removal failed.** The pull request is closed; the preview at ${state.url} could not be read and may still be online; it is not current.`,
       );
     } else {
       lines.push(
-        `**Removal failed.** The pull request is closed; the preview at ${state.url} may still serve \`${servedCommit ?? state.commit}\` and is not current.`,
+        `**Removal failed.** The pull request is closed; the preview at ${state.url} may still serve \`${servedCommit}\` and is not current.`,
       );
     }
   } else {
@@ -619,7 +901,9 @@ export function renderComment({
   }
   lines.push("");
   lines.push(`- Workflow run: ${runUrl}`);
-  if (status !== "removed" && status !== "remove-failed") {
+  const describesRun =
+    status === "updating" || status === "current" || status === "stale";
+  if (describesRun) {
     lines.push(
       exportArtifactUrl === ""
         ? "- Web export artifact: none for this run"
@@ -647,12 +931,23 @@ export function renderComment({
     "- The test report is looked up when this comment is written; a CI run that finishes later is not linked here.",
   );
   lines.push("");
-  // An observed commit is the state now: the shown and recorded state agree.
-  const recordedState =
-    state !== null && state !== undefined && typeof servedCommit === "string"
-      ? { url: state.url, commit: servedCommit }
-      : state;
-  lines.push(stateLine(recordedState ?? null));
+  // A removed preview has nothing left to look up; every other body caches
+  // the URL and the commit this run observed. An unreadable preview keeps
+  // what the previous body recorded for that url, and a current body records
+  // the head it just proved: the cache never states a commit no run saw.
+  let recordedCommit = null;
+  if (typeof servedCommit === "string") {
+    recordedCommit = servedCommit;
+  } else if (status === "current") {
+    recordedCommit = headSha;
+  } else if (typeof cachedCommit === "string") {
+    recordedCommit = cachedCommit;
+  }
+  const cached =
+    status === "removed" || state === null || state === undefined
+      ? null
+      : { url: state.url, commit: recordedCommit };
+  lines.push(stateLine(cached));
   return lines.join("\n");
 }
 
@@ -721,15 +1016,13 @@ async function writeComment(
 }
 
 /**
- * CLI entry: `pending`, `result` or `closed` (env-driven).
+ * CLI entry: `sync` (env-driven), the only command.
  *
- * Each run re-reads the PR and returns without writing when it is obsolete
- * (PR closed or head moved for pending/result; PR not closed for closed) or
- * when the build or remove was skipped. A cancelled build, deploy or remove
- * is written as stale or removal-failed: GitHub reports a timeout as
- * cancelled. A successful obsolete result run records its deployed preview in
- * the sticky comment's state line only. Otherwise it finds the sticky
- * comment, renders the new body and creates or edits that one comment.
+ * Observes the PR, the newest web-preview run for its head and that run's
+ * jobs, then derives and renders the one correct body for that state. It
+ * writes nothing when the PR has no run yet, when the build job did not run,
+ * when the body already matches byte for byte, or when the PR changed
+ * between the observation and the write (the next job owns it then).
  *
  * @param {string[]} [argv]
  * @param {Record<string, string | undefined>} [env]
@@ -738,104 +1031,29 @@ async function writeComment(
  */
 export async function main(argv = [], env = process.env, deps = {}) {
   const fetchFn = deps?.fetch ?? globalThis.fetch;
-  const [mode] = argv;
-  if (mode !== "pending" && mode !== "result" && mode !== "closed") {
-    throw new Error(
-      "pr-comment: usage: pr-comment.mjs pending | result | closed",
-    );
+  const [command, ...extra] = argv;
+  if (command !== "sync" || extra.length > 0) {
+    throw new Error("pr-comment: usage: pr-comment.mjs sync");
   }
-  const config = readEnv(env, mode);
+  const config = readEnv(env);
+
   const pr = await fetchPullRequest(
     config.repo,
     config.token,
     config.number,
     fetchFn,
   );
-
-  const prState = typeof pr.state === "string" ? pr.state : "unknown";
-  const headSha =
-    typeof pr.head?.sha === "string" ? pr.head.sha : "an unknown head";
-  const obsolete = () => {
+  const run = await fetchNewestPreviewRun(
+    config.repo,
+    config.token,
+    pr.headSha,
+    fetchFn,
+  );
+  if (run === null) {
     process.stdout.write(
-      `pr-comment: obsolete run (pull request #${config.number} is ${prState} at ${headSha}); leaving the comment to the newer run\n`,
+      `pr-comment: no web preview run for ${pr.headSha} yet; comment unchanged\n`,
     );
     return { written: false };
-  };
-
-  /**
-   * A successful result run that is obsolete still deployed: record its URL
-   * and commit in the sticky comment's state line only, so the next pending
-   * run can observe which commit the preview really serves. Null when there
-   * is nothing to record (not a successful result, no valid URL, no comment).
-   */
-  const recordDeployedStateOnly = async () => {
-    if (
-      mode !== "result" ||
-      config.buildResult !== "success" ||
-      config.deployResult !== "success"
-    ) {
-      return null;
-    }
-    let served;
-    try {
-      served = validatePreviewUrl(config.previewUrl);
-    } catch {
-      return null;
-    }
-    const existing = await findStickyComment(
-      config.repo,
-      config.token,
-      config.number,
-      fetchFn,
-    );
-    if (existing === undefined) {
-      return null;
-    }
-    const body = replaceStateLine(existing.body, {
-      url: served,
-      commit: config.headSha,
-    });
-    if (body === null) {
-      return null;
-    }
-    const id = await writeComment(
-      config.repo,
-      config.token,
-      config.number,
-      existing,
-      body,
-      "state-only",
-      fetchFn,
-    );
-    process.stdout.write(
-      "pr-comment: obsolete run; recorded the deployed preview in the state line only\n",
-    );
-    return { written: true, status: "state-only", id };
-  };
-
-  if (mode === "closed") {
-    if (pr.state !== "closed") {
-      return obsolete();
-    }
-  } else if (pr.state !== "open") {
-    // A closed PR's comment belongs to comment-closed; record nothing.
-    return obsolete();
-  } else if (pr.head?.sha !== config.headSha) {
-    const recorded = await recordDeployedStateOnly();
-    return recorded ?? obsolete();
-  }
-
-  const unchanged = () => {
-    process.stdout.write(
-      "pr-comment: run cancelled or skipped; comment unchanged\n",
-    );
-    return { written: false };
-  };
-  if (mode === "result" && config.buildResult === "skipped") {
-    return unchanged();
-  }
-  if (mode === "closed" && config.removeResult === "skipped") {
-    return unchanged();
   }
 
   const existing = await findStickyComment(
@@ -844,99 +1062,87 @@ export async function main(argv = [], env = process.env, deps = {}) {
     config.number,
     fetchFn,
   );
-  const oldState = existing === undefined ? null : parseState(existing.body);
+  const cached = existing === undefined ? null : parseState(existing.body);
+  const previewUrl =
+    config.previewUrl !== "" ? config.previewUrl : (cached?.url ?? "");
+  // A cached commit only means anything for the url it was recorded with: a
+  // hint that names another preview never inherits it.
+  const cachedCommit =
+    cached !== null && cached.url === previewUrl ? cached.commit : null;
 
-  let status;
-  let shownState = oldState;
-  let failedStage;
-  let cancelled = false;
-  if (mode === "pending") {
-    status = "updating";
-  } else if (mode === "result") {
-    if (config.buildResult === "cancelled") {
-      // GitHub reports a manual cancel and a timeout-minutes expiry alike.
-      status = "stale";
-      failedStage = "export";
-      cancelled = true;
-    } else if (config.buildResult !== "success") {
-      status = "stale";
-      failedStage = "export";
-    } else if (config.deployResult === "cancelled") {
-      status = "stale";
-      failedStage = "deploy";
-      cancelled = true;
-    } else if (config.deployResult === "success") {
-      let served = "";
-      try {
-        served = validatePreviewUrl(config.previewUrl);
-      } catch {
-        served = "";
-      }
-      if (served === "") {
-        // A green deploy that names no valid URL is not a live preview.
-        status = "stale";
-        failedStage = "deploy";
-      } else {
-        status = "current";
-        shownState = { url: served, commit: config.headSha };
-      }
-    } else {
-      status = "stale";
-      failedStage = "deploy";
-    }
-  } else if (config.removeResult === "success") {
-    status = "removed";
-    shownState = null;
-  } else {
-    // failure or cancelled: a cancelled delete may leave the preview online
-    status = "remove-failed";
-  }
-
-  // Name what the preview really serves, not what the state line last saw.
-  let servedCommit;
-  if (
-    (status === "updating" ||
-      status === "stale" ||
-      status === "remove-failed") &&
-    shownState !== null
-  ) {
-    servedCommit = await readServedCommit(shownState.url, fetchFn);
-  }
-
-  const testReport =
-    mode === "closed"
-      ? null
-      : await findTestReport(
-          config.repo,
-          config.token,
-          config.headSha,
-          fetchFn,
-        );
-  const body = renderComment({
-    status,
-    prNumber: config.number,
-    headSha: config.headSha,
-    state: shownState,
+  const jobs = await fetchRunJobs(config.repo, config.token, run.id, fetchFn);
+  const servedCommit =
+    previewUrl === "" ? undefined : await readServedCommit(previewUrl, fetchFn);
+  const derived = deriveStatus({
+    prState: pr.state,
+    headSha: pr.headSha,
+    jobs,
     servedCommit,
-    failedStage,
-    cancelled,
+  });
+  if (derived === null) {
+    process.stdout.write(
+      `pr-comment: no preview build for ${pr.headSha}; comment unchanged\n`,
+    );
+    return { written: false };
+  }
+
+  const state =
+    previewUrl === "" ? null : { url: previewUrl, commit: cachedCommit };
+  const describesRun =
+    derived.status === "updating" ||
+    derived.status === "current" ||
+    derived.status === "stale";
+  const exportArtifact = describesRun
+    ? await findExportArtifact(config.repo, config.token, run.id, fetchFn)
+    : "";
+  const testReport = describesRun
+    ? await findTestReport(config.repo, config.token, pr.headSha, fetchFn)
+    : null;
+  const body = renderComment({
+    status: derived.status,
+    prNumber: config.number,
+    headSha: pr.headSha,
+    state,
+    servedCommit,
+    cachedCommit,
+    failedStage: derived.failedStage,
+    cancelled: derived.cancelled,
+    deployReportedSuccess: derived.deployReportedSuccess,
     runUrl: `${GITHUB_SERVER}/${config.repo}/actions/runs/${config.runId}`,
-    exportArtifactUrl:
-      mode === "result"
-        ? exportArtifactUrl(config.repo, config.exportArtifactUrl)
-        : "",
+    exportArtifactUrl: exportArtifact,
     testReport,
   });
+
+  if (existing !== undefined && existing.body === body) {
+    process.stdout.write("pr-comment: comment already up to date\n");
+    return { written: false, status: derived.status, id: existing.id };
+  }
+
+  // The observation is not a lock: read the PR once more, immediately before
+  // the write, and leave a PR that moved (state or head) to the next job.
+  const again = await fetchPullRequest(
+    config.repo,
+    config.token,
+    config.number,
+    fetchFn,
+  );
+  if (again.state !== pr.state || again.headSha !== pr.headSha) {
+    process.stdout.write(
+      "pr-comment: pull request changed while writing; leaving the comment to the next job\n",
+    );
+    return { written: false, status: derived.status };
+  }
+
   const id = await writeComment(
     config.repo,
     config.token,
     config.number,
     existing,
     body,
-    status,
+    derived.status,
     fetchFn,
   );
-  return { written: true, status, id };
+  return { written: true, status: derived.status, id };
 }
 
 const entry = process.argv[1];
