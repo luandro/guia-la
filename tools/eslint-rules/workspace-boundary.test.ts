@@ -1,5 +1,5 @@
 import { ESLint, Linter } from "eslint";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import tseslint from "typescript-eslint";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -419,4 +419,43 @@ describe("enforces workspace boundaries through the root config", () => {
     },
     120_000,
   );
+
+  it("enforces boundaries when ESLint runs with cwd apps/app", async () => {
+    const appEslint = new ESLint({ cwd: join(ROOT, "apps/app") });
+    const [result] = await appEslint.lintText(DEEP_SOURCE, {
+      filePath: join(ROOT, APP),
+    });
+    const messages = (result?.messages ?? []).filter(
+      (message) => message.ruleId === "workspace/boundary",
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      ruleId: "workspace/boundary",
+      severity: 2,
+    });
+  }, 120_000);
+
+  it("anchors the root config scope when ESLint runs with cwd apps/app and an explicit config file", async () => {
+    const appEslint = new ESLint({
+      cwd: join(ROOT, "apps/app"),
+      overrideConfigFile: join(ROOT, "eslint.config.js"),
+    });
+    const [result] = await appEslint.lintText(DEEP_SOURCE, {
+      filePath: join(ROOT, APP),
+    });
+    const messages = result?.messages ?? [];
+    expect(
+      messages.filter(
+        (message) => message.fatal === true || message.ruleId === null,
+      ),
+    ).toEqual([]);
+    const boundary = messages.filter(
+      (message) => message.ruleId === "workspace/boundary",
+    );
+    expect(boundary).toHaveLength(1);
+    expect(boundary[0]).toMatchObject({
+      ruleId: "workspace/boundary",
+      severity: 2,
+    });
+  }, 120_000);
 });
