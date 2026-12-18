@@ -327,7 +327,10 @@ describe("renderComment", () => {
       state: null,
     });
 
-    expect(body).toContain("No preview is online yet.");
+    expect(body).toContain(
+      "No preview is recorded for this pull request; a deploy this comment did not record may still be online.",
+    );
+    expect(body).not.toContain("No preview is online");
     expect(body).not.toContain("Current.");
     expect(lastLine(body)).toBe(stateLineOf(null));
   });
@@ -366,7 +369,10 @@ describe("renderComment", () => {
       failedStage: "deploy",
     });
 
-    expect(body).toContain("No preview is online for this pull request.");
+    expect(body).toContain(
+      "No preview is recorded for this pull request; a deploy this comment did not record may still be online.",
+    );
+    expect(body).not.toContain("No preview is online");
   });
 
   it("renders a removed body with the run link, no preview URL and a null state", () => {
@@ -439,7 +445,10 @@ describe("main", () => {
     expect(body.split("\n")[0]).toBe(MARKER);
     expect(body).toContain("### Web preview for #12");
     expect(body).toContain(`**Updating to \`${SHA}\`.**`);
-    expect(body).toContain("No preview is online yet.");
+    expect(body).toContain(
+      "No preview is recorded for this pull request; a deploy this comment did not record may still be online.",
+    );
+    expect(body).not.toContain("No preview is online");
     expect(body).not.toContain("**Current.**");
     expect(lastLine(body)).toBe(stateLineOf(null));
     expect(stdout.join("")).toContain(
@@ -544,7 +553,10 @@ describe("main", () => {
     expect(body).toContain(
       `**Stale.** The export for commit \`${SHA}\` failed.`,
     );
-    expect(body).toContain("No preview is online for this pull request.");
+    expect(body).toContain(
+      "No preview is recorded for this pull request; a deploy this comment did not record may still be online.",
+    );
+    expect(body).not.toContain("No preview is online");
   });
 
   it.each(["", "https://evil.example.com", `${URL}/places`])(
@@ -713,15 +725,8 @@ describe("main", () => {
 
       expect(writes(calls)).toHaveLength(0);
       expect(calls[0]?.url).toBe(pullUrl);
-      if (mode === "result") {
-        // An obsolete result run may list the comment to record a deploy.
-        expect(calls.map((call) => call.url)).toEqual([
-          pullUrl,
-          commentsUrl(1),
-        ]);
-      } else {
-        expect(calls).toHaveLength(1);
-      }
+      // A closed PR is never recorded: exactly the one PR read.
+      expect(calls).toHaveLength(1);
       expect(stdout.join("")).toContain(
         "pr-comment: obsolete run (pull request #12 is",
       );
@@ -769,7 +774,10 @@ describe("main", () => {
       `**Stale.** The export for commit \`${SHA}\` was cancelled or timed out.`,
     );
     expect(body).not.toContain("failed.");
-    expect(body).toContain("No preview is online for this pull request.");
+    expect(body).toContain(
+      "No preview is recorded for this pull request; a deploy this comment did not record may still be online.",
+    );
+    expect(body).not.toContain("No preview is online");
     expect(lastLine(body)).toBe(stateLineOf(null));
   });
 
@@ -878,7 +886,7 @@ describe("main", () => {
 
     const body = bodyOf(writes(calls)[0]);
     expect(body).toContain(
-      `The preview at ${OLD_URL} serves \`${SHA}\`, this head, from an earlier deploy that this run did not confirm.`,
+      `The preview at ${OLD_URL} serves \`${SHA}\`, this head, but this run did not confirm it.`,
     );
     expect(body).not.toContain("Current.");
     expect(lastLine(body)).toBe(stateLineOf({ url: OLD_URL, commit: SHA }));
@@ -1000,6 +1008,28 @@ describe("main", () => {
     expect(result).toEqual({ written: true, status: "state-only", id: 7 });
   });
 
+  it("records nothing for a successful obsolete run once the PR is closed", async () => {
+    const original = storedBody(null);
+    const { calls, fetchFn } = fakeFetch(
+      on(pullUrl, prClosed()),
+      on(
+        commentsUrl(1),
+        jsonResponse(200, [
+          {
+            id: 7,
+            body: original,
+            user: { login: "github-actions[bot]", type: "Bot" },
+          },
+        ]),
+      ),
+    );
+
+    const result = await main(["result"], RESULT_ENV, { fetch: fetchFn });
+
+    expect(writes(calls)).toHaveLength(0);
+    expect(result).toEqual({ written: false });
+  });
+
   it("writes nothing for a successful obsolete run with no sticky comment", async () => {
     const { calls, fetchFn } = fakeFetch(
       on(pullUrl, prOpen(OLD_SHA)),
@@ -1071,7 +1101,10 @@ describe("main", () => {
     expect(write?.method).toBe("POST");
     const body = bodyOf(write);
     // Its state was never read: the new body knows no preview.
-    expect(body).toContain("No preview is online yet.");
+    expect(body).toContain(
+      "No preview is recorded for this pull request; a deploy this comment did not record may still be online.",
+    );
+    expect(body).not.toContain("No preview is online");
     expect(lastLine(body)).toBe(stateLineOf(null));
   });
 
@@ -1424,7 +1457,7 @@ describe("findTestReport", () => {
     });
   });
 
-  it("ignores artifacts for another sha, other workflows and a non-matching name", async () => {
+  it("ignores runs for another head, other workflows and names that are not test-report-<40 hex>-<attempt>", async () => {
     const { fetchFn } = fakeFetch(
       on(
         runsUrl(),
@@ -1440,7 +1473,11 @@ describe("findTestReport", () => {
         artifactsUrl(22),
         jsonResponse(200, {
           artifacts: [
-            { id: 1, name: `test-report-${OLD_SHA}-2`, expired: false },
+            {
+              id: 1,
+              name: `test-report-${OLD_SHA.slice(0, 39)}-2`,
+              expired: false,
+            },
             { id: 2, name: "web-preview-dist", expired: false },
             { id: 3, name: `test-report-${SHA}-x`, expired: false },
           ],
@@ -1449,6 +1486,28 @@ describe("findTestReport", () => {
     );
 
     await expect(findTestReport(REPO, TOKEN, SHA, fetchFn)).resolves.toBeNull();
+  });
+
+  it("finds the report named by the merge commit in the run for this head", async () => {
+    // ci.yml names the artifact with github.sha, which on pull_request is
+    // the merge commit, not the PR head the run is filtered by.
+    const MERGE_SHA = "c1e057f106f349831997385e07db05445e4a1b28";
+    const { fetchFn } = fakeFetch(
+      on(runsUrl(), jsonResponse(200, { workflow_runs: [ciRun(22)] })),
+      on(
+        artifactsUrl(22),
+        jsonResponse(200, {
+          artifacts: [
+            { id: 9, name: `test-report-${MERGE_SHA}-1`, expired: false },
+          ],
+        }),
+      ),
+    );
+
+    await expect(findTestReport(REPO, TOKEN, SHA, fetchFn)).resolves.toEqual({
+      name: `test-report-${MERGE_SHA}-1`,
+      url: `https://github.com/${REPO}/actions/runs/22/artifacts/9`,
+    });
   });
 
   it("returns null when a fetch fails", async () => {
