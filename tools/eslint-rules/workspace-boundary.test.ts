@@ -1,5 +1,6 @@
 import { ESLint, Linter } from "eslint";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import tseslint from "typescript-eslint";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -175,6 +176,13 @@ describe("checks dependencies against the importer", () => {
     }
   }
 
+  it("treats a file URL and its absolute path the same in a package", () => {
+    const abs = join(ROOT, "packages/core/src/index.ts");
+    const url = pathToFileURL(abs).href;
+    expectClean(`export { x } from ${JSON.stringify(abs)};`, CORE);
+    expectClean(`export { x } from ${JSON.stringify(url)};`, CORE);
+  });
+
   it("rejects a statically known concatenated dynamic import", () => {
     expectOne(
       'const ui = import("@guia-la/ui" + "/src/x");',
@@ -334,6 +342,20 @@ describe("blocks app source paths", () => {
 
   it("allows a legitimate app asset import", () => {
     expectClean('import logo from "@/assets/logo.png";', APP);
+  });
+
+  it("rejects a file URL into a package src directory from an app", () => {
+    const url = pathToFileURL(
+      join(ROOT, "packages/ui/src/components/hitSlop.ts"),
+    ).href;
+    expectOne(`const ui = import(${JSON.stringify(url)});`, APP, url);
+  });
+
+  it("treats an absolute path and its file URL the same in an app", () => {
+    const abs = join(ROOT, "packages/ui/src/components/hitSlop.ts");
+    const url = pathToFileURL(abs).href;
+    expectOne(`const ui = import(${JSON.stringify(abs)});`, APP, abs);
+    expectOne(`const ui = import(${JSON.stringify(url)});`, APP, url);
   });
 
   it("leaves unknown computed specifiers unchecked", () => {
