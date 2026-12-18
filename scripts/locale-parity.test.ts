@@ -528,6 +528,17 @@ describe("locale parity", () => {
     );
   });
 
+  it("rejects an indirect Bash unset through a concatenated target", () => {
+    const source = [
+      validDeclaration,
+      'target=LOC"ALES"; unset "$target"',
+      "",
+    ].join("\n");
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:2.*LOCALES/,
+    );
+  });
+
   // Writes and code execution the parser cannot follow must fail closed: the
   // target of these commands could be LOCALES, so they are rejected by file
   // and line instead of being silently ignored.
@@ -540,6 +551,16 @@ describe("locale parity", () => {
     ["source", "source ./override.sh"],
     ["dot source", ". ./override.sh"],
   ])("rejects a Bash fail-closed indirection: %s", (_name, bypass) => {
+    const source = [validDeclaration, bypass, ""].join("\n");
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:2.*LOCALES/,
+    );
+  });
+
+  it.each([
+    ["source in if condition", "if source ./override.sh; then :; fi"],
+    ["eval in if condition", 'if eval "$CMD"; then :; fi'],
+  ])("rejects a Bash conditional indirection: %s", (_name, bypass) => {
     const source = [validDeclaration, bypass, ""].join("\n");
     expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
       /scripts\/s1-assert\.sh:2.*LOCALES/,
