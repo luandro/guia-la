@@ -23,6 +23,46 @@ const TESTING = "packages/testing/src/sample.ts";
 const TESTING_REGRESSION =
   "packages/testing/regressions/legacy-60-spinner.test.ts";
 const APP = "apps/app/src/sample.ts";
+const ROOT = resolve(import.meta.dirname, "../..");
+const HIT_SLOP = join(ROOT, "packages/ui/src/components/hitSlop.ts");
+const HIT_SLOP_URL = pathToFileURL(HIT_SLOP).href;
+
+/**
+ * The same traversal from apps/app/src into packages/ui/src/components/hitSlop,
+ * spelled four ways per specifier kind. Every spelling must produce the same
+ * diagnostic: the normalizer is the single place that folds them.
+ */
+const TRAVERSALS = [
+  {
+    kind: "relative",
+    slash: "../../../packages/ui/src/components/hitSlop.ts",
+    backslash: "..\\..\\..\\packages\\ui\\src\\components\\hitSlop.ts",
+    mixed: "..\\../..\\packages/ui\\src/components/hitSlop.ts",
+    encoded: "./%2e%2e/../../packages/ui/src/components/hitSlop.ts",
+  },
+  {
+    kind: "@/ alias",
+    slash: "@/../../../packages/ui/src/components/hitSlop.ts",
+    backslash: "@/..\\..\\..\\packages\\ui\\src\\components\\hitSlop.ts",
+    mixed: "@/..\\../..\\packages/ui\\src/components/hitSlop.ts",
+    encoded: "@/%2e%2e/%2e%2e/%2e%2e/packages/ui/src/components/hitSlop.ts",
+  },
+  {
+    kind: "@/assets/ alias",
+    slash: "@/assets/../../../packages/ui/src/components/hitSlop.ts",
+    backslash: "@/assets/..\\..\\..\\packages\\ui\\src\\components\\hitSlop.ts",
+    mixed: "@/assets/..\\../..\\packages/ui\\src/components/hitSlop.ts",
+    encoded:
+      "@/assets/%2e%2e/%2e%2e/%2e%2e/packages/ui/src/components/hitSlop.ts",
+  },
+  {
+    kind: "file: URL",
+    slash: HIT_SLOP_URL,
+    backslash: HIT_SLOP_URL.replaceAll("/", "\\"),
+    mixed: HIT_SLOP_URL.replace("packages/ui", "packages\\ui"),
+    encoded: HIT_SLOP_URL.replace("hitSlop.ts", "%68itSlop.ts"),
+  },
+];
 
 function lint(source: string, filename: string, cwd?: string) {
   return new Linter(cwd ? { cwd } : {}).verify(
@@ -650,6 +690,47 @@ describe("blocks app source paths", () => {
     }
   });
 
+  for (const { kind, ...spellings } of TRAVERSALS) {
+    for (const [spelling, spec] of Object.entries(spellings)) {
+      it(`rejects a ${kind} traversal spelled as ${spelling}`, () => {
+        const messages = lint(
+          `const mod = import(${JSON.stringify(spec)});`,
+          APP,
+        );
+        expect(messages).toHaveLength(1);
+        expect(messages[0]).toMatchObject({
+          ruleId: "workspace/boundary",
+          severity: 2,
+          messageId: "appSource",
+        });
+        expect(messages[0].message).toBe(
+          `${APP} imports ${spec} from a package src directory; use the package's public entry point`,
+        );
+      });
+    }
+  }
+
+  it("keeps legitimate imports clean across spelling kinds", () => {
+    for (const source of [
+      "./lib/helper",
+      ".\\lib\\helper",
+      "@/lib/foo",
+      "@/lib\\foo",
+      "@/assets/logo.png",
+      "@/assets\\logo.png",
+    ]) {
+      expectClean(`import { x } from ${JSON.stringify(source)};`, APP);
+    }
+    const own = pathToFileURL(
+      join(ROOT, "apps/app/src/lib/link-target-style.ts"),
+    ).href;
+    expectClean(`const m = import(${JSON.stringify(own)});`, APP);
+    expectClean(
+      `const m = import(${JSON.stringify(own.replace("link-target-style.ts", "%6cink-target-style.ts"))});`,
+      APP,
+    );
+  });
+
   const ALLOWED = [
     "@guia-la/core/identity",
     "@guia-la/fixtures/profile",
@@ -664,8 +745,6 @@ describe("blocks app source paths", () => {
     });
   }
 });
-
-const ROOT = resolve(import.meta.dirname, "../..");
 
 /**
  * The same rule through the root config: proves eslint.config.js registers it
