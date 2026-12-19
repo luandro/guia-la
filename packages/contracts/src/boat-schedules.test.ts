@@ -200,6 +200,14 @@ describe("route detail payload", () => {
     };
     expect(boatRouteDataSchema.safeParse(unavailable).success).toBe(true);
     expect(
+      boatRouteDataSchema.safeParse({
+        ...unavailable,
+        reason: "schedule_invalid",
+        valid_until: null,
+        route: null,
+      }).success,
+    ).toBe(true);
+    expect(
       boatRouteDataSchema.safeParse({ ...unavailable, days: [] }).success,
     ).toBe(false);
   });

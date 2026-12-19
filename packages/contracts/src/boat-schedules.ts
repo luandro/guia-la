@@ -157,7 +157,14 @@ export const boatRouteDataSchema = z.discriminatedUnion("data_available", [
     schedules: z.array(boatScheduleSchema).min(1),
     days: z.array(routeDaySchema).min(1).max(ROUTE_DAYS),
   }),
-  z.strictObject({ ...unavailableShape, route: boatRouteRefSchema }),
+  z.strictObject({
+    ...unavailableShape,
+    /**
+     * Null only for schedule_invalid when the read was cut at the row cap
+     * before the route was found: the server cannot name it honestly.
+     */
+    route: boatRouteRefSchema.nullable(),
+  }),
 ]);
 export type BoatRouteData = z.infer<typeof boatRouteDataSchema>;
 export const boatRouteResponseSchema =
