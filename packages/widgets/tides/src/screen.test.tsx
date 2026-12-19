@@ -155,6 +155,15 @@ describe("tides screen with data", () => {
       expect(text).toContain("widgets.tides.low");
       expect(bars(view.container)).toHaveLength(24);
       expect(text).not.toContain("widgets.tides.unavailable");
+      // axe aria-prohibited-attr: a label needs a role that permits one.
+      for (const bar of bars(view.container)) {
+        expect(bar.getAttribute("role")).toBe("img");
+      }
+      for (const labelled of view.container.querySelectorAll("[aria-label]")) {
+        expect(labelled.getAttribute("role"), labelled.outerHTML).not.toBe(
+          null,
+        );
+      }
     } finally {
       view.unmount();
     }
