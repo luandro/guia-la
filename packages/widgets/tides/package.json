@@ -19,10 +19,16 @@
     "@types/node": "^26.6.6",
     "@types/react": "~19.3.0",
     "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-web": "0.21.4",
     "typescript": "~6.0.3",
     "vitest": "^5.1.1"
   },
   "exports": {
     ".": "./src/index.ts"
+  },
+  "peerDependencies": {
+    "react": "19.3.0",
+    "react-native": "0.88.2"
   }
 }

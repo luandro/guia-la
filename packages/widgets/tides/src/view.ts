@@ -3,18 +3,15 @@
 // answer's validity; the client only compares the current instant with the
 // instants the answer carries, so a cached curve is never shown past its end.
 // No date arithmetic on the device clock, and never a fallback value.
-import type { ApiResult, GetTidesData } from "@guia-la/api-client";
+import type { ApiResult } from "@guia-la/api-client";
+import type { TideData } from "@guia-la/contracts";
 
 export type TidePointView = { localTime: string; heightM: number };
 export type TideExtreme = TidePointView & { type: "high" | "low" };
 
 /** The server's reasons, plus `expired` for an answer the client holds past its validity. */
 export type TideUnavailableReason =
-  | "no_series"
-  | "stale"
-  | "provider_failed"
-  | "series_invalid"
-  | "expired";
+  "no_series" | "stale" | "provider_failed" | "series_invalid" | "expired";
 
 export type TidesView =
   | { kind: "loading" }
@@ -51,10 +48,7 @@ const earliest = (instants: (string | null)[]): string | null => {
   return best;
 };
 
-export function toTidesView(
-  result: ApiResult<GetTidesData>,
-  now: Date,
-): TidesView {
+export function toTidesView(result: ApiResult<TideData>, now: Date): TidesView {
   if (!result.ok) return { kind: "error" };
   const data = result.data;
   if (!data.data_available) {
@@ -144,4 +138,17 @@ export function formatHeight(heightM: number, locale?: string): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(
     heightM,
   );
+}
+
+/** The destination's local calendar day (YYYY-MM-DD) as a date, with no zone shift. */
+export function formatLocalDate(localDate: string, locale?: string): string {
+  const [year, month, day] = localDate.split("-").map(Number) as [
+    number,
+    number,
+    number,
+  ];
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: "UTC",
+    dateStyle: "medium",
+  }).format(new Date(Date.UTC(year, month - 1, day, 12)));
 }

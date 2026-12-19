@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ApiResult, GetTidesData } from "@guia-la/api-client";
+import type { ApiResult } from "@guia-la/api-client";
+import type { TideData } from "@guia-la/contracts";
 import { renderWithTheme } from "@guia-la/testing/render";
 import { defineWidget } from "@guia-la/widget-sdk";
 import {
@@ -127,11 +128,11 @@ describe("tides screen with data", () => {
     vi.useRealTimers();
   });
 
-  const render = (load: () => Promise<ApiResult<GetTidesData>>) =>
+  const render = (load: () => Promise<ApiResult<TideData>>) =>
     renderWithTheme(<TidesScreen t={t} load={load} locale="en-US" />);
 
   it("shows a loading state, then the curve with source, station, checked-at and validity", async () => {
-    let resolve: (value: ApiResult<GetTidesData>) => void = () => undefined;
+    let resolve: (value: ApiResult<TideData>) => void = () => undefined;
     const view = render(
       () =>
         new Promise((done) => {
@@ -207,7 +208,7 @@ describe("tides screen with data", () => {
 
   it("settles a hung request into an error with retry by the deadline, then recovers", async () => {
     const load = vi
-      .fn<() => Promise<ApiResult<GetTidesData>>>()
+      .fn<() => Promise<ApiResult<TideData>>>()
       .mockImplementationOnce(() => new Promise(() => undefined))
       .mockImplementationOnce(async () => availableDay);
     const view = render(load);
@@ -237,7 +238,7 @@ describe("tides screen with data", () => {
     ["an unreachable API", async () => networkFailure],
     [
       "a rejected request",
-      async (): Promise<ApiResult<GetTidesData>> => {
+      async (): Promise<ApiResult<TideData>> => {
         throw new Error("boom");
       },
     ],
@@ -253,8 +254,7 @@ describe("tides screen with data", () => {
   });
 
   it("ignores a late answer from a request the deadline already gave up on", async () => {
-    let lateResolve: (value: ApiResult<GetTidesData>) => void = () =>
-      undefined;
+    let lateResolve: (value: ApiResult<TideData>) => void = () => undefined;
     const view = render(
       () =>
         new Promise((done) => {

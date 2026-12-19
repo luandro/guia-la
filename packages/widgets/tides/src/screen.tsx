@@ -1,12 +1,34 @@
 import { EmptyState, ErrorState, OfflineBanner, Skeleton } from "@guia-la/ui";
 
+import { TidesPanel, type Translate } from "./tides-panel";
+import { useTides, type TideLoader } from "./use-tides";
+
+export type TidesScreenProps = {
+  t: Translate;
+  /**
+   * Phase 06 compose placeholder: the generated route stub renders a fixed
+   * state until the route is wired to a loader. Ignored when `load` is set.
+   */
+  state?: "loading" | "empty" | "error" | "offline";
+  /** Reads the destination's tide answer through the API client. */
+  load?: TideLoader;
+  /** Number and date formatting locale; the strings come from `t`. */
+  locale?: string;
+  deadlineMs?: number;
+};
+
 export function TidesScreen({
-  state,
   t,
-}: {
-  state: "loading" | "empty" | "error" | "offline";
-  t: (key: string) => string;
-}) {
+  state = "empty",
+  load,
+  locale,
+  deadlineMs,
+}: TidesScreenProps) {
+  if (load !== undefined) {
+    return (
+      <LoadedTides t={t} load={load} locale={locale} deadlineMs={deadlineMs} />
+    );
+  }
   const message = t(`widgets.tides.${state}`);
   switch (state) {
     case "loading":
@@ -18,4 +40,19 @@ export function TidesScreen({
     case "offline":
       return <OfflineBanner message={message} />;
   }
+}
+
+function LoadedTides({
+  t,
+  load,
+  locale,
+  deadlineMs,
+}: {
+  t: Translate;
+  load: TideLoader;
+  locale?: string;
+  deadlineMs?: number;
+}) {
+  const { view, retry } = useTides(load, deadlineMs);
+  return <TidesPanel view={view} t={t} locale={locale} onRetry={retry} />;
 }

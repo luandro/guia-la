@@ -4,7 +4,8 @@
 // and every payload has the exact wire shape of GET /v1/destinations/:slug/
 // tides so it can be parsed by the contract schema. Not exported from the
 // package entry, so it never reaches an app bundle.
-import type { ApiResult, GetTidesData } from "@guia-la/api-client";
+import type { ApiResult } from "@guia-la/api-client";
+import type { TideData } from "@guia-la/contracts";
 
 export const FIXTURE_SOURCE = "Synthetic fixture tide table (not real data)";
 export const FIXTURE_STATION = "fixture-cotijuba-01";
@@ -39,7 +40,7 @@ export function fixturePoints(localDate: string) {
   });
 }
 
-type Meta = Extract<ApiResult<GetTidesData>, { ok: true }>["meta"];
+type Meta = Extract<ApiResult<TideData>, { ok: true }>["meta"];
 
 function meta(generatedAt: string, validUntil: string): Meta {
   return {
@@ -54,7 +55,7 @@ function meta(generatedAt: string, validUntil: string): Meta {
 }
 
 /** A day inside the series: the answer is valid until the next local midnight. */
-export const availableDay: ApiResult<GetTidesData> = {
+export const availableDay: ApiResult<TideData> = {
   ok: true,
   data: {
     data_available: true,
@@ -69,7 +70,7 @@ export const availableDay: ApiResult<GetTidesData> = {
 };
 
 /** The last day the series covers: the answer ends with the series, mid-month. */
-export const lastSeriesDay: ApiResult<GetTidesData> = {
+export const lastSeriesDay: ApiResult<TideData> = {
   ok: true,
   data: {
     data_available: true,
@@ -86,7 +87,7 @@ export const lastSeriesDay: ApiResult<GetTidesData> = {
 function unavailable(
   reason: "no_series" | "stale" | "provider_failed" | "series_invalid",
   lastGood: string | null,
-): ApiResult<GetTidesData> {
+): ApiResult<TideData> {
   return {
     ok: true,
     data: {
@@ -103,15 +104,12 @@ function unavailable(
 /** The day after the series ends: the server says why and sends no points. */
 export const afterSeriesEnd = unavailable("stale", SERIES.fetched_at);
 /** The matching station's last fetch failed. */
-export const providerFailed = unavailable(
-  "provider_failed",
-  SERIES.fetched_at,
-);
+export const providerFailed = unavailable("provider_failed", SERIES.fetched_at);
 export const noSeries = unavailable("no_series", null);
 export const seriesInvalid = unavailable("series_invalid", SERIES.fetched_at);
 
 /** What the client returns when the request never reached the API. */
-export const networkFailure: ApiResult<GetTidesData> = {
+export const networkFailure: ApiResult<TideData> = {
   ok: false,
   status: 0,
   error: {
@@ -122,7 +120,7 @@ export const networkFailure: ApiResult<GetTidesData> = {
   },
 };
 
-export const serverFailure: ApiResult<GetTidesData> = {
+export const serverFailure: ApiResult<TideData> = {
   ok: false,
   status: 503,
   error: {
