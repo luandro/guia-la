@@ -122,6 +122,33 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       expect(res.status, id).toBe(404);
     }
   },
+  "GET /v1/destinations/:slug/services": async (w) => {
+    const [ta, tb] = [
+      await text(await w.get("/v1/destinations/cotijuba/services?limit=100")),
+      await text(await w.get("/v1/destinations/serra/services?limit=100")),
+    ];
+    expect(ta).toContain("SEED-A");
+    expect(ta).not.toMatch(/SEED-B|90000-0200/);
+    expect(tb).toContain("SEED-B");
+    expect(tb).not.toMatch(/SEED-A|90000-0100/);
+    for (const id of ["d-a", "d-b"]) {
+      const res = await w.get("/v1/destinations/" + id + "/services");
+      expect(res.status, id).toBe(404);
+    }
+  },
+  "GET /v1/destinations/:slug/services/:serviceSlug": async (w) => {
+    // Same slug "mototaxi" in both: each destination answers with its own row.
+    const a = await text(
+      await w.get("/v1/destinations/cotijuba/services/mototaxi"),
+    );
+    const b = await text(
+      await w.get("/v1/destinations/serra/services/mototaxi"),
+    );
+    expect(a).toContain("sa-moto");
+    expect(a).not.toMatch(/SEED-B|sb-moto/);
+    expect(b).toContain("sb-moto");
+    expect(b).not.toMatch(/SEED-A|sa-moto/);
+  },
   "GET /v1/destinations/:slug/places": async (w) => {
     const [ta, tb] = [
       await text(await w.get("/v1/destinations/cotijuba/places?limit=100")),

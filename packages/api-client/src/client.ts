@@ -29,7 +29,13 @@ import {
   type destinationParamsSchema,
   type destinationQuerySchema,
   type destinationResponseSchema,
+  type listLocalServicesParamsSchema,
   type listPlacesParamsSchema,
+  type localServiceListQuerySchema,
+  type localServiceListResponseSchema,
+  type localServiceParamsSchema,
+  type localServiceQuerySchema,
+  type localServiceResponseSchema,
   type metaSchema,
   type placeListQuerySchema,
   type placeListResponseSchema,
@@ -74,6 +80,12 @@ export type ListPlacesData = z.infer<typeof placeListResponseSchema>["data"];
 export type GetPlaceData = z.infer<typeof placeResponseSchema>["data"];
 export type GetNextBoatsData = z.infer<typeof boatResponseSchema>["data"];
 export type GetTidesData = z.infer<typeof tideResponseSchema>["data"];
+export type ListLocalServicesData = z.infer<
+  typeof localServiceListResponseSchema
+>["data"];
+export type GetLocalServiceData = z.infer<
+  typeof localServiceResponseSchema
+>["data"];
 export type GetAdminWhoamiData = z.infer<typeof whoamiResponseSchema>["data"];
 export type ListAdminPlacesData = z.infer<
   typeof adminPlaceListResponseSchema
@@ -103,6 +115,10 @@ export type ListPlacesParams = z.input<typeof listPlacesParamsSchema>;
 export type GetPlaceParams = z.input<typeof placeParamsSchema>;
 export type GetNextBoatsParams = z.input<typeof boatParamsSchema>;
 export type GetTidesParams = z.input<typeof tideParamsSchema>;
+export type ListLocalServicesParams = z.input<
+  typeof listLocalServicesParamsSchema
+>;
+export type GetLocalServiceParams = z.input<typeof localServiceParamsSchema>;
 export type GetAdminWhoamiParams = z.input<typeof whoamiParamsSchema>;
 export type ListAdminPlacesParams = z.input<typeof adminPlaceListParamsSchema>;
 export type CreateAdminPlaceParams = z.input<typeof adminPlaceListParamsSchema>;
@@ -133,6 +149,10 @@ export type ListPlacesQuery = z.input<typeof placeListQuerySchema>;
 export type GetPlaceQuery = z.input<typeof placeQuerySchema>;
 export type GetNextBoatsQuery = z.input<typeof boatQuerySchema>;
 export type GetTidesQuery = z.input<typeof tideQuerySchema>;
+export type ListLocalServicesQuery = z.input<
+  typeof localServiceListQuerySchema
+>;
+export type GetLocalServiceQuery = z.input<typeof localServiceQuerySchema>;
 export type GetAdminWhoamiQuery = z.input<typeof whoamiQuerySchema>;
 export type ListAdminPlacesQuery = z.input<typeof adminPlaceListQuerySchema>;
 export type CreateAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
@@ -181,6 +201,16 @@ export interface ApiClient {
     params: GetTidesParams,
     query?: GetTidesQuery,
   ): Promise<ApiResult<GetTidesData>>;
+  /** GET /v1/destinations/:slug/services (08-5): published, editorial entries; a contact only when consented and published. */
+  listLocalServices(
+    params: ListLocalServicesParams,
+    query?: ListLocalServicesQuery,
+  ): Promise<ApiResult<ListLocalServicesData>>;
+  /** GET /v1/destinations/:slug/services/:serviceSlug: one published service, or 404. */
+  getLocalService(
+    params: GetLocalServiceParams,
+    query?: GetLocalServiceQuery,
+  ): Promise<ApiResult<GetLocalServiceData>>;
   /** GET /v1/admin/destinations/:slug/whoami (07-5): 401 without a token, 403 without a role. */
   getAdminWhoami(
     params: GetAdminWhoamiParams,
@@ -363,6 +393,10 @@ export function createClient(options: ClientOptions): ApiClient {
       call<GetNextBoatsData>("getNextBoats", params, query),
     getTides: (params, query = {}) =>
       call<GetTidesData>("getTides", params, query),
+    listLocalServices: (params, query = {}) =>
+      call<ListLocalServicesData>("listLocalServices", params, query),
+    getLocalService: (params, query = {}) =>
+      call<GetLocalServiceData>("getLocalService", params, query),
     getAdminWhoami: (params, query = {}) =>
       call<GetAdminWhoamiData>("getAdminWhoami", params, query),
     listAdminPlaces: (params, query = {}) =>

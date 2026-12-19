@@ -43,6 +43,12 @@ import {
   placeListResponseSchema,
   placeResponseSchema,
 } from "./place";
+import {
+  localServiceDataSchema,
+  localServiceListResponseSchema,
+  localServiceResponseSchema,
+  serviceContactSchema,
+} from "./local-service";
 import { OPERATIONS } from "./operations";
 import type { Operation } from "./operations";
 import { tideDataSchema, tidePointSchema, tideResponseSchema } from "./tides";
@@ -76,6 +82,11 @@ const COMPONENTS: { id: string; schema: z.ZodType }[] = [
   { id: "TidePoint", schema: tidePointSchema },
   { id: "TideData", schema: tideDataSchema },
   { id: "TideResponse", schema: tideResponseSchema },
+  // 08-5: the local services directory.
+  { id: "ServiceContact", schema: serviceContactSchema },
+  { id: "LocalServiceData", schema: localServiceDataSchema },
+  { id: "LocalServiceResponse", schema: localServiceResponseSchema },
+  { id: "LocalServiceListResponse", schema: localServiceListResponseSchema },
   { id: "WhoamiData", schema: whoamiDataSchema },
   { id: "WhoamiResponse", schema: whoamiResponseSchema },
   // 07-6a. The locale map is shared by both write bodies and the response,

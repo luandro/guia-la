@@ -36,6 +36,7 @@ const concrete = (path: string): string =>
   path
     .replace(":slug", "cotijuba")
     .replace(":placeSlug", "praia")
+    .replace(":serviceSlug", "mototaxi")
     .replace(":placeId", UUID.a.draft);
 
 /** A success envelope: the shared meta contract and a data member. */

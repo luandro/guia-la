@@ -237,6 +237,20 @@ before(async () => {
         failureReason: null,
       },
     ]);
+    // 08-5: one published service with a consented, published phone.
+    await seedRows(db, cotijuba, "localServices", [
+      {
+        id: "sa-smoke-moto",
+        slug: "mototaxi",
+        placeId: PLACE_ID,
+        content: { en: entry("Smoke mototaxi en") },
+        contactPhone: "(00) 0000-0100",
+        contactEmail: null,
+        contactConsent: true,
+        publishContact: true,
+        ...provenance,
+      },
+    ]);
     await seedEditorRole(db, cotijuba, {
       id: "role-smoke-editor",
       email: "editor@example.org",
@@ -262,6 +276,7 @@ const concrete = (path: string) =>
   path
     .replace(":slug", DESTINATION)
     .replace(":placeSlug", "praia")
+    .replace(":serviceSlug", "mototaxi")
     .replace(":placeId", PLACE_ID);
 
 const bodyOf = async (
