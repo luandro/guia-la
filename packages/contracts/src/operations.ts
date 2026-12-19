@@ -38,6 +38,14 @@ import {
   placeQuerySchema,
   placeResponseSchema,
 } from "./place";
+import {
+  listLocalServicesParamsSchema,
+  localServiceListQuerySchema,
+  localServiceListResponseSchema,
+  localServiceParamsSchema,
+  localServiceQuerySchema,
+  localServiceResponseSchema,
+} from "./local-service";
 import { tideParamsSchema, tideQuerySchema, tideResponseSchema } from "./tides";
 import { whoamiQuerySchema, whoamiResponseSchema } from "./whoami";
 
@@ -113,6 +121,23 @@ export const OPERATIONS = {
     params: tideParamsSchema,
     query: tideQuerySchema,
     response: tideResponseSchema,
+    errors: [400, 404, 500],
+  },
+  // 08-5: the editorially verified local services (moto-taxis first).
+  listLocalServices: {
+    method: "GET",
+    path: "/v1/destinations/:slug/services",
+    params: listLocalServicesParamsSchema,
+    query: localServiceListQuerySchema,
+    response: localServiceListResponseSchema,
+    errors: [400, 404, 500],
+  },
+  getLocalService: {
+    method: "GET",
+    path: "/v1/destinations/:slug/services/:serviceSlug",
+    params: localServiceParamsSchema,
+    query: localServiceQuerySchema,
+    response: localServiceResponseSchema,
     errors: [400, 404, 500],
   },
   getAdminWhoami: {
