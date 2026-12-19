@@ -79,6 +79,7 @@ type HandWrittenIds =
   | "listPlaces"
   | "getPlace"
   | "getNextBoats"
+  | "listBoatSchedules"
   | "getTides"
   | "getAdminWhoami"
   | "listAdminPlaces"
@@ -229,6 +230,7 @@ describe("client type drift", () => {
       "getPlace",
       "getTides",
       "listAdminPlaces",
+      "listBoatSchedules",
       "listPlaces",
       "publishAdminPlace",
       "registerAdminMedia",
@@ -351,6 +353,9 @@ describe("client type drift", () => {
     >();
     expectTypeOf<DataOf<"getTides">>().toEqualTypeOf<
       z.infer<typeof OPERATIONS.getTides.response>["data"]
+    >();
+    expectTypeOf<DataOf<"listBoatSchedules">>().toEqualTypeOf<
+      z.infer<typeof OPERATIONS.listBoatSchedules.response>["data"]
     >();
     expectTypeOf<DataOf<"getAdminWhoami">>().toEqualTypeOf<
       z.infer<typeof OPERATIONS.getAdminWhoami.response>["data"]

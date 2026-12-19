@@ -102,6 +102,20 @@ export const AB_CASES: Record<string, (w: World) => Promise<void>> = {
       expect(res.status, id).toBe(404);
     }
   },
+  "GET /v1/destinations/:slug/boats/schedules": async (w) => {
+    const [ta, tb] = [
+      await text(await w.get("/v1/destinations/cotijuba/boats/schedules")),
+      await text(await w.get("/v1/destinations/serra/boats/schedules")),
+    ];
+    expect(ta).toContain("SEED-A");
+    expect(ta).not.toMatch(/SEED-B|seed-B|DRAFT|Sao_Paulo/);
+    expect(tb).toContain("SEED-B");
+    expect(tb).not.toMatch(/SEED-A|seed-A|DRAFT|Belem/);
+    for (const id of ["d-a", "d-b"]) {
+      const res = await w.get("/v1/destinations/" + id + "/boats/schedules");
+      expect(res.status, id).toBe(404);
+    }
+  },
   "GET /v1/destinations/:slug/tides": async (w) => {
     const [ta, tb] = [
       await text(await w.get("/v1/destinations/cotijuba/tides")),

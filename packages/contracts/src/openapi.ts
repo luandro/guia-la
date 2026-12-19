@@ -27,6 +27,13 @@ import {
   adminMediaResponseSchema,
 } from "./admin-media";
 import {
+  boatRouteRefSchema,
+  boatScheduleListDataSchema,
+  boatScheduleListResponseSchema,
+  boatScheduleSchema,
+  scheduleExceptionSchema,
+} from "./boat-schedules";
+import {
   boatDataSchema,
   boatNextResponseSchema,
   boatProvenanceDataSchema,
@@ -86,6 +93,12 @@ const COMPONENTS: { id: string; schema: z.ZodType }[] = [
   { id: "BoatProvenanceData", schema: boatProvenanceDataSchema },
   { id: "BoatProvenanceResponse", schema: boatProvenanceResponseSchema },
   { id: "BoatNextResponse", schema: boatNextResponseSchema },
+  // 08-3a: the schedule list.
+  { id: "ScheduleException", schema: scheduleExceptionSchema },
+  { id: "BoatSchedule", schema: boatScheduleSchema },
+  { id: "BoatRouteRef", schema: boatRouteRefSchema },
+  { id: "BoatScheduleListData", schema: boatScheduleListDataSchema },
+  { id: "BoatScheduleListResponse", schema: boatScheduleListResponseSchema },
   { id: "TidePoint", schema: tidePointSchema },
   { id: "TideData", schema: tideDataSchema },
   { id: "TideResponse", schema: tideResponseSchema },

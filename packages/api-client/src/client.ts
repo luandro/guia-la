@@ -25,6 +25,9 @@ import {
   type boatParamsSchema,
   type boatQuerySchema,
   type boatNextResponseSchema,
+  type boatScheduleListParamsSchema,
+  type boatScheduleListQuerySchema,
+  type boatScheduleListResponseSchema,
   type buildResponseSchema,
   type destinationParamsSchema,
   type destinationQuerySchema,
@@ -74,6 +77,9 @@ export type ListPlacesData = z.infer<typeof placeListResponseSchema>["data"];
 export type GetPlaceData = z.infer<typeof placeResponseSchema>["data"];
 /** The default shape, or the provenance shape when the query sent provenance=1. */
 export type GetNextBoatsData = z.infer<typeof boatNextResponseSchema>["data"];
+export type ListBoatSchedulesData = z.infer<
+  typeof boatScheduleListResponseSchema
+>["data"];
 export type GetTidesData = z.infer<typeof tideResponseSchema>["data"];
 export type GetAdminWhoamiData = z.infer<typeof whoamiResponseSchema>["data"];
 export type ListAdminPlacesData = z.infer<
@@ -103,6 +109,9 @@ export type GetDestinationParams = z.input<typeof destinationParamsSchema>;
 export type ListPlacesParams = z.input<typeof listPlacesParamsSchema>;
 export type GetPlaceParams = z.input<typeof placeParamsSchema>;
 export type GetNextBoatsParams = z.input<typeof boatParamsSchema>;
+export type ListBoatSchedulesParams = z.input<
+  typeof boatScheduleListParamsSchema
+>;
 export type GetTidesParams = z.input<typeof tideParamsSchema>;
 export type GetAdminWhoamiParams = z.input<typeof whoamiParamsSchema>;
 export type ListAdminPlacesParams = z.input<typeof adminPlaceListParamsSchema>;
@@ -133,6 +142,9 @@ export type GetDestinationQuery = z.input<typeof destinationQuerySchema>;
 export type ListPlacesQuery = z.input<typeof placeListQuerySchema>;
 export type GetPlaceQuery = z.input<typeof placeQuerySchema>;
 export type GetNextBoatsQuery = z.input<typeof boatQuerySchema>;
+export type ListBoatSchedulesQuery = z.input<
+  typeof boatScheduleListQuerySchema
+>;
 export type GetTidesQuery = z.input<typeof tideQuerySchema>;
 export type GetAdminWhoamiQuery = z.input<typeof whoamiQuerySchema>;
 export type ListAdminPlacesQuery = z.input<typeof adminPlaceListQuerySchema>;
@@ -178,6 +190,11 @@ export interface ApiClient {
     params: GetNextBoatsParams,
     query?: GetNextBoatsQuery,
   ): Promise<ApiResult<GetNextBoatsData>>;
+  /** GET /v1/destinations/:slug/boats/schedules (08-3a). */
+  listBoatSchedules(
+    params: ListBoatSchedulesParams,
+    query?: ListBoatSchedulesQuery,
+  ): Promise<ApiResult<ListBoatSchedulesData>>;
   getTides(
     params: GetTidesParams,
     query?: GetTidesQuery,
@@ -362,6 +379,8 @@ export function createClient(options: ClientOptions): ApiClient {
       call<GetPlaceData>("getPlace", params, query),
     getNextBoats: (params, query = {}) =>
       call<GetNextBoatsData>("getNextBoats", params, query),
+    listBoatSchedules: (params, query = {}) =>
+      call<ListBoatSchedulesData>("listBoatSchedules", params, query),
     getTides: (params, query = {}) =>
       call<GetTidesData>("getTides", params, query),
     getAdminWhoami: (params, query = {}) =>

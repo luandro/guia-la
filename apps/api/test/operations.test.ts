@@ -173,6 +173,19 @@ const PROBES: Record<string, Probe[]> = {
       app: "database down",
     },
   ],
+  listBoatSchedules: [
+    {
+      status: 400,
+      path: "/v1/destinations/nowhere/boats/schedules?__unknown=1",
+    },
+    { status: 400, path: "/v1/destinations/cotijuba/boats/schedules?limit=1" },
+    { status: 404, path: "/v1/destinations/nowhere/boats/schedules" },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba/boats/schedules",
+      app: "database down",
+    },
+  ],
   getTides: [
     // The day is the server's to pick: asking for one is an unknown key.
     { status: 400, path: "/v1/destinations/nowhere/tides?day=2026-12-06" },
@@ -823,6 +836,7 @@ describe("operations", () => {
       ["destinations.ts", ["getDestination"]],
       ["places.ts", ["listPlaces", "getPlace"]],
       ["boats.ts", ["getNextBoats"]],
+      ["boat-schedules.ts", ["listBoatSchedules"]],
       ["tides.ts", ["getTides"]],
       ["admin/whoami.ts", ["getAdminWhoami"]],
       [

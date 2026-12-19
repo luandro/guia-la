@@ -72,6 +72,13 @@ export const operations = {
     query: ["limit", "cursor"],
     body: false,
   },
+  listBoatSchedules: {
+    method: "GET",
+    path: "/v1/destinations/{slug}/boats/schedules",
+    params: ["slug"],
+    query: [],
+    body: false,
+  },
   listPlaces: {
     method: "GET",
     path: "/v1/destinations/{slug}/places",

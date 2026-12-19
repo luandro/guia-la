@@ -368,6 +368,8 @@ describe("GET /v1/admin/destinations/:slug/cost", () => {
         w.get("/v1/destinations/cotijuba/places/praia"),
       "GET /v1/destinations/:slug/boats/next": async () =>
         w.get("/v1/destinations/cotijuba/boats/next"),
+      "GET /v1/destinations/:slug/boats/schedules": async () =>
+        w.get("/v1/destinations/cotijuba/boats/schedules"),
       "GET /v1/destinations/:slug/tides": async () =>
         w.get("/v1/destinations/cotijuba/tides"),
       "GET /v1/admin/destinations/:slug/whoami": async () =>
