@@ -20,7 +20,7 @@
         "machineTranslated": false
       },
       "contact": {
-        "phone": "+55 91 90000-0001",
+        "phone": "(00) 0000-0001",
         "email": null
       },
       "source": "Synthetic Fixture Desk",
@@ -45,8 +45,8 @@
         "machineTranslated": true
       },
       "contact": {
-        "phone": "+55 91 90000-0002",
-        "email": "farol@fixtures.example.invalid"
+        "phone": "(00) 0000-0002",
+        "email": null
       },
       "source": "Synthetic Fixture Desk",
       "source_url": "https://fixtures.example.invalid/cotijuba/services",
