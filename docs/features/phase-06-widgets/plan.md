@@ -129,6 +129,7 @@ in the intro.
 
 ### 06-3 Destination manifests and build profiles (depends on 06-1)
 
+- **Divergence:** Extend the 06-1 destination validator and add the profile helper in `packages/widget-sdk/src/destination.ts`.
 - **Files (new):** `destinations/cotijuba/destination.ts`,
   `destinations/serra/destination.ts`, `profiles/cotijuba-web.ts`,
   `profiles/serra-web.ts`, `profiles/flagship.ts`. Each destination
