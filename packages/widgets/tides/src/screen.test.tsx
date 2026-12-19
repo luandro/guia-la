@@ -262,6 +262,33 @@ describe("tides screen with data", () => {
     }
   });
 
+  it("restarts the read when the loader changes and drops the previous one's answer", async () => {
+    let firstResolve: (value: ApiResult<TideData>) => void = () => undefined;
+    const first = () =>
+      new Promise<ApiResult<TideData>>((done) => {
+        firstResolve = done;
+      });
+    const second = vi.fn(async (): Promise<ApiResult<TideData>> => noSeries);
+    const view = renderWithTheme(
+      <TidesScreen t={t} load={first} locale="en-US" />,
+    );
+    try {
+      view.rerender(<TidesScreen t={t} load={second} locale="en-US" />);
+      await settle();
+      expect(second).toHaveBeenCalledTimes(1);
+      expect(textOf(view.container)).toContain(
+        "widgets.tides.unavailable.no_series",
+      );
+      await act(async () => {
+        firstResolve(availableDay);
+        await Promise.resolve();
+      });
+      expect(textOf(view.container)).not.toContain(FIXTURE_SOURCE);
+    } finally {
+      view.unmount();
+    }
+  });
+
   it("ignores a late answer from a request the deadline already gave up on", async () => {
     let lateResolve: (value: ApiResult<TideData>) => void = () => undefined;
     const view = render(
