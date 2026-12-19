@@ -98,6 +98,18 @@ export {
   placeResponseSchema,
 } from "./place";
 export type { LocalizedValue, PlaceData } from "./place";
+export {
+  listLocalServicesParamsSchema,
+  localServiceDataSchema,
+  localServiceListQuerySchema,
+  localServiceListResponseSchema,
+  localServiceParamsSchema,
+  localServiceQuerySchema,
+  localServiceResponseSchema,
+  serviceContactSchema,
+  servicePhoneSchema,
+} from "./local-service";
+export type { LocalServiceData, ServiceContact } from "./local-service";
 export type {
   BuildInfo,
   CacheClass,
