@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "transport": {
+      "loading": "Verkehr wird geladen",
+      "empty": "Kein Verkehr verfügbar",
+      "error": "Verkehr konnte nicht geladen werden",
+      "offline": "Verkehr ist offline nicht verfügbar",
+      "title": "Verkehr"
+    }
+  }
+}

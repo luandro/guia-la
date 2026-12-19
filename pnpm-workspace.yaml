@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - packages/widgets/*
   - tools/*
 
 # pnpm 12 refuses installs while a dependency's lifecycle script is blocked.

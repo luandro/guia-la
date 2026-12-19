@@ -567,6 +567,90 @@ importers:
         specifier: ~6.0.3
         version: 6.0.3
 
+  packages/widgets/places:
+    dependencies:
+      '@guia-la/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      '@guia-la/widget-sdk':
+        specifier: workspace:*
+        version: link:../../widget-sdk
+    devDependencies:
+      '@guia-la/testing':
+        specifier: workspace:*
+        version: link:../../testing
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      '@types/react':
+        specifier: ~19.3.0
+        version: 19.3.0
+      react:
+        specifier: 19.3.0
+        version: 19.3.0
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^5.1.1
+        version: 5.1.1(@types/node@26.6.6)(happy-dom@21.0.4)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/widgets/tides:
+    dependencies:
+      '@guia-la/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      '@guia-la/widget-sdk':
+        specifier: workspace:*
+        version: link:../../widget-sdk
+    devDependencies:
+      '@guia-la/testing':
+        specifier: workspace:*
+        version: link:../../testing
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      '@types/react':
+        specifier: ~19.3.0
+        version: 19.3.0
+      react:
+        specifier: 19.3.0
+        version: 19.3.0
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^5.1.1
+        version: 5.1.1(@types/node@26.6.6)(happy-dom@21.0.4)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/widgets/transport:
+    dependencies:
+      '@guia-la/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      '@guia-la/widget-sdk':
+        specifier: workspace:*
+        version: link:../../widget-sdk
+    devDependencies:
+      '@guia-la/testing':
+        specifier: workspace:*
+        version: link:../../testing
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      '@types/react':
+        specifier: ~19.3.0
+        version: 19.3.0
+      react:
+        specifier: 19.3.0
+        version: 19.3.0
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^5.1.1
+        version: 5.1.1(@types/node@26.6.6)(happy-dom@21.0.4)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+
   tools/d1-parity:
     devDependencies:
       '@types/node':

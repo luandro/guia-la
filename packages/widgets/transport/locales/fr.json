@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "transport": {
+      "loading": "Chargement des transports",
+      "empty": "Aucun transport disponible",
+      "error": "Impossible de charger les transports",
+      "offline": "Transports indisponibles hors ligne",
+      "title": "Transports"
+    }
+  }
+}

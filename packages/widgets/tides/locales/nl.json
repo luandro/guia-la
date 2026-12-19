@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "tides": {
+      "loading": "Getijden laden",
+      "empty": "Geen getijden beschikbaar",
+      "error": "Getijden konden niet worden geladen",
+      "offline": "Getijden zijn offline niet beschikbaar",
+      "title": "Getijden"
+    }
+  }
+}
