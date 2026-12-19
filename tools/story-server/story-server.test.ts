@@ -246,3 +246,80 @@ describe("startStoryServer symlink containment", () => {
     }
   });
 });
+
+describe("startStoryServer opt-in not-found fallback", () => {
+  const fallback = "<!doctype html><title>branded not found</title>";
+  const exported = "<!doctype html><title>included route</title>";
+  let fixture: string;
+  let withoutFallback: string;
+
+  beforeAll(() => {
+    fixture = mkdirSync(join(base, "fallback-export"), { recursive: true })!;
+    withoutFallback = mkdirSync(join(base, "no-fallback-export"), {
+      recursive: true,
+    })!;
+    writeFileSync(join(fixture, "+not-found.html"), fallback);
+    writeFileSync(join(fixture, "included.html"), exported);
+  });
+
+  it.each([
+    {
+      name: "serves the branded HTML at the original missing route with status 404",
+      path: "/en/widgets/trails",
+      enabled: true,
+      hasFallback: true,
+      status: 404,
+      body: fallback,
+    },
+    {
+      name: "prefers an exported HTML file over the fallback",
+      path: "/included",
+      enabled: true,
+      hasFallback: true,
+      status: 200,
+      body: exported,
+    },
+    {
+      name: "returns plain 404 for a missing script",
+      path: "/missing.js",
+      enabled: true,
+      hasFallback: true,
+      status: 404,
+      body: "not found",
+    },
+    {
+      name: "returns plain 404 by default even with fallback HTML present",
+      path: "/en/widgets/trails",
+      enabled: false,
+      hasFallback: true,
+      status: 404,
+      body: "not found",
+    },
+    {
+      name: "returns plain 404 when the enabled fallback file is absent",
+      path: "/en/widgets/trails",
+      enabled: true,
+      hasFallback: false,
+      status: 404,
+      body: "not found",
+    },
+  ])("$name", async ({ path, enabled, hasFallback, status, body }) => {
+    const options = { root: hasFallback ? fixture : withoutFallback };
+    const serverOptions = enabled
+      ? { ...options, notFoundFallback: true }
+      : options;
+    const server = await startStoryServer(serverOptions);
+    try {
+      const requested = `${server.url}${path}`;
+      const response = await fetch(requested, { redirect: "error" });
+      expect(response.url).toBe(requested);
+      expect(response.status).toBe(status);
+      expect(await response.text()).toBe(body);
+      if (body !== "not found") {
+        expect(response.headers.get("content-type")).toContain("text/html");
+      }
+    } finally {
+      await server.close();
+    }
+  });
+});

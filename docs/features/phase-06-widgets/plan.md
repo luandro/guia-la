@@ -677,6 +677,9 @@ DEMO-06-1 runs.
   `pnpm a11y:app` keep reading `apps/app/dist`. Every
   source-mapped evidence export, for Cotijuba, Serra, and flagship,
   goes to its own clean scratch directory outside `apps/app/dist`.
+  Each scratch export also uses its own `TMPDIR` under that directory.
+  A shared Metro cache reused the flagship Expo runtime settings in a
+  Serra export even though compose emitted the Serra registry and routes.
   The `export:web:serra` script is also unchanged.
 - **Fallback serving (spec requirement 9a), red test first:**
   commit the new cases in `tools/story-server/story-server.test.ts`

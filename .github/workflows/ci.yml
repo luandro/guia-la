@@ -157,23 +157,36 @@ jobs:
         # so it needs the export from the S1 step above. Exit 1 is a finding,
         # exit 2 is no export to check; both fail the job (D-13a, D-13b).
         run: pnpm credentials:check
+      - name: Resolve the Playwright version
+        id: playwright
+        run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
       # Phase 06 unit 06-4b: per-profile widget exclusion gates. Generated
       # output is git-ignored and one tree serves all profiles, so profiles
       # run one at a time here with no manual cleanup between them; the
       # cotijuba -> serra sequence repeats the 06-7 transition proof in CI.
       # Source-mapped evidence exports go to clean scratch directories
       # outside apps/app/dist, so the S1 and bundle scan steps above keep
-      # reading the default export untouched.
+      # reading the default export untouched. Isolate Metro caches so each
+      # export embeds its own Expo variant and destination.
       - name: Compose cotijuba-web widgets
         run: pnpm compose --profile cotijuba-web
       - name: Check cotijuba-web composed output
         run: pnpm compose --check --profile cotijuba-web
       - name: Export cotijuba-web with source maps to scratch
         run: |
-          mkdir -p "$RUNNER_TEMP/widgets-cotijuba-web"
-          APP_VARIANT=cotijuba-web APP_ENV=development pnpm --dir apps/app exec expo export -p web -s external --output-dir "$RUNNER_TEMP/widgets-cotijuba-web/export" > "$RUNNER_TEMP/widgets-cotijuba-web/export.log" 2>&1
+          mkdir -p "$RUNNER_TEMP/widgets-cotijuba-web/tmp"
+          TMPDIR="$RUNNER_TEMP/widgets-cotijuba-web/tmp" APP_VARIANT=cotijuba-web APP_ENV=development pnpm --dir apps/app exec expo export -p web -s external --output-dir "$RUNNER_TEMP/widgets-cotijuba-web/export" > "$RUNNER_TEMP/widgets-cotijuba-web/export.log" 2>&1
       - name: Assert cotijuba-web widget exclusion
         run: node tools/assert-exclusion.mjs --profile cotijuba-web --dist "$RUNNER_TEMP/widgets-cotijuba-web/export" --report "$RUNNER_TEMP/widgets-cotijuba-web/exclusion.md"
+      - name: Run cotijuba-web excluded-route browser smoke
+        run: PLAYWRIGHT_WIDGET_EXPORT_ROOT="$RUNNER_TEMP/widgets-cotijuba-web/export" PLAYWRIGHT_WIDGET_PROFILE=cotijuba-web PLAYWRIGHT_NOT_FOUND_FALLBACK=1 pnpm e2e widget-excluded-route.spec.ts
       - name: Upload cotijuba-web exclusion evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -198,10 +211,12 @@ jobs:
         run: pnpm compose --check --profile serra-web
       - name: Export serra-web with source maps to scratch
         run: |
-          mkdir -p "$RUNNER_TEMP/widgets-serra-web"
-          APP_VARIANT=serra-web APP_ENV=development pnpm --dir apps/app exec expo export -p web -s external --output-dir "$RUNNER_TEMP/widgets-serra-web/export" > "$RUNNER_TEMP/widgets-serra-web/export.log" 2>&1
+          mkdir -p "$RUNNER_TEMP/widgets-serra-web/tmp"
+          TMPDIR="$RUNNER_TEMP/widgets-serra-web/tmp" APP_VARIANT=serra-web APP_ENV=development pnpm --dir apps/app exec expo export -p web -s external --output-dir "$RUNNER_TEMP/widgets-serra-web/export" > "$RUNNER_TEMP/widgets-serra-web/export.log" 2>&1
       - name: Assert serra-web widget exclusion
         run: node tools/assert-exclusion.mjs --profile serra-web --dist "$RUNNER_TEMP/widgets-serra-web/export" --report "$RUNNER_TEMP/widgets-serra-web/exclusion.md"
+      - name: Run serra-web excluded-route browser smoke
+        run: PLAYWRIGHT_WIDGET_EXPORT_ROOT="$RUNNER_TEMP/widgets-serra-web/export" PLAYWRIGHT_WIDGET_PROFILE=serra-web PLAYWRIGHT_NOT_FOUND_FALLBACK=1 pnpm e2e widget-excluded-route.spec.ts
       - name: Upload serra-web exclusion evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -226,10 +241,12 @@ jobs:
         run: pnpm compose --check --profile flagship
       - name: Export flagship with source maps to scratch
         run: |
-          mkdir -p "$RUNNER_TEMP/widgets-flagship"
-          APP_VARIANT=flagship APP_ENV=development pnpm --dir apps/app exec expo export -p web -s external --output-dir "$RUNNER_TEMP/widgets-flagship/export" > "$RUNNER_TEMP/widgets-flagship/export.log" 2>&1
+          mkdir -p "$RUNNER_TEMP/widgets-flagship/tmp"
+          TMPDIR="$RUNNER_TEMP/widgets-flagship/tmp" APP_VARIANT=flagship APP_ENV=development pnpm --dir apps/app exec expo export -p web -s external --output-dir "$RUNNER_TEMP/widgets-flagship/export" > "$RUNNER_TEMP/widgets-flagship/export.log" 2>&1
       - name: Assert flagship widget exclusion
         run: node tools/assert-exclusion.mjs --profile flagship --dist "$RUNNER_TEMP/widgets-flagship/export" --report "$RUNNER_TEMP/widgets-flagship/exclusion.md"
+      - name: Run flagship destination switcher smoke
+        run: PLAYWRIGHT_FLAGSHIP_EXPORT_ROOT="$RUNNER_TEMP/widgets-flagship/export" pnpm e2e destination-switcher.spec.ts
       - name: Upload flagship exclusion evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
