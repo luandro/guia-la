@@ -233,6 +233,8 @@ and assertion units (06-5 and 06-7).
 
 ### 06-4b App wiring of generated output (depends on 06-4a, 06-5, 06-7)
 
+App typecheck composes cotijuba-web only when the generated registry is absent, covering recursive hooks while preserving an existing profile.
+
 This unit may be developed on a stacked branch earlier. It merges
 only after 06-4a, 06-5, and 06-7 have merged. The boundary lint and
 the assertion script are then on the main branch before any app
@@ -242,6 +244,42 @@ export, exclusion assertion, and artifact uploads) in the same PR,
 so the first generated destination builds are gated in CI from
 this PR on. Unit 06-8 adds only the Chromium provisioning, the
 rendered 404 spec, and the switcher smoke on top of those steps.
+
+- **Branch picked (06-4b): git-ignored generated output.** The phase
+  page puts generator output in a git-ignored directory regenerated
+  in CI (`planning/src/phases/phase-06.md:50`), and spec requirement
+  5's contradicts note records that as the phase-page position. So
+  generated output under `apps/app/src/generated/`, the route stubs
+  under `apps/app/src/app/[locale]/(widgets)/widgets/`, and
+  `apps/app/app.config.generated.js` are git-ignored, the root
+  `check` chain composes the default `cotijuba-web` profile first,
+  and there is no committed-output drift case or pre-write
+  `compose --check` step in this branch. The `.prettierignore`
+  entries for the generated paths are part of this pick: compose
+  output is deterministic machine output, and formatting it would
+  make on-disk output differ from a fresh compose. The real
+  cotijuba-to-serra export transition proof (06-7 note) runs on
+  this branch: compose `cotijuba-web`, export with external source
+  maps to a clean scratch directory, assert; then compose
+  `serra-web` in the same tree with no manual cleanup, export to a
+  new clean scratch directory, assert again.
+- **Divergences found by the real export proof (06-4b):** the first
+  real cotijuba export failed three ways, none of them covered by
+  the unit tests above. (1) Metro does not resolve widget-sdk's
+  `./definition.js` specifiers to its `.ts` sources, so
+  `apps/app/metro.config.js` gained a resolver fallback retrying a
+  failed `.js` specifier as `.ts` (the same mapping the Node loader
+  hook applies for compose). (2) Generated route stubs read and validate the
+  route locale, bind the app translator to that locale, and pass
+  it with the empty state to each widget screen. (3) Stubs carried no
+  `generateStaticParams`, so static export emitted only literal
+  `[locale]` template pages; the compose stub template now exports
+  per-locale static params from the required-locale list. The
+  assertion script also learned Expo's root-absolute
+  `sourceMappingURL` refs (`/_expo/...`), which resolve against the
+  export root. All three profile exports pass the assertion script
+  on this branch (cotijuba, then serra in the same tree with no
+  manual cleanup, then flagship).
 
 - **Files (new):** `tools/ci-widgets/workflow.test.ts`, following
   `tools/ci-e2e/workflow.test.ts`. It pins only the per-profile

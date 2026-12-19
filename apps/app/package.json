@@ -7,6 +7,12 @@
     "@guia-la/core": "workspace:*",
     "@guia-la/fixtures": "workspace:*",
     "@guia-la/ui": "workspace:*",
+    "@guia-la/widgets-guides": "workspace:*",
+    "@guia-la/widgets-local-services": "workspace:*",
+    "@guia-la/widgets-places": "workspace:*",
+    "@guia-la/widgets-tides": "workspace:*",
+    "@guia-la/widgets-trails": "workspace:*",
+    "@guia-la/widgets-transport": "workspace:*",
     "expo": "~58.1.4",
     "expo-constants": "~58.0.16",
     "expo-dev-client": "~58.0.23",
@@ -45,12 +51,13 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
+    "eas-build-post-install": "pnpm --dir ../.. compose --profile flagship",
     "start": "APP_ENV=development APP_VARIANT=cotijuba-web expo start",
     "android": "APP_ENV=development APP_VARIANT=cotijuba-web expo run:android",
     "ios": "APP_ENV=development APP_VARIANT=cotijuba-web expo run:ios",
     "web": "APP_ENV=development APP_VARIANT=cotijuba-web expo start --web",
     "lint": "APP_ENV=development APP_VARIANT=cotijuba-web expo lint",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "(test -f src/generated/registry.ts || pnpm --dir ../.. compose --profile cotijuba-web) && tsc --noEmit",
     "export:android:storybook": "STORYBOOK_ENABLED=true APP_ENV=development APP_VARIANT=flagship expo export -p android",
     "export:android": "APP_ENV=development APP_VARIANT=flagship expo export -p android"
   },

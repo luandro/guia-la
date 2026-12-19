@@ -174,9 +174,19 @@ describe("compose fixture inputs", () => {
     expect(filesUnder(join(outputRoot, routes))).toEqual(
       [...golden.routeFiles].sort(),
     );
-    expect(read(`${routes}/places/details.tsx`)).toMatch(
-      /export\s*\{[^}]*\bas default\b[^}]*\}\s*from\s*["']@guia-la\/widgets-places["']/,
+    // The stub binds the route locale's translator (D-14): a bare
+    // re-export would render without a locale-aware t.
+    const stub = read(`${routes}/places/details.tsx`);
+    expect(stub).toMatch(
+      /import\s*\{\s*PlacesScreen\s*\}\s*from\s*["']@guia-la\/widgets-places["']/,
     );
+    expect(stub).toMatch(/useLocalSearchParams/);
+    expect(stub).toMatch(/isLocale\(locale\)/);
+    expect(stub).toMatch(/createT\(locale\)/);
+    expect(stub).toMatch(/<PlacesScreen\b[^>]*\bt=\{t\}/);
+    expect(stub).toMatch(/export function generateStaticParams/);
+    for (const locale of ["en", "pt-BR", "es", "fr", "nl", "de"])
+      expect(stub).toContain(JSON.stringify(locale));
   });
 
   it("emits the permissions and plugins declared through capabilities", () => {

@@ -192,6 +192,17 @@ describe("web-preview.yml build job", () => {
     expect(checkout?.with?.["persist-credentials"]).toBe(false);
   });
 
+  it("composes the default profile before exporting (06-4b git-ignores generated output)", () => {
+    const composeAt = stepIndex(build, (step) =>
+      (step.run ?? "").includes("pnpm compose --profile cotijuba-web"),
+    );
+    const exportAt = stepIndex(build, (step) =>
+      (step.run ?? "").includes("pnpm export:web"),
+    );
+    expect(composeAt).toBeGreaterThan(-1);
+    expect(exportAt).toBeGreaterThan(composeAt);
+  });
+
   it("exports, stamps, scans, checks credentials, then uploads dist with hidden files", () => {
     const runs = runSteps(build).map((step) => step.run ?? "");
     const exportAt = stepIndex(build, (step) =>

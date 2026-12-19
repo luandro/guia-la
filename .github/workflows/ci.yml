@@ -157,6 +157,97 @@ jobs:
         # so it needs the export from the S1 step above. Exit 1 is a finding,
         # exit 2 is no export to check; both fail the job (D-13a, D-13b).
         run: pnpm credentials:check
+      # Phase 06 unit 06-4b: per-profile widget exclusion gates. Generated
+      # output is git-ignored and one tree serves all profiles, so profiles
+      # run one at a time here with no manual cleanup between them; the
+      # cotijuba -> serra sequence repeats the 06-7 transition proof in CI.
+      # Source-mapped evidence exports go to clean scratch directories
+      # outside apps/app/dist, so the S1 and bundle scan steps above keep
+      # reading the default export untouched.
+      - name: Compose cotijuba-web widgets
+        run: pnpm compose --profile cotijuba-web
+      - name: Check cotijuba-web composed output
+        run: pnpm compose --check --profile cotijuba-web
+      - name: Export cotijuba-web with source maps to scratch
+        run: |
+          mkdir -p "$RUNNER_TEMP/widgets-cotijuba-web"
+          APP_VARIANT=cotijuba-web APP_ENV=development pnpm --dir apps/app exec expo export -p web -s external --output-dir "$RUNNER_TEMP/widgets-cotijuba-web/export" > "$RUNNER_TEMP/widgets-cotijuba-web/export.log" 2>&1
+      - name: Assert cotijuba-web widget exclusion
+        run: node tools/assert-exclusion.mjs --profile cotijuba-web --dist "$RUNNER_TEMP/widgets-cotijuba-web/export" --report "$RUNNER_TEMP/widgets-cotijuba-web/exclusion.md"
+      - name: Upload cotijuba-web exclusion evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: widgets-cotijuba-web-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            apps/app/src/generated/manifest.cotijuba-web.json
+            ${{ runner.temp }}/widgets-cotijuba-web/exclusion.md
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload cotijuba-web export log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: widgets-cotijuba-web-export-log-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/widgets-cotijuba-web/export.log
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Compose serra-web widgets
+        run: pnpm compose --profile serra-web
+      - name: Check serra-web composed output
+        run: pnpm compose --check --profile serra-web
+      - name: Export serra-web with source maps to scratch
+        run: |
+          mkdir -p "$RUNNER_TEMP/widgets-serra-web"
+          APP_VARIANT=serra-web APP_ENV=development pnpm --dir apps/app exec expo export -p web -s external --output-dir "$RUNNER_TEMP/widgets-serra-web/export" > "$RUNNER_TEMP/widgets-serra-web/export.log" 2>&1
+      - name: Assert serra-web widget exclusion
+        run: node tools/assert-exclusion.mjs --profile serra-web --dist "$RUNNER_TEMP/widgets-serra-web/export" --report "$RUNNER_TEMP/widgets-serra-web/exclusion.md"
+      - name: Upload serra-web exclusion evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: widgets-serra-web-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            apps/app/src/generated/manifest.serra-web.json
+            ${{ runner.temp }}/widgets-serra-web/exclusion.md
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload serra-web export log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: widgets-serra-web-export-log-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/widgets-serra-web/export.log
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Compose flagship widgets
+        run: pnpm compose --profile flagship
+      - name: Check flagship composed output
+        run: pnpm compose --check --profile flagship
+      - name: Export flagship with source maps to scratch
+        run: |
+          mkdir -p "$RUNNER_TEMP/widgets-flagship"
+          APP_VARIANT=flagship APP_ENV=development pnpm --dir apps/app exec expo export -p web -s external --output-dir "$RUNNER_TEMP/widgets-flagship/export" > "$RUNNER_TEMP/widgets-flagship/export.log" 2>&1
+      - name: Assert flagship widget exclusion
+        run: node tools/assert-exclusion.mjs --profile flagship --dist "$RUNNER_TEMP/widgets-flagship/export" --report "$RUNNER_TEMP/widgets-flagship/exclusion.md"
+      - name: Upload flagship exclusion evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: widgets-flagship-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            apps/app/src/generated/manifest.flagship.json
+            ${{ runner.temp }}/widgets-flagship/exclusion.md
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload flagship export log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: widgets-flagship-export-log-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/widgets-flagship/export.log
+          if-no-files-found: ignore
+          retention-days: 14
       - name: D1 parity on workerd
         # Real-workerd D1 against the shared case set. Runs on every push to
         # main and on a PR only when the diff touches D1 paths, the lockfile
@@ -211,6 +302,11 @@ jobs:
       - name: Storybook a11y gate
         run: pnpm a11y
       # Run even when pnpm a11y failed, so the app signal stays independent.
+      # Generated widget output is git-ignored (06-4b), so this clean runner
+      # composes the default profile before exporting.
+      - name: Compose default widgets
+        if: ${{ !cancelled() }}
+        run: pnpm compose --profile cotijuba-web
       - name: Export web (pnpm a11y:app needs apps/app/dist)
         if: ${{ !cancelled() }}
         run: pnpm export:web
@@ -275,6 +371,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
+      # Generated widget output is git-ignored (06-4b), so this clean runner
+      # composes the default profile before exporting.
+      - name: Compose default widgets
+        run: pnpm compose --profile cotijuba-web
       - name: Export web (the E2E serves apps/app/dist)
         run: pnpm export:web
       - name: E2E journeys

@@ -103,9 +103,17 @@ export function assertExclusion({
     const match = /[#@]\s*sourceMappingURL=([^\s]+)/g;
     const refs = [...text.matchAll(match)];
     const ref = refs.at(-1)?.[1];
+    // Expo emits root-absolute refs (`/_expo/static/js/web/x.js.map`) on
+    // real exports; those resolve against the export root, not the
+    // chunk's directory. Relative refs resolve against the chunk.
     const map =
       ref &&
-      relative(dist, resolve(dist, dirname(file), ref)).replaceAll("\\", "/");
+      relative(
+        dist,
+        ref.startsWith("/")
+          ? resolve(dist, `.${ref}`)
+          : resolve(dist, dirname(file), ref),
+      ).replaceAll("\\", "/");
     if (!map || !maps.includes(map) || !selectedMaps.includes(map))
       fail(file, null, "chunk has no checked external source map");
   }

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Heading, Text, useTheme } from "@guia-la/ui";
 
 import { Screen } from "@/components/screen";
+import { registry } from "@/generated/registry";
 import { createT, LOCALES } from "@/i18n";
 import { LocaleProvider } from "@/i18n/provider";
 import { linkTargetStyle } from "@/lib/link-target-style";
@@ -77,6 +78,29 @@ function Content() {
               <Pressable style={linkTargetStyle(tokens)}>
                 <Text variant="body" style={{ color: tokens.colors.primary }}>
                   {t(`locales.${locale}`)}
+                </Text>
+              </Pressable>
+            </Link>
+          ))}
+        </View>
+        {/* Included widget cards (Phase 06 unit 06-4b): the generated
+            registry is the closed set for this build; flags filter these
+            cards in 06-6. Titles come from each widget's route titleKey
+            in the merged catalogs. */}
+        <View
+          style={{
+            gap: tokens.spacing.sm,
+            paddingTop: tokens.spacing.lg,
+          }}
+        >
+          {Object.entries(registry).map(([id, widget]) => (
+            <Link key={id} href={`/en/widgets/${id}`} asChild>
+              <Pressable style={linkTargetStyle(tokens)}>
+                <Text variant="body" style={{ color: tokens.colors.primary }}>
+                  {t(
+                    widget.manifest.routes[0]?.titleKey ??
+                      `widgets.${id}.title`,
+                  )}
                 </Text>
               </Pressable>
             </Link>

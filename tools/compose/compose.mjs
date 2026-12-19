@@ -251,7 +251,27 @@ function generate(inputs) {
       routes.add(pattern);
       files.set(
         routeFile(pattern, id, handwrittenRoutes),
-        `export { ${screen} as default } from "${packageName}";\n`,
+        [
+          'import { useLocalSearchParams } from "expo-router";',
+          `import { ${screen} } from "${packageName}";`,
+          'import { NotFoundView } from "@/components/not-found-view";',
+          'import { createT, isLocale } from "@/i18n";',
+          "",
+          "export default function WidgetRoute() {",
+          "  const { locale } = useLocalSearchParams<{ locale: string }>();",
+          "  if (!isLocale(locale)) return <NotFoundView />;",
+          "  const t = createT(locale);",
+          `  return <${screen} state="empty" t={t} />;`,
+          "}",
+          "",
+          "// The [locale] segment is dynamic; without static params a static",
+          "// export emits only a literal [locale] template page instead of",
+          "// one page per locale (D-14).",
+          "export function generateStaticParams(): { locale: string }[] {",
+          `  return ${JSON.stringify(REQUIRED_LOCALES)}.map((locale) => ({ locale }));`,
+          "}",
+          "",
+        ].join("\n"),
       );
     }
   }
