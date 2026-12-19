@@ -23,6 +23,11 @@
         "provider_failed": "De getijbron was niet bereikbaar",
         "no_series": "Nog geen getijvoorspellingen voor deze dag",
         "series_invalid": "De getijgegevens konden niet worden gelezen"
+      },
+      "weather": {
+        "title": "Weer",
+        "unavailable": "Het weer is nog niet beschikbaar",
+        "noSource": "Er is geen goedgekeurde weerbron gekoppeld, dus er worden geen omstandigheden getoond."
       }
     }
   }

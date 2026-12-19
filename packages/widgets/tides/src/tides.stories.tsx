@@ -11,6 +11,7 @@ import {
 import { TidesScreen } from "./screen";
 import { TidesPanel } from "./tides-panel";
 import { toTidesView, type TidesView } from "./view";
+import { WeatherCard } from "./weather-card";
 
 /** Resolves a widgets.tides.* key from the English catalog with {{name}} values. */
 const t = (key: string, params?: Record<string, string>) => {
@@ -68,3 +69,7 @@ export const SeriesInvalid = panel(
 export const ErrorWithRetry = panel(
   toTidesView(networkFailure, new Date("2027-01-14T15:00:00Z")),
 );
+/** Weather has no approved source in v1: the card says so and carries no value. */
+export const WeatherUnavailable = {
+  render: () => <WeatherCard t={t} />,
+};

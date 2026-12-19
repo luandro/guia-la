@@ -23,6 +23,11 @@
         "provider_failed": "The tide source could not be reached",
         "no_series": "No tide predictions for this day yet",
         "series_invalid": "The tide data could not be read"
+      },
+      "weather": {
+        "title": "Weather",
+        "unavailable": "Weather is not available yet",
+        "noSource": "No approved weather source is connected, so no conditions are shown."
       }
     }
   }

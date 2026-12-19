@@ -23,6 +23,11 @@
         "provider_failed": "Não foi possível acessar a fonte das marés",
         "no_series": "Ainda não há previsões de maré para este dia",
         "series_invalid": "Não foi possível ler os dados de maré"
+      },
+      "weather": {
+        "title": "Tempo",
+        "unavailable": "A previsão do tempo ainda não está disponível",
+        "noSource": "Nenhuma fonte de tempo aprovada está conectada, por isso nenhuma condição é exibida."
       }
     }
   }

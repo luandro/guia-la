@@ -23,6 +23,11 @@
         "provider_failed": "Die Gezeitenquelle war nicht erreichbar",
         "no_series": "Für diesen Tag gibt es noch keine Gezeitenvorhersagen",
         "series_invalid": "Die Gezeitendaten konnten nicht gelesen werden"
+      },
+      "weather": {
+        "title": "Wetter",
+        "unavailable": "Wetter ist noch nicht verfügbar",
+        "noSource": "Es ist keine freigegebene Wetterquelle angebunden, daher werden keine Bedingungen angezeigt."
       }
     }
   }
