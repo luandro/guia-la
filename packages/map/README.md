@@ -6,6 +6,12 @@ The map contract for guia.la widgets (D-05, phase 08 task 1).
   coordinates, bounding boxes, GeoJSON line geometry (trails), markers, the
   tile source and the map view props.
 - `external-links.ts` — "open in maps" links (geo, Google, Apple) for a place.
+- `tile-sources.ts` — `openFreeMapLiberty`, the pilot tile source the owner
+  chose on 2026-12-19 (no key, no account, no SLA).
+- `map.web.tsx` — the MapLibre web adapter (`maplibre-gl` 6.19.0). Interactive
+  mode only; it renders no text of its own and calls `onTilesUnavailable` once
+  if the style or tiles fail, so the widget shows its localized notice while
+  markers stay usable.
 
 ## Modes
 
@@ -27,9 +33,7 @@ Interactive mode requires a tile source. Static mode may omit one.
 
 ## Not here yet
 
-- Web adapter (`map.web.tsx`, 08-1b) and native adapter (`map.native.tsx`,
-  08-1c). They import this contract and add no other map dependency.
-- The tile provider: D-05 picks it after the S6 report and the tile cost
-  worksheet (`docs/spikes/S6.md`).
+- Native adapter (`map.native.tsx`, 08-1c). It needs the S6 dev build first.
+- Accessible marker names: the places widget (08-2c) supplies localized labels.
 
 Offline regions are native only in v1 (D-10); web ignores `offlineRegion`.
