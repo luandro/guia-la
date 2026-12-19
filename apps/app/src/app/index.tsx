@@ -1,17 +1,25 @@
 import { Link } from "expo-router";
 import type { Metadata } from "expo-router/server";
-import { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Platform, Pressable, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
-import { Heading, Text, useTheme } from "@guia-la/ui";
+import { Heading, Text, ThemeProvider, useTheme } from "@guia-la/ui";
 
 import { Screen } from "@/components/screen";
-import { currentFixtureDestinationKey } from "@/data/destination";
-import { fixtureFlagProvider } from "@/data/flag-fixture";
+import type { DestinationKey } from "@/config/env";
+import { getAppConfig } from "@/config/runtime";
+import { fixtureFlagProvider, type WidgetFlags } from "@/data/flag-fixture";
 import { registry } from "@/generated/registry";
 import { createT, LOCALES } from "@/i18n";
 import { LocaleProvider } from "@/i18n/provider";
+import {
+  browserDestinationStorage,
+  destinationTheme,
+  initialDestination,
+  saveDestination,
+  selectDestinationWidgets,
+} from "@/lib/destination-switcher";
 import { linkTargetStyle } from "@/lib/link-target-style";
 import {
   destinationOgImage,
@@ -51,26 +59,62 @@ export function generateMetadata(): Metadata {
 }
 
 export default function LocaleIndex() {
+  const { appVariant, destinationId } = getAppConfig();
+  const showPicker = Platform.OS === "web" && appVariant === "flagship";
+  const content = (
+    <Content defaultDestination={destinationId} showPicker={showPicker} />
+  );
   return (
     <LocaleProvider locale="en">
-      <Content />
+      {showPicker ? (
+        <ThemeProvider initialPresetId={destinationId}>{content}</ThemeProvider>
+      ) : (
+        content
+      )}
     </LocaleProvider>
   );
 }
 
-function Content() {
+function subscribeToDestinationUrl(onChange: () => void) {
+  if (Platform.OS !== "web") return () => {};
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
+
+function Content({
+  defaultDestination,
+  showPicker,
+}: {
+  defaultDestination: DestinationKey;
+  showPicker: boolean;
+}) {
   const { t } = useTranslation();
-  const { tokens } = useTheme();
-  const [visibleWidgets, setVisibleWidgets] =
-    useState<
-      Readonly<Record<string, (typeof registry)[keyof typeof registry]>>
-    >(registry);
+  const { tokens, setPreset } = useTheme();
+  const browserDestination = useSyncExternalStore(
+    subscribeToDestinationUrl,
+    () =>
+      showPicker
+        ? initialDestination(browserDestinationStorage, window.location.search)
+        : defaultDestination,
+    () => defaultDestination,
+  );
+  const [chosenDestination, setChosenDestination] = useState<DestinationKey>();
+  const destination = chosenDestination ?? browserDestination;
+  const [loadedFlags, setLoadedFlags] = useState<{
+    destination: DestinationKey;
+    flags: WidgetFlags;
+  }>();
+
+  useEffect(() => {
+    if (!showPicker) return;
+    setPreset(destinationTheme(destination));
+  }, [destination, showPicker, setPreset]);
 
   useEffect(() => {
     let cancelled = false;
-    void fixtureFlagProvider.getFlags(currentFixtureDestinationKey()).then(
+    void fixtureFlagProvider.getFlags(destination).then(
       (flags) => {
-        if (!cancelled) setVisibleWidgets(applyWidgetFlags(registry, flags));
+        if (!cancelled) setLoadedFlags({ destination, flags });
       },
       (error: unknown) => {
         if (!cancelled) console.warn("Could not load widget flags:", error);
@@ -79,7 +123,26 @@ function Content() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [destination]);
+
+  const destinationWidgets = showPicker
+    ? selectDestinationWidgets(destination, registry)
+    : registry;
+  const visibleWidgets =
+    loadedFlags?.destination === destination
+      ? applyWidgetFlags(destinationWidgets, loadedFlags.flags)
+      : destinationWidgets;
+
+  function chooseDestination(selected: DestinationKey) {
+    saveDestination(browserDestinationStorage, selected);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("d")) {
+      url.searchParams.set("d", selected);
+      window.history.replaceState(window.history.state, "", url);
+    }
+    setChosenDestination(selected);
+    setPreset(destinationTheme(selected));
+  }
 
   return (
     <Screen>
@@ -91,6 +154,24 @@ function Content() {
       >
         <Heading level={1}>{t("index.title")}</Heading>
         <Text>{t("index.subtitle")}</Text>
+        {showPicker && (
+          <View style={{ gap: tokens.spacing.sm }}>
+            <Heading level={2}>{t("index.destinationPicker")}</Heading>
+            {(["cotijuba", "serra"] as const).map((id) => (
+              <Pressable
+                key={id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: destination === id }}
+                onPress={() => chooseDestination(id)}
+                style={linkTargetStyle(tokens)}
+              >
+                <Text style={{ color: tokens.colors.primary }}>
+                  {t(`index.destinations.${id}`)}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
         <View
           style={{
             gap: tokens.spacing.sm,
