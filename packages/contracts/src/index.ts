@@ -89,6 +89,31 @@ export type {
   DeparturePayload,
 } from "./boats";
 export {
+  ROUTE_DAYS,
+  WEEKDAY_CODES,
+  boatRouteDataSchema,
+  boatRouteParamsSchema,
+  boatRouteQuerySchema,
+  boatRouteRefSchema,
+  boatRouteResponseSchema,
+  boatScheduleListDataSchema,
+  boatScheduleListParamsSchema,
+  boatScheduleListQuerySchema,
+  boatScheduleListResponseSchema,
+  boatScheduleSchema,
+  routeDaySchema,
+  routeDepartureSchema,
+  routeIdSchema,
+  scheduleExceptionSchema,
+  weekdaySchema,
+} from "./boat-schedules";
+export type {
+  BoatRouteData,
+  BoatScheduleListData,
+  BoatSchedulePayload,
+  WeekdayCode,
+} from "./boat-schedules";
+export {
   tideDataSchema,
   tideParamsSchema,
   tidePointSchema,
