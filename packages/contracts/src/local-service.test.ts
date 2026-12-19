@@ -61,6 +61,7 @@ describe("local service contract (08-5)", () => {
     "(91) 90000-0001",
     "+5591900000001",
     "91.9000.0001",
+    "(00) 0000-0001",
   ])("accepts the dialable phone %s", (phone) => {
     expect(servicePhoneSchema.safeParse(phone).success).toBe(true);
   });
@@ -74,8 +75,19 @@ describe("local service contract (08-5)", () => {
     "tel:+5591900000001",
     "+55  91 90000",
     "javascript:alert(1)",
+    "++5591900000001",
+    "-91 90000-0001",
+    "91 90000-0001-",
   ])("refuses the phone %j", (phone) => {
     expect(servicePhoneSchema.safeParse(phone).success).toBe(false);
+  });
+
+  it("answers a long run of zeros at once (CodeQL js/redos)", () => {
+    const started = performance.now();
+    for (const input of ["0".repeat(31) + "!", "(0" + "0".repeat(29) + "x"]) {
+      expect(servicePhoneSchema.safeParse(input).success).toBe(false);
+    }
+    expect(performance.now() - started).toBeLessThan(50);
   });
 
   it("requires provenance and a valid source URL", () => {
