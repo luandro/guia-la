@@ -1,16 +1,36 @@
 import en from "../locales/en.json";
+import { SYNTHETIC_SERVICES } from "./fixture";
 import { LocalServicesScreen } from "./screen";
 
 const strings = en.widgets["local-services"];
+const t = (key: string) =>
+  strings[key.split(".").at(-1) as keyof typeof strings] ?? key;
+const noCall = () => undefined;
+
 export default {
   title: "Widgets/Local Services",
   component: LocalServicesScreen,
 };
-export const Empty = {
+export const Directory = {
   render: () => (
     <LocalServicesScreen
-      state="empty"
-      t={(key) => strings[key.split(".").at(-1) as keyof typeof strings] ?? key}
+      state="ready"
+      services={SYNTHETIC_SERVICES}
+      t={t}
+      onCall={noCall}
+      locale="en"
     />
   ),
+};
+export const Loading = {
+  render: () => <LocalServicesScreen state="loading" t={t} />,
+};
+export const Empty = {
+  render: () => <LocalServicesScreen state="empty" t={t} />,
+};
+export const Error = {
+  render: () => <LocalServicesScreen state="error" t={t} onRetry={noCall} />,
+};
+export const Offline = {
+  render: () => <LocalServicesScreen state="offline" t={t} />,
 };
