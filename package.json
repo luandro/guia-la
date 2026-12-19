@@ -20,6 +20,8 @@
     "api:generate": "API_GENERATE=1 vitest run --update=all packages/contracts/src/openapi.test.ts packages/api-client/src/codegen.test.ts",
     "doctor": "cd apps/app && APP_ENV=development APP_VARIANT=flagship pnpm dlx expo-doctor",
     "deps:check": "APP_ENV=development APP_VARIANT=flagship pnpm --dir apps/app exec expo install --check",
+    "compose": "node --import ./tools/d1-parity/ts-resolve.mjs tools/compose/compose.mjs",
+    "compose:check": "pnpm compose --check",
     "i18n:check": "node tools/i18n-check/i18n-check.mjs",
     "check:migrations": "node tools/migration-guard/migration-guard.mjs packages/db/drizzle",
     "backup:export": "node scripts/export-d1.mjs",
