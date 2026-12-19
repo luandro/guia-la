@@ -23,6 +23,11 @@
         "provider_failed": "La source des marées est injoignable",
         "no_series": "Pas encore de prévisions de marée pour ce jour",
         "series_invalid": "Les données de marée sont illisibles"
+      },
+      "weather": {
+        "title": "Météo",
+        "unavailable": "La météo n'est pas encore disponible",
+        "noSource": "Aucune source météo approuvée n'est connectée, donc aucune condition n'est affichée."
       }
     }
   }
