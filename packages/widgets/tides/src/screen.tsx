@@ -4,7 +4,12 @@ import { TidesPanel, type Translate } from "./tides-panel";
 import { useTides, type TideLoader } from "./use-tides";
 
 export type TidesScreenProps = {
-  t: Translate;
+  /**
+   * The app's i18next `t`. It is typed by its one-argument form, which the
+   * generated route stub's TFunction satisfies; interpolation values reach it
+   * as its options object at runtime (see `Translate`).
+   */
+  t: (key: string) => string;
   /**
    * Phase 06 compose placeholder: the generated route stub renders a fixed
    * state until the route is wired to a loader. Ignored when `load` is set.
@@ -26,7 +31,12 @@ export function TidesScreen({
 }: TidesScreenProps) {
   if (load !== undefined) {
     return (
-      <LoadedTides t={t} load={load} locale={locale} deadlineMs={deadlineMs} />
+      <LoadedTides
+        t={t as Translate}
+        load={load}
+        locale={locale}
+        deadlineMs={deadlineMs}
+      />
     );
   }
   const message = t(`widgets.tides.${state}`);
