@@ -34,6 +34,12 @@ yarn-error.*
 
 # typescript
 *.tsbuildinfo
+# expo-env.d.ts stays committed so `tsc --noEmit` works on a clean clone
+# before Expo runs (Phase 02, 02-5); git ignores this rule for a tracked file
+# (re-adding the file after deleting it needs `git add -f`). The bare line
+# below is the entry Expo's typed-routes setup inserts on every `expo start`;
+# with it already here, that setup leaves this file unchanged (#145).
+expo-env.d.ts
 
 example
 
