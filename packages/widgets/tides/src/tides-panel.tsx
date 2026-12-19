@@ -14,6 +14,7 @@ import {
   formatLocalDate,
   type TidesView,
 } from "./view";
+import { WeatherCard } from "./weather-card";
 
 export type Translate = (
   key: string,
@@ -85,6 +86,7 @@ export function TidesPanel({
       ) : (
         <Curve view={view} t={t} locale={locale} />
       )}
+      <WeatherCard t={t} />
     </View>
   );
 }
