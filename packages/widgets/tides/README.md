@@ -38,4 +38,4 @@ loader needs the app's API base and a compose change (08-10f / 08-2j).
 
 `src/tides.stories.tsx`: Empty, Loading, Curve, ExpiredAfterMidnight,
 SeriesEndedMidMonth, Stale, ProviderFailed, NoSeries, SeriesInvalid,
-ErrorWithRetry (and WeatherUnavailable with 08-4b).
+ErrorWithRetry, WeatherUnavailable.
