@@ -671,6 +671,12 @@ importers:
 
   packages/widgets/tides:
     dependencies:
+      '@guia-la/api-client':
+        specifier: workspace:*
+        version: link:../../api-client
+      '@guia-la/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
       '@guia-la/ui':
         specifier: workspace:*
         version: link:../../ui
