@@ -116,9 +116,10 @@ describe("tenant A/B rows", () => {
         .filter((k) => !scoped.includes(k))
         .sort(),
     ).toEqual([]);
-    // Six public reads (08-3a adds the schedule list), whoami, the four admin
-    // place routes (07-6a), the three 07-6b writes and the 07-12 cost report.
-    expect(scoped.length).toBe(15);
+    // Seven public reads (08-3a adds the schedule list and route detail),
+    // whoami, the four admin place routes (07-6a), the three 07-6b writes and
+    // the 07-12 cost report.
+    expect(scoped.length).toBe(16);
   });
 
   it("an editor-role token is 403 on every admin-only row", async () => {

@@ -53,6 +53,9 @@ const SAMPLE: Record<string, string> = {
   placeSlug: "praia",
   // The admin place routes name a place by UUID; beforeEach seeds one per destination.
   placeId: UUID.a.draft,
+  // routeIdOf("SEED-A pier", "SEED-A island"); boat-route-route.test.ts
+  // checks the same derivation.
+  routeId: "r-3306191e662d0acf",
 };
 
 /** The world's seeded slugs make every path concrete. */
@@ -183,6 +186,26 @@ const PROBES: Record<string, Probe[]> = {
     {
       status: 500,
       path: "/v1/destinations/cotijuba/boats/schedules",
+      app: "database down",
+    },
+  ],
+  getBoatRoute: [
+    {
+      status: 400,
+      path: "/v1/destinations/nowhere/boats/routes/r-0000000000000000?__unknown=1",
+    },
+    { status: 400, path: "/v1/destinations/cotijuba/boats/routes/not-a-route" },
+    {
+      status: 404,
+      path: "/v1/destinations/nowhere/boats/routes/r-0000000000000000",
+    },
+    {
+      status: 404,
+      path: "/v1/destinations/cotijuba/boats/routes/r-0000000000000000",
+    },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba/boats/routes/r-0000000000000000",
       app: "database down",
     },
   ],
@@ -836,7 +859,7 @@ describe("operations", () => {
       ["destinations.ts", ["getDestination"]],
       ["places.ts", ["listPlaces", "getPlace"]],
       ["boats.ts", ["getNextBoats"]],
-      ["boat-schedules.ts", ["listBoatSchedules"]],
+      ["boat-schedules.ts", ["listBoatSchedules", "getBoatRoute"]],
       ["tides.ts", ["getTides"]],
       ["admin/whoami.ts", ["getAdminWhoami"]],
       [

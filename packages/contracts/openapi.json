@@ -986,6 +986,111 @@
         ],
         "type": "object"
       },
+      "BoatRouteData": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "data_available": {
+                "const": true,
+                "type": "boolean"
+              },
+              "days": {
+                "items": {
+                  "$ref": "#/components/schemas/RouteDay"
+                },
+                "maxItems": 7,
+                "minItems": 1,
+                "type": "array"
+              },
+              "local_date": {
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                "type": "string"
+              },
+              "route": {
+                "$ref": "#/components/schemas/BoatRouteRef"
+              },
+              "schedules": {
+                "items": {
+                  "$ref": "#/components/schemas/BoatSchedule"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "timezone": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "data_available",
+              "timezone",
+              "local_date",
+              "route",
+              "schedules",
+              "days"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "data_available": {
+                "const": false,
+                "type": "boolean"
+              },
+              "local_date": {
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "schedule_expired",
+                  "schedule_invalid"
+                ],
+                "type": "string"
+              },
+              "route": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/BoatRouteRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "timezone": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "valid_until": {
+                "anyOf": [
+                  {
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "data_available",
+              "reason",
+              "timezone",
+              "local_date",
+              "valid_until",
+              "route"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "BoatRouteRef": {
         "additionalProperties": false,
         "properties": {
@@ -1006,6 +1111,22 @@
           "route_id",
           "route_from",
           "route_to"
+        ],
+        "type": "object"
+      },
+      "BoatRouteResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BoatRouteData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
         ],
         "type": "object"
       },
@@ -1722,6 +1843,86 @@
         "required": [
           "data",
           "meta"
+        ],
+        "type": "object"
+      },
+      "RouteDay": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "enum": [
+              "today",
+              "tomorrow",
+              "later"
+            ],
+            "type": "string"
+          },
+          "departures": {
+            "items": {
+              "$ref": "#/components/schemas/RouteDeparture"
+            },
+            "type": "array"
+          },
+          "exception": {
+            "type": "boolean"
+          },
+          "local_date": {
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+            "type": "string"
+          },
+          "weekday": {
+            "enum": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri",
+              "sat",
+              "sun"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "local_date",
+          "weekday",
+          "day",
+          "exception",
+          "departures"
+        ],
+        "type": "object"
+      },
+      "RouteDeparture": {
+        "additionalProperties": false,
+        "properties": {
+          "departed": {
+            "type": "boolean"
+          },
+          "departs_at": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "local_time": {
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          },
+          "operator": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "schedule_id": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "schedule_id",
+          "operator",
+          "local_time",
+          "departs_at",
+          "departed"
         ],
         "type": "object"
       },
@@ -3036,6 +3237,74 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BoatNextResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "bad_request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "not_found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "internal_error"
+          }
+        }
+      }
+    },
+    "/v1/destinations/{slug}/boats/routes/{routeId}": {
+      "get": {
+        "operationId": "getBoatRoute",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "routeId",
+            "required": true,
+            "schema": {
+              "pattern": "^r-[0-9a-f]{16}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoatRouteResponse"
                 }
               }
             },

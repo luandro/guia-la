@@ -25,6 +25,9 @@ import {
   adminMediaResponseSchema,
 } from "./admin-media";
 import {
+  boatRouteParamsSchema,
+  boatRouteQuerySchema,
+  boatRouteResponseSchema,
   boatScheduleListParamsSchema,
   boatScheduleListQuerySchema,
   boatScheduleListResponseSchema,
@@ -124,6 +127,15 @@ export const OPERATIONS = {
     params: boatScheduleListParamsSchema,
     query: boatScheduleListQuerySchema,
     response: boatScheduleListResponseSchema,
+    errors: [400, 404, 500],
+  },
+  // 08-3a: one route's schedules and its next seven local days.
+  getBoatRoute: {
+    method: "GET",
+    path: "/v1/destinations/:slug/boats/routes/:routeId",
+    params: boatRouteParamsSchema,
+    query: boatRouteQuerySchema,
+    response: boatRouteResponseSchema,
     errors: [400, 404, 500],
   },
   getTides: {

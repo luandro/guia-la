@@ -30,6 +30,13 @@ export const operations = {
     query: [],
     body: false,
   },
+  getBoatRoute: {
+    method: "GET",
+    path: "/v1/destinations/{slug}/boats/routes/{routeId}",
+    params: ["slug", "routeId"],
+    query: [],
+    body: false,
+  },
   getDestination: {
     method: "GET",
     path: "/v1/destinations/{slug}",

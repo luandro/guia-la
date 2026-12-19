@@ -25,6 +25,9 @@ import {
   type boatParamsSchema,
   type boatQuerySchema,
   type boatNextResponseSchema,
+  type boatRouteParamsSchema,
+  type boatRouteQuerySchema,
+  type boatRouteResponseSchema,
   type boatScheduleListParamsSchema,
   type boatScheduleListQuerySchema,
   type boatScheduleListResponseSchema,
@@ -80,6 +83,7 @@ export type GetNextBoatsData = z.infer<typeof boatNextResponseSchema>["data"];
 export type ListBoatSchedulesData = z.infer<
   typeof boatScheduleListResponseSchema
 >["data"];
+export type GetBoatRouteData = z.infer<typeof boatRouteResponseSchema>["data"];
 export type GetTidesData = z.infer<typeof tideResponseSchema>["data"];
 export type GetAdminWhoamiData = z.infer<typeof whoamiResponseSchema>["data"];
 export type ListAdminPlacesData = z.infer<
@@ -112,6 +116,7 @@ export type GetNextBoatsParams = z.input<typeof boatParamsSchema>;
 export type ListBoatSchedulesParams = z.input<
   typeof boatScheduleListParamsSchema
 >;
+export type GetBoatRouteParams = z.input<typeof boatRouteParamsSchema>;
 export type GetTidesParams = z.input<typeof tideParamsSchema>;
 export type GetAdminWhoamiParams = z.input<typeof whoamiParamsSchema>;
 export type ListAdminPlacesParams = z.input<typeof adminPlaceListParamsSchema>;
@@ -145,6 +150,7 @@ export type GetNextBoatsQuery = z.input<typeof boatQuerySchema>;
 export type ListBoatSchedulesQuery = z.input<
   typeof boatScheduleListQuerySchema
 >;
+export type GetBoatRouteQuery = z.input<typeof boatRouteQuerySchema>;
 export type GetTidesQuery = z.input<typeof tideQuerySchema>;
 export type GetAdminWhoamiQuery = z.input<typeof whoamiQuerySchema>;
 export type ListAdminPlacesQuery = z.input<typeof adminPlaceListQuerySchema>;
@@ -195,6 +201,11 @@ export interface ApiClient {
     params: ListBoatSchedulesParams,
     query?: ListBoatSchedulesQuery,
   ): Promise<ApiResult<ListBoatSchedulesData>>;
+  /** GET /v1/destinations/:slug/boats/routes/:routeId (08-3a). */
+  getBoatRoute(
+    params: GetBoatRouteParams,
+    query?: GetBoatRouteQuery,
+  ): Promise<ApiResult<GetBoatRouteData>>;
   getTides(
     params: GetTidesParams,
     query?: GetTidesQuery,
@@ -381,6 +392,8 @@ export function createClient(options: ClientOptions): ApiClient {
       call<GetNextBoatsData>("getNextBoats", params, query),
     listBoatSchedules: (params, query = {}) =>
       call<ListBoatSchedulesData>("listBoatSchedules", params, query),
+    getBoatRoute: (params, query = {}) =>
+      call<GetBoatRouteData>("getBoatRoute", params, query),
     getTides: (params, query = {}) =>
       call<GetTidesData>("getTides", params, query),
     getAdminWhoami: (params, query = {}) =>
