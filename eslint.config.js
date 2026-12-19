@@ -79,6 +79,9 @@ const WIDGET_DEPENDENCIES = [
   "api-client",
   "contracts",
 ];
+// The rendering platform every widget screen needs (hooks, layout views).
+// Exact names only: react-dom, react-native-web and deep paths stay out.
+const WIDGET_PLATFORM_MODULES = ["react", "react-native"];
 const WIDGET_IMPORT_MESSAGE =
   "Widgets may only import their own package and the approved widget dependencies";
 const APP_IMPORT_MESSAGE =
@@ -123,7 +126,8 @@ const widgetImportPattern = (id, files) => {
     ...(files !== SOURCE_FILES ? ["testing"] : []),
   ].join("|");
   const testModules = files === TEST_FILES ? `|(?:${TEST_MODULES})$` : "";
-  return `^(?!(?:\\.{1,2})(?:/|$)|@guia-la/(?:${allowed})(?:/|$)${testModules})`;
+  const platform = `|(?:${WIDGET_PLATFORM_MODULES.join("|")})$`;
+  return `^(?!(?:\\.{1,2})(?:/|$)|@guia-la/(?:${allowed})(?:/|$)${platform}${testModules})`;
 };
 
 // The standard rule handles the direct cross-widget spelling from src/.
