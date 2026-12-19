@@ -1,11 +1,14 @@
 import { Link } from "expo-router";
 import type { Metadata } from "expo-router/server";
+import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
 import { Heading, Text, useTheme } from "@guia-la/ui";
 
 import { Screen } from "@/components/screen";
+import { currentFixtureDestinationKey } from "@/data/destination";
+import { fixtureFlagProvider } from "@/data/flag-fixture";
 import { registry } from "@/generated/registry";
 import { createT, LOCALES } from "@/i18n";
 import { LocaleProvider } from "@/i18n/provider";
@@ -16,6 +19,7 @@ import {
   ogAlternateLocales,
   ogLocale,
 } from "@/lib/metadata";
+import { applyWidgetFlags } from "@/lib/widget-flags";
 
 /**
  * Root (task 02-9): the locale entry page. Every published journey starts
@@ -57,6 +61,26 @@ export default function LocaleIndex() {
 function Content() {
   const { t } = useTranslation();
   const { tokens } = useTheme();
+  const [visibleWidgets, setVisibleWidgets] =
+    useState<
+      Readonly<Record<string, (typeof registry)[keyof typeof registry]>>
+    >(registry);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fixtureFlagProvider.getFlags(currentFixtureDestinationKey()).then(
+      (flags) => {
+        if (!cancelled) setVisibleWidgets(applyWidgetFlags(registry, flags));
+      },
+      (error: unknown) => {
+        if (!cancelled) console.warn("Could not load widget flags:", error);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <Screen>
       <View
@@ -83,17 +107,13 @@ function Content() {
             </Link>
           ))}
         </View>
-        {/* Included widget cards (Phase 06 unit 06-4b): the generated
-            registry is the closed set for this build; flags filter these
-            cards in 06-6. Titles come from each widget's route titleKey
-            in the merged catalogs. */}
         <View
           style={{
             gap: tokens.spacing.sm,
             paddingTop: tokens.spacing.lg,
           }}
         >
-          {Object.entries(registry).map(([id, widget]) => (
+          {Object.entries(visibleWidgets).map(([id, widget]) => (
             <Link key={id} href={`/en/widgets/${id}`} asChild>
               <Pressable style={linkTargetStyle(tokens)}>
                 <Text variant="body" style={{ color: tokens.colors.primary }}>
