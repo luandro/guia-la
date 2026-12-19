@@ -1,5 +1,9 @@
-import { OPERATIONS, boatDataSchema } from "@guia-la/contracts";
-import type { BoatData } from "@guia-la/contracts";
+import {
+  OPERATIONS,
+  boatDataSchema,
+  boatProvenanceDataSchema,
+} from "@guia-la/contracts";
+import type { BoatData, BoatProvenanceData } from "@guia-la/contracts";
 import { Hono } from "hono";
 
 import type { ApiEnv } from "../../app";
@@ -27,10 +31,47 @@ const PAGE = 100;
 /** A data_available: false answer is cached briefly so recovery shows fast. */
 const UNAVAILABLE_MAX_AGE = 15;
 
-async function publishedSchedules(
-  scope: Scope,
-): Promise<{ rows: number; schedules: Schedule[]; truncated: boolean }> {
+/** The record provenance of one published schedule, as the wire spells it. */
+interface Provenance {
+  source: string;
+  source_url: string;
+  checked_at: string;
+  license: string;
+}
+
+/**
+ * The provenance columns of a stored row, or null when any is missing or not
+ * of its column's type: a departure is never sent with partial provenance.
+ */
+function provenanceOf(row: unknown): Provenance | null {
+  if (typeof row !== "object" || row === null) return null;
+  const r = row as Record<string, unknown>;
+  const { source, sourceUrl, checkedAt, license } = r;
+  if (
+    typeof source !== "string" ||
+    typeof sourceUrl !== "string" ||
+    typeof license !== "string" ||
+    !(checkedAt instanceof Date) ||
+    Number.isNaN(checkedAt.getTime())
+  ) {
+    return null;
+  }
+  return {
+    source,
+    source_url: sourceUrl,
+    checked_at: checkedAt.toISOString(),
+    license,
+  };
+}
+
+async function publishedSchedules(scope: Scope): Promise<{
+  rows: number;
+  schedules: Schedule[];
+  provenance: Map<string, Provenance>;
+  truncated: boolean;
+}> {
   const schedules: Schedule[] = [];
+  const provenance = new Map<string, Provenance>();
   let rows = 0;
   // One page past the cap is read only to learn whether rows remain.
   for (let page = 0; page <= MAX_PAGES; page++) {
@@ -45,11 +86,13 @@ async function publishedSchedules(
         category: "truncated",
         kind: "boat_schedule",
       });
-      return { rows, schedules, truncated: true };
+      return { rows, schedules, provenance, truncated: true };
     }
     rows += batch.length;
     for (const row of batch) {
       const s = parseSchedule(row);
+      const p = provenanceOf(row);
+      if (p !== null && s !== null) provenance.set(s.id, p);
       if (s === null) {
         console.error("response row dropped", {
           category: "contract_violation",
@@ -59,7 +102,7 @@ async function publishedSchedules(
     }
     if (batch.length < PAGE) break;
   }
-  return { rows, schedules, truncated: false };
+  return { rows, schedules, provenance, truncated: false };
 }
 
 export function boatRoutes() {
@@ -72,7 +115,9 @@ export function boatRoutes() {
     const scope = await scopeOf(c, params.data.slug);
     if (scope === null) return fail(c, 404, "not_found");
     const zone = scope.destination.timeZone;
-    const { rows, schedules, truncated } = await publishedSchedules(scope);
+    const withProvenance = query.data.provenance === "1";
+    const { rows, schedules, provenance, truncated } =
+      await publishedSchedules(scope);
     // The clock is read after the reads: the answer and its freshness both
     // describe the moment of the response, not the start of the request.
     const now = instantOf(c);
@@ -131,7 +176,21 @@ export function boatRoutes() {
         next_service_date: result.nextServiceDate,
       };
     }
-    const checked = boatDataSchema.safeParse(data);
+    let body: BoatData | BoatProvenanceData = data;
+    if (withProvenance && data.data_available) {
+      // Every departure comes from a schedule read above; one without its
+      // provenance is a contract violation, never a departure without it.
+      body = {
+        ...data,
+        departures: data.departures.map((d) => ({
+          ...d,
+          ...(provenance.get(d.schedule_id) ?? {}),
+        })),
+      } as BoatProvenanceData;
+    }
+    const checked = (
+      withProvenance ? boatProvenanceDataSchema : boatDataSchema
+    ).safeParse(body);
     if (!checked.success) {
       console.error("response dropped", {
         category: "contract_violation",

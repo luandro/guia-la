@@ -48,7 +48,7 @@ export const operations = {
     method: "GET",
     path: "/v1/destinations/{slug}/boats/next",
     params: ["slug"],
-    query: ["limit"],
+    query: ["limit", "provenance"],
     body: false,
   },
   getPlace: {

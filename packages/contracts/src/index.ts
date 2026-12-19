@@ -73,12 +73,21 @@ export {
 export type { DestinationData } from "./destination";
 export {
   boatDataSchema,
+  boatNextResponseSchema,
   boatParamsSchema,
+  boatProvenanceDataSchema,
+  boatProvenanceResponseSchema,
   boatQuerySchema,
   boatResponseSchema,
+  departureProvenanceSchema,
   departureSchema,
 } from "./boats";
-export type { BoatData, DeparturePayload } from "./boats";
+export type {
+  BoatData,
+  BoatProvenanceData,
+  DepartureProvenancePayload,
+  DeparturePayload,
+} from "./boats";
 export {
   tideDataSchema,
   tideParamsSchema,

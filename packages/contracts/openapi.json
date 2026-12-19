@@ -842,6 +842,134 @@
           }
         ]
       },
+      "BoatNextResponse": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/BoatResponse"
+          },
+          {
+            "$ref": "#/components/schemas/BoatProvenanceResponse"
+          }
+        ]
+      },
+      "BoatProvenanceData": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "data_available": {
+                "const": true,
+                "type": "boolean"
+              },
+              "departures": {
+                "items": {
+                  "$ref": "#/components/schemas/DepartureProvenance"
+                },
+                "type": "array"
+              },
+              "local_date": {
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                "type": "string"
+              },
+              "next_service_date": {
+                "anyOf": [
+                  {
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "timezone": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "data_available",
+              "timezone",
+              "local_date",
+              "departures",
+              "next_service_date"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "data_available": {
+                "const": false,
+                "type": "boolean"
+              },
+              "departures": {
+                "items": {
+                  "$ref": "#/components/schemas/DepartureProvenance"
+                },
+                "maxItems": 0,
+                "minItems": 0,
+                "type": "array"
+              },
+              "local_date": {
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "schedule_expired",
+                  "schedule_invalid"
+                ],
+                "type": "string"
+              },
+              "timezone": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "valid_until": {
+                "anyOf": [
+                  {
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "data_available",
+              "reason",
+              "timezone",
+              "local_date",
+              "departures",
+              "valid_until"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "BoatProvenanceResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BoatProvenanceData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "type": "object"
+      },
       "BoatResponse": {
         "additionalProperties": false,
         "properties": {
@@ -948,6 +1076,81 @@
           "local_date",
           "local_time",
           "day"
+        ],
+        "type": "object"
+      },
+      "DepartureProvenance": {
+        "additionalProperties": false,
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "day": {
+            "enum": [
+              "today",
+              "tomorrow",
+              "later"
+            ],
+            "type": "string"
+          },
+          "departs_at": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "license": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "local_date": {
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+            "type": "string"
+          },
+          "local_time": {
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          },
+          "operator": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "route_from": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "route_to": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "schedule_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "source": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "source_url": {
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schedule_id",
+          "route_from",
+          "route_to",
+          "operator",
+          "departs_at",
+          "local_date",
+          "local_time",
+          "day",
+          "source",
+          "source_url",
+          "checked_at",
+          "license"
         ],
         "type": "object"
       },
@@ -2516,6 +2719,16 @@
               "pattern": "^(?:0?[1-9]|1[0-9]|20)$",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "provenance",
+            "required": false,
+            "schema": {
+              "const": "1",
+              "description": "Send 1 to add each departure's schedule provenance; any other value is a 400.",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2523,7 +2736,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BoatResponse"
+                  "$ref": "#/components/schemas/BoatNextResponse"
                 }
               }
             },

@@ -19,7 +19,7 @@ import type {
   adminPlaceUpdateBodySchema,
   boatParamsSchema,
   boatQuerySchema,
-  boatResponseSchema,
+  boatNextResponseSchema,
   buildResponseSchema,
   destinationParamsSchema,
   destinationResponseSchema,
@@ -283,7 +283,7 @@ describe("client type drift", () => {
       z.infer<typeof placeResponseSchema>["data"]
     >();
     expectTypeOf<DataOf<"getNextBoats">>().toEqualTypeOf<
-      z.infer<typeof boatResponseSchema>["data"]
+      z.infer<typeof boatNextResponseSchema>["data"]
     >();
     expectTypeOf<DataOf<"getTides">>().toEqualTypeOf<
       z.infer<typeof tideResponseSchema>["data"]

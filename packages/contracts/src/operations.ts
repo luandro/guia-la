@@ -24,7 +24,11 @@ import {
   adminMediaCreateBodySchema,
   adminMediaResponseSchema,
 } from "./admin-media";
-import { boatParamsSchema, boatQuerySchema, boatResponseSchema } from "./boats";
+import {
+  boatNextResponseSchema,
+  boatParamsSchema,
+  boatQuerySchema,
+} from "./boats";
 import {
   destinationParamsSchema,
   destinationQuerySchema,
@@ -104,7 +108,8 @@ export const OPERATIONS = {
     path: "/v1/destinations/:slug/boats/next",
     params: boatParamsSchema,
     query: boatQuerySchema,
-    response: boatResponseSchema,
+    // The default shape, or the provenance shape for ?provenance=1 (08-3a).
+    response: boatNextResponseSchema,
     errors: [400, 404, 500],
   },
   getTides: {

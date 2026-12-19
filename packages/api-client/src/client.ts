@@ -24,7 +24,7 @@ import {
   type adminMediaResponseSchema,
   type boatParamsSchema,
   type boatQuerySchema,
-  type boatResponseSchema,
+  type boatNextResponseSchema,
   type buildResponseSchema,
   type destinationParamsSchema,
   type destinationQuerySchema,
@@ -72,7 +72,8 @@ export type GetDestinationData = z.infer<
 >["data"];
 export type ListPlacesData = z.infer<typeof placeListResponseSchema>["data"];
 export type GetPlaceData = z.infer<typeof placeResponseSchema>["data"];
-export type GetNextBoatsData = z.infer<typeof boatResponseSchema>["data"];
+/** The default shape, or the provenance shape when the query sent provenance=1. */
+export type GetNextBoatsData = z.infer<typeof boatNextResponseSchema>["data"];
 export type GetTidesData = z.infer<typeof tideResponseSchema>["data"];
 export type GetAdminWhoamiData = z.infer<typeof whoamiResponseSchema>["data"];
 export type ListAdminPlacesData = z.infer<

@@ -26,7 +26,15 @@ import {
   adminMediaDataSchema,
   adminMediaResponseSchema,
 } from "./admin-media";
-import { boatDataSchema, boatResponseSchema, departureSchema } from "./boats";
+import {
+  boatDataSchema,
+  boatNextResponseSchema,
+  boatProvenanceDataSchema,
+  boatProvenanceResponseSchema,
+  boatResponseSchema,
+  departureProvenanceSchema,
+  departureSchema,
+} from "./boats";
 import {
   destinationDataSchema,
   destinationResponseSchema,
@@ -73,6 +81,11 @@ const COMPONENTS: { id: string; schema: z.ZodType }[] = [
   { id: "Departure", schema: departureSchema },
   { id: "BoatData", schema: boatDataSchema },
   { id: "BoatResponse", schema: boatResponseSchema },
+  // 08-3a: the ?provenance=1 shape, and the union the route can answer.
+  { id: "DepartureProvenance", schema: departureProvenanceSchema },
+  { id: "BoatProvenanceData", schema: boatProvenanceDataSchema },
+  { id: "BoatProvenanceResponse", schema: boatProvenanceResponseSchema },
+  { id: "BoatNextResponse", schema: boatNextResponseSchema },
   { id: "TidePoint", schema: tidePointSchema },
   { id: "TideData", schema: tideDataSchema },
   { id: "TideResponse", schema: tideResponseSchema },
