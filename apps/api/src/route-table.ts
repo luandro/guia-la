@@ -25,6 +25,9 @@ export const ROUTE_TABLE: RouteRow[] = [
     "/v1/destinations/:slug/places/:placeSlug",
     "/v1/destinations/:slug/boats/next",
     "/v1/destinations/:slug/tides",
+    // 08-5: the local services directory.
+    "/v1/destinations/:slug/services",
+    "/v1/destinations/:slug/services/:serviceSlug",
   ].map((path) => ({
     method: "GET",
     path,

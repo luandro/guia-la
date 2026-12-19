@@ -14,6 +14,7 @@ import { metaRoutes } from "./routes/v1/meta";
 import { boatRoutes } from "./routes/v1/boats";
 import { placeRoutes } from "./routes/v1/places";
 import { tideRoutes } from "./routes/v1/tides";
+import { serviceRoutes } from "./routes/v1/services";
 import type { AuthOptions } from "./middleware/auth";
 
 /** Hono env: per-request variables only. Bindings stay in the Worker entry. */
@@ -121,6 +122,7 @@ export function createApp(opts: AppOptions = {}) {
   app.route("/v1/destinations/:slug/places", placeRoutes());
   app.route("/v1/destinations/:slug/boats", boatRoutes());
   app.route("/v1/destinations/:slug/tides", tideRoutes());
+  app.route("/v1/destinations/:slug/services", serviceRoutes());
   app.route(
     "/v1/admin",
     adminRoutes(opts.auth, {
