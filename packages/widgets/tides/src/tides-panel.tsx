@@ -111,8 +111,10 @@ function Curve({
           date: formatLocalDate(view.localDate, locale),
         })}
       </Heading>
+      <Text variant="caption" style={{ color: tokens.colors.textMuted }}>
+        {t("widgets.tides.chartLabel")}
+      </Text>
       <View
-        accessibilityLabel={t("widgets.tides.chartLabel")}
         style={{
           alignItems: "flex-end",
           flexDirection: "row",
@@ -124,6 +126,7 @@ function Curve({
           <View
             key={point.localTime}
             testID="tide-bar"
+            accessibilityRole="image"
             accessibilityLabel={t("widgets.tides.point", {
               time: point.localTime,
               height: formatHeight(point.heightM, locale),
