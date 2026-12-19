@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "guides": {
+      "loading": "Reiseführer werden geladen",
+      "empty": "Keine Reiseführer verfügbar",
+      "error": "Reiseführer konnten nicht geladen werden",
+      "offline": "Reiseführer sind offline nicht verfügbar",
+      "title": "Reiseführer"
+    }
+  }
+}

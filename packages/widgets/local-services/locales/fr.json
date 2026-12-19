@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "local-services": {
+      "loading": "Chargement des services locaux",
+      "empty": "Aucun service local disponible",
+      "error": "Impossible de charger les services locaux",
+      "offline": "Services locaux indisponibles hors ligne",
+      "title": "Services locaux"
+    }
+  }
+}

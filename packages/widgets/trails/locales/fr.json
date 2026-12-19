@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "trails": {
+      "loading": "Chargement des sentiers",
+      "empty": "Aucun sentier disponible",
+      "error": "Impossible de charger les sentiers",
+      "offline": "Sentiers indisponibles hors ligne",
+      "title": "Sentiers"
+    }
+  }
+}

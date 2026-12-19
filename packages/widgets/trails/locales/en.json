@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "trails": {
+      "loading": "Loading trails",
+      "empty": "No trails available",
+      "error": "Could not load trails",
+      "offline": "Trails are unavailable offline",
+      "title": "Trails"
+    }
+  }
+}

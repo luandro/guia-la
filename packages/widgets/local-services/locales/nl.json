@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "local-services": {
+      "loading": "Lokale diensten laden",
+      "empty": "Geen lokale diensten beschikbaar",
+      "error": "Lokale diensten konden niet worden geladen",
+      "offline": "Lokale diensten zijn offline niet beschikbaar",
+      "title": "Lokale diensten"
+    }
+  }
+}
