@@ -4,7 +4,7 @@
 // request. The shared AsyncState of 08-8a replaces the local deadline later.
 import type { ApiClient, ApiResult } from "@guia-la/api-client";
 import type { TideData } from "@guia-la/contracts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { toTidesView, type TidesView } from "./view";
 
@@ -23,6 +23,11 @@ export function tideLoader(
   return () => client.getTides({ slug });
 }
 
+/**
+ * The loader is the resource identity: a new loader (another destination)
+ * restarts the read and drops the previous one's answer. Keep it stable for
+ * one destination, for example by creating it with tideLoader in a useMemo.
+ */
 export function useTides(
   load: TideLoader,
   deadlineMs: number = TIDE_DEADLINE_MS,
@@ -32,8 +37,6 @@ export function useTides(
   >("loading");
   const [attempt, setAttempt] = useState(0);
   const [tick, setTick] = useState(0);
-  const loadRef = useRef(load);
-  loadRef.current = load;
 
   useEffect(() => {
     let current = true;
@@ -42,7 +45,7 @@ export function useTides(
       if (current) setResult("failed");
       current = false;
     }, deadlineMs);
-    loadRef.current().then(
+    load().then(
       (value) => {
         if (!current) return;
         current = false;
@@ -60,7 +63,7 @@ export function useTides(
       current = false;
       clearTimeout(deadline);
     };
-  }, [attempt, deadlineMs]);
+  }, [load, attempt, deadlineMs]);
 
   const view: TidesView =
     result === "loading"
