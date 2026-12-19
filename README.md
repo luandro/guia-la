@@ -12,6 +12,24 @@ spec, non-goals and vocabulary in [SPEC.md](SPEC.md).
 - **pre-commit** (runs the checks + trufflehog on commit)
 - **trufflehog** and **jq** (used by the pre-commit hooks)
 
+If pnpm cannot be fetched through Corepack (for example `EAI_AGAIN` reaching
+registry.npmjs.org on some cloud machines, either during `corepack enable` or
+the first time a `pnpm` command runs) while `npm` itself can reach the
+registry, install the pinned version into its own prefix instead:
+
+```bash
+npm install --prefix "$HOME/.local/pnpm" -g pnpm@12.8.1
+export PATH="$HOME/.local/pnpm/bin:$PATH"   # ahead of any Corepack shim
+command -v pnpm                             # must be $HOME/.local/pnpm/bin/pnpm
+pnpm -v                                     # must print the packageManager version
+```
+
+The dedicated prefix keeps it clear of an existing Corepack `pnpm` shim (in
+`$HOME/.local/bin` or Node's own `bin`), so npm does not stop on a file that
+already exists, and it does not replace Node, npm or other global tools. If
+`command -v pnpm` still names a shim, fix the PATH order rather than deleting
+the shim.
+
 ## Clean-clone reproduction
 
 ```bash
@@ -20,6 +38,7 @@ cd guia-la
 pnpm install --frozen-lockfile
 pre-commit install          # once per clone
 ./scripts/check.sh          # docs + workspace gates; ends "check: OK"
+                            # ("docs only" on that line = workspace skipped)
 pnpm s1                     # static web export + raw-HTML SEO assertions
 pnpm dev                    # Expo dev server (flagship variant)
 ```
