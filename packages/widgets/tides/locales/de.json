@@ -5,7 +5,25 @@
       "empty": "Keine Gezeiten verfügbar",
       "error": "Gezeiten konnten nicht geladen werden",
       "offline": "Gezeiten sind offline nicht verfügbar",
-      "title": "Gezeiten"
+      "title": "Gezeiten",
+      "retry": "Erneut versuchen",
+      "curveHeading": "Gezeiten am {{date}}",
+      "chartLabel": "Wasserstand im Tagesverlauf",
+      "point": "{{time}}: {{height}} m",
+      "high": "Hochwasser",
+      "low": "Niedrigwasser",
+      "provenance": "Quelle: {{source}} · Station {{station}}",
+      "checked": "Geprüft am {{date}}",
+      "validUntil": "Gültig bis {{date}}",
+      "lastGood": "Letzte erfolgreiche Aktualisierung: {{date}}",
+      "noFallback": "Eine ältere Kurve wird nie anstelle der heutigen angezeigt.",
+      "unavailable": {
+        "expired": "Gezeitenvorhersagen sind nach dem {{date}} nicht verfügbar",
+        "stale": "Die Gezeitenvorhersagen sind veraltet",
+        "provider_failed": "Die Gezeitenquelle war nicht erreichbar",
+        "no_series": "Für diesen Tag gibt es noch keine Gezeitenvorhersagen",
+        "series_invalid": "Die Gezeitendaten konnten nicht gelesen werden"
+      }
     }
   }
 }

@@ -5,7 +5,25 @@
       "empty": "No hay mareas disponibles",
       "error": "No se pudieron cargar las mareas",
       "offline": "Mareas no disponibles sin conexión",
-      "title": "Mareas"
+      "title": "Mareas",
+      "retry": "Reintentar",
+      "curveHeading": "Mareas del {{date}}",
+      "chartLabel": "Altura de la marea a lo largo del día",
+      "point": "{{time}}: {{height}} m",
+      "high": "Marea alta",
+      "low": "Marea baja",
+      "provenance": "Fuente: {{source}} · estación {{station}}",
+      "checked": "Comprobado el {{date}}",
+      "validUntil": "Válido hasta {{date}}",
+      "lastGood": "Última actualización correcta: {{date}}",
+      "noFallback": "Nunca mostramos una curva antigua en lugar de la de hoy.",
+      "unavailable": {
+        "expired": "Las predicciones de marea no están disponibles después del {{date}}",
+        "stale": "Las predicciones de marea están desactualizadas",
+        "provider_failed": "No se pudo acceder a la fuente de mareas",
+        "no_series": "Aún no hay predicciones de marea para este día",
+        "series_invalid": "No se pudieron leer los datos de marea"
+      }
     }
   }
 }
