@@ -1166,6 +1166,26 @@ describe("locale parity", () => {
     });
   });
 
+  // A sourced script sees the wrapper's positional parameters. The wrapper
+  // must pass the real default destination (cotijuba), not the temp file path.
+  it("executes Bash with its default destination argument", () => {
+    const source = [
+      validDeclaration,
+      'DEST="${1:-cotijuba}"',
+      "name=LOCA; name+=LES",
+      'if [[ "$DEST" == cotijuba ]]; then : "$(( ${name}[5]=0 ))"; fi',
+      "",
+    ].join("\n");
+    expect(executeBashLocales(source)).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "0",
+    ]);
+  });
+
   it("executes a Bash multiline quoted string without a false duplicate", () => {
     const source = [
       validDeclaration,
