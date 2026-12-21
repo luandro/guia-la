@@ -21,15 +21,35 @@ import {
   type adminPlaceUpdateBodySchema,
   type adminPlaceVersionBodySchema,
   type adminMediaCreateBodySchema,
+  type adminServiceCreateBodySchema,
+  type adminServiceListParamsSchema,
+  type adminServiceListQuerySchema,
+  type adminServiceListResponseSchema,
+  type adminServiceParamsSchema,
+  type adminServiceQuerySchema,
+  type adminServiceResponseSchema,
+  type adminServiceUpdateBodySchema,
   type adminMediaResponseSchema,
   type boatParamsSchema,
   type boatQuerySchema,
-  type boatResponseSchema,
+  type boatNextResponseSchema,
+  type boatRouteParamsSchema,
+  type boatRouteQuerySchema,
+  type boatRouteResponseSchema,
+  type boatScheduleListParamsSchema,
+  type boatScheduleListQuerySchema,
+  type boatScheduleListResponseSchema,
   type buildResponseSchema,
   type destinationParamsSchema,
   type destinationQuerySchema,
   type destinationResponseSchema,
+  type listLocalServicesParamsSchema,
   type listPlacesParamsSchema,
+  type localServiceListQuerySchema,
+  type localServiceListResponseSchema,
+  type localServiceParamsSchema,
+  type localServiceQuerySchema,
+  type localServiceResponseSchema,
   type metaSchema,
   type placeListQuerySchema,
   type placeListResponseSchema,
@@ -72,8 +92,19 @@ export type GetDestinationData = z.infer<
 >["data"];
 export type ListPlacesData = z.infer<typeof placeListResponseSchema>["data"];
 export type GetPlaceData = z.infer<typeof placeResponseSchema>["data"];
-export type GetNextBoatsData = z.infer<typeof boatResponseSchema>["data"];
+/** The default shape, or the provenance shape when the query sent provenance=1. */
+export type GetNextBoatsData = z.infer<typeof boatNextResponseSchema>["data"];
+export type ListBoatSchedulesData = z.infer<
+  typeof boatScheduleListResponseSchema
+>["data"];
+export type GetBoatRouteData = z.infer<typeof boatRouteResponseSchema>["data"];
 export type GetTidesData = z.infer<typeof tideResponseSchema>["data"];
+export type ListLocalServicesData = z.infer<
+  typeof localServiceListResponseSchema
+>["data"];
+export type GetLocalServiceData = z.infer<
+  typeof localServiceResponseSchema
+>["data"];
 export type GetAdminWhoamiData = z.infer<typeof whoamiResponseSchema>["data"];
 export type ListAdminPlacesData = z.infer<
   typeof adminPlaceListResponseSchema
@@ -97,12 +128,27 @@ export type RegisterAdminMediaData = z.infer<
   typeof adminMediaResponseSchema
 >["data"];
 export type GetAdminCostData = z.infer<typeof adminCostResponseSchema>["data"];
+export type ListAdminServicesData = z.infer<
+  typeof adminServiceListResponseSchema
+>["data"];
+/** One service as an editor sees it: every write and read of a single service answers it. */
+export type AdminServiceResultData = z.infer<
+  typeof adminServiceResponseSchema
+>["data"];
 
 export type GetDestinationParams = z.input<typeof destinationParamsSchema>;
 export type ListPlacesParams = z.input<typeof listPlacesParamsSchema>;
 export type GetPlaceParams = z.input<typeof placeParamsSchema>;
 export type GetNextBoatsParams = z.input<typeof boatParamsSchema>;
+export type ListBoatSchedulesParams = z.input<
+  typeof boatScheduleListParamsSchema
+>;
+export type GetBoatRouteParams = z.input<typeof boatRouteParamsSchema>;
 export type GetTidesParams = z.input<typeof tideParamsSchema>;
+export type ListLocalServicesParams = z.input<
+  typeof listLocalServicesParamsSchema
+>;
+export type GetLocalServiceParams = z.input<typeof localServiceParamsSchema>;
 export type GetAdminWhoamiParams = z.input<typeof whoamiParamsSchema>;
 export type ListAdminPlacesParams = z.input<typeof adminPlaceListParamsSchema>;
 export type CreateAdminPlaceParams = z.input<typeof adminPlaceListParamsSchema>;
@@ -112,6 +158,10 @@ export type PublishAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
 export type UnpublishAdminPlaceParams = z.input<typeof adminPlaceParamsSchema>;
 export type RegisterAdminMediaParams = z.input<typeof adminPlaceParamsSchema>;
 export type GetAdminCostParams = z.input<typeof adminCostParamsSchema>;
+export type AdminServiceListParams = z.input<
+  typeof adminServiceListParamsSchema
+>;
+export type AdminServiceParams = z.input<typeof adminServiceParamsSchema>;
 
 /**
  * A write body, as the registry declares it: z.input of the operation's body
@@ -121,6 +171,12 @@ export type AdminPlaceCreateBody = z.input<typeof adminPlaceCreateBodySchema>;
 export type AdminPlaceUpdateBody = z.input<typeof adminPlaceUpdateBodySchema>;
 export type AdminPlaceVersionBody = z.input<typeof adminPlaceVersionBodySchema>;
 export type AdminMediaCreateBody = z.input<typeof adminMediaCreateBodySchema>;
+export type AdminServiceCreateBody = z.input<
+  typeof adminServiceCreateBodySchema
+>;
+export type AdminServiceUpdateBody = z.input<
+  typeof adminServiceUpdateBodySchema
+>;
 
 /**
  * A method takes a query argument exactly when the operation's registry entry
@@ -132,7 +188,15 @@ export type GetDestinationQuery = z.input<typeof destinationQuerySchema>;
 export type ListPlacesQuery = z.input<typeof placeListQuerySchema>;
 export type GetPlaceQuery = z.input<typeof placeQuerySchema>;
 export type GetNextBoatsQuery = z.input<typeof boatQuerySchema>;
+export type ListBoatSchedulesQuery = z.input<
+  typeof boatScheduleListQuerySchema
+>;
+export type GetBoatRouteQuery = z.input<typeof boatRouteQuerySchema>;
 export type GetTidesQuery = z.input<typeof tideQuerySchema>;
+export type ListLocalServicesQuery = z.input<
+  typeof localServiceListQuerySchema
+>;
+export type GetLocalServiceQuery = z.input<typeof localServiceQuerySchema>;
 export type GetAdminWhoamiQuery = z.input<typeof whoamiQuerySchema>;
 export type ListAdminPlacesQuery = z.input<typeof adminPlaceListQuerySchema>;
 export type CreateAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
@@ -142,6 +206,10 @@ export type PublishAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
 export type UnpublishAdminPlaceQuery = z.input<typeof adminPlaceQuerySchema>;
 export type RegisterAdminMediaQuery = z.input<typeof adminPlaceQuerySchema>;
 export type GetAdminCostQuery = z.input<typeof adminCostQuerySchema>;
+export type ListAdminServicesQuery = z.input<
+  typeof adminServiceListQuerySchema
+>;
+export type AdminServiceQuery = z.input<typeof adminServiceQuerySchema>;
 
 export type FetchLike = (
   input: string,
@@ -177,10 +245,30 @@ export interface ApiClient {
     params: GetNextBoatsParams,
     query?: GetNextBoatsQuery,
   ): Promise<ApiResult<GetNextBoatsData>>;
+  /** GET /v1/destinations/:slug/boats/schedules (08-3a). */
+  listBoatSchedules(
+    params: ListBoatSchedulesParams,
+    query?: ListBoatSchedulesQuery,
+  ): Promise<ApiResult<ListBoatSchedulesData>>;
+  /** GET /v1/destinations/:slug/boats/routes/:routeId (08-3a). */
+  getBoatRoute(
+    params: GetBoatRouteParams,
+    query?: GetBoatRouteQuery,
+  ): Promise<ApiResult<GetBoatRouteData>>;
   getTides(
     params: GetTidesParams,
     query?: GetTidesQuery,
   ): Promise<ApiResult<GetTidesData>>;
+  /** GET /v1/destinations/:slug/services (08-5): published, editorial entries; a contact only when consented and published. */
+  listLocalServices(
+    params: ListLocalServicesParams,
+    query?: ListLocalServicesQuery,
+  ): Promise<ApiResult<ListLocalServicesData>>;
+  /** GET /v1/destinations/:slug/services/:serviceSlug: one published service, or 404. */
+  getLocalService(
+    params: GetLocalServiceParams,
+    query?: GetLocalServiceQuery,
+  ): Promise<ApiResult<GetLocalServiceData>>;
   /** GET /v1/admin/destinations/:slug/whoami (07-5): 401 without a token, 403 without a role. */
   getAdminWhoami(
     params: GetAdminWhoamiParams,
@@ -235,6 +323,40 @@ export interface ApiClient {
     params: GetAdminCostParams,
     query?: GetAdminCostQuery,
   ): Promise<ApiResult<GetAdminCostData>>;
+  /** GET /v1/admin/destinations/:slug/services (08-5c): one page of every service, drafts included. */
+  listAdminServices(
+    params: AdminServiceListParams,
+    query?: ListAdminServicesQuery,
+  ): Promise<ApiPageResult<ListAdminServicesData>>;
+  /** POST .../services: a new draft. A taken slug is 409; an unknown place or a published contact without consent 422. */
+  createAdminService(
+    params: AdminServiceListParams,
+    body: AdminServiceCreateBody,
+    query?: AdminServiceQuery,
+  ): Promise<ApiResult<AdminServiceResultData>>;
+  /** GET .../services/:serviceId: the stored service, contact and consent flags included. */
+  getAdminService(
+    params: AdminServiceParams,
+    query?: AdminServiceQuery,
+  ): Promise<ApiResult<AdminServiceResultData>>;
+  /** PATCH .../services/:serviceId: the row after the patch. Withdrawing consent also stops publishing the contact. */
+  updateAdminService(
+    params: AdminServiceParams,
+    body: AdminServiceUpdateBody,
+    query?: AdminServiceQuery,
+  ): Promise<ApiResult<AdminServiceResultData>>;
+  /** POST .../services/:serviceId/publish: the creator's or an admin's. */
+  publishAdminService(
+    params: AdminServiceParams,
+    body: AdminPlaceVersionBody,
+    query?: AdminServiceQuery,
+  ): Promise<ApiResult<AdminServiceResultData>>;
+  /** POST .../services/:serviceId/unpublish: back to draft, and gone from the public routes. */
+  unpublishAdminService(
+    params: AdminServiceParams,
+    body: AdminPlaceVersionBody,
+    query?: AdminServiceQuery,
+  ): Promise<ApiResult<AdminServiceResultData>>;
 }
 
 const INVALID_BODY = "invalid response body";
@@ -361,8 +483,16 @@ export function createClient(options: ClientOptions): ApiClient {
       call<GetPlaceData>("getPlace", params, query),
     getNextBoats: (params, query = {}) =>
       call<GetNextBoatsData>("getNextBoats", params, query),
+    listBoatSchedules: (params, query = {}) =>
+      call<ListBoatSchedulesData>("listBoatSchedules", params, query),
+    getBoatRoute: (params, query = {}) =>
+      call<GetBoatRouteData>("getBoatRoute", params, query),
     getTides: (params, query = {}) =>
       call<GetTidesData>("getTides", params, query),
+    listLocalServices: (params, query = {}) =>
+      call<ListLocalServicesData>("listLocalServices", params, query),
+    getLocalService: (params, query = {}) =>
+      call<GetLocalServiceData>("getLocalService", params, query),
     getAdminWhoami: (params, query = {}) =>
       call<GetAdminWhoamiData>("getAdminWhoami", params, query),
     listAdminPlaces: (params, query = {}) =>
@@ -385,5 +515,26 @@ export function createClient(options: ClientOptions): ApiClient {
       call<RegisterAdminMediaData>("registerAdminMedia", params, query, body),
     getAdminCost: (params, query = {}) =>
       call<GetAdminCostData>("getAdminCost", params, query),
+    listAdminServices: (params, query = {}) =>
+      call<ListAdminServicesData, { next_cursor: string | null }>(
+        "listAdminServices",
+        params,
+        query,
+      ),
+    createAdminService: (params, body, query = {}) =>
+      call<AdminServiceResultData>("createAdminService", params, query, body),
+    getAdminService: (params, query = {}) =>
+      call<AdminServiceResultData>("getAdminService", params, query),
+    updateAdminService: (params, body, query = {}) =>
+      call<AdminServiceResultData>("updateAdminService", params, query, body),
+    publishAdminService: (params, body, query = {}) =>
+      call<AdminServiceResultData>("publishAdminService", params, query, body),
+    unpublishAdminService: (params, body, query = {}) =>
+      call<AdminServiceResultData>(
+        "unpublishAdminService",
+        params,
+        query,
+        body,
+      ),
   };
 }

@@ -27,20 +27,47 @@ Index a repo with `xerj autoindex <folder>`. Cite file:line for anything you rel
 ## Verification
 
 Run the check command before you report done, and paste its output.
-Today (docs-only repo):
+
+Prerequisites: Node 24 and pnpm 12.8.1 (see [README.md](README.md)), then
+once per clone:
+
+    pnpm install --frozen-lockfile
+
+Then:
 
     ./scripts/check.sh
 
-Healthy output ends with:
+It runs the docs checks (document structure and ADR status, legacy guard,
+planning build and check, hook regression tests), then `pnpm check`: format,
+lint, typecheck, i18n keys, brand colors, migration guard, flaky quarantine
+and unit tests. It exits non-zero on any failure. A full run ends with:
 
-    check-docs: OK
-    OK: 12 file(s) validated (11 phase page(s)), no problems.
     check: OK
 
-`./scripts/check.sh` exits non-zero on any failure. Pre-commit runs it plus
-trufflehog: `pre-commit install` once per clone. CI runs the same checks.
-When application code exists, Phase 02 replaces this with the workspace
-check command (lint, typecheck, unit, i18n keys, e2e smoke).
+When the workspace checks did not run, the last line says so instead:
+
+    check: OK (docs only; workspace checks skipped)
+
+That happens with `CHECK_DOCS_ONLY=1` (the pre-commit hook sets it on
+purpose) or when `node_modules` or `pnpm` is missing. It is not a pass for
+a code change: install and run again. On a fresh clone pnpm 12 can also
+install the lockfile by itself the first time the hook tests call
+`pnpm exec`, so expect a long first run.
+
+Not covered by `./scripts/check.sh`; CI runs these in
+`.github/workflows/ci.yml`:
+
+- Web export, raw-HTML SEO assertions and bundle scan: `pnpm s1`, then
+  `pnpm bundle:scan` and `pnpm credentials:check`.
+- D1 parity on workerd: `pnpm test:parity` and `pnpm test:workerd`.
+- Browser tests, after `pnpm exec playwright install chromium`:
+  E2E with `pnpm export:web && pnpm e2e`; accessibility with
+  `pnpm storybook:build && pnpm a11y`, then `pnpm export:web && pnpm a11y:app`.
+- Visual baselines: `pnpm visual` (needs Docker). Never run
+  `pnpm visual:update` without an approved baseline change.
+
+Pre-commit runs the docs checks plus trufflehog: `pre-commit install` once
+per clone.
 
 ## Worktrees
 

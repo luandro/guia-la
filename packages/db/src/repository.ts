@@ -1,5 +1,16 @@
 import type { ReviewedFields } from "@guia-la/core";
-import { and, asc, desc, eq, gt, lt, lte, gte, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  lt,
+  lte,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { int, orm, str } from "./d1";
@@ -11,6 +22,7 @@ import { mintDestinationId, unwrapDestinationId } from "./destination-id";
 import type { DestinationId } from "./destination-id";
 import { mediaWrites } from "./media-writes";
 import { placeWrites } from "./place-writes";
+import { serviceWrites } from "./service-writes";
 import * as s from "./schema";
 import { tidePointsSchema } from "./validators";
 
@@ -105,6 +117,54 @@ export type PlaceWriteResult =
   | { ok: true; row: PlaceRow; changed: readonly string[] }
   | { ok: false; reason: PlaceWriteFailure };
 
+type ServiceRow = Row<typeof s.localServices>;
+
+/**
+ * What an editor may set on a local service (08-5c). The id, destination_id,
+ * status, version and created_by are never input. The consent flags are the
+ * editor's record of the person's decision: a contact may be published only
+ * with consent.
+ */
+export interface ServiceCreateInput {
+  slug: string;
+  /** A place of the same destination; its category names the kind of service. */
+  placeId: string;
+  content: ServiceRow["content"];
+  contactPhone: string | null;
+  contactEmail: string | null;
+  contactConsent: boolean;
+  publishContact: boolean;
+  source: string;
+  sourceUrl: string;
+  checkedAt: Date;
+  license: string;
+}
+
+/** A partial update: at least one of the fields above, and nothing else. */
+export type ServicePatch = Partial<ServiceCreateInput>;
+
+export type ServiceWriteFailure =
+  | "not_found"
+  | "stale"
+  | "slug_taken"
+  /** The place is not one of this destination's. */
+  | "unknown_place"
+  | "ineligible"
+  | "wrong_status"
+  | "not_owner"
+  /** The write would publish a contact without the person's consent. */
+  | "consent_required"
+  /**
+   * The write would leave a contact visitors see that the public contract
+   * (packages/contracts local-service.ts) rejects.
+   */
+  | "invalid_contact"
+  | "invalid_source_url";
+
+export type ServiceWriteResult =
+  | { ok: true; row: ServiceRow; changed: readonly string[] }
+  | { ok: false; reason: ServiceWriteFailure };
+
 /** What an editor may register as media (07-6b). The id, owner and status are the server's. */
 export interface MediaCreateInput {
   placeId: string;
@@ -146,6 +206,14 @@ export interface Repository {
   };
   places: Omit<Slugged<PlaceRow>, "list"> & {
     list(options?: PlaceListOptions): Promise<PlaceRow[]>;
+    /**
+     * This destination's rows among `ids`, in one query (08-5: the services
+     * list reads its linked places' categories this way). At most
+     * BY_IDS_MAX ids, so the statement stays under D1's bound-parameter
+     * limit; an empty list answers [] without a query. Another
+     * destination's id is left out exactly like a missing one.
+     */
+    byIds(ids: readonly string[]): Promise<PlaceRow[]>;
     /**
      * The destination's drafts in id order, one keyset page of at most
      * `limit` rows (default 50) after the row `after` names. A page never
@@ -277,7 +345,39 @@ export interface Repository {
       reason: string;
     }): Promise<void>;
   };
-  localServices: Slugged<Row<typeof s.localServices>>;
+  /**
+   * The public reads (list, bySlug, byId) null a contact unless the person
+   * consented, an editor published it and the service is published. The
+   * editor reads and writes below see the stored row.
+   */
+  localServices: Slugged<ServiceRow> & {
+    /** Editor read: the stored row, contact included, of any status. */
+    stored(id: string): Promise<ServiceRow | null>;
+    /** Editor list: every service of the destination, any status, one keyset page in id order. */
+    all(page?: CursorPage): Promise<CursorRows<ServiceRow>>;
+    /** A new draft at version 1, with its audit row in one batch. */
+    create(
+      input: ServiceCreateInput,
+      actor: WriteActor,
+    ): Promise<ServiceWriteResult>;
+    /** Sets the patch's fields while the row is at expectedVersion, audited in the same batch. */
+    update(
+      id: string,
+      expectedVersion: number,
+      patch: ServicePatch,
+      actor: WriteActor,
+    ): Promise<ServiceWriteResult>;
+    publish(
+      id: string,
+      expectedVersion: number,
+      actor: WriteActor,
+    ): Promise<ServiceWriteResult>;
+    unpublish(
+      id: string,
+      expectedVersion: number,
+      actor: WriteActor,
+    ): Promise<ServiceWriteResult>;
+  };
   guides: Slugged<Row<typeof s.guides>>;
   trails: Slugged<Row<typeof s.trails>>;
   /**
@@ -365,6 +465,9 @@ function slugged<T extends SluggedTable>(
   };
 }
 
+/** The most ids places.byIds takes in one call. */
+export const BY_IDS_MAX = 50;
+
 export function forDestination(
   db: D1Like,
   destinationId: DestinationId,
@@ -388,6 +491,7 @@ export function forDestination(
   const writes = placeWrites(o, owner, places.byId);
   const mediaWritesOf = mediaWrites(o, owner);
   const services = slugged(o, s.localServices, owner);
+  const serviceWritesOf = serviceWrites(o, owner, services.byId);
   /**
    * A contact leaves the data layer only when the person consented AND an
    * editor chose to publish it (spec req. 7): the flags themselves stay, the
@@ -435,6 +539,18 @@ export function forDestination(
     },
     places: {
       ...places,
+      async byIds(ids) {
+        if (!Array.isArray(ids) || ids.length > BY_IDS_MAX) {
+          throw new RangeError("invalid ids");
+        }
+        const wanted = [...new Set(ids.map((id) => str(id, "id")))];
+        if (wanted.length === 0) return [];
+        return o
+          .select()
+          .from(s.places)
+          .where(and(mine(s.places), inArray(s.places.id, wanted)))
+          .orderBy(asc(s.places.id));
+      },
       create: writes.create,
       update: writes.update,
       publish: writes.publish,
@@ -750,6 +866,26 @@ export function forDestination(
         const row = await services.byId(id);
         return row === null ? null : withContact(row);
       },
+      stored: (id) => services.byId(id),
+      async all(page: CursorPage = {}) {
+        const limit =
+          page.limit === undefined ? 50 : int(page.limit, "limit", 1, 100);
+        const after =
+          page.after === undefined
+            ? undefined
+            : gt(s.localServices.id, str(page.after, "id"));
+        const rows = await o
+          .select()
+          .from(s.localServices)
+          .where(and(mine(s.localServices), after))
+          .orderBy(asc(s.localServices.id))
+          .limit(limit + 1);
+        return { rows: rows.slice(0, limit), more: rows.length > limit };
+      },
+      create: serviceWritesOf.create,
+      update: serviceWritesOf.update,
+      publish: serviceWritesOf.publish,
+      unpublish: serviceWritesOf.unpublish,
     },
     guides: slugged(o, s.guides, owner),
     trails: slugged(o, s.trails, owner),

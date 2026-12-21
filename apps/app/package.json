@@ -51,15 +51,14 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "eas-build-post-install": "pnpm --dir ../.. compose --profile flagship",
-    "start": "APP_ENV=development APP_VARIANT=cotijuba-web expo start",
-    "android": "APP_ENV=development APP_VARIANT=cotijuba-web expo run:android",
-    "ios": "APP_ENV=development APP_VARIANT=cotijuba-web expo run:ios",
-    "web": "APP_ENV=development APP_VARIANT=cotijuba-web expo start --web",
-    "lint": "APP_ENV=development APP_VARIANT=cotijuba-web expo lint",
+    "start": "pnpm --dir ../.. compose --profile cotijuba-web && APP_ENV=development APP_VARIANT=cotijuba-web expo start",
+    "android": "pnpm --dir ../.. compose --profile cotijuba-web && APP_ENV=development APP_VARIANT=cotijuba-web expo run:android",
+    "ios": "pnpm --dir ../.. compose --profile cotijuba-web && APP_ENV=development APP_VARIANT=cotijuba-web expo run:ios",
+    "web": "pnpm --dir ../.. compose --profile cotijuba-web && APP_ENV=development APP_VARIANT=cotijuba-web expo start --web",
+    "lint": "pnpm --dir ../.. compose --profile cotijuba-web && APP_ENV=development APP_VARIANT=cotijuba-web expo lint",
     "typecheck": "(test -f src/generated/registry.ts || pnpm --dir ../.. compose --profile cotijuba-web) && tsc --noEmit",
-    "export:android:storybook": "STORYBOOK_ENABLED=true APP_ENV=development APP_VARIANT=flagship expo export -p android",
-    "export:android": "APP_ENV=development APP_VARIANT=flagship expo export -p android"
+    "export:android:storybook": "pnpm --dir ../.. compose --profile flagship && STORYBOOK_ENABLED=true APP_ENV=development APP_VARIANT=flagship expo export -p android",
+    "export:android": "pnpm --dir ../.. compose --profile flagship && APP_ENV=development APP_VARIANT=flagship expo export -p android"
   },
   "private": true
 }
