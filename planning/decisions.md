@@ -78,7 +78,9 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 - **Status:** approved — by the owner on 2026-11-21 for the pilot: OSM-derived tiles; the hosted-vs-PMTiles question below is revisited later. Follow the OSM tile usage policy and attribution rules
 - **Proposal:** `@maplibre/maplibre-react-native` (native) and `maplibre-gl` (web) behind `@guia-la/map` contract; tiles from an OSM-derived source.
 - **Open:** hosted tiles (free tier limits, attribution) vs PMTiles on R2 (one-time extract, cheap, offline-friendly).
+- **Pilot tile source:** chosen by the owner on 2026-12-19: OpenFreeMap (style `https://tiles.openfreemap.org/styles/liberty`; no key, no account, no SLA; attribution "OpenFreeMap © OpenMapTiles Data from OpenStreetMap"). Native offline downloads stay within its terms: at most 3,000 tiles and 50 MB per user-started download, at most 4 parallel requests, a unique app User-Agent. PMTiles on R2 stays the candidate for later, once the R2 bucket exists.
 - **Evidence required:** S6 (New Arch + offline pack), tile cost estimate for pilot traffic.
+- **Evidence so far:** [S6 desk report and tile cost worksheet](../docs/spikes/S6.md) (PR #154). The native offline-pack test on a dev build has not run; it is an owner to-do in `docs/human-todo.md`.
 - **Fallback:** static map image + "open in Google/Apple Maps" deep link.
 
 ## D-06 — Widget exclusion scope

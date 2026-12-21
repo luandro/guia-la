@@ -35,7 +35,8 @@ import {
   UUID,
 } from "./admin/places.test-helper";
 import { mediaBody } from "./admin/writes.test-helper";
-import { EDITORS, FIXED_NOW, world } from "./seed.test-helper";
+import { serviceBody } from "./admin/services.test-helper";
+import { EDITORS, FIXED_NOW, IDS, SERVICE, world } from "./seed.test-helper";
 import type { World } from "./seed.test-helper";
 import { seedRows } from "@guia-la/db/test-support";
 
@@ -51,8 +52,14 @@ const mountedKeys = () => unique(mountedRoutes(createApp()).map(key));
 const SAMPLE: Record<string, string> = {
   slug: "cotijuba",
   placeSlug: "praia",
+  serviceSlug: "mototaxi",
   // The admin place routes name a place by UUID; beforeEach seeds one per destination.
   placeId: UUID.a.draft,
+  // 08-5c: the editor service routes name the world's published service by UUID.
+  serviceId: SERVICE.a,
+  // routeIdOf("SEED-A pier", "SEED-A island"); boat-route-route.test.ts
+  // checks the same derivation.
+  routeId: "r-3306191e662d0acf",
 };
 
 /** The world's seeded slugs make every path concrete. */
@@ -102,6 +109,10 @@ const ADMIN = "/v1/admin/destinations";
 const DETAIL = `${ADMIN}/cotijuba/places/${UUID.a.draft}`;
 const PUBLISH = `${DETAIL}/publish`;
 const UNPUBLISH = `${DETAIL}/unpublish`;
+const SERVICES = `${ADMIN}/cotijuba/services`;
+const SERVICE_DETAIL = `${SERVICES}/${SERVICE.a}`;
+/** A draft service of A with only a pt-BR entry, owned by nobody: publish refuses it. */
+const SERVICE_UNPUBLISHABLE = "8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c33";
 const MEDIA = `${DETAIL}/media`;
 const COST = `${ADMIN}/cotijuba/cost`;
 /** A draft of A with only a pt-BR entry: publishable is false for an en destination. */
@@ -173,6 +184,39 @@ const PROBES: Record<string, Probe[]> = {
       app: "database down",
     },
   ],
+  listBoatSchedules: [
+    {
+      status: 400,
+      path: "/v1/destinations/nowhere/boats/schedules?__unknown=1",
+    },
+    { status: 400, path: "/v1/destinations/cotijuba/boats/schedules?limit=1" },
+    { status: 404, path: "/v1/destinations/nowhere/boats/schedules" },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba/boats/schedules",
+      app: "database down",
+    },
+  ],
+  getBoatRoute: [
+    {
+      status: 400,
+      path: "/v1/destinations/nowhere/boats/routes/r-0000000000000000?__unknown=1",
+    },
+    { status: 400, path: "/v1/destinations/cotijuba/boats/routes/not-a-route" },
+    {
+      status: 404,
+      path: "/v1/destinations/nowhere/boats/routes/r-0000000000000000",
+    },
+    {
+      status: 404,
+      path: "/v1/destinations/cotijuba/boats/routes/r-0000000000000000",
+    },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba/boats/routes/r-0000000000000000",
+      app: "database down",
+    },
+  ],
   getTides: [
     // The day is the server's to pick: asking for one is an unknown key.
     { status: 400, path: "/v1/destinations/nowhere/tides?day=2026-12-06" },
@@ -180,6 +224,27 @@ const PROBES: Record<string, Probe[]> = {
     {
       status: 500,
       path: "/v1/destinations/cotijuba/tides",
+      app: "database down",
+    },
+  ],
+  listLocalServices: [
+    { status: 400, path: "/v1/destinations/nowhere/services?__unknown=1" },
+    { status: 400, path: "/v1/destinations/cotijuba/services?limit=101" },
+    { status: 400, path: "/v1/destinations/cotijuba/services?locale=xx" },
+    { status: 404, path: "/v1/destinations/nowhere/services" },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba/services",
+      app: "database down",
+    },
+  ],
+  getLocalService: [
+    { status: 400, path: "/v1/destinations/cotijuba/services/Not_A_Slug" },
+    { status: 404, path: "/v1/destinations/nowhere/services/mototaxi" },
+    { status: 404, path: "/v1/destinations/cotijuba/services/nope" },
+    {
+      status: 500,
+      path: "/v1/destinations/cotijuba/services/mototaxi",
       app: "database down",
     },
   ],
@@ -670,6 +735,272 @@ const PROBES: Record<string, Probe[]> = {
       app: "database down",
     },
   ],
+  // 08-5c: the editor service routes. Token, then path, then the role of the
+  // path's destination, then the write guards and the body.
+  listAdminServices: [
+    { status: 401, path: SERVICES },
+    { status: 400, path: `${ADMIN}/Not_A_Slug/services`, as: EDITORS.a },
+    { status: 400, path: `${SERVICES}?limit=0`, as: EDITORS.a },
+    { status: 400, path: `${SERVICES}?cursor=%2Fw`, as: EDITORS.a },
+    { status: 400, path: `${SERVICES}?status=draft`, as: EDITORS.a },
+    { status: 403, path: SERVICES, as: EDITORS.b },
+    { status: 403, path: SERVICES, as: EDITORS.stranger },
+    { status: 500, path: SERVICES, as: EDITORS.a, app: "database down" },
+  ],
+  createAdminService: [
+    { status: 401, path: SERVICES, method: "POST", body: serviceBody() },
+    {
+      status: 400,
+      path: SERVICES,
+      method: "POST",
+      body: serviceBody("a", { status: "published" }),
+      as: EDITORS.a,
+    },
+    {
+      status: 400,
+      path: SERVICES,
+      method: "POST",
+      body: serviceBody("a", { contact_phone: "call me" }),
+      as: EDITORS.a,
+    },
+    {
+      status: 400,
+      path: SERVICES,
+      method: "POST",
+      body: serviceBody(),
+      jsonType: false,
+      as: EDITORS.a,
+    },
+    {
+      status: 403,
+      path: SERVICES,
+      method: "POST",
+      body: serviceBody(),
+      as: EDITORS.b,
+    },
+    {
+      status: 403,
+      path: SERVICES,
+      method: "POST",
+      body: serviceBody(),
+      site: "cross-site",
+      as: EDITORS.a,
+    },
+    {
+      status: 409,
+      path: SERVICES,
+      method: "POST",
+      body: serviceBody("a", { slug: "mototaxi" }),
+      as: EDITORS.a,
+    },
+    {
+      // A published contact without the person's consent.
+      status: 422,
+      path: SERVICES,
+      method: "POST",
+      body: serviceBody("a", {
+        contact_phone: "(00) 0000-0009",
+        publish_contact: true,
+      }),
+      as: EDITORS.a,
+    },
+    {
+      // Another destination's place.
+      status: 422,
+      path: SERVICES,
+      method: "POST",
+      body: serviceBody("b"),
+      as: EDITORS.a,
+    },
+    {
+      status: 500,
+      path: SERVICES,
+      method: "POST",
+      body: serviceBody(),
+      as: EDITORS.a,
+      app: "database down",
+    },
+  ],
+  getAdminService: [
+    { status: 401, path: SERVICE_DETAIL },
+    {
+      status: 400,
+      path: `${SERVICES}/-not-an-id`,
+      as: EDITORS.a,
+    },
+    { status: 403, path: SERVICE_DETAIL, as: EDITORS.b },
+    {
+      status: 404,
+      path: `${SERVICES}/${SERVICE.b}`,
+      as: EDITORS.a,
+    },
+    {
+      status: 404,
+      path: `${SERVICES}/${UUID.missing}`,
+      as: EDITORS.a,
+    },
+    {
+      status: 500,
+      path: SERVICE_DETAIL,
+      as: EDITORS.a,
+      app: "database down",
+    },
+  ],
+  updateAdminService: [
+    {
+      status: 401,
+      path: SERVICE_DETAIL,
+      method: "PATCH",
+      body: { version: 1, license: "x" },
+    },
+    {
+      status: 400,
+      path: SERVICE_DETAIL,
+      method: "PATCH",
+      body: { version: 1 },
+      as: EDITORS.a,
+    },
+    {
+      status: 400,
+      path: SERVICE_DETAIL,
+      method: "PATCH",
+      body: { version: 1, created_by: "x" },
+      as: EDITORS.a,
+    },
+    {
+      status: 403,
+      path: SERVICE_DETAIL,
+      method: "PATCH",
+      body: { version: 1, license: "x" },
+      as: EDITORS.b,
+    },
+    {
+      status: 404,
+      path: `${SERVICES}/${SERVICE.b}`,
+      method: "PATCH",
+      body: { version: 1, license: "x" },
+      as: EDITORS.a,
+    },
+    {
+      status: 409,
+      path: SERVICE_DETAIL,
+      method: "PATCH",
+      body: { version: 9, license: "x" },
+      as: EDITORS.a,
+    },
+    {
+      // Keeping the contact published while withdrawing consent.
+      status: 422,
+      path: SERVICE_DETAIL,
+      method: "PATCH",
+      body: { version: 1, contact_consent: false, publish_contact: true },
+      as: EDITORS.a,
+    },
+    {
+      status: 500,
+      path: SERVICE_DETAIL,
+      method: "PATCH",
+      body: { version: 1, license: "x" },
+      as: EDITORS.a,
+      app: "database down",
+    },
+  ],
+  publishAdminService: [
+    {
+      status: 401,
+      path: `${SERVICE_DETAIL}/publish`,
+      method: "POST",
+      body: { version: 1 },
+    },
+    {
+      status: 400,
+      path: `${SERVICE_DETAIL}/publish`,
+      method: "POST",
+      body: { version: 1, status: "published" },
+      as: EDITORS.a,
+    },
+    {
+      status: 403,
+      path: `${SERVICE_DETAIL}/publish`,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.b,
+    },
+    {
+      status: 404,
+      path: `${SERVICES}/${UUID.missing}/publish`,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.a,
+    },
+    {
+      status: 409,
+      path: `${SERVICE_DETAIL}/publish`,
+      method: "POST",
+      body: { version: 9 },
+      as: EDITORS.a,
+    },
+    {
+      status: 422,
+      path: `${SERVICES}/${SERVICE_UNPUBLISHABLE}/publish`,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.adminA,
+    },
+    {
+      status: 500,
+      path: `${SERVICE_DETAIL}/publish`,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.a,
+      app: "database down",
+    },
+  ],
+  unpublishAdminService: [
+    {
+      status: 401,
+      path: `${SERVICE_DETAIL}/unpublish`,
+      method: "POST",
+      body: { version: 1 },
+    },
+    {
+      status: 400,
+      path: `${SERVICE_DETAIL}/unpublish`,
+      method: "POST",
+      body: {},
+      as: EDITORS.a,
+    },
+    {
+      // An editor of the destination who did not create the service.
+      status: 403,
+      path: `${SERVICES}/${SERVICE_UNPUBLISHABLE}/unpublish`,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.a,
+    },
+    {
+      status: 404,
+      path: `${SERVICES}/${UUID.missing}/unpublish`,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.a,
+    },
+    {
+      status: 409,
+      path: `${SERVICE_DETAIL}/unpublish`,
+      method: "POST",
+      body: { version: 9 },
+      as: EDITORS.a,
+    },
+    {
+      status: 500,
+      path: `${SERVICE_DETAIL}/unpublish`,
+      method: "POST",
+      body: { version: 1 },
+      as: EDITORS.a,
+      app: "database down",
+    },
+  ],
   // 07-12. Token, then path, then the admin role, then the query and range.
   getAdminCost: [
     { status: 401, path: COST },
@@ -787,6 +1118,23 @@ beforeEach(async () => {
       status: "draft",
     },
   ]);
+  await seedRows(w.stand, w.a, "localServices", [
+    {
+      id: SERVICE_UNPUBLISHABLE,
+      slug: "so-traducao",
+      placeId: IDS.a.place,
+      content: { "pt-BR": entry("SEED-A SERVICO SO TRADUCAO") },
+      contactPhone: null,
+      contactEmail: null,
+      contactConsent: false,
+      publishContact: false,
+      source: "seed-A",
+      sourceUrl: "https://example.invalid/a",
+      checkedAt: new Date("2026-11-01T00:00:00.000Z"),
+      license: "CC-BY-4.0",
+      status: "draft",
+    },
+  ]);
 });
 
 describe("operations", () => {
@@ -823,7 +1171,9 @@ describe("operations", () => {
       ["destinations.ts", ["getDestination"]],
       ["places.ts", ["listPlaces", "getPlace"]],
       ["boats.ts", ["getNextBoats"]],
+      ["boat-schedules.ts", ["listBoatSchedules", "getBoatRoute"]],
       ["tides.ts", ["getTides"]],
+      ["services.ts", ["listLocalServices", "getLocalService"]],
       ["admin/whoami.ts", ["getAdminWhoami"]],
       [
         "admin/places.ts",
@@ -837,6 +1187,17 @@ describe("operations", () => {
       ["admin/publish.ts", ["publishAdminPlace", "unpublishAdminPlace"]],
       ["admin/media.ts", ["registerAdminMedia"]],
       ["admin/cost.ts", ["getAdminCost"]],
+      [
+        "admin/services.ts",
+        [
+          "listAdminServices",
+          "createAdminService",
+          "getAdminService",
+          "updateAdminService",
+          "publishAdminService",
+          "unpublishAdminService",
+        ],
+      ],
     ];
     for (const [file, ids] of routes) {
       const text = readRoute(file);
@@ -975,7 +1336,7 @@ async function successOf(w: World, row: RouteRow): Promise<Response> {
   if (row.method === "GET") return w.get(path, { headers: auth });
   const body =
     row.method === "POST"
-      ? JSON.stringify(placeBody())
+      ? JSON.stringify(path.endsWith("/services") ? serviceBody() : placeBody())
       : JSON.stringify({ version: 1, source: "synthetic" });
   return w.get(path, {
     method: row.method,

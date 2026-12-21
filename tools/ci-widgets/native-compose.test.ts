@@ -31,13 +31,24 @@ it("composes the flagship widgets before eas-cli reads app.config.ts", () => {
   expect(buildAt).toBeGreaterThan(composeAt);
 });
 
-it("composes the flagship widgets on the EAS worker after install", () => {
+it("composes the flagship widgets via root postinstall gated on EAS_BUILD", () => {
+  const root = JSON.parse(read("package.json")) as {
+    scripts?: Record<string, string>;
+  };
+  expect(root.scripts?.postinstall).toContain(
+    "node tools/compose/eas-postinstall.mjs",
+  );
+
+  const hook = read("tools/compose/eas-postinstall.mjs");
+  expect(hook).toContain('process.env.EAS_BUILD === "true"');
+  expect(hook).toMatch(
+    /spawnSync\(\s*process\.execPath,\s*\[\s*"--import",\s*"\.\/tools\/d1-parity\/ts-resolve\.mjs",\s*composePath,\s*"--profile",\s*"flagship",?\s*\]/,
+  );
+
   const app = JSON.parse(read("apps/app/package.json")) as {
     scripts?: Record<string, string>;
   };
-  expect(app.scripts?.["eas-build-post-install"]).toBe(
-    "pnpm --dir ../.. compose --profile flagship",
-  );
+  expect(app.scripts?.["eas-build-post-install"]).toBeUndefined();
 });
 
 it("builds only the flagship variant natively, so composing flagship is right", () => {

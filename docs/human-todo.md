@@ -262,3 +262,62 @@ Source: [plan.md](features/phase-07-api/plan.md). Agents keep building locally w
 - [ ] **Human-only (item 13):** 07-12: decide live persistence of cost counters, recorded fields and retention, and whether to approve O2's per-request cost log line for Workers Logs. Not built. Local prototyping may use synthetic counters; the current contract reports `scope: "isolate"`.
 - [ ] **Human-only (item 3):** 07-12 O3: a platform-wide cost view needs a separate platform role (roles are per destination). Not built.
 - [ ] 07-14: set `CF_PLAN = "paid"` and add the `RATE_LIMITER` binding only after the account moves to Workers Paid (both need a recorded owner yes; until then the var is absent and the code reads Free, and the rate limit is a no-op).
+
+## Phase 08 (visitor widgets)
+
+- [ ] S6 phone test (08-1a, needs EAS builds under D-08). Steps are in
+      `docs/spikes/S6.md` ("What the owner needs to run"): on a scratch branch an
+      agent adds `@maplibre/maplibre-react-native@11.5.1` and a throwaway demo
+      screen; you run one `development` EAS build for Android (iOS when 04b is
+      active), create an offline pack for Cotijuba (z10 to z15), switch to
+      airplane mode, restart and record whether the map, attribution and markers
+      still show. Waits on the two failing phase 06 EAS check builds. If it
+      fails, the fallback is the static map plus external maps links (review A4).
+      The native map adapter (08-1c) starts after this result.
+
+## Phase 09 (migration and field pilot)
+
+Source: the Phase 09 planning packet in PR #106
+(`docs/features/phase-09-migration-pilot/`). The verification campaign is
+human-paced and may start before Phase 07/08 finish; the import cannot. Agents
+never touch the legacy database or real import rows.
+
+Can start now:
+
+- [ ] Merge PR #106 (the Phase 09 plan) when ready. Claude and Codex both
+      reviewed head 0602052 on 2026-12-19 with no blocking findings.
+- [ ] Choose the Cotijuba local editor and a backup who will check sources and
+      keep content current.
+- [ ] Start the source checks: boat routes, times and validity dates with the
+      operators, and where each place coordinate comes from. Record each source
+      by role or organization (never a named person), the check date and a
+      public correction contact (a role or organization channel). These are
+      source-level findings; the per-record check comes after the export.
+- [ ] **Human-only (item 9):** D-11 content licensing (09-2): keep MIT for code
+      and decide content terms separately; rule keep, ask or drop for each
+      source or asset class, including media redistribution. Legacy user photos
+      are dropped by default. Record it in `planning/decisions.md`.
+- [ ] Before the export: rotate the legacy WorldTides and StormGlass keys (D-12,
+      board task T297, listed above) or record an explicit deferral.
+- [ ] **Human-only (item 13):** approve the pilot withdrawal and recovery policy
+      and the six-locale privacy notice text (09-0n), then authorize its staging
+      publication. Real consent collection waits for the live notice.
+- [ ] **Human-only (item 13):** set the pilot research terms: recruitment,
+      consent terms, device list and pass thresholds.
+
+Decisions that unblock later Phase 09 work:
+
+- [ ] Imported Places (hard input to 09-0s and 09-5): pick one. (a) Allow an
+      explicit, journaled ownership assignment on imported drafts; (b) grant
+      the pilot editor and backup Cotijuba admin roles (item 3); or (c) the
+      owner or an admin publishes and corrects imported Places.
+- [ ] Set D-28 and ADR-0030 to approved (listed under Phase 07). The
+      suggested-edits units, including SE-1 and the SE-4 audit pruning, wait on
+      it, and 09-0s waits on SE-1.
+
+Later, owner-only (agents get counts and checksums only):
+
+- [ ] **Human-only (items 2 and 8):** after D-11, verify legacy backup/PITR
+      restorability, then run the read-only same-snapshot export with its count
+      manifest, stored encrypted outside git (09-3). Use
+      `docs/runbooks/legacy-export.md`.

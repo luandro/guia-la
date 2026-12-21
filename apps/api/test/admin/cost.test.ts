@@ -12,9 +12,10 @@ import { TIDE_INGEST_CRON } from "../../src/ingest/cron";
 import { CACHE_CONTROL } from "../../src/middleware/cache";
 import { ROUTE_TABLE } from "../../src/route-table";
 import { placeBody, seedAdminPlaces, UUID } from "../admin/places.test-helper";
+import { serviceBody } from "../admin/services.test-helper";
 import { mediaBody } from "../admin/writes.test-helper";
 import { TOKEN, tokenFor } from "../auth/route.test-helper";
-import { EDITORS, FIXED_NOW, world } from "../seed.test-helper";
+import { EDITORS, FIXED_NOW, SERVICE, world } from "../seed.test-helper";
 import type { World } from "../seed.test-helper";
 
 const COST = "/v1/admin/destinations";
@@ -359,6 +360,7 @@ describe("GET /v1/admin/destinations/:slug/cost", () => {
         headers: await headers(email, true),
       });
     const adminPlace = `/v1/admin/destinations/cotijuba/places/${place}`;
+    const adminService = `/v1/admin/destinations/cotijuba/services/${SERVICE.a}`;
     const calls: Record<string, () => Promise<Response>> = {
       "GET /v1/destinations/:slug": async () =>
         w.get("/v1/destinations/cotijuba"),
@@ -368,8 +370,17 @@ describe("GET /v1/admin/destinations/:slug/cost", () => {
         w.get("/v1/destinations/cotijuba/places/praia"),
       "GET /v1/destinations/:slug/boats/next": async () =>
         w.get("/v1/destinations/cotijuba/boats/next"),
+      "GET /v1/destinations/:slug/boats/schedules": async () =>
+        w.get("/v1/destinations/cotijuba/boats/schedules"),
+      "GET /v1/destinations/:slug/boats/routes/:routeId": async () =>
+        // routeIdOf("SEED-A pier", "SEED-A island"), the seeded route.
+        w.get("/v1/destinations/cotijuba/boats/routes/r-3306191e662d0acf"),
       "GET /v1/destinations/:slug/tides": async () =>
         w.get("/v1/destinations/cotijuba/tides"),
+      "GET /v1/destinations/:slug/services": async () =>
+        w.get("/v1/destinations/cotijuba/services"),
+      "GET /v1/destinations/:slug/services/:serviceSlug": async () =>
+        w.get("/v1/destinations/cotijuba/services/mototaxi"),
       "GET /v1/admin/destinations/:slug/whoami": async () =>
         w.get("/v1/admin/destinations/cotijuba/whoami", {
           headers: await headers(EDITORS.a),
@@ -399,6 +410,30 @@ describe("GET /v1/admin/destinations/:slug/cost", () => {
         write(adminPlace + "/unpublish", EDITORS.adminA, { version: 3 }),
       "POST /v1/admin/destinations/:slug/places/:placeId/media": () =>
         write(adminPlace + "/media", EDITORS.a, mediaBody()),
+      // 08-5c: the editor service routes, on the world's published service.
+      "GET /v1/admin/destinations/:slug/services": async () =>
+        w.get("/v1/admin/destinations/cotijuba/services", {
+          headers: await headers(EDITORS.a),
+        }),
+      "POST /v1/admin/destinations/:slug/services": () =>
+        write(
+          "/v1/admin/destinations/cotijuba/services",
+          EDITORS.a,
+          serviceBody(),
+        ),
+      "GET /v1/admin/destinations/:slug/services/:serviceId": async () =>
+        w.get(adminService, { headers: await headers(EDITORS.a) }),
+      "PATCH /v1/admin/destinations/:slug/services/:serviceId": () =>
+        write(
+          adminService,
+          EDITORS.a,
+          { version: 1, license: "CC0-1.0" },
+          "PATCH",
+        ),
+      "POST /v1/admin/destinations/:slug/services/:serviceId/unpublish": () =>
+        write(adminService + "/unpublish", EDITORS.a, { version: 2 }),
+      "POST /v1/admin/destinations/:slug/services/:serviceId/publish": () =>
+        write(adminService + "/publish", EDITORS.a, { version: 2 }),
     };
     const scoped = ROUTE_TABLE.filter((r) => r.tenancy === "scoped").map(
       (r) => `${r.method} ${r.path}`,

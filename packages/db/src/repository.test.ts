@@ -122,6 +122,7 @@ const CASES: Record<
     },
     true,
   ],
+  "places.byIds": [(r, i) => r.places.byIds([i.place]), true],
   "places.drafts": [
     // The keyset draft page, with one draft of the destination to show.
     async (r, i) => {
@@ -226,6 +227,69 @@ const CASES: Record<
   "localServices.list": [(r) => r.localServices.list(), false],
   "localServices.bySlug": [(r) => r.localServices.bySlug("boatman"), false],
   "localServices.byId": [(r, i) => r.localServices.byId(i.service), true],
+  // 08-5c: the editor reads and writes of a service.
+  "localServices.stored": [(r, i) => r.localServices.stored(i.service), true],
+  "localServices.all": [(r) => r.localServices.all(), false],
+  "localServices.create": [
+    (r, i) =>
+      r.localServices.create(
+        {
+          slug: "novo-servico",
+          placeId: i.place,
+          content: {
+            en: {
+              name: "seed-" + i.category.slice(-1),
+              summary: "s",
+              machineTranslated: false,
+            },
+          },
+          contactPhone: null,
+          contactEmail: null,
+          contactConsent: false,
+          publishContact: false,
+          source: "s",
+          sourceUrl: "https://example.invalid/s",
+          checkedAt: new Date(AB_NOW),
+          license: "l",
+        },
+        EDITOR,
+      ),
+    false,
+  ],
+  "localServices.update": [
+    async (r, i) => {
+      const row = await r.localServices.stored(i.service);
+      return r.localServices.update(
+        i.service,
+        row?.version ?? 1,
+        { contactConsent: row?.contactConsent !== true },
+        EDITOR,
+      );
+    },
+    true,
+  ],
+  "localServices.publish": [
+    async (r, i) => {
+      const row = await r.localServices.stored(i.service);
+      if (row?.status === "published") {
+        await r.localServices.unpublish(i.service, row.version, ACTOR);
+      }
+      const now = await r.localServices.stored(i.service);
+      return r.localServices.publish(i.service, now?.version ?? 1, ACTOR);
+    },
+    true,
+  ],
+  "localServices.unpublish": [
+    async (r, i) => {
+      const row = await r.localServices.stored(i.service);
+      if (row?.status === "draft") {
+        await r.localServices.publish(i.service, row.version, ACTOR);
+      }
+      const now = await r.localServices.stored(i.service);
+      return r.localServices.unpublish(i.service, now?.version ?? 1, ACTOR);
+    },
+    true,
+  ],
   "guides.list": [(r) => r.guides.list(), false],
   "guides.bySlug": [(r) => r.guides.bySlug("intro"), false],
   "guides.byId": [(r, i) => r.guides.byId(i.guide), true],
@@ -388,6 +452,7 @@ describe("DestinationId cannot be forged", () => {
       "resolveEditorRole",
       "resolveEditorRoleFor",
       "utcDay",
+      "visibleContactValid",
     ]);
   });
 });

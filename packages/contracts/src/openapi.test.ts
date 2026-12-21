@@ -413,7 +413,8 @@ describe("OpenAPI document", () => {
       }
     }
     // 07-6b: the two place writes, the publish pair and the media registration.
-    expect(bodies, "operations carrying a body").toBe(5);
+    // 08-5c: the two service writes and their publish pair.
+    expect(bodies, "operations carrying a body").toBe(9);
   });
 
   it("answers 201 where an operation says so, and 200 everywhere else", () => {
