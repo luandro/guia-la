@@ -82,8 +82,8 @@ Numbered so PRs and tests can cite them (`QA-R3`).
   - `pass` sets commit status `Human QA` = success on the PR head SHA at the
     time of the comment;
   - `fail` sets it to failure, records the notes as credible findings with
-    kind `owner`, resets the round count (intent default 5) and starts the
-    fixer when enabled.
+    kind `owner`, resets the round count to zero so up to three new rounds
+    may run (intent.md, default 5), and starts the fixer when enabled.
   Anyone else's command is ignored with a notice in the job log.
 - **QA-R12 Reset on push.** A new head commit on a `ui` or `ui-api` PR sets
   `Human QA` = pending on that commit.
