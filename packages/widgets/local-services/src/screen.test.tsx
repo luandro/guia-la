@@ -121,6 +121,33 @@ describe("local-services directory", () => {
     }
   });
 
+  it("scrolls the directory, so a long list stays reachable on native", () => {
+    // Codex review on #161: a plain View clips the cards below the fold.
+    const many = Array.from({ length: 12 }, (_, n) => ({
+      ...SYNTHETIC_SERVICES[0]!,
+      id: "s-" + n,
+      slug: "s-" + n,
+    }));
+    const view = renderWithTheme(
+      <LocalServicesScreen
+        state="ready"
+        services={many}
+        t={(value) => value}
+        locale="en"
+      />,
+    );
+    try {
+      const list = view.container.querySelector(
+        '[data-testid="local-services-directory"]',
+      );
+      expect(list).not.toBeNull();
+      expect(getComputedStyle(list!).overflowY).toMatch(/auto|scroll/);
+      expect(list!.querySelectorAll("[role=button]").length).toBe(12);
+    } finally {
+      view.unmount();
+    }
+  });
+
   it("offers a call only for a published phone and dials exactly that number on press", () => {
     const onCall = vi.fn();
     const view = renderWithTheme(
