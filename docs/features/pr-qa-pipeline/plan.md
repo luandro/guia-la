@@ -45,12 +45,14 @@ the PR before step 7 turns on fixing.
   (which stories, sizes, presets, modes, locales) from a fixture; a workflow
   test that the model step has no GitHub token and the post step has no model
   token.
-- **Step 6:** command parsing (`/qa pass`, `/qa fail notes`, other text,
-  second line ignored), non-admin ignored, status set on the head at comment
-  time, push resets to pending.
+- **Step 6:** command parsing (`/qa pass`, `/qa pass <sha>`,
+  `/qa fail notes`, other text, second line ignored), non-admin ignored, a
+  pass whose SHA is no longer the head is refused with a reply, push resets
+  to pending.
 - **Step 7:** patch validator rejects each forbidden path, an edited test
   assertion and an oversized patch, and accepts an added test; round counter
-  from commit trailers and the last `/qa fail`; each stop rule.
+  from the pipeline's own round and reset statuses, ignoring a hand-written
+  `QA-Fix-Round` trailer; a reset during a push aborts it; each stop rule.
 - **Step 8:** API e2e red against an API missing a route the journey calls;
   seeding is deterministic (same rows twice).
 - Every step: `./scripts/check.sh` ends with `check: OK`, quoted in the PR.

@@ -16,7 +16,8 @@
      `/qa pass` or `/qa fail <notes>`.
   UI-only PRs get Storybook and the app preview. UI and API PRs also get e2e
   with a real API and seeded database (first in CI on workerd, later a hosted
-  per-PR API preview). API-only PRs get e2e and the checker, no human UI step.
+  per-PR API preview). API-only PRs get e2e and the existing code reviewers, with no model UI
+  check and no human UI step.
 - **Affected users and systems:** the owner (human QA); agents that author PRs
   (Claude threads, Codex, Antigravity, later the Transistir factory); GitHub
   Actions; the `guia-la-preview` Cloudflare Worker; `tools/web-preview`;

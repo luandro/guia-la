@@ -75,8 +75,14 @@ Numbered so PRs and tests can cite them (`QA-R3`).
      whose pushes trigger CI).
   The fixer never runs when the PR itself changes `.github/` or a governance
   file; those go straight to the owner.
-- **QA-R9 Loop bounds.** Rounds are counted from `QA-Fix-Round` trailers on
-  the PR's commits since the last owner `/qa fail` (or since the PR opened).
+- **QA-R9 Loop bounds.** Rounds are counted only from records the pipeline
+  writes itself, never from commit text: each successful fixer push sets a
+  commit status `QA fix round <n>` on the commit it pushed, and each accepted
+  owner `/qa fail` sets a `QA round reset` status on the head it named. The
+  count is the number of fixer-push records after the newest reset (or since
+  the PR opened). The `QA-Fix-Round` trailer is for people reading history
+  only. A push job computes the round number again right before pushing and
+  aborts if a reset landed while it ran.
   The loop stops, and hands over to the owner with the open findings, when:
   3 rounds are used; a finding with the same `target` and `kind` comes back
   after a round that claimed to fix it; the credible count does not go down
@@ -90,10 +96,13 @@ Numbered so PRs and tests can cite them (`QA-R3`).
   (`/storybook/?path=/story/<id>`); app preview deep links per destination;
   the checklist; advice findings; the served commit. It never holds a secret,
   a token or free model text outside a fenced, length-capped block.
-- **QA-R11 Owner commands.** A comment whose first line is `/qa pass` or
+- **QA-R11 Owner commands.** A comment whose first line is `/qa pass [sha]` or
   `/qa fail <notes>` from a user with `admin` permission on a same-repo PR:
-  - `pass` sets commit status `Human QA` = success on the PR head SHA at the
-    time of the comment;
+  - `pass <sha>` names the short commit SHA the QA comment showed as served.
+    It sets commit status `Human QA` = success only when that SHA is still the
+    PR head; otherwise the job replies that the head moved and asks the owner
+    to look again. A bare `pass` is treated the same way, using the served
+    commit in the QA comment at the time of the command;
   - `fail` sets it to failure, records the notes as credible findings with
     kind `owner`, resets the round count to zero so up to three new rounds
     may run (intent.md, default 5), and starts the fixer when enabled.

@@ -61,7 +61,9 @@ before you start step 4, and stop at step 9.
 **Stop and report instead of guessing when:** a requirement contradicts the
 code you find; a step needs a secret, a cloud resource or an owner decision
 not listed in the plan; the same test fails twice after two different fixes;
-or a step would need to touch a governance file listed in QA-R8.
+or a step would need to touch a governance file listed in QA-R8, except
+`.github/workflows/` edits that the plan names for that step, which go ahead
+and still need the owner's approval before merge.
 
 **When each PR is open, report back in this form:**
 
