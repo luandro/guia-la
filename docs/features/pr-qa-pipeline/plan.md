@@ -17,7 +17,7 @@ in parallel; every later step needs the one before it merged.
 | 4 | QA section in the sticky comment | QA-R10 | `tools/web-preview/pr-comment.mjs` and tests | None |
 | 5 | Model checker, report only | QA-R6, QA-R7, QA-R14 | `tools/qa-model/` (capture, prompt, schema, tests), `qa.yml` checker job | Workflow approval; set `QA_MODEL_ENABLED` when ready |
 | 6 | Owner commands and `Human QA` status | QA-R11, QA-R12 | `qa.yml` command job, `tools/qa-model/commands.mjs` | Workflow approval |
-| 7 | Model fixer and loop bounds | QA-R8, QA-R9, QA-R14 | `tools/qa-model/validate-patch.mjs`, `rounds.mjs`, `qa.yml` fixer job | Workflow approval; create `QA_FIXER_TOKEN`; set `QA_FIXER_ENABLED` |
+| 7 | Model fixer and loop bounds | QA-R8, QA-R9, QA-R14 | `tools/qa-model/validate-patch.mjs`, `rounds.mjs`, `qa.yml` fix, check and push jobs | Workflow approval; create `QA_FIXER_TOKEN`; set `QA_FIXER_ENABLED` |
 | 8 | UI and API e2e on workerd | QA-R13 | `tools/qa-api-harness/`, `apps/api/e2e/`, `ci.yml` `e2e-api` job | Workflow approval |
 | 9 | Hosted API preview (not in this build) | spec Design, last bullet | spike doc under `docs/spikes/` first | Approval items 3 and 11, Cloudflare token scope |
 
@@ -58,8 +58,9 @@ the PR before step 7 turns on fixing.
 ## Risks and the riskiest step
 
 - **Step 7 is the riskiest:** it pushes model-written code. Mitigations are
-  the validator, `pnpm check` before push, the token living only in the push
-  step, the kill switch, and running steps 5 and 6 for a while first.
+  the validator, `pnpm check` in a separate tokenless job, the token living
+  only in a push job that runs no PR code, the kill switch, and running steps
+  5 and 6 for a while first.
 - Model text in a PR comment could carry links or instructions. Render it
   only inside a fenced block, capped in length, with URLs stripped except the
   preview host.

@@ -49,17 +49,30 @@ Numbered so PRs and tests can cite them (`QA-R3`).
   shows it or it contradicts an acceptance criterion in the named `spec.md`.
   Advice never blocks and never reaches the fixer.
 - **QA-R8 Model fixer.** When `vars.QA_FIXER_ENABLED == 'true'` and credible
-  findings are open, a fixer session works on the PR head in a job with no
-  token, then a separate step validates and pushes:
-  - rejects the patch if it touches `.github/`, `AGENTS.md`, `CLAUDE.md`,
-    `SPEC.md`, `REVIEW.md`, `docs/security/`, `planning/decisions.md`,
-    `docs/adr/`, `.claude/`, `pnpm-lock.yaml`, any `package.json`, visual
-    baselines (`**/__screenshots__/**`), or modifies or deletes an existing
-    test assertion (added tests are allowed);
-  - rejects a patch over 400 changed lines;
-  - runs `pnpm check` and pushes only when it passes;
-  - commits with the trailer `QA-Fix-Round: <n>` and pushes with the
-    `QA_FIXER_TOKEN` secret (a token whose pushes trigger CI).
+  findings are open, the fix runs as three separate jobs, so PR code and model
+  output never share a runner with the push token (the `web-preview.yml`
+  build and deploy split):
+  1. **Fix job (no token besides the model token):** checks out the PR head,
+     runs the fixer session, and uploads only the resulting patch and the
+     head SHA it started from as an artifact.
+  2. **Check job (no token):** fresh checkout of the same head, applies the
+     patch, runs `pnpm check`, and uploads a pass or fail result.
+  3. **Push job (holds `QA_FIXER_TOKEN`, runs no PR code):** checks out the
+     default branch for its tooling, treats the downloaded patch and check
+     result as data, and pushes only when all of these hold:
+     - the check result is a pass for that patch and that head SHA, and the
+       PR head is still that SHA;
+     - the trusted validator from the default branch accepts the patch: it
+       touches none of `.github/`, `AGENTS.md`, `CLAUDE.md`, `SPEC.md`,
+       `REVIEW.md`, `docs/security/`, `planning/decisions.md`, `docs/adr/`,
+       `.claude/`, `pnpm-lock.yaml`, any `package.json`, visual baselines
+       (`**/__screenshots__/**`), and modifies or deletes no existing test
+       assertion (added tests are allowed);
+     - the patch is at most 400 changed lines.
+     It applies the patch with `git apply` in a fresh clone of the PR head
+     with hooks disabled and no install or build step, commits with the
+     trailer `QA-Fix-Round: <n>`, and pushes with `QA_FIXER_TOKEN` (a token
+     whose pushes trigger CI).
   The fixer never runs when the PR itself changes `.github/` or a governance
   file; those go straight to the owner.
 - **QA-R9 Loop bounds.** Rounds are counted from `QA-Fix-Round` trailers on
