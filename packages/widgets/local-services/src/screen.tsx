@@ -11,7 +11,7 @@ import {
   Text,
   useTheme,
 } from "@guia-la/ui";
-import { Linking, View } from "react-native";
+import { Linking, ScrollView, View } from "react-native";
 
 import { telHref } from "./tel";
 
@@ -156,7 +156,14 @@ export function LocalServicesScreen({
         );
       }
       return (
-        <View style={{ gap: tokens.spacing.md, padding: tokens.spacing.md }}>
+        // A long directory scrolls on native; a plain View would clip it.
+        <ScrollView
+          testID="local-services-directory"
+          contentContainerStyle={{
+            gap: tokens.spacing.md,
+            padding: tokens.spacing.md,
+          }}
+        >
           <Heading level={1}>{t(key("title"))}</Heading>
           {services.map((service) => (
             <ServiceCard
@@ -167,7 +174,7 @@ export function LocalServicesScreen({
               locale={locale}
             />
           ))}
-        </View>
+        </ScrollView>
       );
   }
 }
