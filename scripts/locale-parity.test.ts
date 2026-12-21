@@ -1153,6 +1153,25 @@ describe("locale parity", () => {
     expect(executeJsGlobals(source).LOCALES).toEqual(["en"]);
   });
 
+  // The runner must use the real filesystem, like Node does, so a guard on an
+  // existing path still runs; and a unicode escape must not hide the write
+  // from the static parser, which would otherwise accept it as a read.
+  const escapedWriteSource = [
+    validJsDeclaration,
+    "if (existsSync(process.argv[2])) L\\u004fCALES.length = 1",
+    "",
+  ].join("\n");
+
+  it("executes JS with a real filesystem so the escaped length assignment applies", () => {
+    expect(executeJsGlobals(escapedWriteSource).LOCALES).toEqual(["en"]);
+  });
+
+  it("rejects a unicode-escaped JS write to LOCALES", () => {
+    expect(() =>
+      parseJsLocales(escapedWriteSource, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
+  });
+
   it("uses executed JS values when destructuring changes OG_LOCALES", () => {
     const source = [
       validOgDeclaration,
