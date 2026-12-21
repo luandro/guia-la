@@ -53,6 +53,16 @@ export const IDS = {
   b: { place: "pb-praia", solo: "pb-solo", draft: "pb-draft" },
 };
 
+/**
+ * The published local service of each destination (08-5): same slug
+ * "mototaxi" in both, named by UUID for the editor routes, and created by
+ * that destination's editor grant so its owner can change its state.
+ */
+export const SERVICE = {
+  a: "5e0d1c2b-3a49-4f8e-9d7c-6b5a4f3e2d11",
+  b: "6f1e2d3c-4b5a-4e9f-8a7b-6c5d4e3f2a22",
+} as const;
+
 export interface WorldOptions {
   /** The injected clock (default: FIXED_NOW). */
   now?: () => Date;
@@ -241,7 +251,8 @@ export async function world(opts: WorldOptions = {}) {
   ] as const) {
     await seedRows(stand, d, "localServices", [
       {
-        id: "s" + t.toLowerCase() + "-moto",
+        id: t === "A" ? SERVICE.a : SERVICE.b,
+        createdBy: t === "A" ? "role-a-editor" : "role-b-editor",
         slug: "mototaxi",
         placeId,
         content:

@@ -22,21 +22,27 @@ type ServiceRow = NonNullable<
   Awaited<ReturnType<Scope["repo"]["localServices"]["bySlug"]>>
 >;
 
-/** The category of a service's linked place, memoized for one request. */
-type CategoryOf = (placeId: string) => Promise<string | null>;
+/**
+ * The categories of the places a page of services links to: one
+ * places.byIds read per 50 distinct places (Codex review on #159), never a
+ * read per service. A place that is not this destination's has none.
+ */
+/** places.byIds takes at most 50 ids (BY_IDS_MAX in packages/db). */
+const PLACE_BATCH = 50;
 
-function categoryLookup(scope: Scope): CategoryOf {
-  const seen = new Map<string, Promise<string | null>>();
-  return (placeId) => {
-    let found = seen.get(placeId);
-    if (found === undefined) {
-      found = scope.repo.places
-        .byId(placeId)
-        .then((place) => place?.categoryId ?? null);
-      seen.set(placeId, found);
-    }
-    return found;
-  };
+async function categoriesOf(
+  scope: Scope,
+  placeIds: readonly string[],
+): Promise<Map<string, string>> {
+  const unique = [...new Set(placeIds)];
+  const out = new Map<string, string>();
+  for (let i = 0; i < unique.length; i += PLACE_BATCH) {
+    const rows = await scope.repo.places.byIds(
+      unique.slice(i, i + PLACE_BATCH),
+    );
+    for (const place of rows) out.set(place.id, place.categoryId);
+  }
+  return out;
 }
 
 function dropped() {
@@ -127,7 +133,6 @@ export function serviceRoutes() {
     const { locale } = resolved;
     const def = scope.destination.defaultLocale;
     const limit = query.data.limit ?? 50;
-    const categoryOf = categoryLookup(scope);
     const services: LocalServiceData[] = [];
     for (let page = 0; page < MAX_PAGES && services.length < limit; page++) {
       const rows = await scope.repo.localServices.list({
@@ -135,9 +140,13 @@ export function serviceRoutes() {
         limit: PAGE_SIZE,
         offset: page * PAGE_SIZE,
       });
+      const categories = await categoriesOf(
+        scope,
+        rows.map((row) => row.placeId),
+      );
       for (const row of rows) {
         if (services.length >= limit) break;
-        const categoryId = await categoryOf(row.placeId);
+        const categoryId = categories.get(row.placeId) ?? null;
         if (
           query.data.category !== undefined &&
           categoryId !== query.data.category
@@ -173,7 +182,7 @@ export function serviceRoutes() {
         ? null
         : present(
             row,
-            await categoryLookup(scope)(row.placeId),
+            (await categoriesOf(scope, [row.placeId])).get(row.placeId) ?? null,
             locale,
             scope.destination.defaultLocale,
           );
