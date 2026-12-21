@@ -19,15 +19,17 @@ function readScript(file: string): string {
   return readFileSync(join(repoRoot, file), "utf8");
 }
 
-// Sources the file as $1 in a child Bash, with the side-effectful builtins and
-// commands s1-assert.sh uses stubbed so only shell state changes, then prints
-// the effective LOCALES array.
+// Sources LOCALE_PARITY_BASH_SOURCE in a child Bash, with the side-effectful
+// builtins and commands s1-assert.sh uses stubbed so only shell state changes,
+// then prints the effective LOCALES array. The source path travels through the
+// environment, not a positional parameter, so the sourced script sees normal
+// invocation semantics (no $1) and its default arguments stay intact.
 const BASH_WRAPPER = [
   "set -euo pipefail",
   "exit() { return 0; }",
   "node() { return 0; }",
   "find() { return 0; }",
-  'source "$1" >/dev/null 2>&1',
+  'source "$LOCALE_PARITY_BASH_SOURCE" >/dev/null 2>&1',
   'printf "%s\\n" "${LOCALES[@]}"',
 ].join("\n");
 
@@ -43,7 +45,8 @@ function executeBashLocales(source: string): string[] {
   const file = join(directory, "source.sh");
   try {
     writeFileSync(file, source);
-    const run = spawnSync("bash", ["-c", BASH_WRAPPER, "bash", file], {
+    const run = spawnSync("bash", ["-c", BASH_WRAPPER], {
+      env: { ...process.env, LOCALE_PARITY_BASH_SOURCE: file },
       encoding: "utf8",
       timeout: 10_000,
     });
