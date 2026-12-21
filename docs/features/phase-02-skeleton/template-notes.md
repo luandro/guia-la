@@ -76,6 +76,12 @@ will reuse.
   reference (`expo/types`) makes `tsc --noEmit` deterministic on a clean
   clone. `expo/types` provides the `*.module.css` / `*.css` module
   declarations the template code imports.
+  Update (#145): with `typedRoutes` on, every `expo start` re-adds an
+  `expo-env.d.ts` line to `apps/app/.gitignore` and rewrites the file from
+  Expo's template. Both now match what Expo writes, so startup leaves the
+  tree clean and route types still generate under `.expo/types`;
+  `scripts/expo-startup-files.test.ts` fails if an Expo upgrade changes
+  the template.
 - `src/components/app-tabs.web.tsx`: cast of `TabTriggerSlotProps` to
   `PressableProps` — expo-router/ui types the trigger `ref` as a ref to a
   View-like component, incompatible with react-native-web's `Pressable` ref

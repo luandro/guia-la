@@ -23,11 +23,13 @@ Native and web both need maps, behind one contract. The pilot uses tiles from an
 
 `@maplibre/maplibre-react-native` (native) and `maplibre-gl` (web), both behind the `@guia-la/map` contract. Tiles come from an OSM-derived source for the pilot. The hosted-vs-PMTiles question is revisited later. Follow the OSM tile usage policy and attribution rules: production and offline packs must not use `tile.openstreetmap.org` directly — the OSMF tile usage policy forbids heavy app use and bulk offline download. Use an OSM-based tile provider under its terms or a PMTiles extract, with ODbL attribution.
 
+**Pilot tile source:** chosen by the owner on 2026-12-19: OpenFreeMap (style `https://tiles.openfreemap.org/styles/liberty`; no key, no account, no SLA; attribution "OpenFreeMap © OpenMapTiles Data from OpenStreetMap"). Native offline downloads stay within its terms: at most 3,000 tiles and 50 MB per user-started download, at most 4 parallel requests, a unique app User-Agent. PMTiles on R2 stays the candidate for later, once the R2 bucket exists.
+
 **Fallback:** static map image plus an "open in Google/Apple Maps" deep link.
 
 ## Evidence
 
-Source: [decision register, D-05](../../planning/decisions.md). Evidence needed: S6 (New Arch + offline pack) and a tile cost estimate for pilot traffic.
+Source: [decision register, D-05](../../planning/decisions.md). Evidence needed: S6 (New Arch + offline pack) and a tile cost estimate for pilot traffic. Evidence so far: [S6 desk report and tile cost worksheet](../spikes/S6.md) (PR #154); the native offline-pack test on a dev build has not run.
 
 ## Consequences
 

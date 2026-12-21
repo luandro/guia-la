@@ -19,7 +19,7 @@ import type {
   adminPlaceUpdateBodySchema,
   boatParamsSchema,
   boatQuerySchema,
-  boatResponseSchema,
+  boatNextResponseSchema,
   buildResponseSchema,
   destinationParamsSchema,
   destinationResponseSchema,
@@ -79,6 +79,8 @@ type HandWrittenIds =
   | "listPlaces"
   | "getPlace"
   | "getNextBoats"
+  | "listBoatSchedules"
+  | "getBoatRoute"
   | "getTides"
   | "listLocalServices"
   | "getLocalService"
@@ -90,7 +92,13 @@ type HandWrittenIds =
   | "publishAdminPlace"
   | "unpublishAdminPlace"
   | "registerAdminMedia"
-  | "getAdminCost";
+  | "getAdminCost"
+  | "listAdminServices"
+  | "createAdminService"
+  | "getAdminService"
+  | "updateAdminService"
+  | "publishAdminService"
+  | "unpublishAdminService";
 
 type Success<T> = Extract<T, { ok: true }>;
 type DataOf<K extends keyof ApiClient> = Success<
@@ -222,9 +230,12 @@ describe("client type drift", () => {
     expectTypeOf<OperationId>().toEqualTypeOf<HandWrittenIds>();
     expect(Object.keys(operations).sort()).toEqual([
       "createAdminPlace",
+      "createAdminService",
       "getAdminCost",
       "getAdminPlace",
+      "getAdminService",
       "getAdminWhoami",
+      "getBoatRoute",
       "getDestination",
       "getLocalService",
       "getMetaBuild",
@@ -232,12 +243,17 @@ describe("client type drift", () => {
       "getPlace",
       "getTides",
       "listAdminPlaces",
+      "listAdminServices",
+      "listBoatSchedules",
       "listLocalServices",
       "listPlaces",
       "publishAdminPlace",
+      "publishAdminService",
       "registerAdminMedia",
       "unpublishAdminPlace",
+      "unpublishAdminService",
       "updateAdminPlace",
+      "updateAdminService",
     ] satisfies HandWrittenIds[]);
   });
 
@@ -255,6 +271,12 @@ describe("client type drift", () => {
       "publishAdminPlace",
       "unpublishAdminPlace",
       "registerAdminMedia",
+      "listAdminServices",
+      "createAdminService",
+      "getAdminService",
+      "updateAdminService",
+      "publishAdminService",
+      "unpublishAdminService",
       "getAdminCost",
     ]);
     for (const id of secured) {
@@ -287,7 +309,7 @@ describe("client type drift", () => {
       z.infer<typeof placeResponseSchema>["data"]
     >();
     expectTypeOf<DataOf<"getNextBoats">>().toEqualTypeOf<
-      z.infer<typeof boatResponseSchema>["data"]
+      z.infer<typeof boatNextResponseSchema>["data"]
     >();
     expectTypeOf<DataOf<"getTides">>().toEqualTypeOf<
       z.infer<typeof tideResponseSchema>["data"]
@@ -355,6 +377,12 @@ describe("client type drift", () => {
     >();
     expectTypeOf<DataOf<"getTides">>().toEqualTypeOf<
       z.infer<typeof OPERATIONS.getTides.response>["data"]
+    >();
+    expectTypeOf<DataOf<"getBoatRoute">>().toEqualTypeOf<
+      z.infer<typeof OPERATIONS.getBoatRoute.response>["data"]
+    >();
+    expectTypeOf<DataOf<"listBoatSchedules">>().toEqualTypeOf<
+      z.infer<typeof OPERATIONS.listBoatSchedules.response>["data"]
     >();
     expectTypeOf<DataOf<"getAdminWhoami">>().toEqualTypeOf<
       z.infer<typeof OPERATIONS.getAdminWhoami.response>["data"]
