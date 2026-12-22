@@ -690,6 +690,47 @@ describe("blocks app source paths", () => {
     }
   });
 
+  it("reads the nearest manifest for a nested workspace package", () => {
+    const root = mkdtempSync(join(tmpdir(), "workspace-boundary-"));
+    try {
+      writeFileSync(
+        join(root, "pnpm-workspace.yaml"),
+        "packages:\n  - apps/*\n  - packages/*\n  - packages/widgets/*\n",
+      );
+      writeFileSync(
+        join(root, "package.json"),
+        JSON.stringify({ name: "root", devDependencies: { vitest: "1" } }),
+      );
+      const widget = join(root, "packages", "widgets", "guides");
+      mkdirSync(join(widget, "src"), { recursive: true });
+      writeFileSync(
+        join(widget, "package.json"),
+        JSON.stringify({
+          name: "@guia-la/widgets-guides",
+          dependencies: { "@guia-la/ui": "workspace:*" },
+        }),
+      );
+      const importer = join(widget, "src", "screen.ts");
+      // Declared by the nearest manifest: clean, even though no
+      // packages/widgets/package.json exists.
+      expect(
+        lint('import { Button } from "@guia-la/ui";', importer, root),
+      ).toEqual([]);
+      // Undeclared anywhere: still reported, naming the nearest manifest.
+      const messages = lint(
+        'import { thing } from "@guia-la/core";',
+        importer,
+        root,
+      );
+      expect(messages).toHaveLength(1);
+      expect(messages[0].message).toContain(
+        "packages/widgets/guides/package.json",
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   for (const { kind, ...spellings } of TRAVERSALS) {
     for (const [spelling, spec] of Object.entries(spellings)) {
       it(`rejects a ${kind} traversal spelled as ${spelling}`, () => {
