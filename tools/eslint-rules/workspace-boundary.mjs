@@ -15,6 +15,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+// The one place a package may import app code: the regression suite that
+// reproduces a bug fixed in the app (packages/testing/regressions).
+const REGRESSION_IMPORTER = /^packages\/testing\/regressions\//;
 const ROOT_TEST_TOOLS = new Set(["vitest", "happy-dom"]);
 const PACKAGE_DIR = /^packages\/([^/]+)(?:\/|$)/;
 const WORKSPACE_SRC = /^@guia-la\/[^/]+\/src(?:\/|$)/;
@@ -284,6 +287,8 @@ const rule = {
         "{{importer}} imports {{target}} through node_modules; import the package by name instead",
       appAlias:
         "{{importer}} imports {{target}} through an app path alias that leaves the app directory; use a package name or an in-app path",
+      appReach:
+        "{{importer}} imports {{target}}, which lives in an application; an app is a workspace top, so a package may not depend on it",
     },
   },
   create(context) {
@@ -376,6 +381,10 @@ const rule = {
       owningPackage(path.join(cwd, target)) !== ownPackageDir;
     const entersNodeModules = (target, spec, complete) =>
       boundaryMatch(target, NODE_MODULES, spec, complete);
+    // apps/<name> and everything under it, on a whole-segment boundary; an
+    // incomplete prefix stays open only while it can still become one.
+    const reachesApp = (target, complete) =>
+      boundaryMatch(target, /^apps\/[^/]+(?:\/|$)/, target, complete);
 
     const checkPackage = (node, spec, target, complete) => {
       if (isLocal(spec)) {
@@ -388,6 +397,21 @@ const rule = {
           context.report({
             node,
             messageId: "nodeModules",
+            data: { importer: rel, target },
+          });
+          return;
+        }
+        // An app is a top of the workspace, not a library a package may
+        // reach: only the regression suite borrows app code (see the app
+        // regression import test). Judged on the resolved path, so a symlink
+        // or traversal is caught the same as a literal one.
+        if (
+          !REGRESSION_IMPORTER.test(rel) &&
+          targets.some((resolvedTarget) => reachesApp(resolvedTarget, complete))
+        ) {
+          context.report({
+            node,
+            messageId: "appReach",
             data: { importer: rel, target },
           });
           return;
