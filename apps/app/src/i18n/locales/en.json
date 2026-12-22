@@ -8,6 +8,11 @@
     "backToList": "Back to all places"
   },
   "index": {
+    "destinationPicker": "Destination",
+    "destinations": {
+      "cotijuba": "Cotijuba",
+      "serra": "Serra"
+    },
     "title": "Choose your language",
     "subtitle": "guia.la — local guides, in your language"
   },

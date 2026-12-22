@@ -1,0 +1,79 @@
+{
+  "generated_at": "2026-12-19T00:00:00.000Z",
+  "source": "Synthetic Fixture Desk",
+  "classification": "synthetic",
+  "services": [
+    {
+      "id": "fx-svc-001",
+      "slug": "moto-taxi-ponto-do-trapiche",
+      "category_id": "moto-taxi",
+      "name": {
+        "value": "Moto-táxi Ponto do Trapiche (fictício)",
+        "locale": "pt-BR",
+        "fallback": false,
+        "machineTranslated": false
+      },
+      "summary": {
+        "value": "Ponto fictício perto do trapiche, para testes do diretório.",
+        "locale": "pt-BR",
+        "fallback": false,
+        "machineTranslated": false
+      },
+      "contact": {
+        "phone": "(00) 0000-0001",
+        "email": null
+      },
+      "source": "Synthetic Fixture Desk",
+      "source_url": "https://fixtures.example.invalid/cotijuba/services",
+      "checked_at": "2026-12-01T12:00:00.000Z",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "fx-svc-002",
+      "slug": "moto-taxi-praia-do-farol",
+      "category_id": "moto-taxi",
+      "name": {
+        "value": "Moto-táxi Praia do Farol (fictício)",
+        "locale": "pt-BR",
+        "fallback": false,
+        "machineTranslated": false
+      },
+      "summary": {
+        "value": "Ponto fictício na praia, só para testes.",
+        "locale": "pt-BR",
+        "fallback": false,
+        "machineTranslated": true
+      },
+      "contact": {
+        "phone": "(00) 0000-0002",
+        "email": null
+      },
+      "source": "Synthetic Fixture Desk",
+      "source_url": "https://fixtures.example.invalid/cotijuba/services",
+      "checked_at": "2026-11-20T12:00:00.000Z",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "fx-svc-003",
+      "slug": "moto-taxi-vila-sem-contato",
+      "category_id": "moto-taxi",
+      "name": {
+        "value": "Moto-táxi da Vila (fictício, sem contato publicado)",
+        "locale": "pt-BR",
+        "fallback": false,
+        "machineTranslated": false
+      },
+      "summary": {
+        "value": "Registro fictício sem contato publicado: o botão de ligar não aparece.",
+        "locale": "pt-BR",
+        "fallback": false,
+        "machineTranslated": false
+      },
+      "contact": null,
+      "source": "Synthetic Fixture Desk",
+      "source_url": "https://fixtures.example.invalid/cotijuba/services",
+      "checked_at": "2026-10-05T12:00:00.000Z",
+      "license": "CC0-1.0"
+    }
+  ]
+}

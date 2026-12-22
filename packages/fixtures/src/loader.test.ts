@@ -1,6 +1,7 @@
+import { DESTINATION_IDS } from "@guia-la/core/identity";
 import { describe, expect, it } from "vitest";
 
-import { loadDestination } from "./loader.js";
+import { PROFILE_BY_DESTINATION, loadDestination } from "./loader.js";
 import { parseDestinationDataset } from "./parse.js";
 
 const cotijubaPlace = {
@@ -45,6 +46,14 @@ const cotijubaDataset = {
 };
 
 describe("loadDestination", () => {
+  it.each(DESTINATION_IDS)(
+    "has an exhaustive, working profile for registry id %s",
+    (id) => {
+      expect(PROFILE_BY_DESTINATION[id].destinationId).toBe(id);
+      expect(loadDestination(id).ok).toBe(true);
+    },
+  );
+
   it("loads and validates the cotijuba fixture set", () => {
     const result = loadDestination("cotijuba");
     expect(result.ok).toBe(true);
@@ -73,12 +82,15 @@ describe("loadDestination", () => {
     expect(result.value.places).toHaveLength(5);
   });
 
-  it("errors (never throws) on an unknown destination id", () => {
-    const result = loadDestination("atlantis");
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.message).toMatch(/atlantis/);
-  });
+  it.each(["atlantis", "__proto__", "constructor"])(
+    "errors (never throws) on unknown destination id %s",
+    (id) => {
+      const result = loadDestination(id);
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error.message).toContain(id);
+    },
+  );
 });
 
 describe("parseDestinationDataset (malformed data never throws)", () => {

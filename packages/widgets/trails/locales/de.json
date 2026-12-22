@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "trails": {
+      "loading": "Wanderwege werden geladen",
+      "empty": "Keine Wanderwege verfügbar",
+      "error": "Wanderwege konnten nicht geladen werden",
+      "offline": "Wanderwege sind offline nicht verfügbar",
+      "title": "Wanderwege"
+    }
+  }
+}

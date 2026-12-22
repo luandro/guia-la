@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { destinationIdSchema } from "./identity";
 import { isSlug } from "./slug";
 
 /**
@@ -22,7 +23,7 @@ export type Result<T> =
   { ok: true; value: T } | { ok: false; error: { message: string } };
 
 export const destinationSchema = z.object({
-  id: z.enum(["cotijuba", "serra"]),
+  id: destinationIdSchema,
   name: z.string().min(1),
   defaultLocale: localeSchema,
   // IANA zone. cotijuba is America/Belem. serra is America/Sao_Paulo: a

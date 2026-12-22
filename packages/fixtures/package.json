@@ -5,6 +5,20 @@
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./profile": {
+      "types": "./src/profiles/cotijuba.ts",
+      "default": "./src/profiles/cotijuba.ts"
+    },
+    "./profiles/*": {
+      "types": "./src/profiles/*.ts",
+      "default": "./src/profiles/*.ts"
+    }
+  },
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
@@ -12,7 +26,6 @@
     "typescript": "~6.0.3"
   },
   "dependencies": {
-    "@guia-la/core": "workspace:*",
-    "zod": "^4.6.7"
+    "@guia-la/core": "workspace:*"
   }
 }

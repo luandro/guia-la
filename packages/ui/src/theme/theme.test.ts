@@ -1,3 +1,7 @@
+import {
+  DEFAULT_DESTINATION_ID,
+  DESTINATION_IDS,
+} from "@guia-la/core/identity";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WCAG_AA_TEXT, contrastRatio } from "../tokens/contrast";
@@ -6,6 +10,7 @@ import { COLOR_ROLES, THEME_MODES } from "../tokens/types";
 import type { ThemePreset } from "../tokens/types";
 import {
   cotijubaPreset,
+  DEFAULT_PRESET_ID,
   defaultPreset,
   serraPreset,
   themePresets,
@@ -22,13 +27,16 @@ import {
  * pure resolution functions behind ThemeProvider (phase 03, task 4).
  */
 
-const PRESETS: ThemePreset[] = [cotijubaPreset, serraPreset];
+const PRESETS: ThemePreset[] = Object.values(themePresets);
 
 describe("shipped presets", () => {
-  it("registers cotijuba and serra, with cotijuba as the default", () => {
-    expect(Object.keys(themePresets).sort()).toEqual(["cotijuba", "serra"]);
-    expect(defaultPreset.id).toBe("cotijuba");
-    expect(themePresets[defaultPreset.id]).toBe(defaultPreset);
+  it("derives preset ids and the default from the destination registry", () => {
+    expect(Object.keys(themePresets)).toEqual(DESTINATION_IDS);
+    expect(defaultPreset.id).toBe(DEFAULT_DESTINATION_ID);
+    expect(themePresets[DEFAULT_PRESET_ID]).toBe(defaultPreset);
+    for (const id of DESTINATION_IDS) {
+      expect(themePresets[id].id).toBe(id);
+    }
   });
 
   it.each(PRESETS.map((preset) => [preset.id, preset]))(

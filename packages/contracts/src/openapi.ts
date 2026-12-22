@@ -26,7 +26,33 @@ import {
   adminMediaDataSchema,
   adminMediaResponseSchema,
 } from "./admin-media";
-import { boatDataSchema, boatResponseSchema, departureSchema } from "./boats";
+import {
+  adminServiceCreateBodySchema,
+  adminServiceDataSchema,
+  adminServiceListResponseSchema,
+  adminServiceResponseSchema,
+  adminServiceUpdateBodySchema,
+} from "./admin-service";
+import {
+  boatRouteDataSchema,
+  boatRouteRefSchema,
+  boatRouteResponseSchema,
+  routeDaySchema,
+  routeDepartureSchema,
+  boatScheduleListDataSchema,
+  boatScheduleListResponseSchema,
+  boatScheduleSchema,
+  scheduleExceptionSchema,
+} from "./boat-schedules";
+import {
+  boatDataSchema,
+  boatNextResponseSchema,
+  boatProvenanceDataSchema,
+  boatProvenanceResponseSchema,
+  boatResponseSchema,
+  departureProvenanceSchema,
+  departureSchema,
+} from "./boats";
 import {
   destinationDataSchema,
   destinationResponseSchema,
@@ -43,6 +69,12 @@ import {
   placeListResponseSchema,
   placeResponseSchema,
 } from "./place";
+import {
+  localServiceDataSchema,
+  localServiceListResponseSchema,
+  localServiceResponseSchema,
+  serviceContactSchema,
+} from "./local-service";
 import { OPERATIONS } from "./operations";
 import type { Operation } from "./operations";
 import { tideDataSchema, tidePointSchema, tideResponseSchema } from "./tides";
@@ -73,9 +105,30 @@ const COMPONENTS: { id: string; schema: z.ZodType }[] = [
   { id: "Departure", schema: departureSchema },
   { id: "BoatData", schema: boatDataSchema },
   { id: "BoatResponse", schema: boatResponseSchema },
+  // 08-3a: the ?provenance=1 shape, and the union the route can answer.
+  { id: "DepartureProvenance", schema: departureProvenanceSchema },
+  { id: "BoatProvenanceData", schema: boatProvenanceDataSchema },
+  { id: "BoatProvenanceResponse", schema: boatProvenanceResponseSchema },
+  { id: "BoatNextResponse", schema: boatNextResponseSchema },
+  // 08-3a: the schedule list.
+  { id: "ScheduleException", schema: scheduleExceptionSchema },
+  { id: "BoatSchedule", schema: boatScheduleSchema },
+  { id: "BoatRouteRef", schema: boatRouteRefSchema },
+  { id: "BoatScheduleListData", schema: boatScheduleListDataSchema },
+  { id: "BoatScheduleListResponse", schema: boatScheduleListResponseSchema },
+  // 08-3a: the route detail.
+  { id: "RouteDeparture", schema: routeDepartureSchema },
+  { id: "RouteDay", schema: routeDaySchema },
+  { id: "BoatRouteData", schema: boatRouteDataSchema },
+  { id: "BoatRouteResponse", schema: boatRouteResponseSchema },
   { id: "TidePoint", schema: tidePointSchema },
   { id: "TideData", schema: tideDataSchema },
   { id: "TideResponse", schema: tideResponseSchema },
+  // 08-5: the local services directory.
+  { id: "ServiceContact", schema: serviceContactSchema },
+  { id: "LocalServiceData", schema: localServiceDataSchema },
+  { id: "LocalServiceResponse", schema: localServiceResponseSchema },
+  { id: "LocalServiceListResponse", schema: localServiceListResponseSchema },
   { id: "WhoamiData", schema: whoamiDataSchema },
   { id: "WhoamiResponse", schema: whoamiResponseSchema },
   // 07-6a. The locale map is shared by both write bodies and the response,
@@ -97,6 +150,12 @@ const COMPONENTS: { id: string; schema: z.ZodType }[] = [
   { id: "AdminCostTotals", schema: adminCostTotalsSchema },
   { id: "AdminCostData", schema: adminCostDataSchema },
   { id: "AdminCostResponse", schema: adminCostResponseSchema },
+  // 08-5c: the editor routes of local services.
+  { id: "AdminServiceData", schema: adminServiceDataSchema },
+  { id: "AdminServiceResponse", schema: adminServiceResponseSchema },
+  { id: "AdminServiceListResponse", schema: adminServiceListResponseSchema },
+  { id: "AdminServiceCreateBody", schema: adminServiceCreateBodySchema },
+  { id: "AdminServiceUpdateBody", schema: adminServiceUpdateBodySchema },
 ];
 
 /**

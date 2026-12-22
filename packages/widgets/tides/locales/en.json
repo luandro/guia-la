@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "tides": {
+      "loading": "Loading tides",
+      "empty": "No tides available",
+      "error": "Could not load tides",
+      "offline": "Tides are unavailable offline",
+      "title": "Tides"
+    }
+  }
+}

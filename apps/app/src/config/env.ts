@@ -1,12 +1,20 @@
 import { z } from "zod";
 
+import {
+  appVariantSchema,
+  destinationForVariant,
+  destinationIdSchema,
+} from "@guia-la/core/identity";
+import type { AppVariant, DestinationKey } from "@guia-la/core/identity";
+
+export { appVariantSchema, destinationForVariant };
+export type { AppVariant, DestinationKey };
+
 /**
  * App environment contract (task 02-7): both variables are required at
  * config time; a missing or invalid one fails the build immediately with a
- * message naming the variable — never a runtime surprise later.
- *
- * Pure module on purpose: imported by app.config.ts (config time, Node) and
- * by app code (runtime) alike. No Expo imports.
+ * message naming the variable. Destination and variant identity come from
+ * @guia-la/core/identity, also used by app.config.ts and Metro.
  */
 
 export const appEnvSchema = z.enum([
@@ -17,29 +25,6 @@ export const appEnvSchema = z.enum([
 ]);
 
 export type AppEnv = z.infer<typeof appEnvSchema>;
-
-export const appVariantSchema = z.enum([
-  "flagship",
-  "cotijuba-web",
-  "serra-web",
-]);
-
-export type AppVariant = z.infer<typeof appVariantSchema>;
-
-export type FixtureDestinationKey = "cotijuba" | "serra";
-
-/** APP_VARIANT selects the destination fixture set a build serves. */
-export function destinationForVariant(
-  variant: AppVariant,
-): FixtureDestinationKey {
-  switch (variant) {
-    case "serra-web":
-      return "serra";
-    case "flagship":
-    case "cotijuba-web":
-      return "cotijuba";
-  }
-}
 
 /**
  * Validate process.env at config time. Throws naming the missing/invalid
@@ -88,7 +73,7 @@ function requireVar<V extends z.ZodType, T extends z.infer<V>>(
 export const appExtraSchema = z.object({
   appEnv: appEnvSchema,
   appVariant: appVariantSchema,
-  destinationId: z.enum(["cotijuba", "serra"]),
+  destinationId: destinationIdSchema,
 });
 
 export type AppExtra = z.infer<typeof appExtraSchema>;

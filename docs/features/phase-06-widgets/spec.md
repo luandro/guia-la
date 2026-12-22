@@ -160,7 +160,10 @@
    may import only `@guia-la/widget-sdk`, `@guia-la/ui`,
    `@guia-la/core`, `@guia-la/map`, `@guia-la/api-client` and
    `@guia-la/contracts`
-   (`planning/src/phases/phase-06.md:75`). The rule covers every file
+   (`planning/src/phases/phase-06.md:75`), plus the rendering
+   platform by its exact names, `react` and `react-native`
+   (added for Phase 08 screens, which need hooks and layout views;
+   `react-dom`, `react-native-web` and deep paths still fail). The rule covers every file
    under `packages/widgets/**`, including test files (`*.test.*`)
    and stories (`*.stories.*`). A widget file may import its own
    package by a relative path that stays inside that package (for

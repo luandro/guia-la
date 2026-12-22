@@ -2,6 +2,18 @@ import { z } from "zod";
 
 import type { ExpoConfig } from "expo/config";
 
+import {
+  appVariantSchema,
+  destinationForVariant,
+  type DestinationKey,
+} from "@guia-la/core/identity";
+
+// Composed widget config (Phase 06 unit 06-4b): plain JavaScript written by
+// `pnpm compose` beside this file (git-ignored, regenerated before any
+// consumer runs). Only permissions and config plugins derived from the
+// selected profile's widgets live there; nothing generated is inlined here.
+import generatedConfig from "./app.config.generated.js";
+
 /**
  * guia.la pilot app config (task 02-7).
  *
@@ -15,11 +27,10 @@ import type { ExpoConfig } from "expo/config";
  *   invalid variable throws here, naming it, before any build work starts.
  *   APP_VARIANT selects the destination fixture set via expo.extra.
  *
- * Self-contained on purpose: the Expo config loader transpiles only this
- * file in Node (nested extensionless .ts imports do not resolve).
- * src/config/env.ts mirrors this contract for app runtime code, and
- * src/config/app-config.test.ts pins the two to each other plus this file
- * through the real `expo config` command.
+ * Destination identity comes from @guia-la/core/identity, whose package
+ * subpath has no relative TypeScript imports for the Expo config loader to
+ * traverse. The full env module is not imported here; the real `expo config`
+ * test guards this Node-specific boundary.
  */
 
 const appEnvSchema = z.enum([
@@ -28,14 +39,6 @@ const appEnvSchema = z.enum([
   "staging",
   "production",
 ]);
-const appVariantSchema = z.enum(["flagship", "cotijuba-web", "serra-web"]);
-
-const DESTINATION_BY_VARIANT = {
-  flagship: "cotijuba",
-  "cotijuba-web": "cotijuba",
-  "serra-web": "serra",
-} as const;
-
 declare const process: {
   env: Record<string, string | undefined>;
 };
@@ -72,22 +75,21 @@ const appVariant = requireVar(
   "cotijuba-web",
   process.env,
 );
-const destinationId = DESTINATION_BY_VARIANT[appVariant];
+const destinationId = destinationForVariant(appVariant);
 
 // Splash background per destination, mirroring each preset's light and
-// dark `background` tokens in packages/ui/src/theme/presets.ts (kept in
-// sync by comment + app-config.test.ts; the config loader cannot import
-// the module — see header note). The dark entry exists because
+// dark `background` tokens in packages/ui/src/theme/presets.ts. Literals
+// stay local to keep Expo config evaluation narrow; app-config.test.ts keeps
+// them synchronized with the presets. The dark entry exists because
 // userInterfaceStyle is "automatic" and the root layout follows the OS
 // scheme: without it a dark-mode user gets a light splash flashing before
 // the dark first screen (PR #19 review round 3).
 const SPLASH_BACKGROUND = {
   cotijuba: { light: "#F7F3E8", dark: "#0C1F1B" },
   serra: { light: "#F4F2ED", dark: "#14181F" },
-} as const;
+} as const satisfies Record<DestinationKey, { light: string; dark: string }>;
 
-const splashBackground =
-  SPLASH_BACKGROUND[destinationId] ?? SPLASH_BACKGROUND.cotijuba;
+const splashBackground = SPLASH_BACKGROUND[destinationId];
 
 // D-01 candidate id (la.guia.app) — permanent after the first store release,
 // so only production uses it, and only after the owner confirms the domain.
@@ -119,6 +121,7 @@ const config: ExpoConfig = {
       monochromeImage: "./assets/images/android-icon-monochrome.png",
     },
     predictiveBackGestureEnabled: false,
+    permissions: generatedConfig.permissions,
   },
   web: {
     output: "static",
@@ -130,9 +133,8 @@ const config: ExpoConfig = {
       "expo-splash-screen",
       {
         // Mirrors each preset's light and dark `background` tokens in
-        // packages/ui/src/theme/presets.ts. Literals on purpose: the
-        // Expo config loader transpiles only this file, so it cannot
-        // import the token module (see the self-contained note above).
+        // packages/ui/src/theme/presets.ts; app-config.test.ts guards the
+        // deliberately local literals.
         backgroundColor: splashBackground.light,
         dark: { backgroundColor: splashBackground.dark },
         image: "./assets/images/splash-icon.png",
@@ -142,6 +144,7 @@ const config: ExpoConfig = {
     // No expo-localization config plugin (PR #14 review): nothing imports
     // the module, and reading device locales needs no plugin. Re-add it
     // only when code depends on the native localization metadata it pins.
+    ...generatedConfig.plugins,
   ],
   experiments: {
     typedRoutes: true,

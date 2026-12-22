@@ -11,6 +11,7 @@ import { parseQuery } from "../../../query";
 import { adminPlaceRoutes } from "./places";
 import { adminMediaRoutes } from "./media";
 import { adminPublishRoutes } from "./publish";
+import { adminServiceRoutes } from "./services";
 import { adminCostRoutes } from "./cost";
 
 /**
@@ -63,6 +64,8 @@ export function adminRoutes(
   // 07-6b: the publish transitions and the media registration.
   r.route("/", adminPublishRoutes());
   r.route("/", adminMediaRoutes());
+  // 08-5c: the editor routes of local services.
+  r.route("/", adminServiceRoutes());
   // 07-12: the per-destination cost report (admin of the path's destination).
   r.route("/", adminCostRoutes());
   return r;

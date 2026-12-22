@@ -1,0 +1,49 @@
+{
+  "widgets": {
+    "transport": {
+      "loading": "Cargando transporte",
+      "empty": "No hay transporte disponible",
+      "error": "No se pudo cargar el transporte",
+      "offline": "Transporte no disponible sin conexión",
+      "title": "Transporte",
+      "next": {
+        "heading": "Próximo barco",
+        "noneToday": "No hay más barcos hoy",
+        "nextService": "Próxima salida: {{date}}",
+        "noneScheduled": "No hay barcos programados en los próximos días",
+        "later": "Después",
+        "expired": "Este horario terminó el {{date}}",
+        "invalid": "No se puede mostrar el horario ahora"
+      },
+      "day": {
+        "today": "Hoy",
+        "tomorrow": "Mañana"
+      },
+      "route": "{{from}} → {{to}}",
+      "operator": "Operado por {{operator}}",
+      "provenance": "Fuente: {{source}} · verificado el {{date}}",
+      "schedules": {
+        "heading": "Horarios",
+        "empty": "Aún no hay horarios publicados",
+        "validUntil": "Hasta el {{date}}",
+        "startsOn": "Empieza el {{date}}",
+        "changes": "Cambios previstos: {{count}}"
+      },
+      "detail": {
+        "heading": "Esta semana",
+        "noService": "Sin servicio",
+        "changed": "Horario modificado",
+        "departed": "ya salió"
+      },
+      "weekday": {
+        "mon": "lun",
+        "tue": "mar",
+        "wed": "mié",
+        "thu": "jue",
+        "fri": "vie",
+        "sat": "sáb",
+        "sun": "dom"
+      }
+    }
+  }
+}

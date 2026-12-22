@@ -53,6 +53,16 @@ export const IDS = {
   b: { place: "pb-praia", solo: "pb-solo", draft: "pb-draft" },
 };
 
+/**
+ * The published local service of each destination (08-5): same slug
+ * "mototaxi" in both, named by UUID for the editor routes, and created by
+ * that destination's editor grant so its owner can change its state.
+ */
+export const SERVICE = {
+  a: "5e0d1c2b-3a49-4f8e-9d7c-6b5a4f3e2d11",
+  b: "6f1e2d3c-4b5a-4e9f-8a7b-6c5d4e3f2a22",
+} as const;
+
 export interface WorldOptions {
   /** The injected clock (default: FIXED_NOW). */
   now?: () => Date;
@@ -233,6 +243,30 @@ export async function world(opts: WorldOptions = {}) {
     }),
   ]);
   await seedRows(stand, b, "boatSchedules", [boat("bb-1", "B")]);
+  // 08-5: one published local service per destination under the same slug,
+  // with a consented, editor-published synthetic phone.
+  for (const [d, t, placeId] of [
+    [a, "A", IDS.a.place],
+    [b, "B", IDS.b.place],
+  ] as const) {
+    await seedRows(stand, d, "localServices", [
+      {
+        id: t === "A" ? SERVICE.a : SERVICE.b,
+        createdBy: t === "A" ? "role-a-editor" : "role-b-editor",
+        slug: "mototaxi",
+        placeId,
+        content:
+          t === "A"
+            ? { en: entry("SEED-A mototaxi en") }
+            : { "pt-BR": entry("SEED-B mototaxi pt") },
+        contactPhone: t === "A" ? "+55 91 90000-0100" : "+55 21 90000-0200",
+        contactEmail: null,
+        contactConsent: true,
+        publishContact: true,
+        ...prov(t),
+      },
+    ]);
+  }
   if (opts.tides !== false) {
     for (const [d, t, base] of [
       [a, "A", 1],
@@ -307,6 +341,9 @@ export async function world(opts: WorldOptions = {}) {
           },
         };
   const auth = { config: accessConfig(), keys: staticKeySource(ring.jwks()) };
+  // Seeding is not a Worker invocation: a test that seeds more rows after
+  // world() starts from a fresh 50-query budget, not from what world() used.
+  stand.resetInvocation();
   const app = createApp({
     repo: reading,
     now: opts.now ?? (() => FIXED_NOW),

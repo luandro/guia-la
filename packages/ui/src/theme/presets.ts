@@ -1,3 +1,9 @@
+import {
+  DEFAULT_DESTINATION_ID,
+  DESTINATION_IDS,
+  type DestinationKey,
+} from "@guia-la/core/identity";
+
 import type {
   ElevationScale,
   RadiusScale,
@@ -190,12 +196,16 @@ export const serraPreset: ThemePreset = {
   elevation,
 };
 
-/** Registry a provider (or a Phase 06 destination manifest) resolves against. */
-export const themePresets: Readonly<Record<string, ThemePreset>> = {
+const PRESETS_BY_DESTINATION = {
   cotijuba: cotijubaPreset,
   serra: serraPreset,
-};
+} satisfies Record<DestinationKey, ThemePreset>;
 
-export const DEFAULT_PRESET_ID = "cotijuba";
+/** Registry a provider (or a Phase 06 destination manifest) resolves against. */
+export const themePresets = Object.fromEntries(
+  DESTINATION_IDS.map((id) => [id, PRESETS_BY_DESTINATION[id]]),
+) as Record<DestinationKey, ThemePreset>;
 
-export const defaultPreset: ThemePreset = cotijubaPreset;
+export const DEFAULT_PRESET_ID = DEFAULT_DESTINATION_ID;
+
+export const defaultPreset: ThemePreset = themePresets[DEFAULT_PRESET_ID];
