@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@guia-la/testing": "workspace:*",
     "typescript": "~6.0.3"
   },
   "dependencies": {

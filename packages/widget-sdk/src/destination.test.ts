@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import cotijubaFixture from "../../fixtures/cotijuba/destination.json";
-import serraFixture from "../../fixtures/serra/destination.json";
+import { loadFixture } from "@guia-la/testing/fixtures";
+
 import { defineDestination, validateDestination } from "./index.js";
+
+const cotijubaFixture = loadFixture("cotijuba", "destination");
+const serraFixture = loadFixture("serra", "destination");
 
 // The 06-3 validator accepts source paths and fixture content as context.
 // Keep the existing implementation untouched for the red pass.
