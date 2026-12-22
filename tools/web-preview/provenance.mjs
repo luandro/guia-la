@@ -32,13 +32,14 @@
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
-  existsSync,
   lstatSync,
   readdirSync,
   readFileSync,
+  realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { validatePreviewUrl } from "./preview.mjs";
@@ -62,6 +63,7 @@ const PR_PATTERN = /^[1-9]\d{0,9}$/;
 // and verifyChecksums splits lines on "\n" only), so writer and verifier
 // would disagree on such a name.
 const SUMS_LINE_PATTERN = /^[0-9a-f]{64}  ([^\r\n]+)$/;
+const REPLACEMENT_CHAR = String.fromCodePoint(0xfffd);
 
 /** Throw unless `sha` is a full lowercase-hex commit SHA, naming it only. */
 function requireSha(sha, name) {
@@ -165,10 +167,12 @@ export function recordArtifactName(sha, attempt) {
  * Every regular file under `root`, recursively, hidden entries included.
  *
  * Returns `{ path, full }` with `path` relative to `root` in POSIX form and
- * unsorted. A trailing separator is stripped before lstat, so a symlinked
- * root is refused however it is spelled. A symlink is never followed (it
- * throws), and any entry that is neither a directory nor a regular file
- * throws: the export is data, not a tree to trust.
+ * unsorted. Every spelling of `root` is normalized with `path.resolve` before
+ * lstat, so a symlinked root is refused however it is spelled. A file name
+ * that decodes with U+FFFD (invalid UTF-8, or a legal name that contains
+ * U+FFFD itself) is refused. A symlink is never followed (it throws), and any
+ * entry that is neither a directory nor a regular file throws: the export is
+ * data, not a tree to trust.
  *
  * @param {string} root
  * @returns {{ path: string, full: string }[]}
@@ -177,13 +181,11 @@ function walkFiles(root) {
   if (typeof root !== "string" || root === "") {
     throw new Error("web-preview: dist directory is not set");
   }
-  // On Linux lstat("link/") returns the target's stats for a symlink to a
-  // directory, so a trailing separator would bypass the check below:
-  // lstat the exact spelling without them ("/" stays as is).
-  let base = root;
-  while (base.length > 1 && (base.endsWith("/") || base.endsWith(sep))) {
-    base = base.slice(0, -1);
-  }
+  // On Linux lstat("link/") and lstat("link/.") return the target's stats for
+  // a symlink to a directory, and a real "sub/.." segment would also bypass
+  // the check, so every spelling of the root is normalized with path.resolve
+  // before lstat.
+  const base = resolve(root);
   let rootStats;
   try {
     rootStats = lstatSync(base);
@@ -196,14 +198,28 @@ function walkFiles(root) {
   if (!rootStats.isDirectory()) {
     throw new Error(`web-preview: ${base} is not a directory`);
   }
+  // Use the .native variant: plain realpathSync calls path.resolve first and
+  // would collapse ".." before the symlink resolves, hiding the difference.
+  if (realpathSync.native(root) !== realpathSync.native(base)) {
+    throw new Error(
+      `web-preview: dist directory ${JSON.stringify(root)} is ambiguous: a symlink before '..' changes what it names`,
+    );
+  }
   const files = [];
   const visit = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      // Node decodes directory entries as UTF-8 with U+FFFD for invalid
+      // bytes. A legal name that contains U+FFFD itself is refused too.
+      if (entry.name.includes(REPLACEMENT_CHAR)) {
+        throw new Error(
+          `web-preview: ${JSON.stringify(join(dir, entry.name))} is not a valid UTF-8 file name`,
+        );
+      }
       const full = join(dir, entry.name);
       const stats = lstatSync(full);
       if (stats.isSymbolicLink()) {
         throw new Error(
-          `web-preview: ${full} is a symlink; refusing to follow it`,
+          `web-preview: ${JSON.stringify(full)} is a symlink; refusing to follow it`,
         );
       }
       if (stats.isDirectory()) {
@@ -212,7 +228,7 @@ function walkFiles(root) {
         files.push({ path: relative(base, full).split(sep).join("/"), full });
       } else {
         throw new Error(
-          `web-preview: ${full} is not a regular file or directory`,
+          `web-preview: ${JSON.stringify(full)} is not a regular file or directory`,
         );
       }
     }
@@ -228,7 +244,43 @@ function requirePlainPath(path) {
       `web-preview: ${JSON.stringify(path)} cannot be written to ${SUMS_FILE}: a newline, carriage return or backslash would be escaped by sha256sum`,
     );
   }
+  if (
+    isAbsolute(path) ||
+    path.startsWith("/") ||
+    /^[A-Za-z]:[\\/]/.test(path) ||
+    path.split("/").includes("..")
+  ) {
+    throw new Error(
+      `web-preview: ${JSON.stringify(path)} is an unsafe path for ${SUMS_FILE}`,
+    );
+  }
   return path;
+}
+
+/**
+ * Walk the export once and check what every consumer needs.
+ *
+ * Every walked file path must be plain, the export must not be empty, and
+ * index.html must be a regular file in the walk.
+ *
+ * @param {string} dist
+ * @returns {{ path: string, full: string }[]}
+ */
+function requireExportFiles(dist) {
+  const walked = walkFiles(dist);
+  const files = walked.filter((file) => file.path !== SUMS_FILE);
+  if (files.length === 0) {
+    throw new Error(`web-preview: ${dist} is empty; nothing to checksum`);
+  }
+  if (!files.some((file) => file.path === "index.html")) {
+    throw new Error(
+      `web-preview: ${join(dist, "index.html")} is missing; record checksums after building the export`,
+    );
+  }
+  for (const file of walked) {
+    requirePlainPath(file.path);
+  }
+  return walked;
 }
 
 /**
@@ -237,34 +289,27 @@ function requirePlainPath(path) {
  * Walks `dist` recursively (hidden files and directories included),
  * refuses symlinks and paths sha256sum would escape, sorts lines by path in
  * code-unit order, and excludes the SHA256SUMS file itself. The export must
- * exist, be non-empty and hold index.html.
+ * exist, be non-empty and hold index.html as a regular file.
  *
  * @param {string} dist  the export directory, e.g. apps/app/dist
  * @returns {{ path: string, files: number, sumsSha256: string }}
  */
 export function writeChecksums(dist) {
-  const files = walkFiles(dist).filter((file) => file.path !== SUMS_FILE);
-  if (files.length === 0) {
-    throw new Error(`web-preview: ${dist} is empty; nothing to checksum`);
-  }
-  if (!existsSync(join(dist, "index.html"))) {
-    throw new Error(
-      `web-preview: ${join(dist, "index.html")} is missing; record checksums after building the export`,
-    );
-  }
-  const entries = files.map((file) => {
-    requirePlainPath(file.path);
-    return {
-      path: file.path,
-      line: `${sha256(readFileSync(file.full))}  ${file.path}\n`,
-    };
-  });
+  const files = requireExportFiles(dist).filter(
+    (file) => file.path !== SUMS_FILE,
+  );
+  const entries = files.map((file) => ({
+    path: file.path,
+    line: `${sha256(readFileSync(file.full))}  ${file.path}\n`,
+  }));
   entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const content = Buffer.from(
     entries.map((entry) => entry.line).join(""),
     "utf8",
   );
   const path = join(dist, SUMS_FILE);
+  // Replace, don't write through: a hard link to an export file must survive.
+  rmSync(path, { force: true });
   writeFileSync(path, content);
   return { path, files: entries.length, sumsSha256: sha256(content) };
 }
@@ -276,8 +321,9 @@ export function writeChecksums(dist) {
  * (no newline, carriage return or backslash, as the writer requires), name
  * no absolute path and no ".." segment, and appear once; every listed file
  * must exist and match; every regular file in dist except SHA256SUMS must be
- * listed (an extra file throws); and live-commit.json must name `sha`. Error
- * messages name the path, never file contents.
+ * listed (an extra file throws); index.html must be a regular file; and
+ * live-commit.json must name `sha`. Error messages name the path, never file
+ * contents.
  *
  * @param {string} dist
  * @param {string} sha  the PR head commit, 40 lowercase hex
@@ -287,7 +333,7 @@ export function verifyChecksums(dist, sha) {
   const commit = requireSha(sha, "sha");
   // Walk first: a symlinked root or manifest, or a special file, throws
   // before SHA256SUMS is opened, so nothing behind a link is ever read.
-  const walkedFiles = walkFiles(dist);
+  const walkedFiles = requireExportFiles(dist);
   const sumsPath = join(dist, SUMS_FILE);
   if (!walkedFiles.some((file) => file.path === SUMS_FILE)) {
     throw new Error(`web-preview: ${sumsPath} is missing`);
@@ -308,23 +354,13 @@ export function verifyChecksums(dist, sha) {
         `web-preview: ${SUMS_FILE} line ${index + 1} is malformed (expected "<64 hex>  <path>")`,
       );
     }
-    const path = requirePlainPath(match[1]);
-    if (
-      isAbsolute(path) ||
-      path.startsWith("/") ||
-      /^[A-Za-z]:[\\/]/.test(path) ||
-      path.split("/").includes("..")
-    ) {
+    requirePlainPath(match[1]);
+    if (listed.has(match[1])) {
       throw new Error(
-        `web-preview: ${SUMS_FILE} line ${index + 1} names an unsafe path ${JSON.stringify(path)}`,
+        `web-preview: ${SUMS_FILE} lists ${JSON.stringify(match[1])} twice`,
       );
     }
-    if (listed.has(path)) {
-      throw new Error(
-        `web-preview: ${SUMS_FILE} lists ${JSON.stringify(path)} twice`,
-      );
-    }
-    listed.set(path, line.slice(0, 64));
+    listed.set(match[1], line.slice(0, 64));
   }
   // The walk above already refused symlinks and special files, so the
   // export is plain files before any of them is hashed.

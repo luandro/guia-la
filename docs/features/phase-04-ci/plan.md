@@ -364,6 +364,18 @@ The owner decided these in a governance PR that edits `.github/workflows/`:
     artifact and still records correctly.
   - The verifier applies the writer's path rules: no newline, carriage
     return or backslash.
+- Rounds 3 and 4 review changes:
+  - The export root is normalized with `path.resolve` before the symlink
+    check, so `link/.` and `link/sub/..` are refused too.
+  - Writer and verifier share one check of the export: every path is plain
+    and relative, every name is valid UTF-8, and `index.html` is a regular
+    file.
+- Round 5 review changes:
+  - A root whose `..` crosses a symlink is refused as ambiguous.
+  - The writer replaces an existing `SHA256SUMS` instead of writing through
+    it, so a hard link cannot change an export file.
+  - Error messages quote names from the export, so a name cannot start a
+    line of its own in the CI log.
 - The branch history is rebuilt so the final tests land red before the
   tool. The tool and its tests are not on `main` yet.
 

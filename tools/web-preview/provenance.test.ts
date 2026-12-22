@@ -4,6 +4,7 @@ import {
   appendFileSync,
   chmodSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -100,6 +101,24 @@ function sumsPaths(dist: string): string[] {
     .split("\n")
     .filter((line) => line !== "")
     .map((line) => line.slice(66));
+}
+
+/** A dist root spelled so its ".." crosses a symlink. */
+function aliasDotDotRoot(): string {
+  const root = tempDir("web-preview-alias-");
+  const dist = join(root, "dist");
+  writeDistFile(dist, "index.html", "<html></html>");
+  writeFileSync(
+    join(dist, "live-commit.json"),
+    JSON.stringify({ commit: SHA }),
+  );
+  writeChecksums(dist);
+  mkdirSync(join(root, "other", "sub"), { recursive: true });
+  mkdirSync(join(root, "other", "dist"));
+  writeFileSync(join(root, "other", "dist", "other.txt"), "other\n");
+  symlinkSync(join(root, "other", "sub"), join(root, "alias"));
+  // Concatenated because join collapses "..".
+  return `${root}/alias/../dist`;
 }
 
 /** The record env and its files; CLOUDFLARE_API_TOKEN is a dummy, not real. */
@@ -273,6 +292,20 @@ describe("writeChecksums", () => {
     },
   );
 
+  it("refuses a file name that is not valid UTF-8", () => {
+    const dist = makeDist();
+    writeFileSync(
+      Buffer.concat([
+        Buffer.from(`${dist}/`),
+        Buffer.from([0xff]),
+        Buffer.from(".txt"),
+      ]),
+      "x",
+    );
+
+    expect(() => writeChecksums(dist)).toThrow(/UTF-8/);
+  });
+
   it("throws on a symlink to a file or a directory instead of following it", () => {
     const outside = tempDir("web-preview-outside-");
     writeFileSync(join(outside, "secret.txt"), "secret");
@@ -295,11 +328,76 @@ describe("writeChecksums", () => {
     expect(() => writeChecksums(`${link}/`)).toThrow(/symlink/);
   });
 
+  it("refuses a dist root whose .. crosses a symlink", () => {
+    expect(() => writeChecksums(aliasDotDotRoot())).toThrow(/ambiguous/);
+  });
+
+  it("replaces a SHA256SUMS hard-linked to index.html without changing index.html", () => {
+    const dist = stampedDist();
+    const index = join(dist, "index.html");
+    const original = readFileSync(index, "utf8");
+    unlinkSync(join(dist, SUMS_FILE));
+    linkSync(index, join(dist, SUMS_FILE));
+
+    writeChecksums(dist);
+
+    expect(readFileSync(index, "utf8")).toBe(original);
+    expect(verifyChecksums(dist, SHA).files).toBe(2);
+  });
+
+  it.each(["/.", "/./", "/.//."])(
+    "refuses a symlinked dist root spelled with %s",
+    (suffix) => {
+      const dist = stampedDist();
+      const link = join(tempDir("web-preview-link-"), "dist");
+      symlinkSync(dist, link);
+      // Unreadable, so following the link fails with EACCES when it writes
+      // instead of reaching the walk that refuses the root.
+      chmodSync(join(dist, SUMS_FILE), 0o000);
+
+      expect(() => writeChecksums(`${link}${suffix}`)).toThrow(/symlink/);
+    },
+  );
+
+  it("refuses a symlinked dist root spelled with a real sub/..", () => {
+    const dist = stampedDist();
+    mkdirSync(join(dist, "sub"));
+    const link = join(tempDir("web-preview-link-"), "dist");
+    symlinkSync(dist, link);
+    chmodSync(join(dist, SUMS_FILE), 0o000);
+
+    expect(() => writeChecksums(`${link}/sub/..`)).toThrow(/symlink/);
+  });
+
+  it("still accepts a real dist root spelled with a trailing dot segment", () => {
+    const dist = makeDist();
+
+    const result = writeChecksums(`${dist}/.`);
+
+    expect(result.files).toBe(1);
+    expect(existsSync(join(dist, SUMS_FILE))).toBe(true);
+  });
+
+  it("refuses a file under a drive-letter directory like C:", () => {
+    const dist = makeDist({ "C:/file.txt": "x" });
+
+    expect(() => writeChecksums(dist)).toThrow(/unsafe/i);
+    expect(existsSync(join(dist, SUMS_FILE))).toBe(false);
+  });
+
   it("throws when index.html is missing", () => {
     const dist = tempDir("web-preview-no-index-");
     writeFileSync(join(dist, "other.txt"), "x");
 
     expect(() => writeChecksums(dist)).toThrow(/index\.html/);
+  });
+
+  it("throws when index.html is a directory", () => {
+    const dist = tempDir("web-preview-dir-index-");
+    mkdirSync(join(dist, "index.html"));
+    writeFileSync(join(dist, "other.txt"), "x");
+
+    expect(() => writeChecksums(dist)).toThrow(/index\.html.*missing/);
   });
 
   it("throws when the dist is empty", () => {
@@ -352,6 +450,69 @@ describe("verifyChecksums", () => {
     expect(() => verifyChecksums(dist, SHA)).toThrow(
       /assets\/app\.js.*missing/,
     );
+  });
+
+  it("throws when index.html is missing", () => {
+    const dist = stampedDist();
+    unlinkSync(join(dist, "index.html"));
+    const hash = createHash("sha256")
+      .update(readFileSync(join(dist, "live-commit.json")))
+      .digest("hex");
+    writeFileSync(join(dist, SUMS_FILE), `${hash}  live-commit.json\n`);
+
+    expect(() => verifyChecksums(dist, SHA)).toThrow(/index\.html/);
+  });
+
+  it("throws when index.html is a directory", () => {
+    const dist = stampedDist();
+    unlinkSync(join(dist, "index.html"));
+    mkdirSync(join(dist, "index.html"));
+    const hash = createHash("sha256")
+      .update(readFileSync(join(dist, "live-commit.json")))
+      .digest("hex");
+    writeFileSync(join(dist, SUMS_FILE), `${hash}  live-commit.json\n`);
+
+    expect(() => verifyChecksums(dist, SHA)).toThrow(/index\.html/);
+  });
+
+  it("refuses a symlink inside the export named with a newline without a raw newline in the error", () => {
+    const dist = stampedDist();
+    const target = join(tempDir("web-preview-outside-"), "x.txt");
+    writeFileSync(target, "x");
+    symlinkSync(target, join(dist, "a\n::warning::spoof"));
+
+    let message = "";
+    try {
+      verifyChecksums(dist, SHA);
+    } catch (caught) {
+      message = caught instanceof Error ? caught.message : String(caught);
+    }
+
+    expect(message).toMatch(/symlink/);
+    expect(message).not.toContain("\n");
+  });
+
+  it("refuses a dist root whose .. crosses a symlink", () => {
+    expect(() => verifyChecksums(aliasDotDotRoot(), SHA)).toThrow(/ambiguous/);
+  });
+
+  it("refuses a file name that is not valid UTF-8", () => {
+    const dist = stampedDist();
+    // Listed by hand: the writer refuses this name too.
+    const name = `${String.fromCodePoint(0xfffd)}.txt`;
+    writeFileSync(join(dist, name), "replacement");
+    const hash = createHash("sha256").update("replacement").digest("hex");
+    appendFileSync(join(dist, SUMS_FILE), `${hash}  ${name}\n`);
+    writeFileSync(
+      Buffer.concat([
+        Buffer.from(`${dist}/`),
+        Buffer.from([0xff]),
+        Buffer.from(".txt"),
+      ]),
+      "bad",
+    );
+
+    expect(() => verifyChecksums(dist, SHA)).toThrow(/UTF-8/);
   });
 
   it("throws naming an extra file that SHA256SUMS does not list", () => {
@@ -428,6 +589,36 @@ describe("verifyChecksums", () => {
     chmodSync(join(dist, SUMS_FILE), 0o000);
 
     expect(() => verifyChecksums(`${link}/`, SHA)).toThrow(/symlink/);
+  });
+
+  it.each(["/.", "/./", "/.//."])(
+    "refuses a symlinked dist root spelled with %s before reading",
+    (suffix) => {
+      const dist = stampedDist();
+      const link = join(tempDir("web-preview-link-"), "dist");
+      symlinkSync(dist, link);
+      // Unreadable, so reading through the link fails with EACCES instead of
+      // reaching the walk that refuses the root.
+      chmodSync(join(dist, SUMS_FILE), 0o000);
+
+      expect(() => verifyChecksums(`${link}${suffix}`, SHA)).toThrow(/symlink/);
+    },
+  );
+
+  it("refuses a symlinked dist root spelled with a real sub/.. before reading", () => {
+    const dist = stampedDist();
+    mkdirSync(join(dist, "sub"));
+    const link = join(tempDir("web-preview-link-"), "dist");
+    symlinkSync(dist, link);
+    chmodSync(join(dist, SUMS_FILE), 0o000);
+
+    expect(() => verifyChecksums(`${link}/sub/..`, SHA)).toThrow(/symlink/);
+  });
+
+  it("still accepts a real dist root spelled with a trailing dot segment", () => {
+    const dist = stampedDist();
+
+    expect(verifyChecksums(`${dist}/.`, SHA).files).toBe(2);
   });
 
   it("refuses a manifest path the writer would refuse before reading it", () => {
