@@ -32,7 +32,6 @@
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
-  existsSync,
   lstatSync,
   readdirSync,
   readFileSync,
@@ -165,10 +164,11 @@ export function recordArtifactName(sha, attempt) {
  * Every regular file under `root`, recursively, hidden entries included.
  *
  * Returns `{ path, full }` with `path` relative to `root` in POSIX form and
- * unsorted. A trailing separator is stripped before lstat, so a symlinked
- * root is refused however it is spelled. A symlink is never followed (it
- * throws), and any entry that is neither a directory nor a regular file
- * throws: the export is data, not a tree to trust.
+ * unsorted. Trailing separators and "/." segments are stripped before lstat,
+ * so a symlinked root is refused however it is spelled ("." and "/" stay as
+ * they are). A symlink is never followed (it throws), and any entry that is
+ * neither a directory nor a regular file throws: the export is data, not a
+ * tree to trust.
  *
  * @param {string} root
  * @returns {{ path: string, full: string }[]}
@@ -177,12 +177,22 @@ function walkFiles(root) {
   if (typeof root !== "string" || root === "") {
     throw new Error("web-preview: dist directory is not set");
   }
-  // On Linux lstat("link/") returns the target's stats for a symlink to a
-  // directory, so a trailing separator would bypass the check below:
-  // lstat the exact spelling without them ("/" stays as is).
+  // On Linux lstat("link/") and lstat("link/.") return the target's stats
+  // for a symlink to a directory, so a trailing separator or "/." segment
+  // would bypass the check below: strip them before lstat ("/" and "." stay
+  // as they are).
   let base = root;
-  while (base.length > 1 && (base.endsWith("/") || base.endsWith(sep))) {
-    base = base.slice(0, -1);
+  for (;;) {
+    if (base.length > 1 && (base.endsWith("/") || base.endsWith(sep))) {
+      base = base.slice(0, -1);
+      continue;
+    }
+    if (base.length > 1 && (base.endsWith("/.") || base.endsWith(`${sep}.`))) {
+      const cut = base.slice(0, -2);
+      base = cut === "" ? (base.startsWith("/") ? "/" : ".") : cut;
+      continue;
+    }
+    break;
   }
   let rootStats;
   try {
@@ -228,6 +238,16 @@ function requirePlainPath(path) {
       `web-preview: ${JSON.stringify(path)} cannot be written to ${SUMS_FILE}: a newline, carriage return or backslash would be escaped by sha256sum`,
     );
   }
+  if (
+    isAbsolute(path) ||
+    path.startsWith("/") ||
+    /^[A-Za-z]:[\\/]/.test(path) ||
+    path.split("/").includes("..")
+  ) {
+    throw new Error(
+      `web-preview: ${JSON.stringify(path)} is an unsafe path for ${SUMS_FILE}`,
+    );
+  }
   return path;
 }
 
@@ -247,7 +267,7 @@ export function writeChecksums(dist) {
   if (files.length === 0) {
     throw new Error(`web-preview: ${dist} is empty; nothing to checksum`);
   }
-  if (!existsSync(join(dist, "index.html"))) {
+  if (!files.some((file) => file.path === "index.html")) {
     throw new Error(
       `web-preview: ${join(dist, "index.html")} is missing; record checksums after building the export`,
     );
@@ -308,23 +328,13 @@ export function verifyChecksums(dist, sha) {
         `web-preview: ${SUMS_FILE} line ${index + 1} is malformed (expected "<64 hex>  <path>")`,
       );
     }
-    const path = requirePlainPath(match[1]);
-    if (
-      isAbsolute(path) ||
-      path.startsWith("/") ||
-      /^[A-Za-z]:[\\/]/.test(path) ||
-      path.split("/").includes("..")
-    ) {
+    requirePlainPath(match[1]);
+    if (listed.has(match[1])) {
       throw new Error(
-        `web-preview: ${SUMS_FILE} line ${index + 1} names an unsafe path ${JSON.stringify(path)}`,
+        `web-preview: ${SUMS_FILE} lists ${JSON.stringify(match[1])} twice`,
       );
     }
-    if (listed.has(path)) {
-      throw new Error(
-        `web-preview: ${SUMS_FILE} lists ${JSON.stringify(path)} twice`,
-      );
-    }
-    listed.set(path, line.slice(0, 64));
+    listed.set(match[1], line.slice(0, 64));
   }
   // The walk above already refused symlinks and special files, so the
   // export is plain files before any of them is hashed.
