@@ -922,7 +922,7 @@ export function renderComment({
   lines.push("Known limitations:");
   lines.push("- Public, non-production preview of the static web export.");
   lines.push(
-    "- This comment is edited in place on every push; it describes only the commit named above.",
+    "- This comment is edited in place, never reposted; it describes only the commit named above.",
   );
   lines.push(
     "- A push to a pull request with a merge conflict starts no workflow, so this comment can name an older commit until the conflict is resolved.",
