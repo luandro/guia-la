@@ -1632,6 +1632,19 @@ describe("locale parity", () => {
     });
   });
 
+  // The Bash guard must not read the checkout: its `exit` stub turns S1's
+  // failures into a no-op, so a run walking the real apps/app/dist cannot fail
+  // and its result says nothing about the code under test. The source runs with
+  // the S1 script's root as cwd, so a checkout-only file must not be visible.
+  it("runs Bash against a disposable tree, not the checkout", () => {
+    const source = [
+      validDeclaration,
+      'if [ -f pnpm-lock.yaml ]; then LOCALES=("checkout"); fi',
+      "",
+    ].join("\n");
+    expect(executeBashLocales(source)).toEqual([...UI_LOCALES]);
+  });
+
   // The static parser reads the source; the guard must also compare what Bash
   // and Node actually execute, so a write it cannot follow still fails.
   it("uses executed Bash values when a quoted read modifies LOCALES", () => {
