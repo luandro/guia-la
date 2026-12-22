@@ -1954,4 +1954,43 @@ describe("locale parity", () => {
     );
     expect(executeBashLocales(source)).toEqual(["en"]);
   });
+
+  // `command -- 'mapfile' ...` runs mapfile: `--` ends the wrapper's options,
+  // so the quoted word after it is the command, not an argument. The static
+  // parser must name line 3, and because the slug loop really runs, Bash
+  // execution must show the write too.
+  it("rejects wrapper-option quoted Bash commands inside a slug loop", () => {
+    const source = [
+      validDeclaration,
+      "slugs=$(node -e 'console.log(\"slug\")')",
+      "for slug in $slugs; do command -- 'mapfile' -t 'LOCALES' <<< en; done",
+      "",
+    ].join("\n");
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:3.*LOCALES/,
+    );
+    for (const destination of ["cotijuba", "serra"]) {
+      expect(executeBashLocales(source, destination)).toEqual(["en"]);
+    }
+  });
+
+  // A `-v` that is printf data, not an option: after a format string it is an
+  // argument, and `printf -- '-v'` ends the options explicitly. Neither writes
+  // LOCALES.
+  it("allows printf format arguments that look like -v", () => {
+    const source = [
+      validDeclaration,
+      "printf '%s\\n' '-v'",
+      "printf -- '-v'",
+      "",
+    ].join("\n");
+    expect(parseBashLocales(source, "scripts/s1-assert.sh")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
 });
