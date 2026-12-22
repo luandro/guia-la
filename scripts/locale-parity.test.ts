@@ -365,11 +365,12 @@ function scanBashCommands(text: string, lineNumbers: number[]): BashCommand[] {
             return;
           }
           if (current.value.startsWith("-")) {
-            // `command -v`/`-V` only asks whether a command exists: its
-            // operands are data, not executed commands.
+            // `command -v`/`-V`, alone or combined with other flags
+            // (`-pv`), only asks whether a command exists: its operands are
+            // data, not executed commands.
             if (
               wrapperPending === "command" &&
-              (current.value === "-v" || current.value === "-V")
+              /^-[A-Za-z]*[vV]/.test(current.value)
             ) {
               wrapperPending = null;
               wrapperOptionsEnded = false;
