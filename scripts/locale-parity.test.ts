@@ -199,13 +199,14 @@ function maskBashStringContents(source: string): string {
   for (let i = 0; i < source.length; i += 1) {
     const char = source[i] ?? "";
     if (quote === "'") {
-      out += char === "'" ? char : " ";
+      out += char === "'" || char === "\n" ? char : " ";
       if (char === "'") quote = null;
       continue;
     }
     if (quote === '"') {
       if (char === "\\") {
-        out += "  ";
+        const next = source[i + 1] ?? "";
+        out += " " + (next === "\n" ? "\n" : " ");
         i += 1;
         continue;
       }
