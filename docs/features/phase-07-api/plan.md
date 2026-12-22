@@ -199,7 +199,8 @@ through the same function.
   [D-27](../../../planning/decisions.md#d-27-phase-07-api-choices-settled-by-senior-agreement).
   Red-first regression tests must reject edits that make a published place
   ineligible or violate consent, with no mutation or audit row; valid edits
-  still succeed for same-destination editors. Concurrency tests must race an
+  still succeed for same-destination editors (D-28, if approved, limits this to
+  the creator and admins). Concurrency tests must race an
   eligibility-changing write against PATCH and prove the versioned mutation
   cannot commit an invalid resulting row; run the shared case on workerd parity.
 

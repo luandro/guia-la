@@ -9,6 +9,17 @@ import fr from "./locales/fr.json";
 import nl from "./locales/nl.json";
 import ptBR from "./locales/pt-BR.json";
 
+// Merged widget catalogs (Phase 06 unit 06-4b): written by `pnpm compose`
+// under src/generated/ from each included widget's own locales, keys under
+// `widgets.<id>.`. Git-ignored and regenerated before any consumer runs;
+// the hand-authored catalogs above are never rewritten by the generator.
+import deWidgets from "../generated/locales/de.json";
+import enWidgets from "../generated/locales/en.json";
+import esWidgets from "../generated/locales/es.json";
+import frWidgets from "../generated/locales/fr.json";
+import nlWidgets from "../generated/locales/nl.json";
+import ptBRWidgets from "../generated/locales/pt-BR.json";
+
 /**
  * i18n runtime (D-14, chosen by the spike — docs/features/phase-02-skeleton/
  * i18n-spike.md). One synchronously-initialized i18next instance per locale,
@@ -19,13 +30,28 @@ import ptBR from "./locales/pt-BR.json";
 
 export const LOCALES = ["en", "pt-BR", "es", "fr", "nl", "de"] as const;
 
+type WidgetCatalogStrings = Record<string, Record<string, unknown>>;
+
+/**
+ * Merge one locale's generated widget strings under `widgets.<id>.`.
+ * Compose fails on any key collision with the hand-authored catalogs, so
+ * the only overlap possible here is the `widgets` namespace itself.
+ */
+function withWidgets<T extends object>(
+  catalog: T,
+  generated: { widgets: WidgetCatalogStrings },
+): T & { widgets: WidgetCatalogStrings } {
+  const existing = (catalog as { widgets?: WidgetCatalogStrings }).widgets;
+  return { ...catalog, widgets: { ...existing, ...generated.widgets } };
+}
+
 export const catalogs = {
-  en,
-  "pt-BR": ptBR,
-  es,
-  fr,
-  nl,
-  de,
+  en: withWidgets(en, enWidgets),
+  "pt-BR": withWidgets(ptBR, ptBRWidgets),
+  es: withWidgets(es, esWidgets),
+  fr: withWidgets(fr, frWidgets),
+  nl: withWidgets(nl, nlWidgets),
+  de: withWidgets(de, deWidgets),
 } as const;
 
 export type Catalog = (typeof catalogs)[Locale];

@@ -35,6 +35,15 @@ export const localServices = sqliteTable(
     contactConsent: integer("contact_consent", { mode: "boolean" }).notNull(),
     publishContact: integer("publish_contact", { mode: "boolean" }).notNull(),
     ...provenance(),
+    /**
+     * Optimistic concurrency for the editor writes (08-5c), as on places:
+     * every write bumps it, and an update names the version it expects.
+     */
+    version: integer("version").notNull().default(1),
+    /** The editor_roles.id of the grant that created the service; an update never touches it. */
+    createdBy: text("created_by"),
+    /** The token of the write that last changed this row; its audit row carries the same one. */
+    writeToken: text("write_token"),
   },
   (t) => [
     unique("local_services_destination_id_id").on(t.destinationId, t.id),
@@ -61,6 +70,9 @@ export const localServices = sqliteTable(
       sql`${t.publishContact} = 0 OR ${t.contactConsent} = 1`,
     ),
     ...provenanceChecks(t, "local_services"),
+    // 0003 adds this as a constraint of the version column itself: SQLite
+    // cannot add a table-level constraint without rebuilding the table.
+    check("local_services_version", sql`${t.version} >= 1`),
   ],
 );
 

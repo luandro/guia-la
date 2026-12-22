@@ -1,7 +1,7 @@
 // node --import hook: packages/db and packages/core import siblings without
 // extensions (Metro and Vite resolve them; plain node does not). Retry a
-// failed relative or workspace specifier as .ts or /index.ts so the parity
-// runner can execute the repository itself on workerd D1.
+// failed relative specifier as TypeScript so the parity runner and
+// compose CLI can load the repository sources directly.
 import { registerHooks } from "node:module";
 
 registerHooks({
@@ -10,11 +10,14 @@ registerHooks({
       return nextResolve(specifier, context);
     } catch (error) {
       if (!specifier.startsWith(".")) throw error;
-      for (const suffix of [".ts", "/index.ts"]) {
+      const candidates = specifier.endsWith(".js")
+        ? [specifier.slice(0, -3) + ".ts"]
+        : [specifier + ".ts", specifier + "/index.ts"];
+      for (const candidate of candidates) {
         try {
-          return nextResolve(specifier + suffix, context);
+          return nextResolve(candidate, context);
         } catch {
-          // try the next suffix
+          // try the next candidate
         }
       }
       throw error;

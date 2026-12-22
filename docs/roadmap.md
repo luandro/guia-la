@@ -21,3 +21,21 @@ and are never changed here.
 | 08 | First production-grade widget verticals | Ship the first real end-to-end visitor journeys - places with map, boat transport, tides and weather, local services, and the Serra trails demo - each with truthful offline, error and freshness behavior. | Every widget vertical has docs, stories, tests and provenance evidence on web and Android, with truthful empty, error, offline and stale states - no infinite spinners | [phase-08.md](../planning/src/phases/phase-08.md) · [view](../planning/phases/phase-08.html) |
 | 09 | Selective migration, field pilot and content operations | Bring verified, consented Cotijuba content into a staging destination through an owner-run export, run the editorial routine for real, and pilot with people on the island. | Verified content with recorded rights serves anonymous visitors in staging, pilot users complete the core journeys, and no anonymous-access or tenancy regression exists | [phase-09.md](../planning/src/phases/phase-09.md) · [view](../planning/phases/phase-09.html) |
 | 10 | Release discipline, self-service growth and agent continuity | Operationalize launch and rollback, monitoring and budgets, store compliance, and the runbooks and handoff test that let agents keep developing the platform without a growing team. | A rehearsed release and rollback, alerting that fires on real failures, and a different agent shipping a small widget from spec to a green PR unaided | [phase-10.md](../planning/src/phases/phase-10.md) · [view](../planning/phases/phase-10.html) |
+
+## Status on 2026-12-21
+
+A dated snapshot at `main` be1dda1, not a gate record. The exit gates above
+decide when a phase is done. Update the date and the rows together.
+
+| Phase | State | Merged | Left before the exit gate |
+|---|---|---|---|
+| 00–03 | Done | All units | Nothing |
+| 04 | Nearly done | Fast gate, PR web previews, EAS builds on both platforms (four finished builds, [budget.md](pipeline/budget.md)) | Provenance tool (#130) and PR comment tool (#131), then the PR that wires both into the workflow; owner makes the Fast gate a required check |
+| 05 | Nearly done | Regression traps, security gates, red/green evidence | Android emulator smoke test (#129) |
+| 06 | Code done | Units 06-1 to 06-8 (#102, #135–#144) | S5 blocked note (06-9), widget authoring guide and D-06 evidence entry (06-10) |
+| 07 | Local work mostly done | Public API, editor auth and writes, tide ingest, local backup drill | Suggested edits (needs D-28 approved); media, console, rebuild hook and remote backups (need the owner's Cloudflare staging setup) |
+| 08 | In progress | Map contract and web map, boat and services reads, services editor routes | Screens in review (#156, #160, #161, #162, #168, #169); then native map, offline snapshots, trails, guides, places cutover |
+| 09 | Planned | Intent, spec and plan (#106) | Everything; staging work needs Phase 07 staging and owner decisions |
+| 10 | Not started | None | Everything |
+
+Owner-only items are in [human-todo.md](human-todo.md).

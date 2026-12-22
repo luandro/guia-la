@@ -181,10 +181,14 @@
    exists. Media registration without license and attribution is 422. Editing
    a translated field can clear its review flag through either PATCH option
    in [translation review](#translation-review). Editing the default locale
-   leaves other locales flagged until reviewed. Every write runs in one
-   `batch` with its `content_audit` row (redacted editor marker, route, before and
-   after summary, source), so a write without an audit row cannot commit and
-   an audit row without its write cannot exist. Contact fields on
+   leaves other locales flagged until reviewed. Every write that mutates place
+   content runs in one `batch` with its `content_audit` row (the pseudonymous
+   `editor_roles.id` in `editor` per the D-17 amendment, route, before and after
+   summary, and the redacted `source`/`source_url` markers), so a content write
+   without an audit row cannot commit and an audit row without its write cannot
+   exist. D-28
+   suggestion creation, rejection, withdrawal, and retention deletion change
+   only suggestion state and write no `content_audit` row. Contact fields on
    `local_services` publish only when `contact_consent` and
    `publish_contact` are both true
    ([APPROVAL-LIST.md:38-41](../../security/APPROVAL-LIST.md#L38)). Unknown
@@ -198,16 +202,32 @@
    applies its creator-or-admin rule. Published-place PATCH must validate the
    resulting row's publish eligibility atomically with the versioned mutation;
    see [D-27](../../../planning/decisions.md#d-27-phase-07-api-choices-settled-by-senior-agreement).
-   A stale version gives 409; a zero-row
-   result gives 404; neither writes an audit row. The audit insert runs in
+   If the owner approves D-28, [suggested edits](../phase-07-suggested-edits/spec.md)
+   replace this PATCH scope.
+   When a versioned `UPDATE` matches no row, no audit row is written. Today the
+   actor's role is resolved only once at request entry by `requireRole`
+   (`apps/api/src/middleware/auth.ts`), and the repository classifies the
+   zero-row result from a destination-scoped re-read of the place, its version,
+   live publishability and whether the values differ
+   (`packages/db/src/place-writes.ts:626-642`): a missing row → 404, stale
+   version → 409, ineligible published result → 422, and an identical write at
+   the current version → 200 no-op without a version bump or audit row. That
+   re-read does not check the actor's live role. If the owner approves D-28, the
+   zero-row re-read must also revalidate the live role and classify a revoked
+   role or other authorization denial → 403 first, and a non-owner/non-admin on
+   published PATCH is an authorization denial
+   ([suggested edits](../phase-07-suggested-edits/spec.md)). The audit
+   insert runs in
    the same `batch` and is conditional on the mutation having changed a row
    (for example `INSERT ... SELECT ... WHERE changes() > 0`; the stand-in and
    the workerd parity run both prove it). Atomicity uses `batch` only; D1 has
    no interactive transaction, and the stand-in rejects one. Media registered
    in destination A against a place id of destination B is refused. Audit
-   rows hold the fixed `redacted` editor marker and role. D-17 approves a
-   24-month retention policy; pruning remains unbuilt. Adding identity is
-   human-only (item 13), as recorded in [human-todo.md](../../human-todo.md#phase-07-api).
+   rows store the pseudonymous `editor_roles.id` in `editor` (D-17 amendment,
+   2026-12-17); `source` and `source_url` keep the fixed `redacted` markers.
+   D-17 approves a
+   24-month retention policy; pruning remains unbuilt. Adding further
+   identity fields is human-only (item 13), as recorded in [human-todo.md](../../human-todo.md#phase-07-api).
 
 8. **Ingestion (07-9).** `TideProvider` is an interface
    (`fetch(station, window) -> Result`) in the API package, with a
@@ -346,7 +366,10 @@ human-only actions.
 - Translation review: **Settled under D-25 (pending senior review):** describe
   review at locale-entry level, clearing the flag for name and summary together
   — the stored contract has one flag per locale
-  ([place.ts](../../../packages/contracts/src/place.ts)).
+  ([place.ts](../../../packages/contracts/src/place.ts)). Later changes made review
+  per field: each entry now has `machineTranslatedFields` beside the locale flag
+  ([domain.ts](../../../packages/core/src/domain.ts)), and admin PATCH takes
+  `reviewed_fields` (see above). `reviewed` still clears a whole locale.
 - Ingest scheduling: **Settled under D-25 (pending senior review):** retain
   midnight America/Belem and `0 3 * * *` locally — the plan records the tested
   conversion; configuring a cloud trigger remains human-only (item 11).
@@ -388,8 +411,9 @@ human-only actions.
   only the narrow configuration and repository context to `app.fetch`, not
   the Worker `env` — the db-boundary rule enforces the existing isolation.
 - Denial log: **Settled under D-25 (pending senior review):** retain the current
-  log without email or hash — D-17 approves no audit identity form and item 13
-  reserves new personal-data collection to the owner.
+  log without email or hash; item 13 reserves new personal-data collection to the
+  owner. `content_audit` is separate: it stores the pseudonymous
+  `editor_roles.id` per the D-17 amendment (2026-12-17).
 - Free-tier limits: **Settled under D-25 (pending senior review):** keep the
   present free-tier behavior and show no quota comparison until current limits
   are verified; evaluate cache or rate limiting after measurement — D-08

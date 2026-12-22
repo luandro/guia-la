@@ -116,6 +116,10 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      # Generated widget output is git-ignored (06-4b), so compose the
+      # flagship profile before eas-cli evaluates app.config.ts.
+      - name: Compose flagship widgets
+        run: pnpm compose --profile flagship
       - name: Submit the EAS build
         working-directory: apps/app
         env:

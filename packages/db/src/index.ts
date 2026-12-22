@@ -3,6 +3,7 @@ export type { RepositoryContext } from "./context";
 export { createCostLedger, utcDay } from "./cost";
 export type { CostDay, CostRange, CostTotals, RequestMeter } from "./cost";
 export { resolveDestination } from "./destination-id";
+export { visibleContactValid } from "./service-writes";
 export type { DestinationId } from "./destination-id";
 export {
   forDestination,
@@ -25,6 +26,10 @@ export type {
   PlaceWriteFailure,
   PlaceWriteResult,
   Repository,
+  ServiceCreateInput,
+  ServicePatch,
+  ServiceWriteFailure,
+  ServiceWriteResult,
   Status,
   WriteActor,
 } from "./repository";

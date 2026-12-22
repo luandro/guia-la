@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "tides": {
+      "loading": "Gezeiten werden geladen",
+      "empty": "Keine Gezeiten verfügbar",
+      "error": "Gezeiten konnten nicht geladen werden",
+      "offline": "Gezeiten sind offline nicht verfügbar",
+      "title": "Gezeiten"
+    }
+  }
+}

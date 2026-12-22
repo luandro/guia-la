@@ -73,12 +73,46 @@ export {
 export type { DestinationData } from "./destination";
 export {
   boatDataSchema,
+  boatNextResponseSchema,
   boatParamsSchema,
+  boatProvenanceDataSchema,
+  boatProvenanceResponseSchema,
   boatQuerySchema,
   boatResponseSchema,
+  departureProvenanceSchema,
   departureSchema,
 } from "./boats";
-export type { BoatData, DeparturePayload } from "./boats";
+export type {
+  BoatData,
+  BoatProvenanceData,
+  DepartureProvenancePayload,
+  DeparturePayload,
+} from "./boats";
+export {
+  ROUTE_DAYS,
+  WEEKDAY_CODES,
+  boatRouteDataSchema,
+  boatRouteParamsSchema,
+  boatRouteQuerySchema,
+  boatRouteRefSchema,
+  boatRouteResponseSchema,
+  boatScheduleListDataSchema,
+  boatScheduleListParamsSchema,
+  boatScheduleListQuerySchema,
+  boatScheduleListResponseSchema,
+  boatScheduleSchema,
+  routeDaySchema,
+  routeDepartureSchema,
+  routeIdSchema,
+  scheduleExceptionSchema,
+  weekdaySchema,
+} from "./boat-schedules";
+export type {
+  BoatRouteData,
+  BoatScheduleListData,
+  BoatSchedulePayload,
+  WeekdayCode,
+} from "./boat-schedules";
 export {
   tideDataSchema,
   tideParamsSchema,
@@ -98,6 +132,37 @@ export {
   placeResponseSchema,
 } from "./place";
 export type { LocalizedValue, PlaceData } from "./place";
+export {
+  listLocalServicesParamsSchema,
+  localServiceDataSchema,
+  localServiceListQuerySchema,
+  localServiceListResponseSchema,
+  localServiceParamsSchema,
+  localServiceQuerySchema,
+  localServiceResponseSchema,
+  serviceContactSchema,
+  servicePhoneSchema,
+} from "./local-service";
+export type { LocalServiceData, ServiceContact } from "./local-service";
+export {
+  adminServiceCreateBody,
+  adminServiceCreateBodySchema,
+  adminServiceDataSchema,
+  adminServiceListParamsSchema,
+  adminServiceListQuerySchema,
+  adminServiceListResponseSchema,
+  adminServiceParamsSchema,
+  adminServiceQuerySchema,
+  adminServiceResponseSchema,
+  adminServiceUpdateBody,
+  adminServiceUpdateBodySchema,
+  serviceEmailSchema,
+} from "./admin-service";
+export type {
+  AdminServiceCreateInput,
+  AdminServiceData,
+  AdminServiceUpdateInput,
+} from "./admin-service";
 export type {
   BuildInfo,
   CacheClass,

@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "trails": {
+      "loading": "Wandelroutes laden",
+      "empty": "Geen wandelroutes beschikbaar",
+      "error": "Wandelroutes konden niet worden geladen",
+      "offline": "Wandelroutes zijn offline niet beschikbaar",
+      "title": "Wandelroutes"
+    }
+  }
+}

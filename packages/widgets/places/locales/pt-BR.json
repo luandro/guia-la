@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "places": {
+      "loading": "Carregando lugares",
+      "empty": "Nenhum lugar disponível",
+      "error": "Não foi possível carregar os lugares",
+      "offline": "Lugares indisponíveis sem conexão",
+      "title": "Lugares"
+    }
+  }
+}
