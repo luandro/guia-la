@@ -29,9 +29,9 @@ function readScript(file: string): string {
 // builtins and commands s1-assert.sh uses stubbed so only shell state changes,
 // then prints the effective LOCALES array. The source path travels through the
 // environment, not a positional parameter, so the sourced script sees normal
-// invocation semantics (no $1) and its default arguments stay intact. $0 is the
-// real S1 script path, not `bash`, so `cd "$(dirname "$0")/.."` lands on the
-// repo root.
+// invocation semantics (no $1) and its default arguments stay intact unless a
+// destination is passed explicitly. $0 is the real S1 script path, not `bash`,
+// so `cd "$(dirname "$0")/.."` lands on the repo root.
 const BASH_WRAPPER = [
   "set -euo pipefail",
   "exit() { return 0; }",
@@ -46,16 +46,23 @@ const BASH_WRAPPER = [
  * The source is sourced in a child Bash, so quoted read targets, line
  * continuations and indirect writes mutate the array exactly as they would in
  * the real script while its own output is suppressed. The static parser stays
- * as a tripwire that names the offending line.
+ * as a tripwire that names the offending line. An explicit `destination` is
+ * passed as the sourced script's `$1`, like the real invocation; omitting it
+ * leaves `$1` unset so the script's default destination applies.
  */
-function executeBashLocales(source: string): string[] {
+function executeBashLocales(source: string, destination?: string): string[] {
   const directory = mkdtempSync(join(tmpdir(), "locale-parity-bash-"));
   const file = join(directory, "source.sh");
   try {
     writeFileSync(file, source);
     const run = spawnSync(
       "bash",
-      ["-c", BASH_WRAPPER, join(repoRoot, S1_ASSERT)],
+      [
+        "-c",
+        BASH_WRAPPER,
+        join(repoRoot, S1_ASSERT),
+        ...(destination === undefined ? [] : [destination]),
+      ],
       {
         env: { ...process.env, LOCALE_PARITY_BASH_SOURCE: file },
         encoding: "utf8",
@@ -274,6 +281,194 @@ function stripBashComments(source: string): string {
   return out;
 }
 
+type BashWord = { raw: string; value: string; line: number };
+type BashCommand = {
+  name: string;
+  nameRaw: string;
+  args: BashWord[];
+  line: number;
+};
+
+/**
+ * Commands in comment-stripped Bash text, with quote state carried across
+ * newlines: a newline inside a quote stays in the same word, so
+ * `note='first\nunset LOCALES'` is one assignment, not an `unset` command.
+ * Single and double quotes (with escapes) are removed from a word's `value`
+ * while `raw` keeps the source text. `lineNumbers[index]` is the original
+ * logical line of combined line `index`, so a word that spans newlines still
+ * reports the line it started on.
+ */
+function scanBashCommands(text: string, lineNumbers: number[]): BashCommand[] {
+  const commands: BashCommand[] = [];
+  let lineIndex = 0;
+  let quote: '"' | "'" | null = null;
+  let word: BashWord | null = null;
+  let command: BashCommand | null = null;
+  let expectCommand = true;
+  let redirectTarget = false;
+
+  const startWord = (): BashWord =>
+    (word = {
+      raw: "",
+      value: "",
+      line: lineNumbers[lineIndex] ?? lineIndex + 1,
+    });
+
+  const finishWord = (): void => {
+    if (word === null) return;
+    const current = word;
+    word = null;
+    // The word after a redirection operator is its target, not an argument.
+    if (redirectTarget) {
+      redirectTarget = false;
+      return;
+    }
+    if (expectCommand) {
+      // Assignment prefixes (`NAME=...`, `NAME[...]=...`), reserved starters
+      // (`if`, `then`, `!`, `{`, ...) and wrappers (`command`, `env`, ...) leave
+      // the next word at command position; enders (`fi`, `done`, ...) close it.
+      if (/^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/.test(current.raw))
+        return;
+      if (
+        /^(?:if|then|elif|else|do|while|until|!|time|\{)$/.test(current.value)
+      ) {
+        return;
+      }
+      if (/^(?:fi|done|esac|\})$/.test(current.value)) return;
+      if (/^(?:command|builtin|exec|env)$/.test(current.value)) return;
+      command = {
+        name: current.value,
+        nameRaw: current.raw,
+        args: [],
+        line: current.line,
+      };
+      expectCommand = false;
+      return;
+    }
+    command?.args.push(current);
+  };
+
+  const finishCommand = (): void => {
+    finishWord();
+    if (command !== null) commands.push(command);
+    command = null;
+    expectCommand = true;
+  };
+
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i] ?? "";
+    if (quote === "'") {
+      if (word === null) startWord();
+      word.raw += char;
+      if (char === "'") quote = null;
+      else word.value += char;
+      if (char === "\n") lineIndex += 1;
+      continue;
+    }
+    if (quote === '"') {
+      if (word === null) startWord();
+      if (char === "\\") {
+        const next = text[i + 1] ?? "";
+        word.raw += char + next;
+        word.value += next;
+        if (next === "\n") lineIndex += 1;
+        i += 1;
+        continue;
+      }
+      word.raw += char;
+      if (char === '"') quote = null;
+      else word.value += char;
+      if (char === "\n") lineIndex += 1;
+      continue;
+    }
+    if (char === "\\") {
+      if (word === null) startWord();
+      const next = text[i + 1] ?? "";
+      word.raw += char + next;
+      word.value += next;
+      if (next === "\n") lineIndex += 1;
+      i += 1;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      if (word === null) startWord();
+      word.raw += char;
+      quote = char;
+      continue;
+    }
+    if (char === "\n") {
+      finishCommand();
+      lineIndex += 1;
+      continue;
+    }
+    if (
+      char === ";" ||
+      char === "&" ||
+      char === "|" ||
+      char === "(" ||
+      char === ")"
+    ) {
+      finishCommand();
+      // `;;`, `&&` and `||` are one separator.
+      if (
+        (char === ";" || char === "&" || char === "|") &&
+        text[i + 1] === char
+      ) {
+        i += 1;
+      }
+      continue;
+    }
+    if (char === "<" || char === ">") {
+      // An all-digit word before the operator is a file descriptor (`2>`).
+      if (word !== null && /^\d+$/.test(word.raw)) word = null;
+      finishWord();
+      if (text[i + 1] === char) i += 1;
+      if (text[i + 1] === "&") {
+        i += 1;
+        while (/\d/.test(text[i + 1] ?? "")) i += 1;
+      } else {
+        redirectTarget = true;
+      }
+      continue;
+    }
+    if (/\s/.test(char)) {
+      finishWord();
+      continue;
+    }
+    if (word === null) startWord();
+    word.raw += char;
+    word.value += char;
+  }
+  finishCommand();
+  return commands;
+}
+
+/**
+ * Whether a command can write a variable through indirection: a shell that
+ * evaluates or sources code, an unset, an array read (`read -a`,
+ * `mapfile`/`readarray`), `printf -v`, or a declaring builtin whose target is
+ * quoted or expanded (`local "$target"`; `local file="$1"` keeps its static
+ * name and stays allowed).
+ */
+function isBannedBashCommand(command: BashCommand): boolean {
+  const { name, args } = command;
+  if (/^(?:eval|source|\.|unset|mapfile|readarray)$/.test(name)) return true;
+  if (name === "printf" && args.some((arg) => arg.value === "-v")) return true;
+  if (name === "read" && args.some((arg) => /^-[A-Za-z]*a/.test(arg.value))) {
+    return true;
+  }
+  if (/^(?:declare|typeset|local|let)$/.test(name)) {
+    const target = args.find((arg) => !/^-[A-Za-z]+$/.test(arg.value));
+    if (
+      target !== undefined &&
+      (/^['"]/.test(target.raw) || target.value.startsWith("$"))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Values of the single-line Bash declaration `LOCALES=("en" "pt-BR" ...)`.
  * Never evaluates the script: only quoted elements separated by whitespace
@@ -339,44 +534,33 @@ function parseBashLocales(source: string, file: string): string[] {
   // naming LOCALES fail closed too: eval/source, read/mapfile/readarray into
   // an array, and printf -v.
   const readOnly = /\$\{#?LOCALES(?:\[[@*]\])?\}|\$LOCALES\b/g;
-  // Bash command position: the start of a logical line or anything that opens
-  // a new command (separator, compound-command keyword, `time`, `!`).
-  // `if`/`elif`/`while`/`until` run their command like a bare one, so a
-  // fail-closed pattern must match there too, not only after `;`.
-  const commandStart =
-    "(?:^|[;&|(]|!|\\b(?:then|do|else|if|elif|while|until|time)\\b)";
-  const indirection = [
-    new RegExp(`${commandStart}\\s*eval\\b`),
-    /\b(?:mapfile|readarray)\b/,
-    /\bprintf\b[^\n]*\s-v(?:\s|$)/,
-    /\bread\b(?:\s+-[a-zA-Z]+)*\s+-[a-zA-Z]*a/,
-    new RegExp(`${commandStart}\\s*(?:source|\\.)\\s+\\S`),
-    // A write-target builtin whose target is computed: `unset` always (it can
-    // take an expansion or an array element), and the declaring builtins when
-    // their first operand is quoted or expanded. `local file="$1"` names a
-    // static variable and stays allowed (s1-assert.sh uses it), `local
-    // "$target"` does not.
-    new RegExp(`${commandStart}\\s*unset\\b`),
-    new RegExp(
-      `${commandStart}\\s*(?:declare|typeset|local|let)\\b\\s+(?:-[A-Za-z]+\\s+)*["'$]`,
-    ),
-  ];
+  // Command words and their arguments, scanned with quote state carried over
+  // newlines so a quoted newline cannot turn text into a command.
+  const commands = scanBashCommands(
+    lines.map((logical) => logical.text).join("\n"),
+    lines.map((logical) => logical.line),
+  );
   for (const logical of lines) {
     if (logical.line === declarationLine) continue;
     // Quoted text is data, not a variable reference: `note="LOCALES"` is no
-    // write. The fail-closed scan reads the masked code too, so a command name
-    // inside quotes (`echo "mapfile"`) is no command, while command words and
-    // delimiters stay visible and still match: `unset "LOCALES[5]"` and
-    // `printf -v "LOCALES[0]"` keep their command word, and `source`, `eval`,
-    // `read -a`, `mapfile` are rejected however their arguments are quoted.
+    // write. This token scan reads the masked code, so a name inside quotes is
+    // not a reference, while an unquoted write (`LOCALES[6]=`, `unset
+    // LOCALES`) fails closed by file and line.
     if (/\bLOCALES\b/.test(logical.code.replace(readOnly, ""))) {
       throw new Error(
         `${file}:${logical.line}: unexpected write to ${declaration} (only one anchored declaration and read-only expansions are allowed)`,
       );
     }
-    if (indirection.some((pattern) => pattern.test(logical.code))) {
+    // The command scanner reads the quote-preserving text instead: a command
+    // word is a command whether quoted or not (`'mapfile' -t LOCALES`), while
+    // quoted argument text (`echo "mapfile"`) is only an argument.
+    const indirection = commands.find(
+      (command) =>
+        command.line === logical.line && isBannedBashCommand(command),
+    );
+    if (indirection !== undefined) {
       throw new Error(
-        `${file}:${logical.line}: unparseable ${declaration} indirection (eval, source, read/mapfile into an array or printf -v can write ${declaration})`,
+        `${file}:${indirection.line}: unparseable ${declaration} indirection (eval, source, read/mapfile into an array or printf -v can write ${declaration})`,
       );
     }
   }
@@ -715,6 +899,10 @@ function isDestructuringAssignmentTarget(
         if (next !== "=" && next !== ">" && !/[<>!=]/.test(previous)) {
           hasDefault = true;
         }
+      } else if (depth === 0 && char === ",") {
+        // Each destructuring element starts fresh: a default in a sibling
+        // element (`[x = 0, LOCALES.length]`) does not make this one a read.
+        hasDefault = false;
       }
     }
     if (!hasDefault) return true;
@@ -938,19 +1126,25 @@ describe("locale parity", () => {
     const source = readScript(S1_ASSERT);
     const locales = parseBashLocales(source, S1_ASSERT);
     expect(locales, `${S1_ASSERT} LOCALES`).toEqual([...UI_LOCALES]);
-    expect(executeBashLocales(source), `${S1_ASSERT} executed LOCALES`).toEqual(
-      [...UI_LOCALES],
-    );
+    for (const destination of ["cotijuba", "serra"]) {
+      expect(
+        executeBashLocales(source, destination),
+        `${S1_ASSERT} executed LOCALES (${destination})`,
+      ).toEqual([...UI_LOCALES]);
+    }
   });
 
   it("S1 cluster locales match core", () => {
     const source = readScript(S1_CLUSTER);
     const locales = parseJsLocales(source, S1_CLUSTER);
     expect(locales, `${S1_CLUSTER} LOCALES`).toEqual([...UI_LOCALES]);
-    const executed = executeJsGlobals(source);
-    expect(executed.LOCALES, `${S1_CLUSTER} executed LOCALES`).toEqual([
-      ...UI_LOCALES,
-    ]);
+    for (const destination of ["cotijuba", "serra"]) {
+      const executed = executeJsGlobals(source, destination);
+      expect(
+        executed.LOCALES,
+        `${S1_CLUSTER} executed LOCALES (${destination})`,
+      ).toEqual([...UI_LOCALES]);
+    }
   });
 
   it("S1 territories match app metadata", () => {
@@ -960,10 +1154,13 @@ describe("locale parity", () => {
       UI_LOCALES.map((locale) => [locale, ogLocale(locale)]),
     );
     expect(map, `${S1_CLUSTER} OG_LOCALES`).toEqual(expected);
-    const executed = executeJsGlobals(source);
-    expect(executed.OG_LOCALES, `${S1_CLUSTER} executed OG_LOCALES`).toEqual(
-      expected,
-    );
+    for (const destination of ["cotijuba", "serra"]) {
+      const executed = executeJsGlobals(source, destination);
+      expect(
+        executed.OG_LOCALES,
+        `${S1_CLUSTER} executed OG_LOCALES (${destination})`,
+      ).toEqual(expected);
+    }
   });
 
   it("rejects a duplicate Bash declaration hidden by a trailing comment", () => {
