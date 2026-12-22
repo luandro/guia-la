@@ -222,48 +222,50 @@ function maskBashStringContents(source: string): string {
 /**
  * Bash source with comments removed: a `# ...` outside quotes, whole-line or
  * trailing, is dropped while the line structure (and so line numbers) is kept.
- * `#` starts a comment at line start or after a shell word separator
- * (whitespace, `;`, `&`, `|`, `(`, `)`), but not after `{` or `$`, so parameter
- * expansions like `${#LOCALES[@]}` and `$#` keep working. Single and double
- * quotes are honoured, with escapes inside double quotes, so a quoted
- * `"#keep"` survives.
+ * The scan runs over the whole source with one quote state carried across
+ * newlines, so a `#` inside a multiline quoted string is text, not a comment.
+ * `#` starts a comment at the start of the source or after a shell word
+ * separator (whitespace, newline, `;`, `&`, `|`, `(`, `)`), but not after `{`
+ * or `$`, so parameter expansions like `${#LOCALES[@]}` and `$#` keep working.
+ * Single and double quotes are honoured, with escapes inside double quotes, so
+ * a quoted `"#keep"` survives.
  */
 function stripBashComments(source: string): string {
-  return source
-    .split("\n")
-    .map((line) => {
-      let out = "";
-      let quote: '"' | "'" | null = null;
-      for (let i = 0; i < line.length; i += 1) {
-        const char = line[i] ?? "";
-        if (quote === "'") {
-          out += char;
-          if (char === "'") quote = null;
-          continue;
-        }
-        if (quote === '"') {
-          if (char === "\\") {
-            out += char + (line[i + 1] ?? "");
-            i += 1;
-            continue;
-          }
-          out += char;
-          if (char === '"') quote = null;
-          continue;
-        }
-        if (char === '"' || char === "'") {
-          quote = char;
-          out += char;
-          continue;
-        }
-        if (char === "#" && (i === 0 || /[ \t;&|()]/.test(line[i - 1] ?? ""))) {
-          break;
-        }
-        out += char;
+  let out = "";
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < source.length; i += 1) {
+    const char = source[i] ?? "";
+    if (quote === "'") {
+      out += char;
+      if (char === "'") quote = null;
+      continue;
+    }
+    if (quote === '"') {
+      if (char === "\\") {
+        out += char + (source[i + 1] ?? "");
+        i += 1;
+        continue;
       }
-      return out;
-    })
-    .join("\n");
+      out += char;
+      if (char === '"') quote = null;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      out += char;
+      continue;
+    }
+    if (
+      char === "#" &&
+      (i === 0 || /[ \t;&|()\n\r]/.test(source[i - 1] ?? ""))
+    ) {
+      while (i < source.length && source[i] !== "\n") i += 1;
+      if (i < source.length) out += "\n";
+      continue;
+    }
+    out += char;
+  }
+  return out;
 }
 
 /**
@@ -273,35 +275,48 @@ function stripBashComments(source: string): string {
  */
 function parseBashLocales(source: string, file: string): string[] {
   const declaration = "LOCALES";
-  const physicalLines = stripBashComments(source).split(/\r?\n/);
+  // Two aligned views of the same source: `stripped` keeps quotes and values
+  // (for the full-line declaration parser), `masked` blanks quoted contents
+  // (for reference scans) while preserving length, newlines and quote chars.
+  const stripped = stripBashComments(source);
+  const masked = maskBashStringContents(stripped);
+  const physicalText = stripped.split(/\r?\n/);
+  const physicalCode = masked.split(/\r?\n/);
 
   // Bash joins a physical line ending in a backslash with the next one before
   // parsing anything, so `unset \` + `  "LOCALES[5]"` is a single command.
-  // Everything below works on logical lines (`text` plus the 1-based `line`
-  // the logical line starts on) so a continuation can neither hide a write nor
-  // move a diagnostic to the wrong line.
-  const lines: Array<{ text: string; line: number }> = [];
-  let pending: { text: string; line: number } | null = null;
-  physicalLines.forEach((physical, index) => {
-    const current = pending ?? { text: "", line: index + 1 };
-    if (physical.endsWith("\\")) {
+  // Everything below works on logical lines (`text` and its aligned `code`
+  // plus the 1-based `line` the logical line starts on) so a continuation can
+  // neither hide a write nor move a diagnostic to the wrong line.
+  const lines: Array<{ text: string; code: string; line: number }> = [];
+  let pending: { text: string; code: string; line: number } | null = null;
+  physicalText.forEach((text, index) => {
+    const code = physicalCode[index] ?? "";
+    const current = pending ?? { text: "", code: "", line: index + 1 };
+    if (text.endsWith("\\")) {
       pending = {
-        text: current.text + physical.slice(0, -1),
+        text: current.text + text.slice(0, -1),
+        code: current.code + code.slice(0, -1),
         line: current.line,
       };
       return;
     }
     pending = null;
-    lines.push({ text: current.text + physical, line: current.line });
+    lines.push({
+      text: current.text + text,
+      code: current.code + code,
+      line: current.line,
+    });
   });
   if (pending) lines.push(pending);
 
   // Count anchored assignment starts independently of the full-line parser:
   // a second assignment like `LOCALES=("en") # override` would be silently
-  // ignored by the full-line match while Bash would use it.
+  // ignored by the full-line match while Bash would use it. The masked view
+  // is used so a `LOCALES=` inside a multiline quoted string is not a start.
   const starts: number[] = [];
   for (const logical of lines) {
-    if (logical.text.startsWith(`${declaration}=`)) starts.push(logical.line);
+    if (logical.code.startsWith(`${declaration}=`)) starts.push(logical.line);
   }
   if (starts.length > 1) {
     throw new Error(
@@ -345,8 +360,7 @@ function parseBashLocales(source: string, file: string): string[] {
     // Quoted text is data, not a variable reference: `note="LOCALES"` is no
     // write, and `read -r "LOC"` is no less of one for its quoting, so the
     // fail-closed patterns below still read the raw text.
-    const code = maskBashStringContents(logical.text);
-    if (/\bLOCALES\b/.test(code.replace(readOnly, ""))) {
+    if (/\bLOCALES\b/.test(logical.code.replace(readOnly, ""))) {
       throw new Error(
         `${file}:${logical.line}: unexpected write to ${declaration} (only one anchored declaration and read-only expansions are allowed)`,
       );
