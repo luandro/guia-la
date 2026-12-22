@@ -879,6 +879,13 @@ describe("enforces workspace boundaries through the root config", () => {
     120_000,
   );
 
+  it("allows a test comparing against app code", () => {
+    expectClean(
+      'import { tidePointsSchema as apiSchema } from "../../../apps/api/src/tides";',
+      "packages/db/src/tide-points.test.ts",
+    );
+  });
+
   it("rejects one application importing another", () => {
     expectOne(
       'import { handler } from "../../api/src/index";',

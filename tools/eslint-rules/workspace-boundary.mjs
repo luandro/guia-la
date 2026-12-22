@@ -405,7 +405,11 @@ const rule = {
         // reach: only the regression suite borrows app code (see the app
         // regression import test). Judged on the resolved path, so a symlink
         // or traversal is caught the same as a literal one.
+        // A test may compare against app code (a pin that two copies of a
+        // schema agree); production code may not, and only the regression
+        // suite borrows it outright.
         if (
+          !isTest &&
           !REGRESSION_IMPORTER.test(rel) &&
           targets.some((resolvedTarget) => reachesApp(resolvedTarget, complete))
         ) {
