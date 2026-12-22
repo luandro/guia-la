@@ -337,6 +337,16 @@ describe("checks dependencies against the importer", () => {
     expectClean('import { describe } from "vitest";', CORE_TEST);
   });
 
+  // An app is a top of the workspace, not a library: a package that reaches
+  // into it inverts the layering, and only the regression suite may do so.
+  it("rejects a production package importing app source", () => {
+    expectOne(
+      'import { startJourneyAttempt } from "../../../apps/app/src/hooks/use-destination";',
+      CORE,
+      "apps/app/src/hooks/use-destination",
+    );
+  });
+
   it("allows the app regression relative import from testing", () => {
     expectClean(
       'import { startJourneyAttempt } from "../../../apps/app/src/hooks/use-destination";',
