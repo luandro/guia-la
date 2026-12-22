@@ -879,6 +879,14 @@ describe("enforces workspace boundaries through the root config", () => {
     120_000,
   );
 
+  it("rejects one application importing another", () => {
+    expectOne(
+      'import { handler } from "../../api/src/index";',
+      APP,
+      "apps/api/src/index",
+    );
+  });
+
   it("enforces boundaries when ESLint runs with cwd apps/app", async () => {
     const appEslint = new ESLint({ cwd: join(ROOT, "apps/app") });
     const [result] = await appEslint.lintText(DEEP_SOURCE, {
