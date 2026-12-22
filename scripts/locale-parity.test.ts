@@ -59,17 +59,106 @@ const BASH_WRAPPER = [
 function executeBashLocales(source: string, destination?: string): string[] {
   const directory = mkdtempSync(join(tmpdir(), "locale-parity-bash-"));
   const file = join(directory, "source.sh");
+  // The sourced script walks its own root (`cd "$(dirname "$0")/.."`), so a run
+  // against the checkout would read the checkout's real apps/app/dist and
+  // depend on unrelated local build state. Give it a disposable root instead,
+  // shaped like the repo, with a representative export and fixture: the same
+  // tree the JS runner gets. The script is copied verbatim, so it is the same
+  // code under test.
+  const root = join(directory, "root");
+  const script = join(root, S1_ASSERT);
+  const dest = destination ?? "cotijuba";
   try {
     writeFileSync(file, source);
+    mkdirSync(join(root, "scripts"), { recursive: true });
+    writeFileSync(script, readScript(S1_ASSERT));
+    const dist = join(root, "apps", "app", "dist");
+    mkdirSync(join(dist, "og"), { recursive: true });
+    writeFileSync(join(dist, "og", "default.png"), "fixture");
+    // A representative export, complete enough for the S1 script's own checks
+    // (cluster shape, og:image, one h1, reciprocity): the guard must exercise
+    // the script's real control flow, not skip it on the first missing file.
+    const ogLocale = {
+      en: "en_US",
+      "pt-BR": "pt_BR",
+      es: "es_ES",
+      fr: "fr_FR",
+      nl: "nl_NL",
+      de: "de_DE",
+    };
+    const page = ({ locale, langs, xDefault, h1, links = [] }) =>
+      [
+        `<!doctype html><html lang="${locale}"><head><title>fixture</title>`,
+        '<meta property="og:title" content="fixture">',
+        '<meta property="og:description" content="fixture">',
+        `<meta property="og:locale" content="${ogLocale[locale]}">`,
+        '<meta property="og:image" content="/og/default.png">',
+        '<meta property="og:image:width" content="1200">',
+        '<meta property="og:image:height" content="630">',
+        ...Object.entries(langs).map(
+          ([lang, href]) =>
+            `<link rel="alternate" hreflang="${lang}" href="${href}">`,
+        ),
+        ...(xDefault === null
+          ? []
+          : [`<link rel="alternate" hreflang="x-default" href="${xDefault}">`]),
+        `</head><body><h1>${h1}</h1>${links.join("")}</body></html>`,
+      ].join("");
+    const listLangs = Object.fromEntries(
+      UI_LOCALES.map((locale) => [locale, `/${locale}/places`]),
+    );
+    const detailLangs = Object.fromEntries(
+      UI_LOCALES.map((locale) => [locale, `/${locale}/places/fixture-place`]),
+    );
+    writeFileSync(
+      join(dist, "index.html"),
+      page({ locale: "en", langs: listLangs, xDefault: null, h1: "fixture" }),
+    );
+    for (const locale of UI_LOCALES) {
+      mkdirSync(join(dist, locale, "places"), { recursive: true });
+      writeFileSync(
+        join(dist, locale, "places", "index.html"),
+        page({
+          locale,
+          langs: listLangs,
+          xDefault: "/",
+          h1: `fixture ${locale}`,
+          links: [`<a href="/${locale}/places/fixture-place">detail</a>`],
+        }),
+      );
+      writeFileSync(
+        join(dist, locale, "places", "fixture-place.html"),
+        page({
+          locale,
+          langs: detailLangs,
+          xDefault: "/pt-BR/places/fixture-place",
+          h1: `fixture ${locale}`,
+        }),
+      );
+    }
+    const fixture = join(root, "packages", "fixtures", dest);
+    mkdirSync(fixture, { recursive: true });
+    writeFileSync(
+      join(fixture, "places.json"),
+      JSON.stringify([{ slug: "fixture-place" }]),
+    );
+    writeFileSync(
+      join(fixture, "destination.json"),
+      JSON.stringify({ defaultLocale: "pt-BR" }),
+    );
     const run = spawnSync(
       "bash",
       [
         "-c",
         BASH_WRAPPER,
-        join(repoRoot, S1_ASSERT),
+        script,
         ...(destination === undefined ? [] : [destination]),
       ],
       {
+        // The real invocation runs from the repo root (S1 cd's there first),
+        // so the disposable root stands in for it: nothing in the checkout is
+        // reachable by a relative path.
+        cwd: root,
         env: {
           ...process.env,
           LOCALE_PARITY_BASH_SOURCE: file,
