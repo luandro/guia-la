@@ -132,14 +132,19 @@ process.stdout.write(JSON.stringify(result));
  * because every statement after the declarations runs, with the S1 script's
  * argv, exit and console stubbed and a real filesystem behind it.
  */
-function executeJsGlobals(source: string): ExecutedJsGlobals {
+function executeJsGlobals(
+  source: string,
+  destination = "cotijuba",
+): ExecutedJsGlobals {
   // A real tree so the S1 script's own reads succeed: the export it walks
   // (dist) and the fixture it parses. dist exists with nonempty files, so a
   // guard such as `existsSync(process.argv[2])` or a content read behaves as
-  // it does under Node.
+  // it does under Node. The fixture path ends in the destination, like the real
+  // one, so a destination-specific guard (`process.argv[3].endsWith("serra")`)
+  // is evaluated against the destination under test.
   const directory = mkdtempSync(join(tmpdir(), "locale-parity-js-"));
   const distDir = join(directory, "dist");
-  const fixtureDir = join(directory, "fixture");
+  const fixtureDir = join(directory, "fixtures", destination);
   try {
     mkdirSync(join(distDir, "og"), { recursive: true });
     writeFileSync(join(distDir, "og", "default.png"), "fixture");
@@ -647,6 +652,74 @@ function normalizeJsUnicodeEscapes(code: string): string {
 }
 
 /**
+ * Whether the identifier at `index` in the masked code is the target of a
+ * destructuring assignment rather than a read. An enclosing `[` or `{` whose
+ * matching close is followed by `=` (`[LOCALES.length] = [1]`,
+ * `({ key: OG_LOCALES[x] } = y)`) is an assignment pattern, so the token inside
+ * it is written. A top-level default `=` between that opener and the token
+ * (`const [x = LOCALES.length] = arr`) makes the token a default value read,
+ * not a target, so it stays a read. `(` is tracked only to keep nesting
+ * balanced: `foo([LOCALES.length])` and `(LOCALES.length) === 1` stay reads.
+ */
+function isDestructuringAssignmentTarget(
+  source: string,
+  index: number,
+): boolean {
+  // Unmatched enclosing delimiters before the token, innermost last.
+  const openers: Array<{ char: string; position: number }> = [];
+  for (let i = 0; i < index; i += 1) {
+    const char = source[i] ?? "";
+    if (char === "[" || char === "{" || char === "(") {
+      openers.push({ char, position: i });
+    } else if (char === "]" || char === "}" || char === ")") {
+      openers.pop();
+    }
+  }
+  for (const opener of openers) {
+    if (opener.char !== "[" && opener.char !== "{") continue;
+    // Matching close of this opener, honouring nested delimiters.
+    const expected = [opener.char === "[" ? "]" : "}"];
+    let close = -1;
+    for (let i = opener.position + 1; i < source.length; i += 1) {
+      const char = source[i] ?? "";
+      if (char === "[" || char === "{" || char === "(") {
+        expected.push(char === "[" ? "]" : char === "{" ? "}" : ")");
+      } else if (char === "]" || char === "}" || char === ")") {
+        if (char === expected[expected.length - 1]) {
+          expected.pop();
+          if (expected.length === 0) {
+            close = i;
+            break;
+          }
+        }
+      }
+    }
+    if (close < 0) continue;
+    const after = source.slice(close + 1).trimStart();
+    if (!/^=(?!=|>)/.test(after)) continue;
+    // A top-level default `=` before the token makes it a default value read.
+    let depth = 0;
+    let hasDefault = false;
+    for (let i = opener.position + 1; i < index; i += 1) {
+      const char = source[i] ?? "";
+      if (char === "[" || char === "{" || char === "(") {
+        depth += 1;
+      } else if (char === "]" || char === "}" || char === ")") {
+        depth -= 1;
+      } else if (depth === 0 && char === "=") {
+        const previous = source[i - 1] ?? "";
+        const next = source[i + 1] ?? "";
+        if (next !== "=" && next !== ">" && !/[<>!=]/.test(previous)) {
+          hasDefault = true;
+        }
+      }
+    }
+    if (!hasDefault) return true;
+  }
+  return false;
+}
+
+/**
  * Values of the single-line JS declaration `const LOCALES = [...];`, parsed
  * as JSON text (no script evaluation).
  */
@@ -705,6 +778,11 @@ function parseJsLocales(source: string, file: string): string[] {
           after.slice(lengthRead[0].length),
         ));
     if (!readOnly) {
+      throw new Error(
+        `${file}:${lineNumber}: unsupported reference or write to ${declaration}`,
+      );
+    }
+    if (isDestructuringAssignmentTarget(masked, index)) {
       throw new Error(
         `${file}:${lineNumber}: unsupported reference or write to ${declaration}`,
       );
@@ -830,7 +908,12 @@ function parseOgLocales(source: string, file: string): Record<string, string> {
         remainder,
       );
     const terminated = remainder.length === 0 || /^[;),\]}]/.test(remainder);
-    if (bracketRead === null || parenthesizedWrite || !terminated) {
+    if (
+      bracketRead === null ||
+      parenthesizedWrite ||
+      !terminated ||
+      isDestructuringAssignmentTarget(masked, index)
+    ) {
       throw new Error(
         `${file}:${lineNumber}: unsupported reference or write to ${declaration}`,
       );
