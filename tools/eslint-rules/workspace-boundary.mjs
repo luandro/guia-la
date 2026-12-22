@@ -570,6 +570,34 @@ const rule = {
           messageId: "appAlias",
           data: { importer: rel, target },
         });
+        return;
+      }
+      // One app may not import another: each is its own workspace top. The
+      // checks above stay scoped to apps/app. Only a real app directory counts
+      // (a traversal may spell a path under apps/ that is not an app), and the
+      // target's own app is always allowed.
+      const ownApp = /^apps\/[^/]+/.exec(rel)?.[0] ?? "";
+      const foreignApp = judged.find((resolvedTarget) => {
+        if (
+          !boundaryMatch(
+            resolvedTarget,
+            /^apps\/[^/]+(?:\/|$)/,
+            resolvedTarget,
+            complete,
+          )
+        ) {
+          return false;
+        }
+        const app = /^apps\/[^/]+/.exec(resolvedTarget)?.[0] ?? "";
+        if (app === ownApp) return false;
+        return isDirectory(path.join(cwd, app));
+      });
+      if (foreignApp) {
+        context.report({
+          node,
+          messageId: "appReach",
+          data: { importer: rel, target: foreignApp },
+        });
       }
     };
 
