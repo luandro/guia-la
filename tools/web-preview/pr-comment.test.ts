@@ -1374,6 +1374,28 @@ describe("main (sync)", () => {
       `- Test report: [test-report-${SHA}-4](https://github.com/${REPO}/actions/runs/21/artifacts/7)`,
     );
     expect(secondBody).not.toContain("/actions/runs/20/artifacts/6");
+
+    // PR 13 closed, so GitHub emptied its newer run's pull_requests: PR 12
+    // must still link its own older report, never that newer run.
+    const closedCiRuns: SimCiRun[] = [
+      sharedCiRuns[0]!,
+      { ...sharedCiRuns[1]!, pull_requests: [] },
+    ];
+    const closedPr12 = createSim({
+      runs: sharedRuns,
+      ciRuns: closedCiRuns,
+      artifacts,
+      served,
+      prNumber: 12,
+    });
+
+    const closed = await sync(closedPr12, { ...BASE_ENV, PR_NUMBER: "12" });
+    const closedBody = closedPr12.bodyOf(closed.writes[0]);
+
+    expect(closedBody).toContain(
+      `- Test report: [test-report-${SHA}-2](https://github.com/${REPO}/actions/runs/20/artifacts/6)`,
+    );
+    expect(closedBody).not.toContain("/actions/runs/21/artifacts/7");
   });
 
   it("still writes the comment when the test report lookup fails", async () => {
@@ -2380,44 +2402,53 @@ describe("findTestReport", () => {
     });
   });
 
-  it("falls back to branch and head repository only when pull_requests is empty", async () => {
-    const harness = createSim({
-      ciRuns: [
-        ciRun(20, {
-          pull_requests: [],
-          head_branch: "feature/shared-head",
-          head_repository: { full_name: REPO },
-        }),
-        ciRun(30, {
-          pull_requests: [],
-          head_branch: "another-branch",
-          head_repository: { full_name: REPO },
-        }),
-        ciRun(40, {
-          event: "push",
-          pull_requests: [],
-          head_branch: "feature/shared-head",
-          head_repository: { full_name: REPO },
-        }),
-        ciRun(50, {
-          pull_requests: [{ number: 13 }],
-          head_branch: "feature/shared-head",
-          head_repository: { full_name: REPO },
-        }),
-      ],
-      artifacts: new Map([
-        [20, [artifact(1, 1)]],
-        [30, [artifact(2, 9)]],
-        [40, [artifact(3, 8)]],
-        [50, [artifact(4, 7)]],
-      ]),
-    });
+  it("ignores runs whose pull_requests is not exactly this PR, even when branch and repository match", async () => {
+    const matching = {
+      head_branch: "feature/shared-head",
+      head_repository: { full_name: REPO },
+    };
+    const ignored = [
+      ciRun(20, { pull_requests: [], ...matching }),
+      ciRun(30, { pull_requests: [{ number: 13 }], ...matching }),
+      ciRun(40, {
+        event: "push",
+        pull_requests: [{ number: 12 }],
+        ...matching,
+      }),
+      ciRun(50, { pull_requests: undefined, ...matching }),
+      ciRun(60, {
+        pull_requests: [{ number: 12 }, { number: 13 }],
+        ...matching,
+      }),
+    ];
+    const artifacts = new Map<number, SimArtifact[]>([
+      [20, [artifact(1, 1)]],
+      [30, [artifact(2, 9)]],
+      [40, [artifact(3, 8)]],
+      [50, [artifact(4, 7)]],
+      [60, [artifact(5, 6)]],
+    ]);
+    const harness = createSim({ ciRuns: ignored, artifacts });
 
     await expect(
       findTestReport(REPO, TOKEN, SHA, harness.fetchFn, PR_SCOPE),
+    ).resolves.toBeNull();
+
+    const olderArtifacts = new Map<number, SimArtifact[]>(artifacts);
+    olderArtifacts.set(10, [artifact(8, 2)]);
+    const older = createSim({
+      ciRuns: [
+        ...ignored,
+        ciRun(10, { pull_requests: [{ number: 12 }], ...matching }),
+      ],
+      artifacts: olderArtifacts,
+    });
+
+    await expect(
+      findTestReport(REPO, TOKEN, SHA, older.fetchFn, PR_SCOPE),
     ).resolves.toEqual({
-      name: `test-report-${SHA}-1`,
-      url: `https://github.com/${REPO}/actions/runs/20/artifacts/1`,
+      name: `test-report-${SHA}-2`,
+      url: `https://github.com/${REPO}/actions/runs/10/artifacts/8`,
     });
   });
 
