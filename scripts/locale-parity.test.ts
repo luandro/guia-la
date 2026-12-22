@@ -170,6 +170,37 @@ function executeJsGlobals(source: string): ExecutedJsGlobals {
 }
 
 /**
+ * Bash source with the contents of single and double quoted strings replaced
+ * by spaces (quotes and newlines kept, so offsets and line numbers are exact).
+ * `note="LOCALES"` names no variable: only the unquoted text is code.
+ */
+function maskBashStringContents(source: string): string {
+  let out = "";
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < source.length; i += 1) {
+    const char = source[i] ?? "";
+    if (quote === "'") {
+      out += char === "'" ? char : " ";
+      if (char === "'") quote = null;
+      continue;
+    }
+    if (quote === '"') {
+      if (char === "\\") {
+        out += "  ";
+        i += 1;
+        continue;
+      }
+      out += char === '"' ? char : char === "\n" ? char : " ";
+      if (char === '"') quote = null;
+      continue;
+    }
+    if (char === '"' || char === "'") quote = char;
+    out += char;
+  }
+  return out;
+}
+
+/**
  * Bash source with comments removed: a `# ...` outside quotes, whole-line or
  * trailing, is dropped while the line structure (and so line numbers) is kept.
  * `#` starts a comment at line start or after a shell word separator
@@ -292,7 +323,11 @@ function parseBashLocales(source: string, file: string): string[] {
   ];
   for (const logical of lines) {
     if (logical.line === declarationLine) continue;
-    if (/\bLOCALES\b/.test(logical.text.replace(readOnly, ""))) {
+    // Quoted text is data, not a variable reference: `note="LOCALES"` is no
+    // write, and `read -r "LOC"` is no less of one for its quoting, so the
+    // fail-closed patterns below still read the raw text.
+    const code = maskBashStringContents(logical.text);
+    if (/\bLOCALES\b/.test(code.replace(readOnly, ""))) {
       throw new Error(
         `${file}:${logical.line}: unexpected write to ${declaration} (only one anchored declaration and read-only expansions are allowed)`,
       );
