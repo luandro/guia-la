@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderWithTheme } from "@guia-la/testing/render";
 import { defineWidget } from "@guia-la/widget-sdk";
@@ -19,16 +19,18 @@ describe("places widget consumer", () => {
     expect(defineWidget(manifest).id).toBe("places");
   });
 
-  it("declares namespaced strings translated in all six locales", () => {
+  it("declares namespaced strings translated in every shipped locale", () => {
     expect(manifest.stringKeys.length).toBeGreaterThan(0);
+    const localeDir = join(import.meta.dirname, "..", "locales");
+    const locales = readdirSync(localeDir)
+      .filter((file) => file.endsWith(".json"))
+      .map((file) => file.slice(0, -".json".length));
+    expect(locales.length).toBeGreaterThan(0);
     for (const key of manifest.stringKeys) {
       expect(key.startsWith("widgets.places.")).toBe(true);
-      for (const locale of ["en", "pt-BR", "es", "fr", "nl", "de"]) {
+      for (const locale of locales) {
         const catalog = JSON.parse(
-          readFileSync(
-            join(import.meta.dirname, "..", "locales", `${locale}.json`),
-            "utf8",
-          ),
+          readFileSync(join(localeDir, `${locale}.json`), "utf8"),
         ) as Record<string, unknown>;
         const value = key
           .split(".")

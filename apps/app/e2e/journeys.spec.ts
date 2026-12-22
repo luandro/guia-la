@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { copy, placesFor } from "./support";
+import { copy, placesFor, UI_LOCALES } from "./support";
 
 const en = placesFor("en");
 
@@ -18,7 +18,7 @@ test("home: language picker links every locale list", async ({ page }) => {
   await expect(
     page.getByRole("heading", { level: 1, name: copy.index.title }),
   ).toBeVisible();
-  for (const locale of ["en", "pt-BR", "es", "fr", "nl", "de"]) {
+  for (const locale of UI_LOCALES) {
     await expect(page.locator(`a[href="/${locale}/places"]`)).toHaveCount(1);
   }
 });
