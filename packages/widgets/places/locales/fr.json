@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "places": {
+      "loading": "Chargement des lieux",
+      "empty": "Aucun lieu disponible",
+      "error": "Impossible de charger les lieux",
+      "offline": "Lieux indisponibles hors ligne",
+      "title": "Lieux"
+    }
+  }
+}

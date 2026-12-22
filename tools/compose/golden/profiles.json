@@ -1,0 +1,30 @@
+{
+  "cotijuba-web": {
+    "destinations": ["cotijuba"],
+    "imports": [
+      "@guia-la/widgets-local-services",
+      "@guia-la/widgets-places",
+      "@guia-la/widgets-tides",
+      "@guia-la/widgets-transport"
+    ]
+  },
+  "serra-web": {
+    "destinations": ["serra"],
+    "imports": [
+      "@guia-la/widgets-guides",
+      "@guia-la/widgets-places",
+      "@guia-la/widgets-trails"
+    ]
+  },
+  "flagship": {
+    "destinations": ["cotijuba", "serra"],
+    "imports": [
+      "@guia-la/widgets-guides",
+      "@guia-la/widgets-local-services",
+      "@guia-la/widgets-places",
+      "@guia-la/widgets-tides",
+      "@guia-la/widgets-trails",
+      "@guia-la/widgets-transport"
+    ]
+  }
+}

@@ -54,7 +54,7 @@ const ID_MAX_BYTES = 600;
  * A row outside the id bound has no cursor the next request could read back
  * (round 3): the route fails closed, logged, instead of paging on one.
  */
-function cursorOf(c: Context<ApiEnv>, id: string): string {
+export function cursorOf(c: Context<ApiEnv>, id: string): string {
   const bytes = new TextEncoder().encode(id);
   // The empty id is the lower bound: SQLite accepts it, and a cursor naming
   // it would be "" - which idOfCursor rejects, so the next page could never
@@ -76,7 +76,7 @@ function cursorOf(c: Context<ApiEnv>, id: string): string {
 }
 
 /** The id a cursor names, or null when the text is none this route wrote. */
-function idOfCursor(cursor: string): string | null {
+export function idOfCursor(cursor: string): string | null {
   const bytes = decodeBase64Url(cursor);
   if (bytes === null || bytes.length === 0 || bytes.length > ID_MAX_BYTES) {
     return null;

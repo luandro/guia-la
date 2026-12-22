@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "places": {
+      "loading": "Orte werden geladen",
+      "empty": "Keine Orte verfügbar",
+      "error": "Orte konnten nicht geladen werden",
+      "offline": "Orte sind offline nicht verfügbar",
+      "title": "Orte"
+    }
+  }
+}

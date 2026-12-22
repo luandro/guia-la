@@ -1,0 +1,26 @@
+{
+  "name": "@guia-la/widgets-tides",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@guia-la/widget-sdk": "workspace:*",
+    "@guia-la/ui": "workspace:*"
+  },
+  "devDependencies": {
+    "@guia-la/testing": "workspace:*",
+    "@types/node": "^26.6.6",
+    "@types/react": "~19.3.0",
+    "react": "19.3.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.1"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

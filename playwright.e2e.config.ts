@@ -12,7 +12,24 @@ import { defineConfig } from "@playwright/test";
  * Reports (PR 05-11): list for the log, HTML for the CI artifact.
  */
 
-const ORIGIN = "http://127.0.0.1:6107";
+// Scratch exports each run a dedicated spec. Default projects still use dist.
+const flagshipRoot = process.env.PLAYWRIGHT_FLAGSHIP_EXPORT_ROOT;
+const widgetRoot = process.env.PLAYWRIGHT_WIDGET_EXPORT_ROOT;
+const switcherSpec = /destination-switcher\.spec\.ts$/;
+const excludedRouteSpec = /widget-excluded-route\.spec\.ts$/;
+const port = flagshipRoot ? 6108 : widgetRoot ? 6109 : 6107;
+const ORIGIN = `http://127.0.0.1:${port}`;
+const rootArgument = flagshipRoot
+  ? '"$PLAYWRIGHT_FLAGSHIP_EXPORT_ROOT"'
+  : widgetRoot
+    ? '"$PLAYWRIGHT_WIDGET_EXPORT_ROOT"'
+    : "apps/app/dist";
+const fallbackArgument =
+  widgetRoot &&
+  !flagshipRoot &&
+  process.env.PLAYWRIGHT_NOT_FOUND_FALLBACK === "1"
+    ? " --not-found-fallback"
+    : "";
 
 export default defineConfig({
   testDir: "apps/app/e2e",
@@ -31,21 +48,36 @@ export default defineConfig({
     timezoneId: "America/Belem",
     trace: "retain-on-failure",
   },
-  projects: [
-    {
-      name: "chromium",
-      testIgnore: /no-js\.spec\.ts/,
-      use: { browserName: "chromium" },
-    },
-    {
-      name: "chromium-no-js",
-      testMatch: /no-js\.spec\.ts/,
-      use: { browserName: "chromium", javaScriptEnabled: false },
-    },
-  ],
+  projects: flagshipRoot
+    ? [
+        {
+          name: "flagship-switcher",
+          testMatch: switcherSpec,
+          use: { browserName: "chromium" },
+        },
+      ]
+    : widgetRoot
+      ? [
+          {
+            name: "widget-excluded-route",
+            testMatch: excludedRouteSpec,
+            use: { browserName: "chromium" },
+          },
+        ]
+      : [
+          {
+            name: "chromium",
+            testIgnore: [/no-js\.spec\.ts/, switcherSpec, excludedRouteSpec],
+            use: { browserName: "chromium" },
+          },
+          {
+            name: "chromium-no-js",
+            testMatch: /no-js\.spec\.ts/,
+            use: { browserName: "chromium", javaScriptEnabled: false },
+          },
+        ],
   webServer: {
-    command:
-      "node tools/story-server/story-server.mjs --root apps/app/dist --port 6107 --host 127.0.0.1",
+    command: `node tools/story-server/story-server.mjs --root ${rootArgument} --port ${port} --host 127.0.0.1${fallbackArgument}`,
     url: `${ORIGIN}/index.html`,
     // Never reuse: a stale server on this port would test an old export.
     reuseExistingServer: false,

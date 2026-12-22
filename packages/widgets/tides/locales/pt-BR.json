@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "tides": {
+      "loading": "Carregando marés",
+      "empty": "Nenhuma maré disponível",
+      "error": "Não foi possível carregar as marés",
+      "offline": "Marés indisponíveis sem conexão",
+      "title": "Marés"
+    }
+  }
+}

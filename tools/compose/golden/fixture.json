@@ -1,0 +1,48 @@
+{
+  "routeFiles": ["places/index.tsx", "places/details.tsx", "trails/index.tsx"],
+  "config": {
+    "permissions": [
+      "android.permission.ACCESS_COARSE_LOCATION",
+      "android.permission.ACCESS_FINE_LOCATION"
+    ],
+    "plugins": ["expo-location"]
+  },
+  "catalogs": {
+    "en": {
+      "widgets": {
+        "places": { "title": "Place (en)" },
+        "trails": { "title": "Trail (en)" }
+      }
+    },
+    "pt-BR": {
+      "widgets": {
+        "places": { "title": "Place (pt-BR)" },
+        "trails": { "title": "Trail (pt-BR)" }
+      }
+    },
+    "es": {
+      "widgets": {
+        "places": { "title": "Place (es)" },
+        "trails": { "title": "Trail (es)" }
+      }
+    },
+    "fr": {
+      "widgets": {
+        "places": { "title": "Place (fr)" },
+        "trails": { "title": "Trail (fr)" }
+      }
+    },
+    "nl": {
+      "widgets": {
+        "places": { "title": "Place (nl)" },
+        "trails": { "title": "Trail (nl)" }
+      }
+    },
+    "de": {
+      "widgets": {
+        "places": { "title": "Place (de)" },
+        "trails": { "title": "Trail (de)" }
+      }
+    }
+  }
+}

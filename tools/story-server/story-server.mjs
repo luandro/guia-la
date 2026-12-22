@@ -3,7 +3,7 @@
 // tools/a11y-check/a11y-check.mjs so a second gate (the visual-diff runner)
 // can serve the same built Storybook the same way. No new dependencies.
 //
-// API: startStoryServer({ root, port = 0, host = "127.0.0.1" }) ->
+// API: startStoryServer({ root, port, host, notFoundFallback }) ->
 //      Promise<{ url, port, close() }>
 // CLI: node tools/story-server/story-server.mjs --root <dir> --port <n>
 //      serves until killed (used by Playwright's `webServer`).
@@ -30,7 +30,12 @@ const MIME = {
  * Serve `root` on `host:port` (0 picks an ephemeral port) and resolve with
  * the reachable URL, the actual port, and an async `close()`.
  */
-export function startStoryServer({ root, port = 0, host = "127.0.0.1" } = {}) {
+export function startStoryServer({
+  root,
+  port = 0,
+  host = "127.0.0.1",
+  notFoundFallback = false,
+} = {}) {
   // The canonical root: every served file is re-checked against this after
   // realpath, so a symlink inside the tree cannot expose a file outside it.
   let realRoot;
@@ -67,6 +72,13 @@ export function startStoryServer({ root, port = 0, host = "127.0.0.1" } = {}) {
     }
     if (existsSync(candidate) && statSync(candidate).isDirectory()) {
       candidate = resolve(candidate, "index.html");
+      if (
+        notFoundFallback &&
+        !existsSync(candidate) &&
+        extname(urlPath) === ""
+      ) {
+        candidate = resolve(`${dirname(candidate)}.html`);
+      }
     } else if (!existsSync(candidate) && extname(candidate) === "") {
       // Static hosting serves an extensionless route from its exported .html
       // file (e.g. /en/places/beach -> beach.html). The app's router resolves
@@ -76,6 +88,11 @@ export function startStoryServer({ root, port = 0, host = "127.0.0.1" } = {}) {
     if (!candidate.startsWith(realRootPrefix)) {
       res.writeHead(403).end("forbidden");
       return;
+    }
+    let status = 200;
+    if (!existsSync(candidate) && notFoundFallback && extname(urlPath) === "") {
+      candidate = join(realRoot, "+not-found.html");
+      status = 404;
     }
     if (!existsSync(candidate)) {
       res.writeHead(404).end("not found");
@@ -92,9 +109,15 @@ export function startStoryServer({ root, port = 0, host = "127.0.0.1" } = {}) {
       res.writeHead(403).end("forbidden");
       return;
     }
+    if (status === 404 && !statSync(realFilePath).isFile()) {
+      res.writeHead(404).end("not found");
+      return;
+    }
+    res.statusCode = status;
     res.setHeader(
       "Content-Type",
-      MIME[extname(realFilePath)] ?? "application/octet-stream",
+      MIME[status === 404 ? ".html" : extname(realFilePath)] ??
+        "application/octet-stream",
     );
     res.end(readFileSync(realFilePath));
   });
@@ -143,7 +166,8 @@ if (invokedDirectly) {
     );
     process.exit(1);
   }
-  startStoryServer({ root, port, host }).then(
+  const notFoundFallback = process.argv.includes("--not-found-fallback");
+  startStoryServer({ root, port, host, notFoundFallback }).then(
     ({ url }) => console.log(`story-server: listening on ${url}`),
     (error) => {
       console.error("story-server: ERROR —", error?.stack ?? error);

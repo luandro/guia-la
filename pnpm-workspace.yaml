@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - packages/widgets/*
   - tools/*
 
 # pnpm 12 refuses installs while a dependency's lifecycle script is blocked.
@@ -16,3 +17,10 @@ allowBuilds:
   # (@cloudflare/workerd-<platform>) already ships the binary, and test:parity
   # passes with the script blocked (checked 2026-12-06, workerd 1.20260730.1).
   workerd: false
+
+# GHSA-rwwr-mcmf-whxp (high, 2026-12): plist < 5.0.1 recurses without bound
+# in its binary parser. Expo's config plugins reach it through
+# xcode > simple-plist, which still asks for plist ^3. plist 5 is ESM-only;
+# simple-plist's require("plist") loads it through Node's require(esm).
+overrides:
+  plist: ^5.0.1
