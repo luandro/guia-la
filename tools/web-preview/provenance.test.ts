@@ -406,6 +406,20 @@ describe("writeChecksums", () => {
     expect(() => writeChecksums(dist)).toThrow(/empty/i);
   });
 
+  it("refuses a root-level file named - in SHA256SUMS", () => {
+    const dist = makeDist({ "-": "stdin\n" });
+
+    expect(() => writeChecksums(dist)).toThrow(/standard input/);
+    expect(existsSync(join(dist, SUMS_FILE))).toBe(false);
+  });
+
+  it("still accepts a nested file named sub/-", () => {
+    const dist = stampedDist({ "sub/-": "x\n" });
+
+    expect(sumsPaths(dist)).toContain("sub/-");
+    expect(verifyChecksums(dist, SHA).files).toBe(3);
+  });
+
   it("throws when the dist does not exist", () => {
     expect(() =>
       writeChecksums(join(tmpdir(), "web-preview-does-not-exist")),
@@ -520,6 +534,27 @@ describe("verifyChecksums", () => {
     writeFileSync(join(dist, "extra.txt"), "x");
 
     expect(() => verifyChecksums(dist, SHA)).toThrow(/extra\.txt.*not listed/);
+  });
+
+  it("refuses a root-level file named - listed by hand in SHA256SUMS", () => {
+    const dist = makeDist();
+    const live = JSON.stringify({ commit: SHA });
+    writeFileSync(join(dist, "live-commit.json"), live);
+    writeFileSync(join(dist, "-"), "stdin\n");
+    const entries: [string, string][] = [
+      ["-", "stdin\n"],
+      ["index.html", "<html></html>"],
+      ["live-commit.json", live],
+    ];
+    const manifest = entries
+      .map(
+        ([path, content]) =>
+          `${createHash("sha256").update(content).digest("hex")}  ${path}\n`,
+      )
+      .join("");
+    writeFileSync(join(dist, SUMS_FILE), manifest);
+
+    expect(() => verifyChecksums(dist, SHA)).toThrow(/standard input/);
   });
 
   it("throws on a malformed line", () => {
@@ -1004,6 +1039,21 @@ describe("main", () => {
     });
     expect(incomplete.status).toBe(1);
     expect(incomplete.stderr).toMatch(/usage/);
+  });
+
+  it("runs the CLI when started through a symlink", () => {
+    const cli = join(import.meta.dirname, "provenance.mjs");
+    const link = join(tempDir("web-preview-cli-link-"), "provenance.mjs");
+    symlinkSync(cli, link);
+    const dist = stampedDist();
+    writeFileSync(join(dist, "index.html"), "<html>changed</html>");
+
+    const result = spawnSync(process.execPath, [link, "verify", dist, SHA], {
+      encoding: "utf8",
+    });
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.trim()).not.toBe("");
   });
 
   it.each([
