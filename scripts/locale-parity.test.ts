@@ -38,7 +38,7 @@ const BASH_WRAPPER = [
   // The real exit stops the script: a stub that returns 0 would let S1's
   // fail() continue as if the export were valid. Returning 1 keeps the
   // outcome (a failed run) while letting the shell unwind normally.
-  "exit() { return 0; }",
+  "exit() { return 1; }",
   "node() {",
   '  if [ "${1:-}" = "-e" ]; then',
   '    command "${LOCALE_PARITY_NODE:-node}" "$@"',
