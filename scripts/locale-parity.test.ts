@@ -1213,6 +1213,24 @@ describe("locale parity", () => {
     expect(executeJsGlobals(source).LOCALES).toEqual(["en"]);
   });
 
+  it("executes a JS module with a multiline import", () => {
+    const source = [
+      "import {",
+      "  join,",
+      '} from "node:path";',
+      validJsDeclaration,
+      "",
+    ].join("\n");
+    expect(executeJsGlobals(source).LOCALES).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
+
   // The runner must use the real filesystem, like Node does, so a guard on an
   // existing path still runs; and a unicode escape must not hide the write
   // from the static parser, which would otherwise accept it as a read.
