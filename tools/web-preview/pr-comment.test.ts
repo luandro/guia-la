@@ -173,6 +173,7 @@ interface SimRun {
   pull_requests?: Array<{ number: number }>;
   head_branch?: string;
   head_repository?: { full_name: string } | null;
+  display_title?: string | null;
   run_attempt?: unknown;
   attemptJobs?: Record<number, SimJob[]>;
 }
@@ -343,6 +344,12 @@ function createSim(over: Partial<Sim> = {}) {
             head_repository: run.head_repository ?? {
               full_name: sim.headRepoFullName,
             },
+            ...(run.display_title === null
+              ? {}
+              : {
+                  display_title:
+                    run.display_title ?? `Web preview #${sim.prNumber}`,
+                }),
             run_attempt: run.run_attempt ?? 1,
             path: ".github/workflows/web-preview.yml",
           })),
@@ -910,7 +917,11 @@ describe("deriveStatus", () => {
 });
 
 /** One web-preview run at the PR head with the given jobs. */
-const oneRun = (jobs: SimJob[], id = PREVIEW_RUN_ID): SimRun[] => [
+const oneRun = (
+  jobs: SimJob[],
+  id = PREVIEW_RUN_ID,
+  displayTitle?: string,
+): SimRun[] => [
   {
     id,
     head_sha: SHA,
@@ -919,6 +930,7 @@ const oneRun = (jobs: SimJob[], id = PREVIEW_RUN_ID): SimRun[] => [
     pull_requests: [{ number: 12 }],
     head_branch: "feature/shared-head",
     head_repository: { full_name: REPO },
+    ...(displayTitle === undefined ? {} : { display_title: displayTitle }),
     run_attempt: 1,
   },
 ];
@@ -1197,11 +1209,13 @@ describe("main (sync)", () => {
     const sharedRuns: SimRun[] = [
       {
         ...oneRun([green(BUILD), red(DEPLOY)], 200)[0]!,
-        pull_requests: [{ number: 12 }],
+        display_title: "Web preview #12",
+        pull_requests: [{ number: 12 }, { number: 13 }],
       },
       {
         ...oneRun([green(REMOVE)], 201)[0]!,
-        pull_requests: [{ number: 13 }],
+        display_title: "Web preview #13",
+        pull_requests: [{ number: 12 }, { number: 13 }],
       },
     ];
     const pr12 = createSim({ runs: sharedRuns, prNumber: 12 });
@@ -1226,28 +1240,31 @@ describe("main (sync)", () => {
     expect(secondBody).not.toContain("deploy for commit");
   });
 
-  it("uses branch and head-repository fallback only for an empty pull_requests list", async () => {
-    const matchingFallback: SimRun = {
-      ...oneRun([green(BUILD), green(DEPLOY)], 200)[0]!,
+  it("accepts a run titled for this PR with an empty pull_requests list and ignores all other titles", async () => {
+    const matching = (
+      id: number,
+      displayTitle: string | null,
+      jobs: SimJob[],
+    ): SimRun => ({
+      ...oneRun(jobs, id)[0]!,
+      display_title: displayTitle,
       pull_requests: [],
       head_branch: "feature/shared-head",
       head_repository: { full_name: REPO },
-    };
-    const mismatchedFallback: SimRun = {
-      ...oneRun([red(BUILD)], 300)[0]!,
-      pull_requests: [],
-      head_branch: "another-branch",
-      head_repository: { full_name: REPO },
-    };
-    const nonPullRequest: SimRun = {
-      ...oneRun([red(BUILD)], 400)[0]!,
-      event: "push",
-      pull_requests: [],
-      head_branch: "feature/shared-head",
-      head_repository: { full_name: REPO },
-    };
+    });
+    const ignored = (id: number, displayTitle: string | null): SimRun => ({
+      ...matching(id, displayTitle, [red(BUILD)]),
+      pull_requests: [{ number: 12 }],
+    });
     const harness = createSim({
-      runs: [matchingFallback, mismatchedFallback, nonPullRequest],
+      runs: [
+        matching(200, "Web preview #12", [green(BUILD), green(DEPLOY)]),
+        ignored(300, "Web preview #13"),
+        ignored(400, "Web preview #120"),
+        ignored(500, "web preview #12 "),
+        ignored(600, null),
+        { ...ignored(700, "Web preview #12"), event: "push" },
+      ],
     });
 
     const { writes } = await sync(harness, BASE_ENV);
@@ -1845,6 +1862,69 @@ describe("convergence", () => {
     expect(second.writes).toHaveLength(1);
     expect(second.out).toContain("pr-comment: comment already up to date");
     expect(harness.sim.comments).toHaveLength(1);
+  });
+
+  it("writes Current for a PR when a newer other-PR close run shares its head", async () => {
+    const harness = createSim({
+      prNumber: 12,
+      runs: [
+        oneRun([green(BUILD), green(DEPLOY)], 200, "Web preview #12")[0]!,
+        {
+          id: 300,
+          head_sha: SHA,
+          jobs: [red(BUILD, "skipped"), red(DEPLOY, "skipped"), green(REMOVE)],
+          event: "pull_request",
+          pull_requests: [],
+          head_branch: "feature/shared-head",
+          head_repository: { full_name: REPO },
+          display_title: "Web preview #13",
+        },
+      ],
+    });
+
+    const { result, writes } = await sync(harness, {
+      ...BASE_ENV,
+      PR_NUMBER: "12",
+    });
+
+    expect(writes).toHaveLength(1);
+    expect(result).toEqual({ written: true, status: "current", id: 500 });
+    expect(harness.bodyOf(writes[0])).toContain(
+      `**Current.** The preview serves commit \`${SHA}\`.`,
+    );
+  });
+
+  it("writes Removed for a closed PR when a newer other-PR build run shares its head", async () => {
+    const harness = createSim({
+      prNumber: 12,
+      prState: "closed",
+      runs: [
+        oneRun([green(REMOVE)], 200, "Web preview #12")[0]!,
+        {
+          id: 300,
+          head_sha: SHA,
+          jobs: [green(BUILD), green(DEPLOY)],
+          event: "pull_request",
+          pull_requests: [],
+          head_branch: "feature/shared-head",
+          head_repository: { full_name: REPO },
+          display_title: "Web preview #13",
+        },
+      ],
+    });
+
+    const { result, writes } = await sync(harness, {
+      ...BASE_ENV,
+      PR_NUMBER: "12",
+    });
+
+    expect(writes).toHaveLength(1);
+    expect(result).toEqual({ written: true, status: "removed", id: 500 });
+    const body = harness.bodyOf(writes[0]);
+    expect(body).toContain(
+      "**Removed.** The pull request is closed and preview pr-12 was deleted.",
+    );
+    expect(body).not.toContain("**Closed.**");
   });
 });
 
