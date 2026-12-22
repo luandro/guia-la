@@ -82,7 +82,8 @@ const { existsSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const source = readFileSync(0, "utf8")
   .replace(/^#!.*\n/, "")
-  .replace(/^import\b.*;\s*$/gm, "");
+  .replace(/^import\s+[\s\S]*?\bfrom\s+["'][^"']+["'];?[ \t]*$/gm, "")
+  .replace(/^import\s+["'][^"']+["'];?[ \t]*$/gm, "");
 const fn = new Function(
   "existsSync",
   "readFileSync",
