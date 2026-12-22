@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -34,6 +35,9 @@ function readScript(file: string): string {
 // so `cd "$(dirname "$0")/.."` lands on the repo root.
 const BASH_WRAPPER = [
   "set -euo pipefail",
+  // The real exit stops the script: a stub that returns 0 would let S1's
+  // fail() continue as if the export were valid. Returning 1 keeps the
+  // outcome (a failed run) while letting the shell unwind normally.
   "exit() { return 0; }",
   "node() {",
   '  if [ "${1:-}" = "-e" ]; then',
@@ -43,7 +47,11 @@ const BASH_WRAPPER = [
   "  return 0",
   "}",
   "find() { return 0; }",
-  'source "$LOCALE_PARITY_BASH_SOURCE" >/dev/null 2>&1',
+  // S1's own output is kept, not dropped: a run that fails must report why.
+  // It goes to a log replayed on failure only, so the success channel stays
+  // the LOCALES array alone. (The source runs in this shell: LOCALES must
+  // survive it, so it cannot be captured through command substitution.)
+  'source "$LOCALE_PARITY_BASH_SOURCE" >"$LOCALE_PARITY_BASH_LOG" 2>&1',
   'printf "%s\\n" "${LOCALES[@]}"',
 ].join("\n");
 
@@ -56,7 +64,11 @@ const BASH_WRAPPER = [
  * passed as the sourced script's `$1`, like the real invocation; omitting it
  * leaves `$1` unset so the script's default destination applies.
  */
-function executeBashLocales(source: string, destination?: string): string[] {
+function executeBashLocales(
+  source: string,
+  destination?: string,
+  { brokenPage = false }: { brokenPage?: boolean } = {},
+): string[] {
   const directory = mkdtempSync(join(tmpdir(), "locale-parity-bash-"));
   const file = join(directory, "source.sh");
   // The sourced script walks its own root (`cd "$(dirname "$0")/.."`), so a run
@@ -112,7 +124,16 @@ function executeBashLocales(source: string, destination?: string): string[] {
     );
     writeFileSync(
       join(dist, "index.html"),
-      page({ locale: "en", langs: listLangs, xDefault: null, h1: "fixture" }),
+      // A broken page option lets S1's own check fail, so the guard proves it
+      // reports that failure instead of returning LOCALES anyway.
+      brokenPage
+        ? '<!doctype html><html lang="en"><head></head><body></body></html>'
+        : page({
+            locale: "en",
+            langs: listLangs,
+            xDefault: null,
+            h1: "fixture",
+          }),
     );
     for (const locale of UI_LOCALES) {
       mkdirSync(join(dist, locale, "places"), { recursive: true });
@@ -162,6 +183,7 @@ function executeBashLocales(source: string, destination?: string): string[] {
         env: {
           ...process.env,
           LOCALE_PARITY_BASH_SOURCE: file,
+          LOCALE_PARITY_BASH_LOG: join(directory, "output.log"),
           LOCALE_PARITY_NODE: process.execPath,
         },
         encoding: "utf8",
@@ -172,9 +194,11 @@ function executeBashLocales(source: string, destination?: string): string[] {
       throw new Error(`could not execute Bash source: ${run.error.message}`);
     }
     if (run.status !== 0) {
-      throw new Error(
-        `Bash source exited with status ${run.status}: ${run.stderr.trim()}`,
-      );
+      // S1's own output is the reason a run failed: replay the log it wrote.
+      const log = existsSync(join(directory, "output.log"))
+        ? readFileSync(join(directory, "output.log"), "utf8").trim()
+        : run.stderr.trim();
+      throw new Error(`Bash source exited with status ${run.status}: ${log}`);
     }
     const stdout = run.stdout.replace(/\n$/, "");
     return stdout.length === 0 ? [] : stdout.split("\n");
@@ -1732,6 +1756,17 @@ describe("locale parity", () => {
       "",
     ].join("\n");
     expect(executeBashLocales(source)).toEqual([...UI_LOCALES]);
+  });
+
+  // S1's own validation must be able to fail: with `exit` stubbed to success,
+  // a page check that calls fail() would otherwise return LOCALES as if the
+  // export were valid, and the guard would pass on a broken page.
+  it("fails when the S1 script rejects the export", () => {
+    expect(() =>
+      executeBashLocales(readScript(S1_ASSERT), "cotijuba", {
+        brokenPage: true,
+      }),
+    ).toThrow(/FAIL/);
   });
 
   // The static parser reads the source; the guard must also compare what Bash
