@@ -364,14 +364,17 @@ function parseBashLocales(source: string, file: string): string[] {
   for (const logical of lines) {
     if (logical.line === declarationLine) continue;
     // Quoted text is data, not a variable reference: `note="LOCALES"` is no
-    // write, and `read -r "LOC"` is no less of one for its quoting, so the
-    // fail-closed patterns below still read the raw text.
+    // write. The fail-closed scan reads the masked code too, so a command name
+    // inside quotes (`echo "mapfile"`) is no command, while command words and
+    // delimiters stay visible and still match: `unset "LOCALES[5]"` and
+    // `printf -v "LOCALES[0]"` keep their command word, and `source`, `eval`,
+    // `read -a`, `mapfile` are rejected however their arguments are quoted.
     if (/\bLOCALES\b/.test(logical.code.replace(readOnly, ""))) {
       throw new Error(
         `${file}:${logical.line}: unexpected write to ${declaration} (only one anchored declaration and read-only expansions are allowed)`,
       );
     }
-    if (indirection.some((pattern) => pattern.test(logical.text))) {
+    if (indirection.some((pattern) => pattern.test(logical.code))) {
       throw new Error(
         `${file}:${logical.line}: unparseable ${declaration} indirection (eval, source, read/mapfile into an array or printf -v can write ${declaration})`,
       );
