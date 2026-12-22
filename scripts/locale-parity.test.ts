@@ -1659,4 +1659,36 @@ describe("locale parity", () => {
       "de",
     ]);
   });
+
+  // A command name inside a quoted string is data, not a command: the
+  // fail-closed indirection scan must read the masked view, not the raw text.
+  it("ignores a Bash command name inside a multiline quoted string", () => {
+    const source = ["note='first", "unset LOCALES'", validDeclaration, ""].join(
+      "\n",
+    );
+    expect(parseBashLocales(source, "scripts/s1-assert.sh")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
+
+  it("ignores Bash command names inside quoted arguments", () => {
+    const source = [
+      validDeclaration,
+      'echo "mapfile eval read -a X printf -v Y source ./z"',
+      "",
+    ].join("\n");
+    expect(parseBashLocales(source, "scripts/s1-assert.sh")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
 });
