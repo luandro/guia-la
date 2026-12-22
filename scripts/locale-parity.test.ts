@@ -1322,6 +1322,28 @@ describe("locale parity", () => {
     ]);
   });
 
+  // A sourced script must see its own path in $0, not the wrapper's `bash`:
+  // `cd "$(dirname "$0")/.."` has to land on the repo root for the fixture
+  // lookup to succeed.
+  it("sources Bash with the real script path as $0", () => {
+    const source = [
+      validDeclaration,
+      'cd "$(dirname "$0")/.."',
+      'DEST="${1:-cotijuba}"',
+      'FIXTURE="packages/fixtures/$DEST/places.json"',
+      'if [[ -f "$FIXTURE" ]]; then read -r "LOCALES" <<< it; fi',
+      "",
+    ].join("\n");
+    expect(executeBashLocales(source)).toEqual([
+      "it",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
+
   it("accepts the name inside a quoted string beside the declaration", () => {
     const source = [validDeclaration, 'note="LOCALES"', ""].join("\n");
     expect(parseBashLocales(source, "scripts/s1-assert.sh")).toEqual([
