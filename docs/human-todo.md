@@ -195,9 +195,9 @@ Instruction and workflow files (governance):
       why the token is limited to the one preview Worker. A change to
       the preview tooling takes effect only after it is merged.
 - [ ] Make the Fast gate a required check (branch protection), after #119
-      (Expo SDK 58 patch versions) merges (D-16). Checked 2026-12-17: #119 is
-      open; the required checks are still "Secret scan (trufflehog)" and
-      "Docs checks".
+      (Expo SDK 58 patch versions) merges (D-16). Checked 2026-12-21: #119
+      merged on 2026-12-18, so this can be done now; the required checks are
+      still "Secret scan (trufflehog)" and "Docs checks".
 - [ ] Revoke the possibly leaked `gho_` GitHub token (owner only; the value is
       not recorded here).
 - [ ] Check the guia.la domain (owner only).
@@ -284,8 +284,9 @@ never touch the legacy database or real import rows.
 
 Can start now:
 
-- [ ] Merge PR #106 (the Phase 09 plan) when ready. Claude and Codex both
-      reviewed head 0602052 on 2026-12-19 with no blocking findings.
+- [x] Merge PR #106 (the Phase 09 plan) when ready. Claude and Codex both
+      reviewed head 0602052 on 2026-12-19 with no blocking findings. (done
+      2026-12-19, #106 merged)
 - [ ] Choose the Cotijuba local editor and a backup who will check sources and
       keep content current.
 - [ ] Start the source checks: boat routes, times and validity dates with the
