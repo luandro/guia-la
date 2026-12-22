@@ -16,7 +16,6 @@ import { fileURLToPath } from "node:url";
 
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const ROOT_TEST_TOOLS = new Set(["vitest", "happy-dom"]);
-const PACKAGE_SRC = /^packages\/[^/]+\/src(?:\/|$)/;
 const PACKAGE_DIR = /^packages\/([^/]+)(?:\/|$)/;
 const WORKSPACE_SRC = /^@guia-la\/[^/]+\/src(?:\/|$)/;
 const NODE_MODULES = /(?:^|\/)node_modules(?:\/|$)/;
@@ -357,6 +356,21 @@ const rule = {
       return posix(path.relative(prefix, dir));
     };
     const ownPackageDir = manifestFile ? owningPackage(abs) : "";
+    // A src directory is one directly under a package root, and packages nest
+    // (packages/widgets/guides): walk up from the target to the nearest
+    // manifest instead of assuming one level below packages/. A target with no
+    // manifest above it belongs to no package, so it is not a package src.
+    const isPackageSrc = (target) => {
+      const absTarget = path.join(cwd, target);
+      const dir = path.dirname(absTarget);
+      const manifestPath = nearestManifest(cwd, dir);
+      const packageDir = path.dirname(manifestPath);
+      const prefix = path.join(cwd, "packages");
+      if (packageDir === prefix || !packageDir.startsWith(prefix + path.sep)) {
+        return false;
+      }
+      return path.relative(packageDir, absTarget).split(path.sep)[0] === "src";
+    };
     const hitsOtherPackage = (target, spec, complete) =>
       boundaryMatch(target, PACKAGE_DIR, spec, complete) &&
       owningPackage(path.join(cwd, target)) !== ownPackageDir;
@@ -504,9 +518,7 @@ const rule = {
       const judged = [...targets, ...entries];
       if (
         boundaryMatch(spec, WORKSPACE_SRC, spec, complete) ||
-        judged.some((resolvedTarget) =>
-          boundaryMatch(resolvedTarget, PACKAGE_SRC, spec, complete),
-        )
+        judged.some((resolvedTarget) => isPackageSrc(resolvedTarget))
       ) {
         context.report({
           node,
