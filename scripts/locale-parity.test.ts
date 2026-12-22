@@ -1524,6 +1524,35 @@ describe("locale parity", () => {
     });
   });
 
+  // A top-level default in one destructuring element must not turn a later
+  // element into a read: `[x = 0, LOCALES.length, OG_LOCALES[key]] = ...`
+  // still writes LOCALES and OG_LOCALES.
+  it("rejects destructuring writes after a sibling default", () => {
+    const source = [
+      validJsDeclaration,
+      validOgDeclaration,
+      'let x = 0; const key = "en";',
+      '[x = 0, LOCALES.length, OG_LOCALES[key]] = [0, 1, "en_GB"];',
+      "",
+    ].join("\n");
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:11.*LOCALES/);
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:11.*OG_LOCALES/);
+    const executed = executeJsGlobals(source);
+    expect(executed.LOCALES).toEqual(["en"]);
+    expect(executed.OG_LOCALES).toEqual({
+      en: "en_GB",
+      "pt-BR": "pt_BR",
+      es: "es_ES",
+      fr: "fr_FR",
+      nl: "nl_NL",
+      de: "de_DE",
+    });
+  });
+
   // A sourced script sees the wrapper's positional parameters. The wrapper
   // must pass the real default destination (cotijuba), not the temp file path.
   it("executes Bash with its default destination argument", () => {
@@ -1541,6 +1570,25 @@ describe("locale parity", () => {
       "fr",
       "nl",
       "0",
+    ]);
+  });
+
+  // An explicit destination must reach the sourced script's positional
+  // parameters: the serra branch only runs when $1 is serra.
+  it("executes Bash with an explicit destination argument", () => {
+    const source = [
+      validDeclaration,
+      'DEST="${1:-cotijuba}"',
+      'if [[ "$DEST" == serra ]]; then read -r "LOCALES" <<< it; fi',
+      "",
+    ].join("\n");
+    expect(executeBashLocales(source, "serra")).toEqual([
+      "it",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
     ]);
   });
 
@@ -1693,5 +1741,20 @@ describe("locale parity", () => {
       "nl",
       "de",
     ]);
+  });
+
+  // A quoted command word is still a command: `'mapfile' -t 'LOCALES'` writes
+  // LOCALES even though the masked scan cannot see either word.
+  it("rejects a quoted Bash command word that writes LOCALES", () => {
+    const source = [
+      validDeclaration,
+      'DEST="serra"',
+      "if [[ $DEST == serra ]]; then 'mapfile' -t 'LOCALES' <<< en; fi",
+      "",
+    ].join("\n");
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:3.*LOCALES/,
+    );
+    expect(executeBashLocales(source)).toEqual(["en"]);
   });
 });
