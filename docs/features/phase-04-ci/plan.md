@@ -311,8 +311,8 @@ The owner decided these in a governance PR that edits `.github/workflows/`:
   - So every comment job, in any arrival order, writes the same text for
     the current head. A displaced or cancelled job loses nothing, because
     the next job derives the same state.
-  - The hidden state line is a cache of the preview URL only and is never
-    trusted for the served commit.
+  - A partial rerun still lists the reused jobs: GitHub returned the build
+    job with the new attempt's number for run 50328780134, attempts 2 and 3.
 - Round 1 review changes:
   - Runs are scoped to the PR. The tool uses the run's `pull_requests`,
     or, when GitHub leaves that list empty, the head branch and repository.

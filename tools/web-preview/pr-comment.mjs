@@ -792,7 +792,7 @@ function previewSentence(state, headSha, servedCommit) {
     return "No preview is recorded for this pull request; a deploy this comment did not record may still be online.";
   }
   if (typeof servedCommit !== "string") {
-    return `The preview at ${state.url} could not be read when this comment was written; it is not this pull request's head.`;
+    return `The preview at ${state.url} could not be read when this comment was written, so the commit it serves is unknown.`;
   }
   if (servedCommit === headSha) {
     return `The preview at ${state.url} serves \`${servedCommit}\`, this head, but this run did not confirm it.`;
