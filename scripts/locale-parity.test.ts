@@ -1287,6 +1287,35 @@ describe("locale parity", () => {
     ]);
   });
 
+  it("accepts the name inside a quoted string beside the declaration", () => {
+    const source = [validDeclaration, 'note="LOCALES"', ""].join("\n");
+    expect(parseBashLocales(source, "scripts/s1-assert.sh")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
+
+  it("ignores the LOCALES name inside Bash string literals", () => {
+    const source = [
+      validDeclaration,
+      'note="LOCALES"',
+      "other='LOCALES'",
+      "",
+    ].join("\n");
+    expect(parseBashLocales(source, "scripts/s1-assert.sh")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
+
   it("executes a Bash multiline quoted string without a false duplicate", () => {
     const source = [
       validDeclaration,
