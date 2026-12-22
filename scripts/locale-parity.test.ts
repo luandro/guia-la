@@ -1511,4 +1511,38 @@ describe("locale parity", () => {
       "de",
     ]);
   });
+
+  // A multiline quoted string before the declaration must not shift the
+  // masked view off the declaration's line: masking keeps the newlines, so
+  // the declaration still parses.
+  it("parses a Bash single-quoted multiline string before the declaration", () => {
+    const source = ["note='first", "LOCALES=(de)'", validDeclaration, ""].join(
+      "\n",
+    );
+    expect(parseBashLocales(source, "scripts/s1-assert.sh")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
+
+  it("parses a Bash escaped newline inside a double-quoted string before the declaration", () => {
+    const source = [
+      'note="first\\',
+      'LOCALES=(de)"',
+      validDeclaration,
+      "",
+    ].join("\n");
+    expect(parseBashLocales(source, "scripts/s1-assert.sh")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
 });
