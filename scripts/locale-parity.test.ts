@@ -117,7 +117,7 @@ const result = fn(
       process.env.LOCALE_PARITY_JS_DIST,
       process.env.LOCALE_PARITY_JS_FIXTURE,
     ],
-    env: {},
+    env: process.env,
     exit: () => undefined,
   },
   { log() {}, error() {} },
@@ -700,7 +700,7 @@ function parseJsLocales(source: string, file: string): string[] {
       ) ||
       (/\bof\s+$/.test(before) && /^\s*\)/.test(after)) ||
       (lengthRead !== null &&
-        !/^\s*\)*\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/.test(
+        !/^(?:\s*\))*\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/.test(
           after.slice(lengthRead[0].length),
         ));
     if (!readOnly) {
@@ -825,7 +825,7 @@ function parseOgLocales(source: string, file: string): Record<string, string> {
     // target: `(OG_LOCALES[key]) = "x"`. A bare `)` stays a read terminator
     // (`foo(OG_LOCALES[key])`).
     const parenthesizedWrite =
-      /^[)}]+\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/.test(
+      /^(?:\s*[)}])+\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/.test(
         remainder,
       );
     const terminated = remainder.length === 0 || /^[;),\]}]/.test(remainder);
