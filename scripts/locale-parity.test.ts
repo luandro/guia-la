@@ -1263,6 +1263,17 @@ describe("locale parity", () => {
     ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
   });
 
+  it("rejects a nested parenthesized OG_LOCALES assignment", () => {
+    const source = [
+      validOgDeclaration,
+      'const key = "en"; ((OG_LOCALES[key]) ) = "en_GB";',
+      "",
+    ].join("\n");
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:9.*OG_LOCALES/);
+  });
+
   it("ignores OG_LOCALES text inside a JS string literal", () => {
     const source = [
       validOgDeclaration,
@@ -1307,6 +1318,17 @@ describe("locale parity", () => {
     ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
   });
 
+  // Whitespace between the closing parentheses hides nothing from JS:
+  // `((LOCALES.length) ) = 1` still truncates the array.
+  it("rejects a nested parenthesized LOCALES length assignment", () => {
+    const source = [validJsDeclaration, "((LOCALES.length) ) = 1;", ""].join(
+      "\n",
+    );
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:2.*LOCALES/);
+  });
+
   // The guard reads a real file: an empty export HTML makes readFileSync
   // return "", so the guarded assignment is skipped and the check passes for
   // the wrong reason. The fixture must hold content for it to run.
@@ -1315,6 +1337,18 @@ describe("locale parity", () => {
       validJsDeclaration,
       "const distDir = process.argv[2];",
       'if (readFileSync(join(distDir, "index.html"), "utf8")) (LOCALES.length) = 1;',
+      "",
+    ].join("\n");
+    expect(executeJsGlobals(source).LOCALES).toEqual(["en"]);
+  });
+
+  // The runner must hand the module the real process environment, like Node
+  // does: an empty stub makes a guard on process.env.PATH skip its write and
+  // the check passes for the wrong reason.
+  it("executes JS with the real process environment", () => {
+    const source = [
+      validJsDeclaration,
+      "if (process.env.PATH) (LOCALES.length) = 1;",
       "",
     ].join("\n");
     expect(executeJsGlobals(source).LOCALES).toEqual(["en"]);
