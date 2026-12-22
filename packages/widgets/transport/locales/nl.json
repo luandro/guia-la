@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "transport": {
+      "loading": "Vervoer laden",
+      "empty": "Geen vervoer beschikbaar",
+      "error": "Vervoer kon niet worden geladen",
+      "offline": "Vervoer is offline niet beschikbaar",
+      "title": "Vervoer"
+    }
+  }
+}

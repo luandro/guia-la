@@ -414,3 +414,56 @@ describe("admin place writes (07-6a)", () => {
     expect(result.error).toEqual(CONFLICT);
   });
 });
+
+describe("next boats provenance (08-3a)", () => {
+  const departure = {
+    schedule_id: "s-1",
+    route_from: "Pier",
+    route_to: "Island",
+    operator: "Op",
+    departs_at: "2026-12-07T10:30:00.000Z",
+    local_date: "2026-12-07",
+    local_time: "07:30",
+    day: "tomorrow",
+  } as const;
+  const data = (departures: object[]) => ({
+    data_available: true,
+    timezone: "America/Belem",
+    local_date: "2026-12-06",
+    departures,
+    next_service_date: null,
+  });
+  const meta = { ...META, destination: "cotijuba", source: "d1" };
+
+  it("sends provenance=1 and keeps each departure's provenance", async () => {
+    let url = "";
+    const withProvenance = {
+      ...departure,
+      source: "Synthetic operator timetable",
+      source_url: "https://example.invalid/timetable",
+      checked_at: "2026-11-01T00:00:00.000Z",
+      license: "CC-BY-4.0",
+    };
+    const result = await client(async (input) => {
+      url = String(input);
+      return json({ data: data([withProvenance]), meta });
+    }).getNextBoats({ slug: "cotijuba" }, { provenance: "1" });
+    expect(url).toContain("/v1/destinations/cotijuba/boats/next?provenance=1");
+    if (!result.ok) throw new Error("expected success");
+    expect(result.data.departures[0]).toEqual(withProvenance);
+  });
+
+  it("still accepts the default shape without provenance", async () => {
+    const result = await client(async () =>
+      json({ data: data([departure]), meta }),
+    ).getNextBoats({ slug: "cotijuba" });
+    expect(result.ok).toBe(true);
+  });
+
+  it("rejects a departure with partial provenance", async () => {
+    const result = await client(async () =>
+      json({ data: data([{ ...departure, source: "only this" }]), meta }),
+    ).getNextBoats({ slug: "cotijuba" }, { provenance: "1" });
+    expect(result.ok).toBe(false);
+  });
+});

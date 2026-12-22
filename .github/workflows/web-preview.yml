@@ -103,6 +103,10 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      # Generated widget output is git-ignored (06-4b), so this clean runner
+      # composes the default profile before exporting.
+      - name: Compose default widgets
+        run: pnpm compose --profile cotijuba-web
       - name: Export web
         run: pnpm export:web
       - name: Stamp the export with the head commit

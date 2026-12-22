@@ -112,6 +112,9 @@ const without = (row: Record<string, unknown>, key: string) => ({
 beforeEach(async () => {
   db = createTestD1();
   await applyMigrations(db);
+  // Migrations are applied by wrangler, not inside a Worker invocation: the
+  // rows each test writes start from a fresh 50-statement budget.
+  db.resetInvocation();
   for (const d of ["d1", "d2"]) {
     await run(
       "INSERT INTO destinations (id, slug, name, default_locale, locales, time_zone) VALUES (?, ?, ?, 'pt-BR', '[\"pt-BR\"]', 'America/Belem')",

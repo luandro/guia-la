@@ -417,6 +417,14 @@ function timesOn({ s, byDate }: Prepared, date: string): string[] {
 }
 
 /**
+ * The local departure times of one schedule on one local date, validity
+ * window, weekday mask and exceptions applied (08-3a route detail).
+ */
+export function timesOnDate(s: Schedule, date: string): string[] {
+  return timesOn(prepare(s), date);
+}
+
+/**
  * The next departures at or after the instant, soonest first, at most limit.
  * Unavailable only when every schedule's window ended before the local day.
  */

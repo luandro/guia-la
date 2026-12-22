@@ -93,6 +93,10 @@ pnpm storybook:build
 # static export; the second webServer in playwright.visual.config.ts serves
 # apps/app/dist. Exporting here keeps the page baselines in the same pinned
 # image as the story baselines.
+# Generated widget output is git-ignored (Phase 06 unit 06-4b), and this
+# container runs on a clean bind mount with no committed output, so compose
+# the default profile before exporting.
+pnpm compose --profile cotijuba-web
 pnpm export:web
 pnpm exec playwright test -c playwright.visual.config.ts \
   --update-snapshots="$UPDATE_MODE"

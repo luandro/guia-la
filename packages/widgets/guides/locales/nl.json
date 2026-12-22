@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "guides": {
+      "loading": "Gidsen laden",
+      "empty": "Geen gidsen beschikbaar",
+      "error": "Gidsen konden niet worden geladen",
+      "offline": "Gidsen zijn offline niet beschikbaar",
+      "title": "Gidsen"
+    }
+  }
+}

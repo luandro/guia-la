@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -217,7 +217,20 @@ describe("dependency-review-applies.sh", () => {
 
   it("fails closed on a bad sha", () => {
     const { dir } = repoWith("docs/x.md");
-    expect(() => run(dir, "pull_request", "deadbeef", "cafebabe")).toThrow();
+    // Captured, not inherited: git's "fatal: bad revision" is the expected
+    // failure here and must not read as a checkout error in a passing run
+    // (#149). It is asserted, so a failure for any other reason still fails.
+    const res = spawnSync(
+      "bash",
+      [script, "pull_request", "deadbeef", "cafebabe"],
+      { cwd: dir, env, encoding: "utf8" },
+    );
+    const diagnostics = `exit ${res.status}\nstdout:\n${res.stdout}\nstderr:\n${res.stderr}`;
+    expect(res.status, diagnostics).not.toBe(0);
+    expect(res.stdout, diagnostics).not.toContain("applies=");
+    expect(res.stderr, diagnostics).toContain(
+      "bad revision 'deadbeef...cafebabe'",
+    );
   });
 });
 

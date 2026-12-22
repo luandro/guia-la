@@ -6,7 +6,10 @@ import type { StorybookConfig } from "@storybook/react-native";
  * from this directory: three levels up is the repo root.
  */
 const main: StorybookConfig = {
-  stories: ["../../../packages/ui/src/**/*.stories.tsx"],
+  stories: [
+    "../../../packages/ui/src/**/*.stories.tsx",
+    "../../../packages/widgets/*/src/*.stories.tsx",
+  ],
   deviceAddons: [
     "@storybook/addon-ondevice-controls",
     "@storybook/addon-ondevice-actions",

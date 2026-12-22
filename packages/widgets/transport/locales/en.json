@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "transport": {
+      "loading": "Loading transport",
+      "empty": "No transport available",
+      "error": "Could not load transport",
+      "offline": "Transport is unavailable offline",
+      "title": "Transport"
+    }
+  }
+}

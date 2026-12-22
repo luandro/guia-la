@@ -24,7 +24,7 @@ Phase 07 needs clear ownership of migration records, a published-place edit poli
 Settled by senior agreement under D-25:
 
 - Wrangler's `d1_migrations` is the remote migration record; the local test runner owns `migrations_log`. Remote execution remains human-only (item 11).
-- Published-place PATCH retains the existing same-destination editor scope, without publish's creator-or-admin restriction. Validate the resulting published row's publish eligibility and consent conditions atomically with the versioned mutation; reject invalid edits. Add red-first regression and concurrency tests. Changing authorization scope is an owner option (item 3).
+- Published-place PATCH retains the existing same-destination editor scope, without publish's creator-or-admin restriction. Validate the resulting published row's publish eligibility and consent conditions atomically with the versioned mutation; reject invalid edits. Add red-first regression and concurrency tests. Changing authorization scope is an owner option (item 3); D-28 proposes that change and replaces this choice if approved.
 - Key tide fetch status by destination, source and station, and read the matching station's status, so one station's success cannot hide another's failure. Add a migration and red-first multi-station and parity tests before relying on it.
 
 ## Evidence

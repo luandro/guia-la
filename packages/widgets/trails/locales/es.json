@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "trails": {
+      "loading": "Cargando senderos",
+      "empty": "No hay senderos disponibles",
+      "error": "No se pudieron cargar los senderos",
+      "offline": "Senderos no disponibles sin conexión",
+      "title": "Senderos"
+    }
+  }
+}

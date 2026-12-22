@@ -8,6 +8,12 @@ import {
   type DestinationKey,
 } from "@guia-la/core/identity";
 
+// Composed widget config (Phase 06 unit 06-4b): plain JavaScript written by
+// `pnpm compose` beside this file (git-ignored, regenerated before any
+// consumer runs). Only permissions and config plugins derived from the
+// selected profile's widgets live there; nothing generated is inlined here.
+import generatedConfig from "./app.config.generated.js";
+
 /**
  * guia.la pilot app config (task 02-7).
  *
@@ -115,6 +121,7 @@ const config: ExpoConfig = {
       monochromeImage: "./assets/images/android-icon-monochrome.png",
     },
     predictiveBackGestureEnabled: false,
+    permissions: generatedConfig.permissions,
   },
   web: {
     output: "static",
@@ -137,6 +144,7 @@ const config: ExpoConfig = {
     // No expo-localization config plugin (PR #14 review): nothing imports
     // the module, and reading device locales needs no plugin. Re-add it
     // only when code depends on the native localization metadata it pins.
+    ...generatedConfig.plugins,
   ],
   experiments: {
     typedRoutes: true,

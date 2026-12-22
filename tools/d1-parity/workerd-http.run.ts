@@ -40,6 +40,8 @@ const CERTS_URL = ISSUER + "/cdn-cgi/access/certs";
 const TOKEN_HEADER = "cf-access-jwt-assertion";
 const DESTINATION = "cotijuba";
 const PLACE_ID = "pa-praia";
+/** The seeded local service; the editor service routes name it by UUID (08-5c). */
+const SERVICE_ID = "5e0d1c2b-3a49-4f8e-9d7c-6b5a4f3e2d11";
 /** A well-formed UUID place the denied PATCH targets. */
 const WRITE_ID = "1f0e6d4c-2b3a-4c5d-8e9f-0a1b2c3d4e01";
 const UNKNOWN = "nowhere";
@@ -237,6 +239,20 @@ before(async () => {
         failureReason: null,
       },
     ]);
+    // 08-5: one published service with a consented, published phone.
+    await seedRows(db, cotijuba, "localServices", [
+      {
+        id: SERVICE_ID,
+        slug: "mototaxi",
+        placeId: PLACE_ID,
+        content: { en: entry("Smoke mototaxi en") },
+        contactPhone: "(00) 0000-0100",
+        contactEmail: null,
+        contactConsent: true,
+        publishContact: true,
+        ...provenance,
+      },
+    ]);
     await seedEditorRole(db, cotijuba, {
       id: "role-smoke-editor",
       email: "editor@example.org",
@@ -262,7 +278,11 @@ const concrete = (path: string) =>
   path
     .replace(":slug", DESTINATION)
     .replace(":placeSlug", "praia")
-    .replace(":placeId", PLACE_ID);
+    .replace(":serviceSlug", "mototaxi")
+    .replace(":serviceId", SERVICE_ID)
+    .replace(":placeId", PLACE_ID)
+    // routeIdOf("Smoke pier", "Smoke island"), the seeded smoke route (08-3a).
+    .replace(":routeId", "r-3b222205136f4195");
 
 const bodyOf = async (
   res: WorkerResponse,

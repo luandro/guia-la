@@ -34,6 +34,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 | D-25 | Senior-agreement decisions: under D-24, two seniors can settle listed questions without the owner, lifting only the single D-24 rule each item names; human-only cases still escalate | approved (owner, 2026-12-12) | 00 |
 | D-26 | Phase 06 widget architecture: settled answers 1 to 12 for the widget contract, generator, routes, strings, flags and S5 spike | proposed (settled by senior agreement under D-25 (PR #92)) | 06 |
 | D-27 | Phase 07 API choices settled by senior agreement | proposed (settled by senior agreement under D-25) | 07 |
+| D-28 | Suggested edits for published places: the creator or an admin edits a published place; other editors of the destination suggest; every place PATCH and suggestion write rechecks the live role | proposed | 07 |
 
 ---
 
@@ -77,7 +78,9 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 - **Status:** approved — by the owner on 2026-11-21 for the pilot: OSM-derived tiles; the hosted-vs-PMTiles question below is revisited later. Follow the OSM tile usage policy and attribution rules
 - **Proposal:** `@maplibre/maplibre-react-native` (native) and `maplibre-gl` (web) behind `@guia-la/map` contract; tiles from an OSM-derived source.
 - **Open:** hosted tiles (free tier limits, attribution) vs PMTiles on R2 (one-time extract, cheap, offline-friendly).
+- **Pilot tile source:** chosen by the owner on 2026-12-19: OpenFreeMap (style `https://tiles.openfreemap.org/styles/liberty`; no key, no account, no SLA; attribution "OpenFreeMap © OpenMapTiles Data from OpenStreetMap"). Native offline downloads stay within its terms: at most 3,000 tiles and 50 MB per user-started download, at most 4 parallel requests, a unique app User-Agent. PMTiles on R2 stays the candidate for later, once the R2 bucket exists.
 - **Evidence required:** S6 (New Arch + offline pack), tile cost estimate for pilot traffic.
+- **Evidence so far:** [S6 desk report and tile cost worksheet](../docs/spikes/S6.md) (PR #154). The native offline-pack test on a dev build has not run; it is an owner to-do in `docs/human-todo.md`.
 - **Fallback:** static map image + "open in Google/Apple Maps" deep link.
 
 ## D-06 — Widget exclusion scope
@@ -226,6 +229,13 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 - **Note:** settled by senior agreement under D-25
 - **Decision:** the lasting Phase 07 API choices are:
   - Wrangler's `d1_migrations` is the remote migration record; the local test runner owns `migrations_log`. Remote execution remains human-only (item 11).
-  - Published-place PATCH retains the existing same-destination editor scope, without publish's creator-or-admin restriction. Validate the resulting published row's publish eligibility and consent conditions atomically with the versioned mutation; reject invalid edits. Add red-first regression and concurrency tests. Changing authorization scope is an owner option (item 3).
+  - Published-place PATCH retains the existing same-destination editor scope, without publish's creator-or-admin restriction. Validate the resulting published row's publish eligibility and consent conditions atomically with the versioned mutation; reject invalid edits. Add red-first regression and concurrency tests. Changing authorization scope is an owner option (item 3); D-28 proposes that change and replaces this choice if approved.
   - Key tide fetch status by destination, source and station, and read the matching station's status, so one station's success cannot hide another's failure. Add a migration and red-first multi-station and parity tests before relying on it.
 - **Reversal cost:** low before implementation; medium after migration or write-path changes ship.
+
+## D-28: Suggested edits for published places
+- **Status:** proposed
+- **Decision:** the creator of a published place and the admins of its destination edit it directly. Any other editor of that destination sends a suggestion, and the public page changes only when the creator or an admin accepts it. Draft places keep the same-destination editor scope. Each place PATCH (draft or published) and each suggestion write (create, accept, reject, withdraw) rechecks the actor's live destination role, so a revoked role cannot write; publish and unpublish keep today's request-time role check and are out of scope for D-28. A suggestion stores the role ids of its author and of the person who decided it, never an email, and is deleted once 24 UTC calendar months have passed since its `created_at`; a decision does not extend retention. Signed-in editors only; suggestions from visitors need a separate owner decision. If approved, this replaces the published-place PATCH choice in D-27.
+- **Needs the owner:** Owner decided items 3 and 13 on 2026-12-17 (https://github.com/luandro/guia-la/pull/75#issuecomment-7819063475); status stays proposed until the owner sets D-28 to approved.
+- **Spec:** [phase-07-suggested-edits](../docs/features/phase-07-suggested-edits/spec.md)
+- **Reversal cost:** low before the migration; medium after it.

@@ -37,6 +37,7 @@ On any conflict, the register wins.
 | [ADR-0027](ADR-0027-d25-senior-decisions.md) | D-25 | Senior-agreement decisions | approved (owner, 2026-12-12) |
 | [ADR-0028](ADR-0028-d26-phase-06-widget-architecture.md) | D-26 | Phase 06 widget architecture | proposed |
 | [ADR-0029](ADR-0029-d27-phase-07-api-choices.md) | D-27 | Phase 07 API choices settled by senior agreement | proposed |
+| [ADR-0030](ADR-0030-d28-suggested-edits.md) | D-28 | Suggested edits for published places | proposed |
 
 Each register entry has one ADR; D-13a and D-13b are separate records. The
 register wins on any conflict. Phase playbooks live at
