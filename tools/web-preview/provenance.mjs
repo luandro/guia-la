@@ -40,7 +40,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { validatePreviewUrl } from "./preview.mjs";
 
@@ -239,6 +239,11 @@ function walkFiles(root) {
 
 /** Throw for a path sha256sum would escape or read as two fields. */
 function requirePlainPath(path) {
+  if (path === "-") {
+    throw new Error(
+      'web-preview: "-" cannot be written to SHA256SUMS: sha256sum reads it as standard input',
+    );
+  }
   if (/[\r\n\\]/.test(path)) {
     throw new Error(
       `web-preview: ${JSON.stringify(path)} cannot be written to ${SUMS_FILE}: a newline, carriage return or backslash would be escaped by sha256sum`,
@@ -613,7 +618,11 @@ export async function main(argv = [], env = process.env) {
 }
 
 const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
+// A guard that does not match would exit 0 without verifying.
+if (
+  entry !== undefined &&
+  realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url))
+) {
   try {
     await main(process.argv.slice(2), process.env);
   } catch (error) {
