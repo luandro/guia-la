@@ -273,6 +273,20 @@ describe("writeChecksums", () => {
     },
   );
 
+  it("refuses a file name that is not valid UTF-8", () => {
+    const dist = makeDist();
+    writeFileSync(
+      Buffer.concat([
+        Buffer.from(`${dist}/`),
+        Buffer.from([0xff]),
+        Buffer.from(".txt"),
+      ]),
+      "x",
+    );
+
+    expect(() => writeChecksums(dist)).toThrow(/UTF-8/);
+  });
+
   it("throws on a symlink to a file or a directory instead of following it", () => {
     const outside = tempDir("web-preview-outside-");
     writeFileSync(join(outside, "secret.txt"), "secret");
@@ -308,6 +322,16 @@ describe("writeChecksums", () => {
       expect(() => writeChecksums(`${link}${suffix}`)).toThrow(/symlink/);
     },
   );
+
+  it("refuses a symlinked dist root spelled with a real sub/..", () => {
+    const dist = stampedDist();
+    mkdirSync(join(dist, "sub"));
+    const link = join(tempDir("web-preview-link-"), "dist");
+    symlinkSync(dist, link);
+    chmodSync(join(dist, SUMS_FILE), 0o000);
+
+    expect(() => writeChecksums(`${link}/sub/..`)).toThrow(/symlink/);
+  });
 
   it("still accepts a real dist root spelled with a trailing dot segment", () => {
     const dist = makeDist();
@@ -390,6 +414,48 @@ describe("verifyChecksums", () => {
     expect(() => verifyChecksums(dist, SHA)).toThrow(
       /assets\/app\.js.*missing/,
     );
+  });
+
+  it("throws when index.html is missing", () => {
+    const dist = stampedDist();
+    unlinkSync(join(dist, "index.html"));
+    const hash = createHash("sha256")
+      .update(readFileSync(join(dist, "live-commit.json")))
+      .digest("hex");
+    writeFileSync(join(dist, SUMS_FILE), `${hash}  live-commit.json\n`);
+
+    expect(() => verifyChecksums(dist, SHA)).toThrow(/index\.html/);
+  });
+
+  it("throws when index.html is a directory", () => {
+    const dist = stampedDist();
+    unlinkSync(join(dist, "index.html"));
+    mkdirSync(join(dist, "index.html"));
+    const hash = createHash("sha256")
+      .update(readFileSync(join(dist, "live-commit.json")))
+      .digest("hex");
+    writeFileSync(join(dist, SUMS_FILE), `${hash}  live-commit.json\n`);
+
+    expect(() => verifyChecksums(dist, SHA)).toThrow(/index\.html/);
+  });
+
+  it("refuses a file name that is not valid UTF-8", () => {
+    const dist = stampedDist();
+    // Listed by hand: the writer refuses this name too.
+    const name = `${String.fromCodePoint(0xfffd)}.txt`;
+    writeFileSync(join(dist, name), "replacement");
+    const hash = createHash("sha256").update("replacement").digest("hex");
+    appendFileSync(join(dist, SUMS_FILE), `${hash}  ${name}\n`);
+    writeFileSync(
+      Buffer.concat([
+        Buffer.from(`${dist}/`),
+        Buffer.from([0xff]),
+        Buffer.from(".txt"),
+      ]),
+      "bad",
+    );
+
+    expect(() => verifyChecksums(dist, SHA)).toThrow(/UTF-8/);
   });
 
   it("throws naming an extra file that SHA256SUMS does not list", () => {
@@ -481,6 +547,16 @@ describe("verifyChecksums", () => {
       expect(() => verifyChecksums(`${link}${suffix}`, SHA)).toThrow(/symlink/);
     },
   );
+
+  it("refuses a symlinked dist root spelled with a real sub/.. before reading", () => {
+    const dist = stampedDist();
+    mkdirSync(join(dist, "sub"));
+    const link = join(tempDir("web-preview-link-"), "dist");
+    symlinkSync(dist, link);
+    chmodSync(join(dist, SUMS_FILE), 0o000);
+
+    expect(() => verifyChecksums(`${link}/sub/..`, SHA)).toThrow(/symlink/);
+  });
 
   it("still accepts a real dist root spelled with a trailing dot segment", () => {
     const dist = stampedDist();
