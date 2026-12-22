@@ -2090,4 +2090,21 @@ describe("locale parity", () => {
       "de",
     ]);
   });
+
+  it("allows combined command lookup options", () => {
+    const source = [
+      validDeclaration,
+      "command -pv mapfile >/dev/null",
+      "command -pV readarray >/dev/null",
+      "",
+    ].join("\n");
+    expect(parseBashLocales(source, "scripts/s1-assert.sh")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
 });
