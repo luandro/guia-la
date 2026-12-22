@@ -690,6 +690,16 @@ describe("blocks app source paths", () => {
     }
   });
 
+  it("rejects an app reaching a nested package src directory", () => {
+    // packages/widgets/guides sits two levels under packages/: the source
+    // boundary must follow the package root, not a fixed depth.
+    expectOne(
+      'export { x } from "../../../packages/widgets/guides/src/screen";',
+      APP,
+      "../../../packages/widgets/guides/src/screen",
+    );
+  });
+
   it("reads the nearest manifest for a nested workspace package", () => {
     const root = mkdtempSync(join(tmpdir(), "workspace-boundary-"));
     try {
