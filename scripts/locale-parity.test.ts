@@ -2021,4 +2021,44 @@ describe("locale parity", () => {
       "de",
     ]);
   });
+
+  // `-v` attached to its quoted target is still printf's write option: Bash
+  // reads `-v'LOCALES[0]'` as `-vLOCALES[0]` and sets element 0, but a check
+  // that only matches the bare option word misses it.
+  it("rejects printf -v with an attached quoted target", () => {
+    const source = [validDeclaration, "printf -v'LOCALES[0]' %s it", ""].join(
+      "\n",
+    );
+    expect(() => parseBashLocales(source, "scripts/s1-assert.sh")).toThrow(
+      /scripts\/s1-assert\.sh:2.*LOCALES/,
+    );
+    expect(executeBashLocales(source)).toEqual([
+      "it",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
+
+  // `command -v`/`-V` only ask whether a command exists: the queried word is
+  // data, not an executed command, so a mapfile/readarray query is not an
+  // array write.
+  it("allows command -v availability queries", () => {
+    const source = [
+      validDeclaration,
+      "command -v mapfile >/dev/null",
+      "command -V readarray >/dev/null",
+      "",
+    ].join("\n");
+    expect(parseBashLocales(source, "scripts/s1-assert.sh")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
 });
