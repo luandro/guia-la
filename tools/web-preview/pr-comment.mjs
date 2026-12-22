@@ -31,9 +31,11 @@
 //      PREVIEW_SUBDOMAIN, passed through validatePreviewUrl.
 //   5. GET <url>/live-commit.json -> the commit the preview really serves
 //      (uncached, no redirects; unreadable is null, never a guess).
-//   6. the CI test report for the head, scoped to this PR's ci.yml run, and
-//      this run's export artifact; a lookup error omits the line, it never
-//      fails the job.
+//   6. the CI test report for the head, from this PR's ci.yml run (a run
+//      belongs to a PR only when it is a pull_request event naming exactly
+//      that PR in pull_requests), and this run's export artifact; a run
+//      that cannot be attributed to one PR gives no report link, and a
+//      lookup error omits the line, it never fails the job.
 //
 // Status table (deriveStatus, pure; null = write nothing):
 //   PR open
@@ -248,24 +250,16 @@ async function fetchPullRequest(repo, token, number, fetchFn) {
 
 /**
  * Whether a workflow run belongs to this pull request: it must be a
- * pull_request event and either name the PR in pull_requests or, only when
- * that array is empty, match the PR's head branch and head repository.
+ * pull_request event whose pull_requests names exactly this PR. A run that
+ * cannot be attributed to one PR (empty, missing or multiple entries) is not
+ * this PR's.
  */
-function runBelongsToPullRequest(run, number, headRef, headRepoFullName) {
-  if (run?.event !== "pull_request") {
-    return false;
-  }
-  const pullRequests = run?.pull_requests;
-  if (Array.isArray(pullRequests) && pullRequests.length > 0) {
-    return pullRequests.some(
-      (pullRequest) => pullRequest?.number === Number(number),
-    );
-  }
+function runBelongsToPullRequest(run, number) {
   return (
-    Array.isArray(pullRequests) &&
-    pullRequests.length === 0 &&
-    run?.head_branch === headRef &&
-    run?.head_repository?.full_name === headRepoFullName
+    run?.event === "pull_request" &&
+    Array.isArray(run?.pull_requests) &&
+    run.pull_requests.length === 1 &&
+    run.pull_requests[0]?.number === Number(number)
   );
 }
 
@@ -549,8 +543,9 @@ async function findExportArtifact(repo, token, runId, fetchFn) {
  * Find the CI test-report artifact for a commit and PR, or null.
  *
  * Reads the runs for the SHA, keeps the ci.yml pull_request runs for that SHA
- * belonging to this PR (the pull_requests/head-branch rule, unlike the
- * preview runs which match `display_title`) newest first, and returns the
+ * belonging to this PR (a run belongs to one PR only when pull_requests has
+ * exactly one entry naming this PR; otherwise it gives no report link, unlike
+ * the preview runs which match `display_title`) newest first, and returns the
  * highest attempt named
  * `test-report-<40 hex>-<attempt>` (unexpired) of the first run that has one.
  * Any error, or no match, is null: this lookup never fails the comment job.
@@ -559,7 +554,7 @@ async function findExportArtifact(repo, token, runId, fetchFn) {
  * @param {string} token
  * @param {string} sha
  * @param {Function} fetchFn
- * @param {{ number: string | number, headRef: string, headRepoFullName: string }} pr
+ * @param {{ number: string | number }} pr
  * @returns {Promise<{ name: string, url: string } | null>}
  */
 export async function findTestReport(repo, token, sha, fetchFn, pr) {
@@ -582,12 +577,7 @@ export async function findTestReport(repo, token, sha, fetchFn, pr) {
           run?.head_sha === sha &&
           Number.isInteger(run?.id) &&
           run.id > 0 &&
-          runBelongsToPullRequest(
-            run,
-            pr?.number,
-            pr?.headRef,
-            pr?.headRepoFullName,
-          ),
+          runBelongsToPullRequest(run, pr?.number),
       )
       .sort((a, b) => b.id - a.id);
     // ci.yml names the report with github.sha, which on pull_request is the
@@ -1095,8 +1085,6 @@ export async function main(argv = [], env = process.env, deps = {}) {
   const testReport = describesRun
     ? await findTestReport(config.repo, config.token, pr.headSha, fetchFn, {
         number: config.number,
-        headRef: pr.headRef,
-        headRepoFullName: pr.headRepoFullName,
       })
     : null;
   const attemptPath =
