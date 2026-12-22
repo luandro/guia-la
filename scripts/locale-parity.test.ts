@@ -1446,4 +1446,21 @@ describe("locale parity", () => {
       "de",
     ]);
   });
+
+  it("parses a Bash multiline quoted string without a false duplicate", () => {
+    const source = [
+      validDeclaration,
+      'printf "%s\\n" "LOCALES=(it)',
+      'LOCALES=(de)" >/dev/null',
+      "",
+    ].join("\n");
+    expect(parseBashLocales(source, "scripts/s1-assert.sh")).toEqual([
+      "en",
+      "pt-BR",
+      "es",
+      "fr",
+      "nl",
+      "de",
+    ]);
+  });
 });
