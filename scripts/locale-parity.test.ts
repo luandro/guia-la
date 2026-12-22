@@ -317,8 +317,11 @@ function scanBashCommands(text: string, lineNumbers: number[]): BashCommand[] {
   let expectCommand = true;
   let redirectTarget = false;
   // A wrapper (`command`, `env`, ...) is in front of the command word: its
-  // options and assignment prefixes are skipped until the real command.
-  let wrapperPending = false;
+  // options and assignment prefixes are skipped until the real command. The
+  // wrapper word is kept because `command -v`/`-V` is a lookup query whose
+  // operands are data, not commands.
+  let wrapperPending: string | null = null;
+  let wrapperOptionsEnded = false;
 
   const startWord = (): BashWord =>
     (word = {
@@ -349,13 +352,36 @@ function scanBashCommands(text: string, lineNumbers: number[]): BashCommand[] {
       }
       if (/^(?:fi|done|esac|\})$/.test(current.value)) return;
       if (/^(?:command|builtin|exec|env)$/.test(current.value)) {
-        wrapperPending = true;
+        wrapperPending = current.value;
+        wrapperOptionsEnded = false;
         return;
       }
-      // The wrapper's options (`-p`, `--`, ...) are not the command; `--`
-      // ends them, so the next word is still at command position.
-      if (wrapperPending && current.value.startsWith("-")) return;
-      wrapperPending = false;
+      if (wrapperPending !== null) {
+        // The wrapper's options (`-p`, `--`, ...) are not the command; `--`
+        // ends them, so the next word is still at command position.
+        if (!wrapperOptionsEnded) {
+          if (current.value === "--") {
+            wrapperOptionsEnded = true;
+            return;
+          }
+          if (current.value.startsWith("-")) {
+            // `command -v`/`-V` only asks whether a command exists: its
+            // operands are data, not executed commands.
+            if (
+              wrapperPending === "command" &&
+              (current.value === "-v" || current.value === "-V")
+            ) {
+              wrapperPending = null;
+              wrapperOptionsEnded = false;
+              expectCommand = false;
+              return;
+            }
+            return;
+          }
+        }
+        wrapperPending = null;
+        wrapperOptionsEnded = false;
+      }
       command = {
         name: current.value,
         nameRaw: current.raw,
@@ -373,7 +399,8 @@ function scanBashCommands(text: string, lineNumbers: number[]): BashCommand[] {
     if (command !== null) commands.push(command);
     command = null;
     expectCommand = true;
-    wrapperPending = false;
+    wrapperPending = null;
+    wrapperOptionsEnded = false;
   };
 
   for (let i = 0; i < text.length; i += 1) {
@@ -479,7 +506,9 @@ function isBannedBashCommand(command: BashCommand): boolean {
     // or after `--` it is data.
     for (const arg of args) {
       if (arg.value === "--" || !arg.value.startsWith("-")) break;
-      if (arg.value === "-v") return true;
+      // `-v` writes; an attached target (`-v'LOCALES[0]'` -> `-vLOCALES[0]`)
+      // is the same option.
+      if (arg.value.startsWith("-v")) return true;
     }
   }
   if (name === "read" && args.some((arg) => /^-[A-Za-z]*a/.test(arg.value))) {
