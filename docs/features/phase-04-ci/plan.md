@@ -324,6 +324,12 @@ The owner decided these in a governance PR that edits `.github/workflows/`:
   - Writer and verifier share one check of the export: every path is plain
     and relative, every name is valid UTF-8, and `index.html` is a regular
     file.
+- Round 5 review changes:
+  - A root whose `..` crosses a symlink is refused as ambiguous.
+  - The writer replaces an existing `SHA256SUMS` instead of writing through
+    it, so a hard link cannot change an export file.
+  - Error messages quote names from the export, so a name cannot start a
+    line of its own in the CI log.
 - The branch history is rebuilt so the final tests land red before the
   tool. The tool and its tests are not on `main` yet.
 

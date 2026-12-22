@@ -35,6 +35,8 @@ import {
   lstatSync,
   readdirSync,
   readFileSync,
+  realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -196,6 +198,13 @@ function walkFiles(root) {
   if (!rootStats.isDirectory()) {
     throw new Error(`web-preview: ${base} is not a directory`);
   }
+  // Use the .native variant: plain realpathSync calls path.resolve first and
+  // would collapse ".." before the symlink resolves, hiding the difference.
+  if (realpathSync.native(root) !== realpathSync.native(base)) {
+    throw new Error(
+      `web-preview: dist directory ${JSON.stringify(root)} is ambiguous: a symlink before '..' changes what it names`,
+    );
+  }
   const files = [];
   const visit = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -203,14 +212,14 @@ function walkFiles(root) {
       // bytes. A legal name that contains U+FFFD itself is refused too.
       if (entry.name.includes(REPLACEMENT_CHAR)) {
         throw new Error(
-          `web-preview: ${join(dir, entry.name)} is not a valid UTF-8 file name`,
+          `web-preview: ${JSON.stringify(join(dir, entry.name))} is not a valid UTF-8 file name`,
         );
       }
       const full = join(dir, entry.name);
       const stats = lstatSync(full);
       if (stats.isSymbolicLink()) {
         throw new Error(
-          `web-preview: ${full} is a symlink; refusing to follow it`,
+          `web-preview: ${JSON.stringify(full)} is a symlink; refusing to follow it`,
         );
       }
       if (stats.isDirectory()) {
@@ -219,7 +228,7 @@ function walkFiles(root) {
         files.push({ path: relative(base, full).split(sep).join("/"), full });
       } else {
         throw new Error(
-          `web-preview: ${full} is not a regular file or directory`,
+          `web-preview: ${JSON.stringify(full)} is not a regular file or directory`,
         );
       }
     }
@@ -299,6 +308,8 @@ export function writeChecksums(dist) {
     "utf8",
   );
   const path = join(dist, SUMS_FILE);
+  // Replace, don't write through: a hard link to an export file must survive.
+  rmSync(path, { force: true });
   writeFileSync(path, content);
   return { path, files: entries.length, sumsSha256: sha256(content) };
 }
