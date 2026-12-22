@@ -1408,6 +1408,36 @@ describe("locale parity", () => {
     });
   });
 
+  // A destination-specific guard must be evaluated against the destination
+  // under test, not the temp fixture path: when it matches,
+  // `[LOCALES.length, OG_LOCALES[key]] = [1, "en_GB"]` writes both globals.
+  // The static parsers must reject that destructuring write on line 11.
+  it("rejects destination-specific destructuring writes to LOCALES and OG_LOCALES", () => {
+    const source = [
+      validJsDeclaration,
+      validOgDeclaration,
+      'const key = "en";',
+      'if (process.argv[3].endsWith("serra")) [LOCALES.length, OG_LOCALES[key]] = [1, "en_GB"];',
+      "",
+    ].join("\n");
+    expect(() =>
+      parseJsLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:11.*LOCALES/);
+    expect(() =>
+      parseOgLocales(source, "scripts/s1-cluster-check.mjs"),
+    ).toThrow(/scripts\/s1-cluster-check\.mjs:11.*OG_LOCALES/);
+    const executed = executeJsGlobals(source, "serra");
+    expect(executed.LOCALES).toEqual(["en"]);
+    expect(executed.OG_LOCALES).toEqual({
+      en: "en_GB",
+      "pt-BR": "pt_BR",
+      es: "es_ES",
+      fr: "fr_FR",
+      nl: "nl_NL",
+      de: "de_DE",
+    });
+  });
+
   // A sourced script sees the wrapper's positional parameters. The wrapper
   // must pass the real default destination (cotijuba), not the temp file path.
   it("executes Bash with its default destination argument", () => {
