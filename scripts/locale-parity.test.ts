@@ -35,7 +35,13 @@ function readScript(file: string): string {
 const BASH_WRAPPER = [
   "set -euo pipefail",
   "exit() { return 0; }",
-  "node() { return 0; }",
+  "node() {",
+  '  if [ "${1:-}" = "-e" ]; then',
+  '    command "${LOCALE_PARITY_NODE:-node}" "$@"',
+  "    return $?",
+  "  fi",
+  "  return 0",
+  "}",
   "find() { return 0; }",
   'source "$LOCALE_PARITY_BASH_SOURCE" >/dev/null 2>&1',
   'printf "%s\\n" "${LOCALES[@]}"',
@@ -64,7 +70,11 @@ function executeBashLocales(source: string, destination?: string): string[] {
         ...(destination === undefined ? [] : [destination]),
       ],
       {
-        env: { ...process.env, LOCALE_PARITY_BASH_SOURCE: file },
+        env: {
+          ...process.env,
+          LOCALE_PARITY_BASH_SOURCE: file,
+          LOCALE_PARITY_NODE: process.execPath,
+        },
         encoding: "utf8",
         timeout: 10_000,
       },
@@ -306,6 +316,9 @@ function scanBashCommands(text: string, lineNumbers: number[]): BashCommand[] {
   let command: BashCommand | null = null;
   let expectCommand = true;
   let redirectTarget = false;
+  // A wrapper (`command`, `env`, ...) is in front of the command word: its
+  // options and assignment prefixes are skipped until the real command.
+  let wrapperPending = false;
 
   const startWord = (): BashWord =>
     (word = {
@@ -335,7 +348,14 @@ function scanBashCommands(text: string, lineNumbers: number[]): BashCommand[] {
         return;
       }
       if (/^(?:fi|done|esac|\})$/.test(current.value)) return;
-      if (/^(?:command|builtin|exec|env)$/.test(current.value)) return;
+      if (/^(?:command|builtin|exec|env)$/.test(current.value)) {
+        wrapperPending = true;
+        return;
+      }
+      // The wrapper's options (`-p`, `--`, ...) are not the command; `--`
+      // ends them, so the next word is still at command position.
+      if (wrapperPending && current.value.startsWith("-")) return;
+      wrapperPending = false;
       command = {
         name: current.value,
         nameRaw: current.raw,
@@ -353,6 +373,7 @@ function scanBashCommands(text: string, lineNumbers: number[]): BashCommand[] {
     if (command !== null) commands.push(command);
     command = null;
     expectCommand = true;
+    wrapperPending = false;
   };
 
   for (let i = 0; i < text.length; i += 1) {
@@ -453,7 +474,14 @@ function scanBashCommands(text: string, lineNumbers: number[]): BashCommand[] {
 function isBannedBashCommand(command: BashCommand): boolean {
   const { name, args } = command;
   if (/^(?:eval|source|\.|unset|mapfile|readarray)$/.test(name)) return true;
-  if (name === "printf" && args.some((arg) => arg.value === "-v")) return true;
+  if (name === "printf") {
+    // Only an option `-v` writes; after the format string (`printf '%s' '-v'`)
+    // or after `--` it is data.
+    for (const arg of args) {
+      if (arg.value === "--" || !arg.value.startsWith("-")) break;
+      if (arg.value === "-v") return true;
+    }
+  }
   if (name === "read" && args.some((arg) => /^-[A-Za-z]*a/.test(arg.value))) {
     return true;
   }
