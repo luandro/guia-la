@@ -125,6 +125,21 @@ function workspaceRoot(start) {
   }
 }
 
+/**
+ * The nearest package.json at or above a directory, without leaving the
+ * workspace root: a nested workspace package (packages/widgets/guides) owns its
+ * own manifest, and a directory with none falls back to the root's.
+ */
+function nearestManifest(root, start) {
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    const candidate = path.join(dir, "package.json");
+    if (existsSync(candidate)) return candidate;
+    if (dir === root || path.dirname(dir) === dir) {
+      return path.join(root, "package.json");
+    }
+  }
+}
+
 /** Parsed manifests by absolute path: the repo's files do not change mid-run. */
 const manifests = new Map();
 function manifest(file) {
@@ -285,14 +300,12 @@ const rule = {
     const inApps = rel.startsWith("apps/");
     if (!inPackages && !inApps) return {};
 
-    const packageDir = inPackages
-      ? (/^packages\/([^/]+)\//.exec(rel)?.[1] ?? "")
-      : "";
     // Only the owning workspace's manifest counts: a missing or unreadable one
-    // declares nothing rather than inheriting the root's dependencies.
-    const manifestFile = inPackages
-      ? path.join(cwd, "packages", packageDir, "package.json")
-      : null;
+    // declares nothing rather than inheriting the root's dependencies, so a
+    // nearest manifest that is the root's counts as missing.
+    const nearest = inPackages ? nearestManifest(cwd, path.dirname(abs)) : null;
+    const manifestFile =
+      nearest && nearest !== path.join(cwd, "package.json") ? nearest : null;
     const own = manifestFile ? manifest(manifestFile) : null;
     const manifestRel = manifestFile
       ? posix(path.relative(cwd, manifestFile))
@@ -332,11 +345,21 @@ const rule = {
       posix(path.relative(cwd, canonical(aliasTarget(spec))));
     const isLocal = (spec) => path.isAbsolute(spec) || spec.startsWith(".");
 
-    /** The package directory a repo-relative target enters, if any. */
-    const packageEntry = (target) => PACKAGE_DIR.exec(target)?.[1];
+    // A workspace package is identified by its directory under packages/,
+    // which may be nested (packages/widgets/guides): the nearest manifest at
+    // or above a path says which one owns it. The importer's own is "" when it
+    // has no manifest of its own.
+    const owningPackage = (absPath) => {
+      const manifestPath = nearestManifest(cwd, path.dirname(absPath));
+      const dir = path.dirname(manifestPath);
+      const prefix = path.join(cwd, "packages");
+      if (dir !== prefix && !dir.startsWith(prefix + path.sep)) return "";
+      return posix(path.relative(prefix, dir));
+    };
+    const ownPackageDir = manifestFile ? owningPackage(abs) : "";
     const hitsOtherPackage = (target, spec, complete) =>
       boundaryMatch(target, PACKAGE_DIR, spec, complete) &&
-      packageEntry(target) !== packageDir;
+      owningPackage(path.join(cwd, target)) !== ownPackageDir;
     const entersNodeModules = (target, spec, complete) =>
       boundaryMatch(target, NODE_MODULES, spec, complete);
 
