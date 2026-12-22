@@ -1,5 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -72,7 +78,7 @@ type ExecutedJsGlobals = { LOCALES: unknown; OG_LOCALES: unknown };
 // script touches (filesystem, argv, exit, console), then prints the final
 // LOCALES/OG_LOCALES as JSON.
 const JS_RUNNER = String.raw`
-const { readFileSync } = require("node:fs");
+const { existsSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const source = readFileSync(0, "utf8")
   .replace(/^#!.*\n/, "")
@@ -88,16 +94,16 @@ const fn = new Function(
     '\nreturn { LOCALES: typeof LOCALES === "undefined" ? undefined : LOCALES, OG_LOCALES: typeof OG_LOCALES === "undefined" ? undefined : OG_LOCALES };',
 );
 const result = fn(
-  () => false,
-  (path) =>
-    String(path).endsWith("places.json")
-      ? JSON.stringify([{ slug: "fixture-place" }])
-      : String(path).endsWith("destination.json")
-        ? JSON.stringify({ defaultLocale: "pt-BR" })
-        : "",
+  existsSync,
+  readFileSync,
   join,
   {
-    argv: ["node", "s1-cluster-check.mjs", "/tmp/dist", "/tmp/fixture"],
+    argv: [
+      "node",
+      "scripts/s1-cluster-check.mjs",
+      process.env.LOCALE_PARITY_JS_DIST,
+      process.env.LOCALE_PARITY_JS_FIXTURE,
+    ],
     env: {},
     exit: () => undefined,
   },
@@ -111,23 +117,55 @@ process.stdout.write(JSON.stringify(result));
  * static parser cannot follow (a parenthesised length assignment, a
  * destructuring write through a computed key, an interpolation side effect)
  * because every statement after the declarations runs, with the S1 script's
- * filesystem, argv, exit and console stubbed.
+ * argv, exit and console stubbed and a real filesystem behind it.
  */
 function executeJsGlobals(source: string): ExecutedJsGlobals {
-  const run = spawnSync(process.execPath, ["-e", JS_RUNNER], {
-    input: source,
-    encoding: "utf8",
-    timeout: 10_000,
-  });
-  if (run.error) {
-    throw new Error(`could not execute JS source: ${run.error.message}`);
-  }
-  if (run.status !== 0) {
-    throw new Error(
-      `JS source exited with status ${run.status}: ${run.stderr.trim()}`,
+  // A real tree so the S1 script's own reads succeed: the export it walks
+  // (dist) and the fixture it parses. dist exists, so a guard such as
+  // `existsSync(process.argv[2])` behaves as it does under Node.
+  const directory = mkdtempSync(join(tmpdir(), "locale-parity-js-"));
+  const distDir = join(directory, "dist");
+  const fixtureDir = join(directory, "fixture");
+  try {
+    mkdirSync(join(distDir, "og"), { recursive: true });
+    writeFileSync(join(distDir, "og", "default.png"), "");
+    writeFileSync(join(distDir, "index.html"), "");
+    for (const locale of UI_LOCALES) {
+      mkdirSync(join(distDir, locale, "places"), { recursive: true });
+      writeFileSync(join(distDir, locale, "places", "index.html"), "");
+      writeFileSync(join(distDir, locale, "places", "fixture-place.html"), "");
+    }
+    mkdirSync(fixtureDir, { recursive: true });
+    writeFileSync(
+      join(fixtureDir, "places.json"),
+      JSON.stringify([{ slug: "fixture-place" }]),
     );
+    writeFileSync(
+      join(fixtureDir, "destination.json"),
+      JSON.stringify({ defaultLocale: "pt-BR" }),
+    );
+    const run = spawnSync(process.execPath, ["-e", JS_RUNNER], {
+      input: source,
+      encoding: "utf8",
+      timeout: 10_000,
+      env: {
+        ...process.env,
+        LOCALE_PARITY_JS_DIST: distDir,
+        LOCALE_PARITY_JS_FIXTURE: fixtureDir,
+      },
+    });
+    if (run.error) {
+      throw new Error(`could not execute JS source: ${run.error.message}`);
+    }
+    if (run.status !== 0) {
+      throw new Error(
+        `JS source exited with status ${run.status}: ${run.stderr.trim()}`,
+      );
+    }
+    return JSON.parse(run.stdout) as ExecutedJsGlobals;
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
   }
-  return JSON.parse(run.stdout) as ExecutedJsGlobals;
 }
 
 /**
@@ -519,13 +557,33 @@ function stripJsComments(source: string, maskLiterals = false): string {
 }
 
 /**
+ * JS source with `\uXXXX` and `\u{X...}` escapes decoded when they spell an
+ * identifier character (`[A-Za-z0-9_$]`), and any other escape replaced by a
+ * single space. `L\u004fCALES` names the same binding as `LOCALES`, but the
+ * escape hides it from a token scan; one space per other escape keeps every
+ * newline and line number exact. Only the masked reference views use it:
+ * declaration parsing stays on the raw, string-preserving text.
+ */
+function normalizeJsUnicodeEscapes(code: string): string {
+  return code.replace(
+    /\\u(?:\{([0-9A-Fa-f]+)\}|([0-9A-Fa-f]{4}))/g,
+    (_match, braced: string | undefined, fixed: string | undefined) => {
+      const char = String.fromCodePoint(
+        Number.parseInt(braced ?? fixed ?? "", 16),
+      );
+      return /^[A-Za-z0-9_$]$/.test(char) ? char : " ";
+    },
+  );
+}
+
+/**
  * Values of the single-line JS declaration `const LOCALES = [...];`, parsed
  * as JSON text (no script evaluation).
  */
 function parseJsLocales(source: string, file: string): string[] {
   const declaration = "LOCALES";
   const stripped = stripJsComments(source);
-  const masked = stripJsComments(source, true);
+  const masked = normalizeJsUnicodeEscapes(stripJsComments(source, true));
   const lines = stripped.split(/\r?\n/);
   const starts: number[] = [];
   lines.forEach((line, index) => {
@@ -630,7 +688,7 @@ function parseJsLocales(source: string, file: string): string[] {
 function parseOgLocales(source: string, file: string): Record<string, string> {
   const declaration = "OG_LOCALES";
   const stripped = stripJsComments(source);
-  const masked = stripJsComments(source, true);
+  const masked = normalizeJsUnicodeEscapes(stripJsComments(source, true));
   const matches = [
     ...stripped.matchAll(/^const OG_LOCALES = \{\r?\n([\s\S]*?)^\};[ \t]*$/gm),
   ];
@@ -670,21 +728,23 @@ function parseOgLocales(source: string, file: string): Record<string, string> {
 
   // Every later mention of OG_LOCALES must be a proven read-only bracket read
   // with a simple identifier key (OG_LOCALES[expectedLocale]) followed by a
-  // read terminator or end of source. The declaration block itself is skipped
-  // by its index range (masked output has the same length and newlines as the
-  // stripped source). Anything else fails closed: prefix mutations (`delete
-  // OG_LOCALES[key]`, `--OG_LOCALES.length`), property writes, quoted keys
-  // and method calls (OG_LOCALES["__defineGetter__"](...)), Reflect/Object
-  // helper mutations, and assignments on a later line. String literal contents
-  // are masked, so text inside a string is not a reference.
-  const blockStart = matches[0]?.index ?? 0;
-  const blockEnd = blockStart + (matches[0]?.[0].length ?? 0);
+  // read terminator or end of source. The declaration header is skipped by
+  // line number: normalization can change the masked length, so an index
+  // range from the stripped source cannot be applied to it, and the header is
+  // the only token inside the declaration block. Anything else fails closed:
+  // prefix mutations (`delete OG_LOCALES[key]`, `--OG_LOCALES.length`),
+  // property writes, quoted keys and method calls
+  // (OG_LOCALES["__defineGetter__"](...)), Reflect/Object helper mutations,
+  // and assignments on a later line. String literal contents are masked, so
+  // text inside a string is not a reference.
+  const headerLine = lineNumberAt(stripped, matches[0]?.index ?? 0);
   for (const match of masked.matchAll(/\bOG_LOCALES\b/g)) {
     const index = match.index ?? 0;
-    if (index >= blockStart && index < blockEnd) continue;
+    const lineNumber = lineNumberAt(masked, index);
+    if (lineNumber === headerLine) continue;
     if (isMutationPrefix(masked.slice(0, index))) {
       throw new Error(
-        `${file}:${lineNumberAt(masked, index)}: unsupported reference or write to ${declaration}`,
+        `${file}:${lineNumber}: unsupported reference or write to ${declaration}`,
       );
     }
     const after = masked.slice(index + match[0].length);
@@ -695,7 +755,7 @@ function parseOgLocales(source: string, file: string): Record<string, string> {
     const terminated = remainder.length === 0 || /^[;),\]}]/.test(remainder);
     if (bracketRead === null || !terminated) {
       throw new Error(
-        `${file}:${lineNumberAt(masked, index)}: unsupported reference or write to ${declaration}`,
+        `${file}:${lineNumber}: unsupported reference or write to ${declaration}`,
       );
     }
   }
