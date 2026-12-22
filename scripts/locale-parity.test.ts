@@ -79,6 +79,12 @@ function executeBashLocales(source: string): string[] {
 
 type ExecutedJsGlobals = { LOCALES: unknown; OG_LOCALES: unknown };
 
+// Nonempty representative export HTML: a guard that reads a file's contents
+// (rather than only checking it exists) must see real bytes, or its guarded
+// statement is skipped and the check passes for the wrong reason.
+const FIXTURE_HTML =
+  '<!doctype html><html lang="en"><head><title>S1 fixture</title></head><body><h1>S1 fixture</h1></body></html>';
+
 // Evaluates a module body in a child Node with its imports and shebang
 // removed, inside a function whose parameters stub the globals the S1 cluster
 // script touches (filesystem, argv, exit, console), then prints the final
@@ -128,19 +134,26 @@ process.stdout.write(JSON.stringify(result));
  */
 function executeJsGlobals(source: string): ExecutedJsGlobals {
   // A real tree so the S1 script's own reads succeed: the export it walks
-  // (dist) and the fixture it parses. dist exists, so a guard such as
-  // `existsSync(process.argv[2])` behaves as it does under Node.
+  // (dist) and the fixture it parses. dist exists with nonempty files, so a
+  // guard such as `existsSync(process.argv[2])` or a content read behaves as
+  // it does under Node.
   const directory = mkdtempSync(join(tmpdir(), "locale-parity-js-"));
   const distDir = join(directory, "dist");
   const fixtureDir = join(directory, "fixture");
   try {
     mkdirSync(join(distDir, "og"), { recursive: true });
-    writeFileSync(join(distDir, "og", "default.png"), "");
-    writeFileSync(join(distDir, "index.html"), "");
+    writeFileSync(join(distDir, "og", "default.png"), "fixture");
+    writeFileSync(join(distDir, "index.html"), FIXTURE_HTML);
     for (const locale of UI_LOCALES) {
       mkdirSync(join(distDir, locale, "places"), { recursive: true });
-      writeFileSync(join(distDir, locale, "places", "index.html"), "");
-      writeFileSync(join(distDir, locale, "places", "fixture-place.html"), "");
+      writeFileSync(
+        join(distDir, locale, "places", "index.html"),
+        FIXTURE_HTML,
+      );
+      writeFileSync(
+        join(distDir, locale, "places", "fixture-place.html"),
+        FIXTURE_HTML,
+      );
     }
     mkdirSync(fixtureDir, { recursive: true });
     writeFileSync(
@@ -673,7 +686,7 @@ function parseJsLocales(source: string, file: string): string[] {
       ) ||
       (/\bof\s+$/.test(before) && /^\s*\)/.test(after)) ||
       (lengthRead !== null &&
-        !/^\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/.test(
+        !/^\s*\)*\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/.test(
           after.slice(lengthRead[0].length),
         ));
     if (!readOnly) {
@@ -794,8 +807,15 @@ function parseOgLocales(source: string, file: string): Record<string, string> {
     const remainder = bracketRead
       ? after.slice(bracketRead[0].length).trimStart()
       : "";
+    // A closing `)`/`}` before a write operator is a parenthesized write
+    // target: `(OG_LOCALES[key]) = "x"`. A bare `)` stays a read terminator
+    // (`foo(OG_LOCALES[key])`).
+    const parenthesizedWrite =
+      /^[)}]+\s*(?:\+\+|--|(?:[+\-*/%&|^]|\*\*|<<|>>|>>>|&&|\|\||\?\?)?=(?!=))/.test(
+        remainder,
+      );
     const terminated = remainder.length === 0 || /^[;),\]}]/.test(remainder);
-    if (bracketRead === null || !terminated) {
+    if (bracketRead === null || parenthesizedWrite || !terminated) {
       throw new Error(
         `${file}:${lineNumber}: unsupported reference or write to ${declaration}`,
       );
