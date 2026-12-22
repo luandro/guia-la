@@ -64,6 +64,8 @@ const TOKEN = "test-token-value-not-real";
 const SECRET = "dummy-secret-value-not-real";
 const RUN_ID = "123456789";
 const API = "https://api.github.com";
+// `URL` above is a fixture string, so parse with the global.
+const isApiUrl = (url: string) => new globalThis.URL(url).origin === API;
 const PREVIEW_RUN_ID = 200;
 const RUN_URL = `https://github.com/${REPO}/actions/runs/${PREVIEW_RUN_ID}/attempts/1`;
 
@@ -933,9 +935,7 @@ describe("main (sync)", () => {
     expectNoStateLine(body);
     expect(result).toEqual({ written: true, status: "current", id: 500 });
     expect(out).toContain("pr-comment: created comment 500 (current)");
-    for (const call of harness.calls.filter((entry) =>
-      entry.url.startsWith(API),
-    )) {
+    for (const call of harness.calls.filter((entry) => isApiUrl(entry.url))) {
       expect(call.init.headers?.Authorization).toBe(`Bearer ${TOKEN}`);
       expect(call.init.headers?.Accept).toBe("application/vnd.github+json");
       expect(call.init.signal).toBeInstanceOf(AbortSignal);
@@ -1845,7 +1845,7 @@ describe("security and failure modes", () => {
       expect(body).not.toContain(SECRET);
     }
     expect(
-      harness.calls.find((call) => call.url.startsWith(API))?.init.headers
+      harness.calls.find((call) => isApiUrl(call.url))?.init.headers
         ?.Authorization,
     ).toBe(`Bearer ${TOKEN}`);
   });
