@@ -29,7 +29,9 @@ function readScript(file: string): string {
 // builtins and commands s1-assert.sh uses stubbed so only shell state changes,
 // then prints the effective LOCALES array. The source path travels through the
 // environment, not a positional parameter, so the sourced script sees normal
-// invocation semantics (no $1) and its default arguments stay intact.
+// invocation semantics (no $1) and its default arguments stay intact. $0 is the
+// real S1 script path, not `bash`, so `cd "$(dirname "$0")/.."` lands on the
+// repo root.
 const BASH_WRAPPER = [
   "set -euo pipefail",
   "exit() { return 0; }",
@@ -51,11 +53,15 @@ function executeBashLocales(source: string): string[] {
   const file = join(directory, "source.sh");
   try {
     writeFileSync(file, source);
-    const run = spawnSync("bash", ["-c", BASH_WRAPPER], {
-      env: { ...process.env, LOCALE_PARITY_BASH_SOURCE: file },
-      encoding: "utf8",
-      timeout: 10_000,
-    });
+    const run = spawnSync(
+      "bash",
+      ["-c", BASH_WRAPPER, join(repoRoot, S1_ASSERT)],
+      {
+        env: { ...process.env, LOCALE_PARITY_BASH_SOURCE: file },
+        encoding: "utf8",
+        timeout: 10_000,
+      },
+    );
     if (run.error) {
       throw new Error(`could not execute Bash source: ${run.error.message}`);
     }
