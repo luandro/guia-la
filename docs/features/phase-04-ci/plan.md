@@ -314,8 +314,9 @@ The owner decided these in a governance PR that edits `.github/workflows/`:
   - A partial rerun still lists the reused jobs: GitHub returned the build
     job with the new attempt's number for run 50328780134, attempts 2 and 3.
 - Round 1 review changes:
-  - Runs are scoped to the PR. The tool uses the run's `pull_requests`,
-    or, when GitHub leaves that list empty, the head branch and repository.
+  - Runs are scoped to the PR. Test-report runs use the run's
+    `pull_requests`, or, when GitHub leaves that list empty, the head branch
+    and repository; preview runs use the run name instead (see Round 4).
   - The preview URL is deterministic, built from the PR number and the
     `PREVIEW_SUBDOMAIN` setting:
     `https://pr-<n>-guia-la-preview.<subdomain>.workers.dev`. No hint and
@@ -323,13 +324,21 @@ The owner decided these in a governance PR that edits `.github/workflows/`:
   - The workflow-run link names the observed run and attempt, so every
     caller writes the same body byte for byte.
 - Round 2 review changes:
-  - Test reports are scoped to the PR the same way as preview runs.
+  - Test reports are scoped to the PR by `pull_requests` or, when empty, the
+    head branch and repository (preview runs use the run name instead).
   - An unreadable preview after a green deploy is reported once, as "could
     not be read, so this head is not confirmed". The body says "does not
     serve this head" only when a served commit was read and differs.
   - Jobs are read for the observed attempt
     (`/actions/runs/<id>/attempts/<n>/jobs`), so the run link and the job
     results always describe the same attempt.
+- Round 4 review changes:
+  - A preview run belongs to a PR only when its run name is exactly
+    `Web preview #<n>`. Branch, commit and `pull_requests` can match two
+    PRs, and GitHub empties `pull_requests` once a PR closes.
+  - Required for the wiring PR: `web-preview.yml` sets `run-name` to
+    `Web preview #<n>` for pull request events and to another name for the
+    schedule. Until then the tool finds no run.
 - Required for the wiring PR (04-3b): every job that runs `pr-comment.mjs
   sync` must share one per-PR concurrency group, for example
   `group: web-preview-comment-${{ github.event.pull_request.number }}`

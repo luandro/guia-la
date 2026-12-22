@@ -17,8 +17,9 @@
 //           unreadable throws.
 //   2. GET /repos/{repo}/actions/workflows/web-preview.yml/runs
 //          ?head_sha={sha}&event=pull_request&per_page=100
-//        -> only pull_request runs associated with this PR (or, when
-//           pull_requests is empty, matching its head branch and repository);
+//        -> only pull_request runs titled `Web preview #<n>` for this PR
+//           (web-preview.yml sets that run name: two PRs can share a branch
+//           and commit, and GitHub empties pull_requests once a PR closes);
 //           highest id wins, unreadable throws, none writes nothing.
 //   3. GET /repos/{repo}/actions/runs/{id}/attempts/{n}/jobs?per_page=100
 //        when the observed run_attempt is positive, else
@@ -269,24 +270,25 @@ function runBelongsToPullRequest(run, number, headRef, headRepoFullName) {
 }
 
 /**
+ * The run name web-preview.yml sets for a PR's preview run.
+ *
+ * Two PRs can share a branch and commit, and GitHub empties pull_requests
+ * once a PR closes, so neither can identify the run.
+ */
+function previewRunTitle(number) {
+  return `Web preview #${number}`;
+}
+
+/**
  * Find the newest web-preview run for this PR's head, or null when there is none.
  *
- * Keep only pull_request runs for this head that either name the PR in
- * pull_requests or, when that array is empty, match its branch and head repo.
- * The highest id wins; its jobs come from its observed attempt. An unreadable
- * answer throws.
+ * Keep only pull_request runs for this head whose display_title is exactly
+ * `Web preview #<n>`. The highest id wins; its jobs come from its observed
+ * attempt. An unreadable answer throws.
  *
  * @returns {Promise<{ id: number, runAttempt?: number } | null>}
  */
-async function fetchNewestPreviewRun(
-  repo,
-  token,
-  number,
-  sha,
-  headRef,
-  headRepoFullName,
-  fetchFn,
-) {
+async function fetchNewestPreviewRun(repo, token, number, sha, fetchFn) {
   const unreadable = `pr-comment: could not list the web preview runs for ${sha}: unreadable GitHub API answer`;
   const url = `${API}/repos/${repo}/actions/workflows/${PREVIEW_WORKFLOW}/runs?head_sha=${sha}&event=pull_request&per_page=100`;
   let response;
@@ -314,10 +316,11 @@ async function fetchNewestPreviewRun(
   let best;
   for (const run of listed) {
     if (
+      run?.event !== "pull_request" ||
       run?.head_sha !== sha ||
+      run?.display_title !== previewRunTitle(number) ||
       !Number.isInteger(run?.id) ||
-      run.id <= 0 ||
-      !runBelongsToPullRequest(run, number, headRef, headRepoFullName)
+      run.id <= 0
     ) {
       continue;
     }
@@ -546,8 +549,9 @@ async function findExportArtifact(repo, token, runId, fetchFn) {
  * Find the CI test-report artifact for a commit and PR, or null.
  *
  * Reads the runs for the SHA, keeps the ci.yml pull_request runs for that SHA
- * belonging to this PR (the same pull_requests/head-branch rule the preview
- * runs use) newest first, and returns the highest attempt named
+ * belonging to this PR (the pull_requests/head-branch rule, unlike the
+ * preview runs which match `display_title`) newest first, and returns the
+ * highest attempt named
  * `test-report-<40 hex>-<attempt>` (unexpired) of the first run that has one.
  * Any error, or no match, is null: this lookup never fails the comment job.
  *
@@ -1042,8 +1046,6 @@ export async function main(argv = [], env = process.env, deps = {}) {
     config.token,
     config.number,
     pr.headSha,
-    pr.headRef,
-    pr.headRepoFullName,
     fetchFn,
   );
   if (run === null) {
