@@ -295,11 +295,49 @@ describe("writeChecksums", () => {
     expect(() => writeChecksums(`${link}/`)).toThrow(/symlink/);
   });
 
+  it.each(["/.", "/./", "/.//."])(
+    "refuses a symlinked dist root spelled with %s",
+    (suffix) => {
+      const dist = stampedDist();
+      const link = join(tempDir("web-preview-link-"), "dist");
+      symlinkSync(dist, link);
+      // Unreadable, so following the link fails with EACCES when it writes
+      // instead of reaching the walk that refuses the root.
+      chmodSync(join(dist, SUMS_FILE), 0o000);
+
+      expect(() => writeChecksums(`${link}${suffix}`)).toThrow(/symlink/);
+    },
+  );
+
+  it("still accepts a real dist root spelled with a trailing dot segment", () => {
+    const dist = makeDist();
+
+    const result = writeChecksums(`${dist}/.`);
+
+    expect(result.files).toBe(1);
+    expect(existsSync(join(dist, SUMS_FILE))).toBe(true);
+  });
+
+  it("refuses a file under a drive-letter directory like C:", () => {
+    const dist = makeDist({ "C:/file.txt": "x" });
+
+    expect(() => writeChecksums(dist)).toThrow(/unsafe/i);
+    expect(existsSync(join(dist, SUMS_FILE))).toBe(false);
+  });
+
   it("throws when index.html is missing", () => {
     const dist = tempDir("web-preview-no-index-");
     writeFileSync(join(dist, "other.txt"), "x");
 
     expect(() => writeChecksums(dist)).toThrow(/index\.html/);
+  });
+
+  it("throws when index.html is a directory", () => {
+    const dist = tempDir("web-preview-dir-index-");
+    mkdirSync(join(dist, "index.html"));
+    writeFileSync(join(dist, "other.txt"), "x");
+
+    expect(() => writeChecksums(dist)).toThrow(/index\.html.*missing/);
   });
 
   it("throws when the dist is empty", () => {
@@ -428,6 +466,26 @@ describe("verifyChecksums", () => {
     chmodSync(join(dist, SUMS_FILE), 0o000);
 
     expect(() => verifyChecksums(`${link}/`, SHA)).toThrow(/symlink/);
+  });
+
+  it.each(["/.", "/./", "/.//."])(
+    "refuses a symlinked dist root spelled with %s before reading",
+    (suffix) => {
+      const dist = stampedDist();
+      const link = join(tempDir("web-preview-link-"), "dist");
+      symlinkSync(dist, link);
+      // Unreadable, so reading through the link fails with EACCES instead of
+      // reaching the walk that refuses the root.
+      chmodSync(join(dist, SUMS_FILE), 0o000);
+
+      expect(() => verifyChecksums(`${link}${suffix}`, SHA)).toThrow(/symlink/);
+    },
+  );
+
+  it("still accepts a real dist root spelled with a trailing dot segment", () => {
+    const dist = stampedDist();
+
+    expect(verifyChecksums(`${dist}/.`, SHA).files).toBe(2);
   });
 
   it("refuses a manifest path the writer would refuse before reading it", () => {
