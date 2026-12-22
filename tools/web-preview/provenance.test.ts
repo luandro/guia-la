@@ -4,6 +4,7 @@ import {
   appendFileSync,
   chmodSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -100,6 +101,24 @@ function sumsPaths(dist: string): string[] {
     .split("\n")
     .filter((line) => line !== "")
     .map((line) => line.slice(66));
+}
+
+/** A dist root spelled so its ".." crosses a symlink. */
+function aliasDotDotRoot(): string {
+  const root = tempDir("web-preview-alias-");
+  const dist = join(root, "dist");
+  writeDistFile(dist, "index.html", "<html></html>");
+  writeFileSync(
+    join(dist, "live-commit.json"),
+    JSON.stringify({ commit: SHA }),
+  );
+  writeChecksums(dist);
+  mkdirSync(join(root, "other", "sub"), { recursive: true });
+  mkdirSync(join(root, "other", "dist"));
+  writeFileSync(join(root, "other", "dist", "other.txt"), "other\n");
+  symlinkSync(join(root, "other", "sub"), join(root, "alias"));
+  // Concatenated because join collapses "..".
+  return `${root}/alias/../dist`;
 }
 
 /** The record env and its files; CLOUDFLARE_API_TOKEN is a dummy, not real. */
@@ -309,6 +328,23 @@ describe("writeChecksums", () => {
     expect(() => writeChecksums(`${link}/`)).toThrow(/symlink/);
   });
 
+  it("refuses a dist root whose .. crosses a symlink", () => {
+    expect(() => writeChecksums(aliasDotDotRoot())).toThrow(/ambiguous/);
+  });
+
+  it("replaces a SHA256SUMS hard-linked to index.html without changing index.html", () => {
+    const dist = stampedDist();
+    const index = join(dist, "index.html");
+    const original = readFileSync(index, "utf8");
+    unlinkSync(join(dist, SUMS_FILE));
+    linkSync(index, join(dist, SUMS_FILE));
+
+    writeChecksums(dist);
+
+    expect(readFileSync(index, "utf8")).toBe(original);
+    expect(verifyChecksums(dist, SHA).files).toBe(2);
+  });
+
   it.each(["/.", "/./", "/.//."])(
     "refuses a symlinked dist root spelled with %s",
     (suffix) => {
@@ -437,6 +473,27 @@ describe("verifyChecksums", () => {
     writeFileSync(join(dist, SUMS_FILE), `${hash}  live-commit.json\n`);
 
     expect(() => verifyChecksums(dist, SHA)).toThrow(/index\.html/);
+  });
+
+  it("refuses a symlink inside the export named with a newline without a raw newline in the error", () => {
+    const dist = stampedDist();
+    const target = join(tempDir("web-preview-outside-"), "x.txt");
+    writeFileSync(target, "x");
+    symlinkSync(target, join(dist, "a\n::warning::spoof"));
+
+    let message = "";
+    try {
+      verifyChecksums(dist, SHA);
+    } catch (caught) {
+      message = caught instanceof Error ? caught.message : String(caught);
+    }
+
+    expect(message).toMatch(/symlink/);
+    expect(message).not.toContain("\n");
+  });
+
+  it("refuses a dist root whose .. crosses a symlink", () => {
+    expect(() => verifyChecksums(aliasDotDotRoot(), SHA)).toThrow(/ambiguous/);
   });
 
   it("refuses a file name that is not valid UTF-8", () => {
