@@ -549,8 +549,9 @@ describe("renderComment", () => {
     });
 
     expect(body).toContain(
-      `The preview at ${OLD_URL} could not be read when this comment was written; it is not this pull request's head.`,
+      `The preview at ${OLD_URL} could not be read when this comment was written, so the commit it serves is unknown.`,
     );
+    expect(body).not.toContain("it is not this pull request's head");
     expect(body).not.toContain("still serves");
     expectNoStateLine(body);
   });
@@ -592,6 +593,26 @@ describe("renderComment", () => {
       expectNoStateLine(body);
     },
   );
+
+  it("renders a stale export body when the preview cannot be read", () => {
+    const body = renderComment({
+      ...base,
+      status: "stale",
+      headSha: SHA,
+      state: { url: OLD_URL, commit: OLD_SHA },
+      servedCommit: null,
+      failedStage: "export",
+    });
+
+    expect(body).toContain(
+      `**Stale.** The export for commit \`${SHA}\` failed.`,
+    );
+    expect(body).toContain(
+      `The preview at ${OLD_URL} could not be read when this comment was written, so the commit it serves is unknown.`,
+    );
+    expect(body).not.toContain("it is not this pull request's head");
+    expectNoStateLine(body);
+  });
 
   it.each(["export", "deploy"])(
     "renders a cancelled %s stage as cancelled or timed out",
@@ -1629,6 +1650,46 @@ describe("convergence", () => {
       });
     },
   );
+
+  it("edits the comment to Current on a partial re-run that carries over the build job at attempt 2", async () => {
+    const run: SimRun = {
+      ...oneRun([], PREVIEW_RUN_ID)[0]!,
+      run_attempt: 1,
+      attemptJobs: {
+        1: [green(BUILD), red(DEPLOY)],
+        2: [{ ...green(BUILD), run_attempt: 2 }, green(DEPLOY)],
+      },
+    };
+    const harness = createSim({ runs: [run] });
+
+    const first = await sync(harness, { ...BASE_ENV, GITHUB_RUN_ID: "700" });
+    expect(first.result).toEqual({
+      written: true,
+      status: "stale",
+      id: 500,
+    });
+    expect(harness.commentBody()).toContain(
+      `**Stale.** The deploy for commit \`${SHA}\` failed.`,
+    );
+
+    run.run_attempt = 2;
+    const second = await sync(harness, { ...BASE_ENV, GITHUB_RUN_ID: "800" });
+
+    expect(second.result).toEqual({
+      written: true,
+      status: "current",
+      id: 500,
+    });
+    expect(harness.sim.comments).toHaveLength(1);
+    expect(second.writes.map((call) => call.method)).toEqual(["POST", "PATCH"]);
+    const final = harness.commentBody();
+    expect(final).toContain(
+      `**Current.** The preview serves commit \`${SHA}\`.`,
+    );
+    expect(final).toContain(
+      `- Workflow run: https://github.com/${REPO}/actions/runs/${PREVIEW_RUN_ID}/attempts/2`,
+    );
+  });
 
   it("reads jobs for the observed attempt when the run advances before the jobs read", async () => {
     const run: SimRun = {
