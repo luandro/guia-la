@@ -64,6 +64,10 @@ export function toTidesView(result: ApiResult<TideData>, now: Date): TidesView {
   // The answer ends at the earlier of its own validity (next local midnight,
   // series end or staleness horizon) and the series end. The end instant
   // itself already counts as expired: a curve is never shown a second late.
+  // series.valid_until is inclusive on the wire, but meta.valid_until does not
+  // say whether it is a day end (which must expire at its instant) or a
+  // series end, so every end is treated alike and the series' last covered
+  // second shows as unavailable. That costs one second and is never wrong.
   const end = earliest([result.meta.valid_until, data.series.valid_until]);
   if (end !== null && now.getTime() >= Date.parse(end)) {
     return {

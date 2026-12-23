@@ -178,3 +178,99 @@ describe("formatInstant", () => {
     expect(text).toContain("11:59");
   });
 });
+
+// Generated cases (SPEC: property tests around 21:00 local and the validity
+// edges are required for tide code). A seeded generator keeps every run the
+// same, so a failure names a reproducible instant.
+function seeded(seed: number) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let x = state;
+    x = Math.imul(x ^ (x >>> 15), x | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+type Available = Extract<typeof availableDay, { ok: true }>;
+
+function withBounds(
+  metaValidUntil: string | null,
+  seriesValidUntil: string,
+): Available {
+  const base = availableDay as Available;
+  return {
+    ...base,
+    data: {
+      ...base.data,
+      series: { ...SERIES, valid_until: seriesValidUntil },
+    } as Available["data"],
+    meta: { ...base.meta, valid_until: metaValidUntil },
+  };
+}
+
+describe("toTidesView around 21:00 local and the validity edges", () => {
+  // 21:00 in Belem (UTC-3) on 2027-01-14 is 2027-01-15T00:00Z: the UTC date
+  // flips while the local day does not (legacy #62).
+  const nineLocal = Date.parse("2027-01-15T00:00:00Z");
+
+  it("keeps the server's local day for any instant within 90 minutes of 21:00 local", () => {
+    const random = seeded(62);
+    for (let i = 0; i < 500; i++) {
+      const offset = Math.round((random() * 2 - 1) * 90 * 60_000);
+      const now = new Date(nineLocal + offset);
+      const view = toTidesView(availableDay, now);
+      expect(view.kind, now.toISOString()).toBe("curve");
+      if (view.kind !== "curve") continue;
+      expect(view.localDate, now.toISOString()).toBe("2027-01-14");
+      expect(view.timezone).toBe("America/Belem");
+    }
+  });
+
+  it("expires exactly at the earlier of the answer's and the series' end, whichever is set", () => {
+    const random = seeded(4);
+    const start = Date.parse("2027-01-14T12:00:00Z");
+    const window = 24 * 60 * 60_000;
+    for (let i = 0; i < 500; i++) {
+      const series = start + Math.round(random() * window);
+      const metaEnd =
+        random() < 0.2 ? null : start + Math.round(random() * window);
+      const end = metaEnd === null ? series : Math.min(metaEnd, series);
+      const edge = random() < 0.5 ? end : (metaEnd ?? series);
+      const nudge = [-1000, -1, 0, 1, 1000][Math.floor(random() * 5)] ?? 0;
+      const now = edge + nudge;
+      const result = withBounds(
+        metaEnd === null ? null : new Date(metaEnd).toISOString(),
+        new Date(series).toISOString(),
+      );
+      const view = toTidesView(result, new Date(now));
+      const label = JSON.stringify({ metaEnd, series, now });
+      if (now >= end) {
+        expect(view.kind, label).toBe("unavailable");
+        if (view.kind !== "unavailable") continue;
+        expect(view.reason, label).toBe("expired");
+        expect(Date.parse(view.unavailableAfter ?? ""), label).toBe(end);
+        expect(view.localDate, label).toBe("2027-01-14");
+      } else {
+        expect(view.kind, label).toBe("curve");
+        if (view.kind !== "curve") continue;
+        expect(Date.parse(view.validUntil), label).toBe(end);
+      }
+    }
+  });
+
+  it("counts the series' last covered second as expired on purpose", () => {
+    // series.valid_until is inclusive on the wire, and the server still serves
+    // that instant. The client cannot tell a series end from a day end in
+    // meta.valid_until (the day end must expire at its instant), so it treats
+    // every end alike and gives up the last second: unavailable, never late.
+    const view = toTidesView(lastSeriesDay, at(SERIES.valid_until));
+    expect(view.kind).toBe("unavailable");
+    if (view.kind === "unavailable") expect(view.reason).toBe("expired");
+    expect(
+      toTidesView(lastSeriesDay, new Date(Date.parse(SERIES.valid_until) - 1))
+        .kind,
+    ).toBe("curve");
+  });
+});
