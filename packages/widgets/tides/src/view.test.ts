@@ -260,6 +260,41 @@ describe("toTidesView around 21:00 local and the validity edges", () => {
     }
   });
 
+  it("never decides availability from the series start: the server picks the day", () => {
+    // The route only answers a day inside the series, so valid_from is the
+    // server's edge. Around it the client shows the answer as sent and its
+    // expiry still follows the ends alone, wherever the start falls.
+    const random = seeded(3);
+    const firstDayStart = Date.parse("2027-01-14T03:00:00Z"); // 00:00 local
+    for (let i = 0; i < 500; i++) {
+      const validFrom =
+        firstDayStart + Math.round((random() * 2 - 1) * 60 * 60_000);
+      const nudge = [-1000, -1, 0, 1, 1000][Math.floor(random() * 5)] ?? 0;
+      const now = validFrom + nudge;
+      const base = withBounds(
+        "2027-01-15T03:00:00.000Z",
+        "2027-01-16T02:59:59.000Z",
+      );
+      const result: Available = {
+        ...base,
+        data: {
+          ...base.data,
+          series: {
+            ...SERIES,
+            valid_until: "2027-01-16T02:59:59.000Z",
+            valid_from: new Date(validFrom).toISOString(),
+          },
+        } as Available["data"],
+      };
+      const view = toTidesView(result, new Date(now));
+      const label = JSON.stringify({ validFrom, now });
+      expect(view.kind, label).toBe("curve");
+      if (view.kind !== "curve") continue;
+      expect(view.localDate, label).toBe("2027-01-14");
+      expect(view.validUntil, label).toBe("2027-01-15T03:00:00.000Z");
+    }
+  });
+
   it("counts the series' last covered second as expired on purpose", () => {
     // series.valid_until is inclusive on the wire, and the server still serves
     // that instant. The client cannot tell a series end from a day end in
