@@ -291,6 +291,41 @@ describe("tides screen with data", () => {
     }
   });
 
+  it("draws at most 48 bars for a day sampled every 10 minutes, so the chart fits a narrow card", async () => {
+    if (!availableDay.ok || !availableDay.data.data_available)
+      throw new Error("fixture is an available day");
+    const dense: ApiResult<TideData> = {
+      ...availableDay,
+      data: {
+        ...availableDay.data,
+        points: Array.from({ length: 144 }, (_, i) => {
+          const hour = Math.floor(i / 6);
+          const minute = (i % 6) * 10;
+          const at = new Date(Date.UTC(2027, 0, 14, hour + 3, minute));
+          return {
+            at: at.toISOString(),
+            local_time: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
+            height_m:
+              Math.round(
+                (1.8 + 1.4 * Math.cos((2 * Math.PI * (i / 6 - 2.3)) / 12.42)) *
+                  100,
+              ) / 100,
+          };
+        }),
+      },
+    };
+    const view = render(async () => dense);
+    try {
+      await settle();
+      const drawn = bars(view.container);
+      expect(drawn.length).toBeGreaterThan(0);
+      expect(drawn.length).toBeLessThanOrEqual(48);
+      expect(drawn[0]?.getAttribute("aria-label")).toContain("time=00:00");
+    } finally {
+      view.unmount();
+    }
+  });
+
   it("never renders the previous loader's curve after the loader changes", async () => {
     const seen: string[] = [];
     function Probe({ load }: { load: TideLoader }) {
