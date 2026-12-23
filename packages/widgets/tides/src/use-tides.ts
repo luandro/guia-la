@@ -32,9 +32,18 @@ export function useTides(
   load: TideLoader,
   deadlineMs: number = TIDE_DEADLINE_MS,
 ): { view: TidesView; retry: () => void } {
-  const [result, setResult] = useState<
-    ApiResult<TideData> | "loading" | "failed"
-  >("loading");
+  // The result is kept with the loader that produced it, so the render right
+  // after a loader change shows loading instead of the previous answer.
+  const [stored, setStored] = useState<{
+    load: TideLoader;
+    value: ApiResult<TideData> | "loading" | "failed";
+  }>({ load, value: "loading" });
+  const setResult = useCallback(
+    (value: ApiResult<TideData> | "loading" | "failed") =>
+      setStored({ load, value }),
+    [load],
+  );
+  const result = stored.load === load ? stored.value : "loading";
   const [attempt, setAttempt] = useState(0);
   const [tick, setTick] = useState(0);
 
@@ -63,7 +72,7 @@ export function useTides(
       current = false;
       clearTimeout(deadline);
     };
-  }, [load, attempt, deadlineMs]);
+  }, [load, attempt, deadlineMs, setResult]);
 
   const view: TidesView =
     result === "loading"
