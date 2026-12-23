@@ -23,6 +23,17 @@ export type Translate = (
 
 const BAR_MIN = 8;
 const BAR_RANGE = 72;
+/**
+ * At most this many bars are drawn, so the fixed 2 px gaps leave room for the
+ * bars in a 320 px wide screen's card. A denser day is drawn every n-th
+ * sample; the highs and lows still come from every sample.
+ */
+const MAX_BARS = 48;
+
+function chartPoints<T>(points: readonly T[]): T[] {
+  const step = Math.ceil(points.length / MAX_BARS);
+  return points.filter((_, index) => index % step === 0);
+}
 
 /**
  * What the tides screen shows for one view: a curve always with its source,
@@ -124,7 +135,7 @@ function Curve({
           height: BAR_MIN + BAR_RANGE,
         }}
       >
-        {view.points.map((point) => (
+        {chartPoints(view.points).map((point) => (
           <View
             key={point.localTime}
             testID="tide-bar"
