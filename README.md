@@ -58,6 +58,12 @@ pnpm storybook:build
 pnpm a11y
 ```
 
+All CI checks locally (issue #147): `pnpm check:ci` runs every step of
+`.github/workflows/ci.yml` that can run on your machine and ends with a
+PASS/FAIL/SKIPPED summary; skipped steps name the missing prerequisite
+(Chromium, Docker, dependencies). `pnpm check:ci --list` shows the steps and
+the CI-only checks (native builds, credential-dependent deploys).
+
 ## Local Android build
 
 With an emulator running (e.g. `Medium_Phone_API_35` via avdmanager) —

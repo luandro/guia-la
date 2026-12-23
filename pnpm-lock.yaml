@@ -773,6 +773,9 @@ importers:
 
   packages/widgets/transport:
     dependencies:
+      '@guia-la/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
       '@guia-la/ui':
         specifier: workspace:*
         version: link:../../ui
