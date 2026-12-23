@@ -4,7 +4,7 @@ import type { TideData } from "@guia-la/contracts";
 import { renderWithTheme } from "@guia-la/testing/render";
 import { TidesScreen, WeatherCard } from "@guia-la/widgets-tides";
 import { act } from "react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import en from "../locales/en.json";
 import { availableDay, providerFailed } from "./fixtures";
@@ -55,24 +55,38 @@ describe("weather card (08-4b)", () => {
     }
   });
 
-  it.each([
-    ["a tide curve", availableDay],
-    ["an unavailable tide day", providerFailed],
-  ])("stays unavailable beside %s", async (_name, result) => {
-    const load = async (): Promise<ApiResult<TideData>> => result;
-    const view = renderWithTheme(
-      <TidesScreen t={t} load={load} locale="en-US" />,
-    );
-    try {
-      await act(async () => {
-        await Promise.resolve();
-      });
-      expect(textOf(view.container)).toContain(
-        "widgets.tides.weather.unavailable",
+  describe("beside the tide screen", () => {
+    // Inside the fixture day's validity, so the curve row really is a curve.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2027-01-14T15:00:00Z"));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each([
+      ["a tide curve", availableDay, 24],
+      ["an unavailable tide day", providerFailed, 0],
+    ])("stays unavailable beside %s", async (_name, result, barCount) => {
+      const load = async (): Promise<ApiResult<TideData>> => result;
+      const view = renderWithTheme(
+        <TidesScreen t={t} load={load} locale="en-US" />,
       );
-    } finally {
-      view.unmount();
-    }
+      try {
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(
+          view.container.querySelectorAll('[data-testid="tide-bar"]'),
+        ).toHaveLength(barCount);
+        expect(textOf(view.container)).toContain(
+          "widgets.tides.weather.unavailable",
+        );
+      } finally {
+        view.unmount();
+      }
+    });
   });
 
   it("is not part of the compose placeholder", () => {
