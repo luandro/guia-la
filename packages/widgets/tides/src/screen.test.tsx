@@ -9,6 +9,8 @@ import {
   __GUIA_WIDGET_TIDES__,
   TIDE_DEADLINE_MS,
   TidesScreen,
+  type TideLoader,
+  useTides,
   manifest,
 } from "@guia-la/widgets-tides";
 import { act } from "react";
@@ -284,6 +286,29 @@ describe("tides screen with data", () => {
         await Promise.resolve();
       });
       expect(textOf(view.container)).not.toContain(FIXTURE_SOURCE);
+    } finally {
+      view.unmount();
+    }
+  });
+
+  it("never renders the previous loader's curve after the loader changes", async () => {
+    const seen: string[] = [];
+    function Probe({ load }: { load: TideLoader }) {
+      const { view } = useTides(load);
+      seen.push(view.kind === "curve" ? view.source : view.kind);
+      return null;
+    }
+    const first = async (): Promise<ApiResult<TideData>> => availableDay;
+    const second = () => new Promise<ApiResult<TideData>>(() => undefined);
+    const view = renderWithTheme(<Probe load={first} />);
+    try {
+      await settle();
+      expect(seen.at(-1)).toBe(FIXTURE_SOURCE);
+      seen.length = 0;
+      view.rerender(<Probe load={second} />);
+      await settle();
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen).not.toContain(FIXTURE_SOURCE);
     } finally {
       view.unmount();
     }
