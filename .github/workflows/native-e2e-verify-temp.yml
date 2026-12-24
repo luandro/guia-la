@@ -1,0 +1,231 @@
+# Native end-to-end prototype (Phase 05, task 8, route B).
+#
+# Purpose: measure S13, the flake rate of one Maestro smoke flow on the GitHub
+# Actions Android emulator (docs/pipeline/simulators.md). The app is built on
+# the runner itself with `expo prebuild` + Gradle, so no EAS build is spent and
+# no paid plan is involved.
+#
+# Trigger policy (D-16, review 8.4 / R6): never on a pull request or a push.
+# Only a manual dispatch (with a repeat count) and one weekly schedule, so the
+# prototype measures flake rate without gating anyone's PR.
+#
+# Cost: $0. The repository is public, so standard GitHub-hosted runners are
+# free. Nothing here reads a secret: the release APK is signed with the debug
+# keystore the Expo template generates, and the emulator runs on the runner.
+
+name: TEMPORARY Native E2E (Android emulator)
+
+on:
+  push:
+    branches: [mvp-native-proof]
+
+permissions:
+  contents: read
+
+# One run at a time per ref; a queued run waits instead of cancelling one
+# whose emulator is already booted.
+concurrency:
+  group: native-e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  LOCAL_API_URL: "http://127.0.0.1:8787"
+  LOCAL_API_PORT: "8787"
+
+jobs:
+  build-android:
+    name: Build the release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      # The artifact's immutable id, so the emulator job can download it even
+      # after "Re-run failed jobs" increments run_attempt without rebuilding.
+      apk-artifact-id: ${{ steps.upload-apk.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      # Generated widget output is git-ignored (06-4b), so compose the
+      # flagship profile before expo evaluates app.config.ts.
+      - name: Compose flagship widgets
+        env:
+          APP_API_URL: "${{ 'cotijuba' == 'cotijuba' && env.LOCAL_API_URL || '' }}"
+        run: pnpm compose --profile flagship
+      # The release variant embeds the JS bundle, so the emulator needs no
+      # Metro server (a debug build would need one, and expo-dev-client would
+      # show its launcher instead of the app).
+      - name: Prebuild the Android project
+        working-directory: apps/app
+        env:
+          APP_ENV: preview
+          APP_VARIANT: flagship
+          APP_API_URL: "${{ 'cotijuba' == 'cotijuba' && env.LOCAL_API_URL || '' }}"
+        run: pnpm exec expo prebuild --platform android --no-install --clean
+      - name: Allow plain HTTP to the local API in this build only
+        if: "${{ 'cotijuba' == 'cotijuba' }}"
+        env:
+          MANIFEST: "apps/app/android/app/src/main/AndroidManifest.xml"
+        run: |
+          if [ ! -f "$MANIFEST" ]; then
+            echo "error: $MANIFEST does not exist" >&2
+            exit 1
+          fi
+          if grep -q 'usesCleartextTraffic' "$MANIFEST"; then
+            echo "error: $MANIFEST already sets android:usesCleartextTraffic" >&2
+            exit 1
+          fi
+          count=$(grep -cE '^[[:space:]]*<application([[:space:]>]|$)' "$MANIFEST" || true)
+          if [ "$count" -ne 1 ]; then
+            echo "error: expected exactly one <application> tag in $MANIFEST, found $count" >&2
+            exit 1
+          fi
+          tmp=$(mktemp)
+          sed 's/<application /<application android:usesCleartextTraffic="true" /' "$MANIFEST" > "$tmp"
+          if ! grep -q 'usesCleartextTraffic' "$tmp"; then
+            rm -f "$tmp"
+            echo "error: did not reach the <application> tag in $MANIFEST" >&2
+            exit 1
+          fi
+          mv "$tmp" "$MANIFEST"
+          grep 'usesCleartextTraffic' "$MANIFEST"
+      - name: Build the release APK
+        working-directory: apps/app/android
+        # expo-constants and the JS bundle task read app.config.ts again here.
+        env:
+          APP_ENV: preview
+          APP_VARIANT: flagship
+          APP_API_URL: "${{ 'cotijuba' == 'cotijuba' && env.LOCAL_API_URL || '' }}"
+        # x86_64 only: the emulator's architecture, so nothing else compiles.
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+      - name: Upload the release APK
+        id: upload-apk
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-e2e-apk-${{ github.sha }}-${{ github.run_attempt }}
+          path: apps/app/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 7
+          if-no-files-found: error
+
+  e2e-android:
+    name: Maestro smoke flow on the emulator
+    needs: build-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: "${{ 'cotijuba' == 'cotijuba' }}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: "${{ 'cotijuba' == 'cotijuba' }}"
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install dependencies
+        if: "${{ 'cotijuba' == 'cotijuba' }}"
+        run: pnpm install --frozen-lockfile
+      # The udev rule from the android-emulator-runner README: KVM must be
+      # usable by the runner user for hardware acceleration.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # By id, not by name: a name keyed by run_attempt breaks "Re-run failed
+      # jobs", because the build job does not rerun and the emulator would ask
+      # for an artifact that was never uploaded. download-artifact v8 README
+      # at this SHA: "When downloading a single artifact by ID, the behavior
+      # is identical to downloading by name - the artifact contents are
+      # extracted directly to the specified path without creating a
+      # subdirectory." So the APK is at <path>/app-release.apk even though
+      # merge-multiple defaults to false.
+      - name: Download the release APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build-android.outputs.apk-artifact-id }}
+          path: ${{ runner.temp }}/apk
+      # Pinned CLI, checksum verified before unzip: never pipe a remote
+      # install script into a shell.
+      - name: Install Maestro
+        env:
+          MAESTRO_VERSION: cli-2.14.0
+          MAESTRO_HOME: ${{ runner.temp }}/maestro
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/maestro.zip" \
+            "https://github.com/mobile-dev-inc/Maestro/releases/download/$MAESTRO_VERSION/maestro.zip"
+          echo "8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500  $RUNNER_TEMP/maestro.zip" > "$RUNNER_TEMP/maestro.zip.sha256"
+          sha256sum --check "$RUNNER_TEMP/maestro.zip.sha256"
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$MAESTRO_HOME"
+          chmod +x "$MAESTRO_HOME/maestro/bin/maestro"
+          echo "$MAESTRO_HOME/maestro/bin" >> "$GITHUB_PATH"
+      - name: Run the smoke flow
+        if: "${{ 'cotijuba' != 'cotijuba' }}"
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          APK_PATH: ${{ runner.temp }}/apk/app-release.apk
+          APP_ID: la.guia.app.preview
+          # The schedule sets no inputs, so it runs one batch of 20, the
+          # sample the owner's 1-in-20 threshold is applied to. A manual
+          # dispatch defaults to one run.
+          REPEAT: ${{ inputs.repeat || '20' }}
+          OUT_DIR: ${{ runner.temp }}/native-e2e
+          FLOW: .maestro/smoke.yaml
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: "-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none"
+          # One line: the action runs each line of the script separately.
+          script: bash scripts/native-e2e/run-flows.sh
+      - name: Start the local API
+        if: "${{ 'cotijuba' == 'cotijuba' }}"
+        env:
+          LOCAL_API_DIR: ${{ runner.temp }}/native-e2e/local-api
+          LOCAL_API_PORT: "${{ env.LOCAL_API_PORT }}"
+        run: bash scripts/native-e2e/local-api.sh start "$LOCAL_API_DIR" "$LOCAL_API_PORT"
+      - name: Run the Cotijuba flow
+        if: "${{ 'cotijuba' == 'cotijuba' }}"
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          APK_PATH: ${{ runner.temp }}/apk/app-release.apk
+          APP_ID: la.guia.app.preview
+          REPEAT: ${{ inputs.repeat || '1' }}
+          OUT_DIR: ${{ runner.temp }}/native-e2e
+          FLOW: .maestro/cotijuba.yaml
+          LOCAL_API_PORT: "${{ env.LOCAL_API_PORT }}"
+          RECORD: "1"
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: "-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none"
+          # One line: the action runs each line of the script separately.
+          script: bash scripts/native-e2e/run-flows.sh
+      - name: Stop the local API
+        if: "${{ always() && 'cotijuba' == 'cotijuba' }}"
+        env:
+          LOCAL_API_DIR: ${{ runner.temp }}/native-e2e/local-api
+        run: bash scripts/native-e2e/local-api.sh stop "$LOCAL_API_DIR"
+      - name: Upload the Maestro results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-e2e-android-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-e2e
+          retention-days: 14
+          if-no-files-found: warn

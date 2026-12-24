@@ -235,8 +235,10 @@ export const CI_ONLY_JOBS = {
 /** Other workflows: native builds and anything that needs credentials. */
 export const CI_ONLY_WORKFLOWS = {
   "native-builds.yml": "native EAS builds; needs Expo credentials.",
+  "native-e2e-ios-verify-temp.yml": "throwaway twin, never merged.",
   "native-e2e-ios.yml":
     "iOS simulator smoke; builds the app with xcodebuild and needs the macOS simulator, runs by hand only.",
+  "native-e2e-verify-temp.yml": "throwaway twin, never merged.",
   "native-e2e.yml":
     "Android emulator smoke; builds an APK and needs a KVM emulator, runs weekly or by hand.",
   "web-preview.yml": "PR preview deploy; needs Cloudflare credentials.",
