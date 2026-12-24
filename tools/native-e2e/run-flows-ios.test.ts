@@ -121,6 +121,9 @@ interface RunOptions {
   /** OUT_DIR and FLOW: null leaves the variable unset. */
   outDir?: "default" | null;
   flow?: "default" | null;
+  /** MAESTRO_DRIVER_STARTUP_TIMEOUT in ms; undefined leaves the variable
+   * unset. */
+  driverTimeout?: string;
 }
 
 interface RunResult {
@@ -137,6 +140,9 @@ interface RunResult {
   tempDir: string;
   /** One line per xcrun, simctl or maestro call, in order, or null. */
   calls: string[] | null;
+  /** MAESTRO_DRIVER_STARTUP_TIMEOUT the fake `maestro` saw on each of its
+   * calls, in order, or null. */
+  driverTimeouts: string[] | null;
   /** Content of run-<n>.mp4 per iteration number (1-based). */
   videos: (string | null)[];
 }
@@ -195,6 +201,7 @@ const simctlStub = [
 const maestroStub = [
   "#!/usr/bin/env bash",
   `printf '%s\\n' "$*" >> "$STUB_CALLS_LOG"`,
+  `printf '%s\\n' "\${MAESTRO_DRIVER_STARTUP_TIMEOUT:-unset}" >> "$STUB_TIMEOUT_LOG"`,
   'counter="$STUB_MAESTRO_CALLS"',
   "n=0",
   '[ -f "$counter" ] && n=$(cat "$counter")',
@@ -218,6 +225,7 @@ function runFlows({
   recorderIgnoresSigint = false,
   outDir: outDirOption = "default",
   flow = "default",
+  driverTimeout,
 }: RunOptions): RunResult {
   const temp = mkdtempSync(join(tmpdir(), "native-e2e-ios-"));
   tempDirs.push(temp);
@@ -228,6 +236,9 @@ function runFlows({
   // can check what ran before what.
   const callsLog = join(temp, "calls");
   const maestroCalls = join(temp, "maestro-calls");
+  // The driver timeout goes to its own log: the calls log is compared as a
+  // whole.
+  const timeoutLog = join(temp, "driver-timeout");
   writeExecutable(join(bin, "xcrun"), xcrunStub);
   writeExecutable(join(bin, "simctl"), simctlStub);
   writeExecutable(join(bin, "maestro"), maestroStub);
@@ -259,6 +270,7 @@ function runFlows({
     STUB_INSTALL_CODE: String(installCode),
     STUB_FAIL_ON_CALL: String(failOnCall),
     STUB_MAESTRO_CALLS: maestroCalls,
+    STUB_TIMEOUT_LOG: timeoutLog,
     STUB_IGNORE_SIGINT: recorderIgnoresSigint ? "1" : "",
     APP_PATH: appPath === "missing" ? join(temp, "missing.app") : bundle,
     OUT_DIR: outDir,
@@ -269,6 +281,11 @@ function runFlows({
   if (appPath === null) delete env.APP_PATH;
   if (outDirOption === null) delete env.OUT_DIR;
   if (flow === null) delete env.FLOW;
+  // A limit set in this process must not hide what the script passes on.
+  delete env.MAESTRO_DRIVER_STARTUP_TIMEOUT;
+  if (driverTimeout !== undefined) {
+    env.MAESTRO_DRIVER_STARTUP_TIMEOUT = driverTimeout;
+  }
   if (appIdOption === null) {
     delete env.APP_ID;
   } else {
@@ -299,6 +316,9 @@ function runFlows({
     tempDir: temp,
     calls: existsSync(callsLog)
       ? readFileSync(callsLog, "utf8").trimEnd().split("\n")
+      : null,
+    driverTimeouts: existsSync(timeoutLog)
+      ? readFileSync(timeoutLog, "utf8").trimEnd().split("\n")
       : null,
     videos: (results ?? []).slice(1).map((_, index) => {
       const video = join(outDir, `run-${index + 1}.mp4`);
@@ -578,5 +598,19 @@ describe("run-flows-ios.sh iterations", () => {
     expect(resultColumn(result.results ?? [])).toEqual(["pass"]);
     expect(result.videos).toEqual(["started"]);
     expect(result.stderr).toContain("recorder");
+  });
+});
+
+describe("run-flows-ios.sh driver start timeout", () => {
+  it("gives the Maestro driver ten minutes to start", () => {
+    const result = runFlows({ repeat: "2" });
+
+    expect(result.driverTimeouts).toEqual(["600000", "600000"]);
+  });
+
+  it("keeps a driver start limit set by the caller", () => {
+    const result = runFlows({ repeat: "1", driverTimeout: "300000" });
+
+    expect(result.driverTimeouts).toEqual(["300000"]);
   });
 });
