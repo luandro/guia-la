@@ -110,7 +110,8 @@ export async function readBoatRoute(routeId: string): Promise<BoatRouteData> {
  * here; only a build with no API rejects.
  */
 export async function readTides(): Promise<ApiResult<TideData>> {
-  throw new Error("not built yet");
+  const client = requireClient();
+  return client.getTides({ slug: getAppConfig().destinationId });
 }
 
 /**
@@ -118,7 +119,12 @@ export async function readTides(): Promise<ApiResult<TideData>> {
  * the route's locale, in one page of at most 100.
  */
 export async function listLocalServices(
-  _locale: string,
+  locale: string,
 ): Promise<LocalServiceData[]> {
-  throw new Error("not built yet");
+  const client = requireClient();
+  const result = await client.listLocalServices(
+    { slug: getAppConfig().destinationId },
+    { locale, limit: "100" },
+  );
+  return dataOf(result);
 }
