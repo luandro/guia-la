@@ -2,6 +2,8 @@ import { resolve } from "node:path";
 
 import { defaultExclude, defineConfig } from "vitest/config";
 
+import { testTimeoutFrom } from "./tools/test-timeout/test-timeout.ts";
+
 // Workspace test config: three inline projects sharing this root config
 // (including the @/ alias from apps/app/tsconfig.json paths). The app
 // project only picks up pure-logic tests (state, i18n, config, metadata);
@@ -25,18 +27,24 @@ export default defineConfig({
         test: {
           name: "packages",
           include: ["packages/*/**/*.{test,spec}.{ts,tsx}"],
+          testTimeout: testTimeoutFrom(process.env, 5000),
+          hookTimeout: testTimeoutFrom(process.env, 10000),
         },
       },
       {
         test: {
           name: "app",
           include: ["apps/app/src/**/*.{test,spec}.{ts,tsx}"],
+          testTimeout: testTimeoutFrom(process.env, 5000),
+          hookTimeout: testTimeoutFrom(process.env, 10000),
         },
       },
       {
         test: {
           name: "api",
           include: ["apps/api/**/*.{test,spec}.ts"],
+          testTimeout: testTimeoutFrom(process.env, 5000),
+          hookTimeout: testTimeoutFrom(process.env, 10000),
         },
       },
       {
@@ -47,7 +55,8 @@ export default defineConfig({
           // not a vitest test (it needs the pinned browser and webServer).
           exclude: [...defaultExclude, "tools/visual-check/**"],
           // The scripts tests spawn the CLIs in child Node processes.
-          testTimeout: 20_000,
+          testTimeout: testTimeoutFrom(process.env, 20_000),
+          hookTimeout: testTimeoutFrom(process.env, 10_000),
         },
       },
     ],
