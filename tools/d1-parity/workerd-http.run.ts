@@ -1,22 +1,15 @@
 // Serves the REAL Worker entry (apps/api/src/index.ts) over HTTP inside
-// workerd through Miniflare, offline: no account and no network. A local D1
-// gets the repo migrations and a Cotijuba seed; Access bindings are dummy
-// values with the real shapes. Every assertion goes through the Worker's own
-// fetch, so the Hono app, its middleware order, the repository and D1 all run
-// as they do in production. Plain node:test, like parity.run.ts.
-//
-// The bundle is built with esbuild (exact pin 0.28.2, already in the lockfile
-// through Vite): workerd cannot load TypeScript or extensionless workspace
-// imports on its own.
+// workerd through Miniflare, offline: no account and no network. The shared
+// start (local-worker.ts) bundles the Worker, runs it with a local D1 that
+// gets the repo migrations and dummy Access bindings, and refuses the
+// isolate's outbound fetch; this file seeds a Cotijuba destination and
+// asserts. Every assertion goes through the Worker's own fetch, so the Hono
+// app, its middleware order, the repository and D1 all run as they do in
+// production. Plain node:test, like parity.run.ts.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 
-import { build } from "esbuild";
-import { Miniflare } from "miniflare";
-import type { MiniflareOptions } from "miniflare";
+import type { Miniflare } from "miniflare";
 
 import { ROUTE_TABLE } from "../../apps/api/src/route-table.ts";
 import { CACHE_CONTROL } from "../../apps/api/src/middleware/cache.ts";
@@ -24,18 +17,19 @@ import {
   errorEnvelopeSchema,
   metaSchema,
 } from "../../packages/contracts/src/envelope.ts";
-import { applyMigrations } from "../../packages/db/src/migrate.ts";
 import {
   seedDestination,
   seedEditorRole,
   seedRows,
 } from "../../packages/db/src/test-support.ts";
 import type { D1Like } from "../../packages/db/src/d1.ts";
+import {
+  ACCESS_AUD as AUDIENCE,
+  ACCESS_ISSUER as ISSUER,
+  startLocalWorker,
+} from "./local-worker.ts";
+import type { LocalD1, LocalWorker } from "./local-worker.ts";
 
-/** A fake team with the real Access domain shape. Never contacted. */
-const ISSUER = "https://guia-la-smoke.cloudflareaccess.com";
-/** A fake audience tag: 64 characters of [A-Za-z0-9], the real tag's shape. */
-const AUDIENCE = "smokeaudience" + "0".repeat(51);
 const CERTS_URL = ISSUER + "/cdn-cgi/access/certs";
 const TOKEN_HEADER = "cf-access-jwt-assertion";
 const DESTINATION = "cotijuba";
@@ -46,37 +40,17 @@ const SERVICE_ID = "5e0d1c2b-3a49-4f8e-9d7c-6b5a4f3e2d11";
 const WRITE_ID = "1f0e6d4c-2b3a-4c5d-8e9f-0a1b2c3d4e01";
 const UNKNOWN = "nowhere";
 
-const root = join(import.meta.dirname, "../..");
-
-/** The real Worker entry, bundled as one ES module for workerd. */
-async function bundle(): Promise<string> {
-  const result = await build({
-    entryPoints: [join(root, "apps/api/src/index.ts")],
-    bundle: true,
-    write: false,
-    format: "esm",
-    platform: "neutral",
-    // Workspace packages declare main, not exports: neutral ignores main
-    // unless it is named.
-    mainFields: ["module", "main"],
-    conditions: ["workerd", "worker"],
-    target: "es2022",
-    logLevel: "silent",
-  });
-  const [file] = result.outputFiles ?? [];
-  assert.ok(file, "esbuild produced no bundle");
-  return file.text;
-}
-
 // The isolate and its state directory exist only after the setup hook below;
 // every helper asserts that it ran.
-let state: string | undefined;
-let mf: Miniflare | undefined;
-let d1: Awaited<ReturnType<Miniflare["getD1Database"]>> | undefined;
+let local: LocalWorker | undefined;
+let d1: LocalD1 | undefined;
+
+// A caller's own stop-signal listener: the start must leave it in place.
+const callerSignal = () => {};
 
 const worker = () => {
-  assert.ok(mf, "Miniflare is running");
-  return mf;
+  assert.ok(local, "Miniflare is running");
+  return local.miniflare;
 };
 const database = () => {
   assert.ok(d1, "the D1 database is set up");
@@ -84,56 +58,21 @@ const database = () => {
 };
 
 /**
- * Dispose the isolate, then remove its state directory: the removal runs even
- * when dispose throws, and both run on success and on a failed setup.
+ * Stop the isolate, then remove its state directory: the removal runs even
+ * when the stop throws, and both run on success and on a failed setup.
  */
-async function cleanup(): Promise<void> {
-  try {
-    if (mf !== undefined) {
-      const running = mf;
-      mf = undefined;
-      await running.dispose();
-    }
-  } finally {
-    if (state !== undefined) {
-      const dir = state;
-      state = undefined;
-      await rm(dir, { recursive: true, force: true });
-    }
-  }
-}
+const cleanup = (): Promise<void> => local?.dispose() ?? Promise.resolve();
 
 // Outbound fetch from the isolate: recorded and refused. The smoke must never
 // reach the network, and a keyset fetch must fail closed instead of hanging.
 const outbound: string[] = [];
 
 before(async () => {
-  state = await mkdtemp(join(tmpdir(), "workerd-http-"));
   try {
-    const options: MiniflareOptions = {
-      modules: true,
-      script: await bundle(),
-      compatibilityDate: "2026-07-01",
-      // Never fetch Cloudflare's cf.json to fill request.cf (parity.run.ts
-      // does the same); this run must work with the network denied.
-      cf: false,
-      d1Databases: { DB: "workerd-http" },
-      d1Persist: join(state, "d1"),
-      bindings: { ACCESS_TEAM_DOMAIN: ISSUER, ACCESS_AUD: AUDIENCE },
-      outboundService: (request: { url: string }) => {
-        outbound.push(request.url);
-        // Miniflare types this handler with its bundled undici Response; at
-        // run time it is an ordinary Response, and a refusal is all this needs.
-        return new Response("offline", { status: 503 }) as never;
-      },
-    };
-    mf = new Miniflare(options);
-
-    d1 = await mf.getD1Database("DB");
+    process.on("SIGTERM", callerSignal);
+    local = await startLocalWorker({ outbound, tmpPrefix: "workerd-http-" });
+    d1 = local.d1;
     const db = d1 as unknown as D1Like;
-    await applyMigrations(
-      db as unknown as Parameters<typeof applyMigrations>[0],
-    );
 
     // The Cotijuba seed, the destination-A rows of apps/api/test/seed.test-helper
     // (one destination, its places, boats, tides and one editor), written through
@@ -265,7 +204,10 @@ before(async () => {
   }
 });
 
-after(cleanup);
+after(async () => {
+  process.removeListener("SIGTERM", callerSignal);
+  await cleanup();
+});
 
 type WorkerResponse = Awaited<ReturnType<Miniflare["dispatchFetch"]>>;
 type WorkerInit = NonNullable<Parameters<Miniflare["dispatchFetch"]>[1]>;
@@ -350,6 +292,13 @@ async function snapshot(id: string): Promise<Snapshot> {
 }
 
 describe("the real Worker entry over HTTP in workerd", () => {
+  it("leaves the caller's stop-signal listeners in place", () => {
+    assert.ok(
+      process.listeners("SIGTERM").includes(callerSignal),
+      "the caller's SIGTERM listener is still registered",
+    );
+  });
+
   it("serves every public GET route of the route table with its cache class", async () => {
     const rows = ROUTE_TABLE.filter(
       (r) => r.method === "GET" && r.auth === "public",
