@@ -10,6 +10,9 @@
 #             video per iteration go
 #   FLOW      the Maestro flow file
 #   REPEAT    canonical decimal 1..20 iterations (default 1)
+#   MAESTRO_DRIVER_STARTUP_TIMEOUT
+#             how long Maestro waits for its iOS driver, in ms (default
+#             600000)
 #
 # Needs xcrun, node and Maestro on PATH: node reads the JSON device list and
 # starts the recorder. Written for bash 3.2 as well, the bash macOS ships.
@@ -30,6 +33,10 @@
 set -euo pipefail
 
 REPEAT="${REPEAT:-1}"
+
+# Maestro waits 120 s for its iOS driver by default. On a CI Mac the first
+# start took just longer than that, so wait up to 10 minutes.
+export MAESTRO_DRIVER_STARTUP_TIMEOUT="${MAESTRO_DRIVER_STARTUP_TIMEOUT:-600000}"
 
 # Canonical decimal only, checked before any arithmetic: 08, 00001 or an
 # oversized digit string would pass a numeric comparison and then break the
