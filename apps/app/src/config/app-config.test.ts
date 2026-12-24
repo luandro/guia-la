@@ -183,6 +183,10 @@ describe("APP_API_URL", () => {
     "https://user:pw@api.guia.la",
     " https://api.guia.la",
     "https://api.guia.la/v1 ",
+    "https://api.example.com?k=1",
+    "https://api.example.com#x",
+    "https://api.example.com?",
+    "https://api.example.com#",
   ];
   const accepted = [
     "https://api.guia.la",

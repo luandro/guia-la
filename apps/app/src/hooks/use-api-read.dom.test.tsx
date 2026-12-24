@@ -91,6 +91,71 @@ describe("useApiRead", () => {
     vi.useRealTimers();
   });
 
+  it("warns once per failed attempt, including a failed retry, without logging response text", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const read = vi.fn(() =>
+      Promise.reject(
+        new Error("API 503 UNAVAILABLE: private response (request req-1)"),
+      ),
+    );
+    const handle = renderWithTheme(<Probe input="en" read={read} />);
+    try {
+      await settle();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenLastCalledWith(
+        "Could not load API read:",
+        "API 503 UNAVAILABLE (request req-1)",
+      );
+      handle.rerender(<Probe input="en" read={read} />);
+      expect(warn).toHaveBeenCalledTimes(1);
+      retry(handle);
+      await settle();
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      handle.unmount();
+      warn.mockRestore();
+    }
+  });
+
+  it("does not warn for success", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const handle = renderWithTheme(
+      <Probe input="en" read={() => Promise.resolve("ok")} />,
+    );
+    try {
+      await settle();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      handle.unmount();
+      warn.mockRestore();
+    }
+  });
+
+  it.each(["pt-BR", "en/route-2"])(
+    "does not warn for a rejected answer after changing input to %s",
+    async (next) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const first = deferred();
+      const second = deferred();
+      const read = vi
+        .fn()
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      const handle = renderWithTheme(<Probe input="en" read={read} />);
+      try {
+        await settle();
+        handle.rerender(<Probe input={next} read={read} />);
+        await settle();
+        first.reject(new Error("late"));
+        await settle();
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        handle.unmount();
+        warn.mockRestore();
+      }
+    },
+  );
+
   it("holds the loading state and makes no call during a static render", () => {
     // A static export renders without effects: the raw HTML is the loading
     // state and no request goes out (spec mvp-cotijuba 6).
