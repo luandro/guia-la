@@ -71,42 +71,59 @@ skips ([flaky-protocol.md](flaky-protocol.md#what-counts-as-a-skip)).
 
 ## Native E2E
 
-native E2E pending — S13/budget/credentials
+native E2E prototype measured on Android — S13 2/20 failed before the launch fix, 0/20 after (owner threshold: at most 1 in 20); not a gate
 
-No `.maestro/` flow ships in Phase 05. Task 8 is explicitly deferred under the
-phase note ([phase-05.md:81](../../planning/src/phases/phase-05.md#L81)), and
-the acceptance checklist item stays unchecked
+Task 8's prototype ran under the owner's route B approval
+([PR #52](https://github.com/luandro/guia-la/pull/52#issuecomment-7819061989)).
+`.maestro/smoke.yaml` checks three things: the app opens, the destination
+renders, and a place detail opens. `.github/workflows/native-e2e.yml` builds
+the app on the runner, at $0 with no secrets, and runs the flow on an Android
+emulator. It runs only on a manual dispatch and the weekly schedule, never per
+pull request, and it is not a required check.
+
+The scheduled run is one batch of 20 iterations. The job fails if any
+iteration fails. A batch with more than 1 failed iteration exceeds the owner's
+threshold and triggers the quarantine protocol
+([flaky-protocol.md](flaky-protocol.md)).
+
+Emulator setup failures are a separate infrastructure class. One example is
+`An error occurred while preparing SDK package Android Emulator: Premature EOF`,
+seen on run 50328780134 attempt 2. It happens before any iteration starts, so
+it is not a smoke iteration result and does not count toward the owner's
+threshold. The workflow has no automatic retry: whoever triages the failed
+run reruns the failed job once by hand (`gh run rerun <run id> --failed`)
+within the APK artifact's 7-day retention, and reruns all jobs after that. A
+second setup failure leaves that week's batch unmeasured. It is reported
+separately from the iteration counts
+([evidence](../evidence/2026-12/p05-8-emulator-proto/README.md#verification-at-e506e81)).
+
+The phase acceptance item stays unchecked
 ([phase-05.md:209](../../planning/src/phases/phase-05.md#L209)). This is a
-blocked gate, not a pass.
+measured prototype, not a pass. Three items are still open:
 
-The blocking reasons, each verifiable in the repo:
-
-- **S12 has its first samples.** The first EAS builds ran on 2026-12-15
-  ([simulators.md:36](../pipeline/simulators.md#L36)). This no longer blocks the
-  flow; the two reasons below do.
-- **S13 is unmeasured.** There is no Maestro flow to measure; one would be
-  written here ([simulators.md:37](../pipeline/simulators.md#L37)).
-- **The free plan has no Maestro jobs.** EAS Workflows on Free gives 60 CI/CD
-  minutes and no Maestro jobs ([budget.md:25](../pipeline/budget.md#L25)),
-  and Starter ($19/month) needs an owner decision under D-16.
+- **The flake rate is measured against an owner threshold.** Before the launch fix, 18 of
+  20 iterations passed. Both stopped at the first checkpoint. The one with
+  logs was a Maestro launch race, not an app defect; the other has no captured
+  cause (unclassified). After the fix, which clears app state before Maestro
+  launches the app, 20 of 20 passed. Observed failures went from 2/20 to 0/20
+  across a small number of emulator boots (4 before, 2 after)
+  ([simulators.md](../pipeline/simulators.md#phase-05-outcome-prototype-measured-decision-pending),
+  [evidence](../evidence/2026-12/p05-8-emulator-proto/README.md)). The owner set
+  the threshold on 2026-12-18 (Owner approvals below).
+- **iOS is not measured.** The approval covers the Android emulator only.
+- **The free plan still has no Maestro jobs.** EAS Workflows on Free gives 60
+  CI/CD minutes and no Maestro jobs ([budget.md:25](../pipeline/budget.md#L25)).
+  Route B does not use them.
 
 ## Activation routes
 
-Either route lifts the deferral; the flow then lands as its own PR.
-
-- **A. EAS build.** The binary source is available since 2026-12-15:
-  `EXPO_TOKEN` and the project link exist, and builds run. The owner still
-  chooses the route, and S13 is still unmeasured: one smoke flow, about 20
-  runs on the emulator, using an EAS build's binary
-  ([simulators.md:29,41](../pipeline/simulators.md#L29)). Maestro jobs hosted
-  by EAS still need a paid plan.
-- **B. $0 prototype on a runner build.** The owner authorises Option B with a
-  build on the runner: `expo prebuild` plus Gradle on `ubuntu-latest`, no
-  `EXPO_TOKEN` and no EAS build spent
-  ([simulators.md:15,30](../pipeline/simulators.md#L30)). One flow runs
-  about 20 times on the Android emulator to record S13
-  ([simulators.md:41](../pipeline/simulators.md#L41)); this is the agent
-  recommendation ([simulators.md:52](../pipeline/simulators.md#L52)).
+- **A. EAS build.** Not taken. The owner chose route B.
+- **B. $0 prototype on a runner build.** Taken on 2026-12-17 and measured on
+  2026-12-18 (above). A workflow run costs 15 to 21 runner minutes, which is
+  free while the repository is public. The weekly batch of 20 is estimated at
+  about 18 to 31 minutes (build 11 to 16.5, emulator boot 1.5 to 2, 16 to 37 s
+  per passing iteration, failing iterations about 72 s). It is an estimate,
+  not measured.
 
 ## Owner approvals
 
@@ -116,14 +133,13 @@ Both approved 2026-12-17 in the [#52 comment](https://github.com/luandro/guia-la
   [flaky-protocol.md](flaky-protocol.md#real-device-smoke-list-for-rc).
 - The prototype-or-defer route: the owner wrote "I authorize the $0 prototype,
   option B: build on the GitHub runner, Android emulator, one Maestro flow run
-  20 times. It stays non-required on pull requests. No paid plan." The flow is
-  not built yet; this section does not claim it is.
+  20 times. It stays non-required on pull requests. No paid plan." PR 05-8
+  builds the flow and measures it (above).
+- **S13 threshold (owner, 2026-12-18, [PR #129](https://github.com/luandro/guia-la/pull/129#issuecomment-7837070136)):** "the weekly Android emulator smoke (S13) may fail at most 1 in 20 runs (5%) after the launch-race fix; above that, use the quarantine protocol". After the fix 0 of 20
+  failed, within it. Making the run a required or per-PR check would need a separate owner decision.
 
 ## Activation trigger
 
-Re-check at the first of: the first EAS build, the Phase 06 kickoff, or
-2027-01-05. The first EAS build triggered this on 2026-12-15: the deferral
-stands, and the owner's route choice is pending. If neither route has run by
-2027-01-05, the status line above is
-restated as blocking and the checklist item stays unchecked; silence or the
-passage of time never turns it into a pass.
+Each weekly run is compared with the owner's S13 threshold above; above it,
+the quarantine protocol applies. The run stays evidence only, not a gate. The status line stays as it is, and the checklist item stays
+unchecked. Silence or the passage of time never turns it into a pass.
