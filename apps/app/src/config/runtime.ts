@@ -12,9 +12,17 @@ export function getAppConfig(): AppExtra {
   return validateAppExtra(Constants.expoConfig?.extra);
 }
 
+/**
+ * Base URL for the API client of this build, or null when the build has no
+ * API (spec mvp-cotijuba 3). A published address is used as is on every
+ * platform. Unset means same origin on web, where the client's relative
+ * paths reach the page's own host, and no API on native, where API screens
+ * show the error state.
+ */
 export function apiBaseUrlFor(
-  _apiUrl: string | undefined,
-  _platform: string,
+  apiUrl: string | undefined,
+  platform: string,
 ): string | null {
-  return null;
+  if (apiUrl !== undefined) return apiUrl;
+  return platform === "web" ? "" : null;
 }

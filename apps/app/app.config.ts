@@ -26,6 +26,10 @@ import generatedConfig from "./app.config.generated.js";
  * - Config-time env guard: APP_ENV and APP_VARIANT must be set; a missing or
  *   invalid variable throws here, naming it, before any build work starts.
  *   APP_VARIANT selects the destination fixture set via expo.extra.
+ * - APP_API_URL is optional (spec mvp-cotijuba 3): an http(s) URL without
+ *   credentials, published as extra.apiUrl. Anything else throws here, naming
+ *   it. src/config/env.ts holds the runtime twin of the rule; this file
+ *   cannot import it under Expo's config loader.
  *
  * Destination identity comes from @guia-la/core/identity, whose package
  * subpath has no relative TypeScript imports for the Expo config loader to
@@ -63,6 +67,48 @@ function requireVar<T extends string>(
   return value as T;
 }
 
+/**
+ * An http(s) URL without credentials (spec mvp-cotijuba 3): the optional
+ * APP_API_URL. The text must carry its own `//` authority: the URL parser
+ * also accepts `https:host`, which a fetch would then resolve against the
+ * page showing. Whitespace is rejected rather than trimmed, so what is
+ * published is exactly what was validated.
+ */
+function isApiUrl(value: string): boolean {
+  if (!/^https?:\/\//i.test(value) || /\s/.test(value)) return false;
+  try {
+    const { username, password } = new URL(value);
+    return username === "" && password === "";
+  } catch {
+    return false;
+  }
+}
+
+const apiUrlSchema = z.string().refine(isApiUrl);
+
+/**
+ * An optional variable: unset or empty is undefined; a value the schema
+ * rejects fails naming the variable. The value is never echoed, since a
+ * rejected address may carry credentials.
+ */
+function optionalVar<V extends z.ZodType>(
+  name: string,
+  expected: string,
+  example: string,
+  schema: V,
+  env: Record<string, string | undefined>,
+): z.infer<V> | undefined {
+  const value = env[name];
+  if (value === undefined || value === "") return undefined;
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    throw new Error(
+      `Environment variable ${name} is invalid: expected ${expected}; e.g. ${name}=${example}`,
+    );
+  }
+  return parsed.data;
+}
+
 const appEnv = requireVar(
   "APP_ENV",
   appEnvSchema.options,
@@ -73,6 +119,13 @@ const appVariant = requireVar(
   "APP_VARIANT",
   appVariantSchema.options,
   "cotijuba-web",
+  process.env,
+);
+const apiUrl = optionalVar(
+  "APP_API_URL",
+  "an http(s) URL without credentials",
+  "https://api.example.com",
+  apiUrlSchema,
   process.env,
 );
 const destinationId = destinationForVariant(appVariant);
@@ -154,6 +207,7 @@ const config: ExpoConfig = {
     appEnv,
     appVariant,
     destinationId,
+    apiUrl,
     // Public identifier of @luandro/guiala, not a secret.
     eas: { projectId: "be2cdd2d-9351-4e30-bc81-001c43e425f0" },
   },
