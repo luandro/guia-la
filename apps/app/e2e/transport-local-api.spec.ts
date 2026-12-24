@@ -149,6 +149,17 @@ function checkedDate(iso: string, locale: Words): string {
   }).format(new Date(iso));
 }
 
+/** A schedule's provenance as the widget renders it, as plain text. */
+function provenanceLine(
+  template: string,
+  schedule: { source: string; checked_at: string },
+  locale: Words,
+): string {
+  return template
+    .replace("{{source}}", () => schedule.source)
+    .replace("{{date}}", () => checkedDate(schedule.checked_at, locale));
+}
+
 interface Answer<T> {
   status: number;
   /** Where the answer came from: the page's own origin (spec 3). */
@@ -268,17 +279,24 @@ async function expectTransportPage(page: Page, locale: Words) {
       })
       .first();
     await expect(row).toBeVisible();
-    const schedule = route.schedules[0];
-    expect(schedule).toBeDefined();
-    if (schedule !== undefined) {
+    // The button holds one provenance line per schedule; several schedules
+    // may share the same source and checked date, so count each distinct text.
+    expect(route.schedules.length).toBeGreaterThan(0);
+    const proofs = new Map<string, number>();
+    for (const schedule of route.schedules) {
+      const proof = provenanceLine(text.provenance, schedule, locale);
+      proofs.set(proof, (proofs.get(proof) ?? 0) + 1);
+    }
+    const entries = [...proofs];
+    const firstProof = entries[0]?.[0];
+    expect(firstProof).toBeDefined();
+    if (firstProof !== undefined) {
       await expect(
-        row.getByText(
-          filled(text.provenance, {
-            source: schedule.source,
-            date: checkedDate(schedule.checked_at, locale),
-          }),
-        ),
+        row.getByText(firstProof, { exact: true }).first(),
       ).toBeVisible();
+    }
+    for (const [proof, count] of entries) {
+      await expect(row.getByText(proof, { exact: true })).toHaveCount(count);
     }
   }
 }
@@ -354,6 +372,11 @@ test("a stopped API leaves an error with retry for each read; a returned API ans
   // Stop the real API: the E2E server's control route stops its child.
   const stopped = await request.post(`${CONTROL}/stop`, { timeout: 60_000 });
   expect(stopped.ok()).toBe(true);
+
+  // The API lets a browser keep an answer for 60 seconds: drop those copies,
+  // so that the reload has to ask the stopped API.
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Network.clearBrowserCache");
 
   // Fresh reads fail, and the page shows its error with a way to retry.
   const refused = page.waitForResponse(
