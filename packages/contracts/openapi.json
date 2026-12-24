@@ -214,7 +214,7 @@
                 "type": "string"
               },
               {
-                "pattern": "^\\s*$",
+                "pattern": "^[\\p{White_Space}\\p{Default_Ignorable_Code_Point}\\u2800]*$",
                 "type": "string"
               }
             ]
@@ -231,7 +231,7 @@
                 "type": "string"
               },
               {
-                "pattern": "^\\s*$",
+                "pattern": "^[\\p{White_Space}\\p{Default_Ignorable_Code_Point}\\u2800]*$",
                 "type": "string"
               }
             ]
