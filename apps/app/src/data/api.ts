@@ -10,6 +10,8 @@ import type {
   BoatProvenanceData,
   BoatRouteData,
   BoatScheduleListData,
+  LocalServiceData,
+  TideData,
 } from "@guia-la/contracts";
 
 import { apiBaseUrlFor, getAppConfig } from "@/config/runtime";
@@ -98,4 +100,25 @@ export async function readBoatRoute(routeId: string): Promise<BoatRouteData> {
     routeId,
   });
   return dataOf(result);
+}
+
+/**
+ * GET /tides, as the whole result and not the unwrapped data (spec
+ * mvp-cotijuba 7). The tide screen reads the envelope: meta.valid_until ends
+ * the answer's validity, and an answer that is not ok is what makes the
+ * screen show its own error and retry. So nothing is cut down or rejected
+ * here; only a build with no API rejects.
+ */
+export async function readTides(): Promise<ApiResult<TideData>> {
+  throw new Error("not built yet");
+}
+
+/**
+ * GET /services: the destination's published local services, asked for in
+ * the route's locale, in one page of at most 100.
+ */
+export async function listLocalServices(
+  _locale: string,
+): Promise<LocalServiceData[]> {
+  throw new Error("not built yet");
 }
