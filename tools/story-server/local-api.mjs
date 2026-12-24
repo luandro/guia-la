@@ -27,16 +27,18 @@ export const STOP_GRACE_MS = 20_000;
 /**
  * Start the local API command and wait for its ready line.
  *
- * @param {{ cwd?: string, stderr?: (text: string) => void }} [options]
+ * @param {{ cwd?: string, stderr?: (text: string) => void, signal?: AbortSignal }} [options]
  *   cwd: the repository root to run from (default: this repository's);
- *   stderr: receives the command's stderr (default: this process's stderr).
+ *   stderr: receives the command's stderr (default: this process's stderr);
+ *   signal: cancels a start in flight, stopping the child before rejecting.
  * @returns {Promise<{ url: URL, exited: Promise<{ code: number | null, signal: NodeJS.Signals | null }>, stop(): Promise<{ code: number | null, signal: NodeJS.Signals | null }> }>}
- *   Resolves once the command listens; rejects when it exits or cannot be
- *   spawned before its ready line.
+ *   Resolves once the command listens; rejects when it exits, cannot be
+ *   spawned or is cancelled before its ready line.
  */
 export async function startLocalApi(options = {}) {
   const cwd = options.cwd ?? repoRoot;
   const stderr = options.stderr ?? ((text) => process.stderr.write(text));
+  const signal = options.signal;
   const command = spawn(
     process.execPath,
     [
@@ -54,21 +56,29 @@ export async function startLocalApi(options = {}) {
   );
 
   let settled = false;
+  let stopOnAbort;
+  const detachAbort = () => {
+    if (stopOnAbort !== undefined) {
+      signal?.removeEventListener("abort", stopOnAbort);
+      stopOnAbort = undefined;
+    }
+  };
   let settleReady;
   const ready = new Promise((resolvePromise, rejectPromise) => {
     settleReady = { resolvePromise, rejectPromise };
   });
   const exited = new Promise((resolvePromise) =>
-    command.once("exit", (code, signal) => {
+    command.once("exit", (code, signalled) => {
       if (!settled) {
         settled = true;
+        detachAbort();
         settleReady.rejectPromise(
           new Error(
-            `the local API exited (${code ?? signal}) before its ready line`,
+            `the local API exited (${code ?? signalled}) before its ready line`,
           ),
         );
       }
-      resolvePromise({ code, signal });
+      resolvePromise({ code, signal: signalled });
     }),
   );
   command.stdout.setEncoding("utf8");
@@ -78,6 +88,7 @@ export async function startLocalApi(options = {}) {
     const address = READY_LINE.exec(stdout)?.[1];
     if (address !== undefined && !settled) {
       settled = true;
+      detachAbort();
       settleReady.resolvePromise(new URL(address));
     }
   });
@@ -87,6 +98,7 @@ export async function startLocalApi(options = {}) {
   command.once("error", (error) => {
     if (!settled) {
       settled = true;
+      detachAbort();
       settleReady.rejectPromise(error);
     }
   });
@@ -109,6 +121,21 @@ export async function startLocalApi(options = {}) {
     })();
     return stopping;
   };
+
+  if (signal !== undefined) {
+    stopOnAbort = () => {
+      void stop().then(() => {
+        if (!settled) {
+          settled = true;
+          settleReady.rejectPromise(
+            new Error("the local API start was cancelled"),
+          );
+        }
+      });
+    };
+    if (signal.aborted) stopOnAbort();
+    else signal.addEventListener("abort", stopOnAbort, { once: true });
+  }
 
   return { url: await ready, exited, stop };
 }

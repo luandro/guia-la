@@ -114,6 +114,7 @@ export default defineConfig({
         reuseExistingServer: false,
         // Booting workerd and seeding it is slow on a loaded machine.
         timeout: 300_000,
+        gracefulShutdown: { signal: "SIGTERM", timeout: 30_000 },
       }
     : {
         command: `node tools/story-server/story-server.mjs --root ${rootArgument} --port ${port} --host 127.0.0.1${fallbackArgument}`,
