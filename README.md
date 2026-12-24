@@ -46,6 +46,11 @@ pnpm dev                    # Expo dev server (flagship variant)
 `pnpm check` (run by `./scripts/check.sh` when dependencies are installed)
 is format + lint + typecheck + i18n key completeness + unit tests.
 
+On a slow or busy machine, set `VITEST_TEST_TIMEOUT_MS` (a whole number of
+milliseconds from 1 to 600000) to raise Vitest's test and hook timeouts above
+their defaults; it can only raise a limit, never lower it, and changes no
+assertion. CI does not set it, so CI keeps the default timeouts.
+
 Accessibility gate (phase 03, task 8): `pnpm a11y` runs axe (wcag2a/2aa/
 21a/21aa) over the built Storybook in the installed Chromium and fails on
 any serious/critical violation or any story that fails to render. It is
