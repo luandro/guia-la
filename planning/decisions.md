@@ -35,7 +35,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 | D-26 | Phase 06 widget architecture: settled answers 1 to 12 for the widget contract, generator, routes, strings, flags and S5 spike | proposed (settled by senior agreement under D-25 (PR #92)) | 06 |
 | D-27 | Phase 07 API choices settled by senior agreement | proposed (settled by senior agreement under D-25) | 07 |
 | D-28 | Suggested edits for published places: the creator or an admin edits a published place; other editors of the destination suggest; every place PATCH and suggestion write rechecks the live role | proposed | 07 |
-| D-29 | Review without OhMyBug: a read-only Sakana review replaces the lite hunt, the bughunter plugin is disabled, and a 3-round senior deadlock may add a third senior | approved (owner, 2026-12-18) | 00 |
+| D-29 | Review without OhMyBug: a read-only Sakana review replaces the lite hunt, the bughunter plugin is disabled, and a 3-round senior deadlock may add a third senior | proposed | 00 |
 
 ---
 
@@ -242,7 +242,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 - **Reversal cost:** low before the migration; medium after it.
 
 ## D-29: Review without OhMyBug, and the senior deadlock rule
-- **Status:** approved (owner, 2026-12-18, approval comment on the PR that adds it)
+- **Status:** proposed
 - **Decision:**
   - (a) The OhMyBug lite hunt is removed from the review cycle. For a hard PR, when the old hunt triggers fire (codex/sol reported a critical or high finding, or the diff exceeds ~300 changed lines touching auth, payments or concurrency), a read-only Sakana review runs instead: `sakana exec -C <worktree> --permission-mode read-only -o <out.md> - < <brief.md>`; its Important findings must be fixed or answered before merge.
   - (b) The bughunter plugin is disabled for this repository in `.claude/settings.json`, so merges need no `SKIP_BUGHUNT=1`.

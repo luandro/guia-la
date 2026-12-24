@@ -1,7 +1,7 @@
 # ADR-0031. Review without OhMyBug, and the senior deadlock rule
 
 - **Decision register:** D-29
-- **Status:** approved
+- **Status:** proposed
 - **Date:** 2026-12-18
 - **Deciders:** owner
 - **Phase gate:** 00
