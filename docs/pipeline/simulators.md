@@ -115,7 +115,7 @@ Still open:
 - **Threshold (owner, 2026-12-18, [PR #129](https://github.com/luandro/guia-la/pull/129#issuecomment-7837070136)):** "the weekly Android emulator smoke (S13) may fail at most 1 in 20 runs (5%) after the launch-race fix; above that, use the quarantine protocol". The re-measure after the fix,
   0 of 20 failed, is within it; the first measurement (2 of 20, before the fix) would not be.
 - **iOS stays deferred.** The owner's approval covers the Android emulator
-  only, and no iOS simulator build or flow has run.
+  only. The iOS workflow below runs by hand and has no schedule.
 - The Phase 05 acceptance item for task 8 stays unchecked until the owner
   accepts the measurement.
 
@@ -132,8 +132,11 @@ reinstalls the app before each iteration and records one video per
 iteration. It uploads the zipped app as `native-e2e-ios-app-<sha>-<attempt>`
 (7 days) and the videos, screenshots, logs and JUnit files as
 `native-e2e-ios-<sha>-<attempt>` (14 days), also when the flow fails.
-**Nothing has been measured yet:** the workflow has not run, so S13 has no
-iOS numbers and its duration is unknown. It is not a required check.
+**No flake rate yet:** one iPhone simulator run passed on 2026-12-24, on a
+temporary branch with a longer flow
+([run 51610043251](https://github.com/luandro/guia-la/actions/runs/51610043251)).
+The smoke flow has not been repeated, so S13 has no iOS numbers. It is not a
+required check.
 
 ## Open questions
 
