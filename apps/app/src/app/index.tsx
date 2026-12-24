@@ -97,7 +97,7 @@ function Content({
   );
   const [chosenDestination, setChosenDestination] = useState<DestinationKey>();
   const destination = chosenDestination ?? browserDestination;
-  const visibleWidgets = useVisibleWidgets(destination, showPicker);
+  const visibleWidgets = useVisibleWidgets(destination);
 
   useEffect(() => {
     if (!showPicker) return;
