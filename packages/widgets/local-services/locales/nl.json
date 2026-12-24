@@ -5,7 +5,15 @@
       "empty": "Geen lokale diensten beschikbaar",
       "error": "Lokale diensten konden niet worden geladen",
       "offline": "Lokale diensten zijn offline niet beschikbaar",
-      "title": "Lokale diensten"
+      "title": "Lokale diensten",
+      "call": "Bellen",
+      "source": "Bron",
+      "checked": "gecontroleerd op",
+      "noContact": "Geen contact gepubliceerd",
+      "machineTranslated": "Automatisch vertaald",
+      "showingOriginal": "Originele tekst getoond",
+      "retry": "Opnieuw proberen",
+      "emptyHint": "Diensten verschijnen hier zodra een redacteur ze heeft gecontroleerd."
     }
   }
 }

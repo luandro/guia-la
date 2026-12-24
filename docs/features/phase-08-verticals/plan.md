@@ -35,7 +35,7 @@ In this table, **W** means `packages/widgets/`, **API** means `apps/api/src/`, a
 | 08-4a Tides | Widget boundary (#156); 08-4p and 08-8ci before route wiring and 08-8w (split below) | W tides, tide fixtures and curve tests | Series ends mid-month, expires after midnight, matching-station failed fetch, source and checked-at | Reviving expired predictions | HARD |
 | 08-4b Weather card | 08-4a, 08-8ci | W tides weather card, component test and catalogs | Missing feed gives localized unavailable state with no values | Implying live coverage | HARD |
 | 08-5a Services read | 08-0, 08-8ci | Read units below | Published/tenant scope and consent-safe projection | Contact disclosure | HARD |
-| 08-5b Services screen | 08-5a, 08-8ci | W local-services and component test | No call action without public contact; intercepted synthetic intent; provenance | Unintended calls | HARD |
+| 08-5b Services screen | Widget boundary (#156) and 08-5a; 08-8ci before route wiring and 08-8s (split below) | W local-services and component test | No call action without public contact; intercepted synthetic intent; provenance | Unintended calls | HARD |
 | 08-6a Snapshot core | 08-0, 08-8ci | `packages/core/src/public-snapshot.ts` and unit tests | Version, tenant/locale/query isolation, atomic writes, boat/tide expiry | Stale answers reused | HARD |
 | 08-6b Web offline | 08-6a | App shell, Workbox and web storage adapter test | Warm load offline, cold load bounded and no editor cache | Shell/storage mismatch | HARD |
 | 08-6c Native offline | 08-6a | App native storage adapter and emulator persistence test | Airplane mode after restart; malformed cache isolated | Device persistence | HARD |
@@ -109,6 +109,20 @@ The generic bundle scanner continues to inspect the actual production-shaped
 artifact. If a PR adds an asset format or output path the scanner would miss,
 extend its input coverage and prove detection in that PR. Source-mapped
 exclusion evidence uses separate output. S1 remains the Places SEO verifier.
+
+**08-5b split (2026-12-21).** The 08-5b widget PR lands ahead of 08-8ci
+and does not wire the route: the generated local-services route stub still
+renders the empty state. The PR owns the screen (directory, call action only
+for a published phone, intercepted call intent, provenance, no login), its
+loader against the 08-5a client with a local four-second deadline and retry,
+and the six locale catalogs. Route wiring (API base and the loader in the
+generated stub) and this row's compose, manifest and exclusion obligations
+from the table above move to 08-10f and 08-2j, with the tides split under the
+tide status prerequisite. Their acceptance tests: the wired route renders the
+directory from seeded 08-5a records in each locale, maps every loader
+reason to its localized state, and the three source-mapped profile checks
+and the excluded-sentinel check pass with the local-services routes. 08-8a
+replaces the local deadline. 08-6s and 08-8s need 08-8ci and the wiring.
 
 ### D-26 and D-27 baseline and integration audit
 
