@@ -1,0 +1,42 @@
+appId: la.guia.app.preview
+---
+# One smoke journey over the bundled synthetic fixtures, three checkpoints.
+# Every expected string is derived from en.json or the Cotijuba fixtures by
+# tools/native-e2e/flow.test.ts: change the copy there and the test sends you
+# here before an emulator run can fail hours later.
+
+# launchApp must not clear state or force-stop: Maestro runs pm clear and
+# am force-stop back to back with the launch, and Android's task cleanup then
+# kills the just-started process. Before this change 2 of 20 runs stayed on the
+# splash screen; logs tie one of them to this race, the other is unclassified.
+# scripts/native-e2e/run-flows.sh clears the app state before each
+# iteration and waits for the process to exit instead.
+- launchApp:
+    clearState: false
+    stopApp: false
+
+# Checkpoint 1: the app opens on the language picker (en.json index.title).
+# First launch on a cold emulator is slow, hence the long timeout.
+- extendedWaitUntil:
+    visible: "Choose your language"
+    timeout: 60000
+- takeScreenshot: 01-app-opens
+
+# Checkpoint 2: English opens the places list for the fixture destination
+# (en.json places.listTitle with the destination name).
+- tapOn: "English"
+- extendedWaitUntil:
+    visible: "Places in Cotijuba"
+    timeout: 30000
+- assertVisible:
+    id: "places-list"
+- takeScreenshot: 02-destination
+
+# Checkpoint 3: the first fixture place opens its detail page. On Android the
+# row's accessibility label appends the category and trust markers, so match
+# the name as a prefix; the summary is matched by its opening words.
+- tapOn: "Ponta Norte Beach.*"
+- extendedWaitUntil:
+    visible: "Quiet beach on the island's northern tip.*"
+    timeout: 30000
+- takeScreenshot: 03-place-detail
