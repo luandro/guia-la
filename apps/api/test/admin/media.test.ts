@@ -87,6 +87,10 @@ describe("POST .../places/:placeId/media", () => {
         "an all-whitespace license past the length cap",
         mediaBody({ license: "\t".repeat(501) }),
       ],
+      [
+        "an invisible attribution past the length cap",
+        mediaBody({ attribution: "\u200b".repeat(501) }),
+      ],
     ] as const) {
       const res = await adminMedia(
         w,
