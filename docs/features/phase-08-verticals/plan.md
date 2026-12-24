@@ -32,10 +32,10 @@ In this table, **W** means `packages/widgets/`, **API** means `apps/api/src/`, a
 | 08-3a Boat provenance and reads | 08-0, 08-8ci | Read units below, plus separate `C/boats.ts` and `API/routes/v1/boats.ts` next-departure provenance change with contract and `apps/api/test/boats-route.test.ts` coverage | Each departure carries source and checked-at from its matching published schedule; validate scope and bounds. Default wire shape still parses with the existing strict schema. Opt-in provenance parses with the new schema. | Wrong schedule provenance | HARD |
 | 08-3b Transport screens | 08-3a, 08-8ci | Separate next card and schedule list/detail PRs in W transport with component tests | Local day boundary, no service, invalid/expired result and correct provenance independently on next card and route detail | Wrong travel advice | HARD |
 | 08-4p Tide status prerequisite | 08-0, 08-8ci | Preparation, storage/ingest, HTTP and cutover rehearsal below | Station A success cannot mask station B failure or supply its last-good fetch. Rehearse fresh-schema bootstrap and, separately, a legacy upgrade and rollback with Tide reads and ingest paused across mismatched versions. | Cross-station status | HARD |
-| 08-4a Tides | 08-4p, 08-8ci | W tides, tide fixtures and curve tests | Series ends mid-month, expires after midnight, matching-station failed fetch, source and checked-at | Reviving expired predictions | HARD |
+| 08-4a Tides | Widget boundary (#156); 08-4p and 08-8ci before route wiring and 08-8w (split below) | W tides, tide fixtures and curve tests | Series ends mid-month, expires after midnight, matching-station failed fetch, source and checked-at | Reviving expired predictions | HARD |
 | 08-4b Weather card | 08-4a, 08-8ci | W tides weather card, component test and catalogs | Missing feed gives localized unavailable state with no values | Implying live coverage | HARD |
 | 08-5a Services read | 08-0, 08-8ci | Read units below | Published/tenant scope and consent-safe projection | Contact disclosure | HARD |
-| 08-5b Services screen | 08-5a, 08-8ci | W local-services and component test | No call action without public contact; intercepted synthetic intent; provenance | Unintended calls | HARD |
+| 08-5b Services screen | Widget boundary (#156) and 08-5a; 08-8ci before route wiring and 08-8s (split below) | W local-services and component test | No call action without public contact; intercepted synthetic intent; provenance | Unintended calls | HARD |
 | 08-6a Snapshot core | 08-0, 08-8ci | `packages/core/src/public-snapshot.ts` and unit tests | Version, tenant/locale/query isolation, atomic writes, boat/tide expiry | Stale answers reused | HARD |
 | 08-6b Web offline | 08-6a | App shell, Workbox and web storage adapter test | Warm load offline, cold load bounded and no editor cache | Shell/storage mismatch | HARD |
 | 08-6c Native offline | 08-6a | App native storage adapter and emulator persistence test | Airplane mode after restart; malformed cache isolated | Device persistence | HARD |
@@ -109,6 +109,20 @@ The generic bundle scanner continues to inspect the actual production-shaped
 artifact. If a PR adds an asset format or output path the scanner would miss,
 extend its input coverage and prove detection in that PR. Source-mapped
 exclusion evidence uses separate output. S1 remains the Places SEO verifier.
+
+**08-5b split (2026-12-21).** The 08-5b widget PR lands ahead of 08-8ci
+and does not wire the route: the generated local-services route stub still
+renders the empty state. The PR owns the screen (directory, call action only
+for a published phone, intercepted call intent, provenance, no login), its
+loader against the 08-5a client with a local four-second deadline and retry,
+and the six locale catalogs. Route wiring (API base and the loader in the
+generated stub) and this row's compose, manifest and exclusion obligations
+from the table above move to 08-10f and 08-2j, with the tides split under the
+tide status prerequisite. Their acceptance tests: the wired route renders the
+directory from seeded 08-5a records in each locale, maps every loader
+reason to its localized state, and the three source-mapped profile checks
+and the excluded-sentinel check pass with the local-services routes. 08-8a
+replaces the local deadline. 08-6s and 08-8s need 08-8ci and the wiring.
 
 ### D-26 and D-27 baseline and integration audit
 
@@ -290,6 +304,18 @@ and station, including on unavailable days.
 
 ### Tide status prerequisite
 
+**08-4a split (2026-12-19).** The 08-4a widget PR lands ahead of 08-4p and
+08-8ci and does not wire the route. It renders the existing Tide response
+unchanged: the curve with source, station, checked-at and validity; every
+server unavailable reason with no values; an answer held past its validity
+as unavailable-after; a local five-second deadline with retry. Until 08-4p
+lands, a `provider_failed` reason or last-good time can still come from
+another station of the same source on the server, so the two-station
+isolation evidence stays with 08-4p. Route wiring (API base, loader in the
+generated stub) and the screen-PR compose and exclusion obligations move to
+08-10f and 08-2j, and must not ship before 08-4p's HTTP change. 08-8a replaces
+the local deadline. 08-8w evidence needs 08-4p, 08-8ci and the wiring.
+
 | PR | Files or surfaces | Test boundary |
 | --- | --- | --- |
 | 08-4p preparation | Unmounted station-aware query and ingest helpers with focused tests, plus separately reviewable cutover controls and runbook | Test maintenance controls against the legacy Worker in the local upgrade rehearsal. For a verified legacy target, prepare an independently deployable legacy Worker revision with these controls before migration. |
@@ -427,7 +453,7 @@ For each widget index its README (contract, config, stories and offline policy),
 
 1. Confirm the 08-0 prerequisites and run the D-26/D-27 baseline audit below. Verify native and preview availability separately. Use the merged Phase 07 client and tenant contracts.
 2. Land 08-0, then 08-8a and 08-8ci before widget implementation. Run 08-1a and 08-1e before map-dependent units. After both reports, land 08-1d, then both selected-mode adapters before 08-2c and 08-7b. Non-map work such as 08-3a, 08-4p, 08-5a and 08-7p can proceed after its listed gates. At implementation kickoff, add the Android activation decision and covering run to `docs/human-todo.md` as blockers for 08-8b, 08-11 and phase exit. On the independent Android track, run 08-8n with recorded owner authorization and complete activation before 08-8m and 08-8k. 08-8m also needs 08-8ci.
-3. Follow the unit table for parallel read, screen and snapshot work. Land 08-2j and 08-2m before the 08-2e route and verifier switch, the compatible 08-4p storage/HTTP changes before 08-4a and trail storage before 08-7a. Complete the snapshot and 08-9 rendering dependencies in the screen evidence table.
+3. Follow the unit table for parallel read, screen and snapshot work. Land 08-2j and 08-2m before the 08-2e route and verifier switch, the compatible 08-4p storage/HTTP changes before 08-4a route wiring (the unwired 08-4a widget may land first, as described under the tide status prerequisite) and trail storage before 08-7a. Complete the snapshot and 08-9 rendering dependencies in the screen evidence table.
 4. After 08-10f and the widget units listed for 08-10, land 08-10 and capture the Serra exclusion proof before completing 08-8r. Aggregate all six reports, 08-8k and the RC real-device call smoke result in 08-8b. Complete 08-11 after 08-1e, 08-8b and 08-10. Attach local preview evidence and record pending authorization for any deployed preview.
 5. On each implementation PR supply the story matrix, red and green output, contract/config/offline README updates and applicable profile evidence. D-24 requires fresh independent senior approvals at the exact head, green CI against current main, CLEAN merge state and no unresolved threads. HARD PRs run the required review cycle. D-25 lifts only the named condition for an eligible item. No test or gate is weakened to obtain a green result.
 

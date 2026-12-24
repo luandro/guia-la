@@ -5,7 +5,15 @@
       "empty": "Aucun service local disponible",
       "error": "Impossible de charger les services locaux",
       "offline": "Services locaux indisponibles hors ligne",
-      "title": "Services locaux"
+      "title": "Services locaux",
+      "call": "Appeler",
+      "source": "Source",
+      "checked": "vérifié le",
+      "noContact": "Aucun contact publié",
+      "machineTranslated": "Traduction automatique",
+      "showingOriginal": "Texte original affiché",
+      "retry": "Réessayer",
+      "emptyHint": "Les services apparaissent ici une fois vérifiés par un éditeur."
     }
   }
 }
