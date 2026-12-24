@@ -120,9 +120,24 @@ export function useApiRead<T>(
   useEffect(() => {
     const current = reader.current;
     if (current === null) return;
-    return startApiReadAttempt(current, (state) =>
-      setSettled({ input, attempt, state }),
-    );
+    return startApiReadAttempt(current, (state) => {
+      if (state.status === "error") {
+        // API messages can contain response text; log only their structured fields.
+        const match =
+          state.error.kind === "failed"
+            ? /^API (\d{3}) ([A-Z_]{1,64}): .* \(request ([a-zA-Z0-9_-]{1,128})\)$/s.exec(
+                state.error.message,
+              )
+            : null;
+        const message = match
+          ? `API ${match[1]} ${match[2]} (request ${match[3]})`
+          : state.error.kind === "timeout"
+            ? "timeout"
+            : "read failed";
+        console.warn("Could not load API read:", message);
+      }
+      setSettled({ input, attempt, state });
+    });
   }, [input, attempt]);
 
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
