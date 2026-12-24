@@ -33,6 +33,7 @@ export type AppEnv = z.infer<typeof appEnvSchema>;
 export function parseAppEnv(processEnv: Record<string, string | undefined>): {
   appEnv: AppEnv;
   appVariant: AppVariant;
+  apiUrl: string | undefined;
 } {
   const appEnv = requireVar("APP_ENV", appEnvSchema, "development", processEnv);
   const appVariant = requireVar(
@@ -41,7 +42,7 @@ export function parseAppEnv(processEnv: Record<string, string | undefined>): {
     "cotijuba-web",
     processEnv,
   );
-  return { appEnv, appVariant };
+  return { appEnv, appVariant, apiUrl: undefined };
 }
 
 function requireVar<V extends z.ZodType, T extends z.infer<V>>(
@@ -74,6 +75,7 @@ export const appExtraSchema = z.object({
   appEnv: appEnvSchema,
   appVariant: appVariantSchema,
   destinationId: destinationIdSchema,
+  apiUrl: z.string().optional(),
 });
 
 export type AppExtra = z.infer<typeof appExtraSchema>;

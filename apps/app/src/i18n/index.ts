@@ -81,7 +81,9 @@ export function getI18n(locale: Locale): I18nInstance {
 /** A bound `t` for one locale — the pure-code seam used by metadata builders. */
 export function createT(locale: Locale) {
   const instance = getI18n(locale);
-  return instance.t.bind(instance);
+  // The plain signature widgets declare; i18next's own overloads do not fit it.
+  return (key: string, options?: Record<string, string | number>): string =>
+    instance.t(key, options ?? {});
 }
 
 /** Is this string one of the six route locales? Unknown values not-found. */

@@ -11,3 +11,10 @@ import { validateAppExtra, type AppExtra } from "./env";
 export function getAppConfig(): AppExtra {
   return validateAppExtra(Constants.expoConfig?.extra);
 }
+
+export function apiBaseUrlFor(
+  _apiUrl: string | undefined,
+  _platform: string,
+): string | null {
+  return null;
+}

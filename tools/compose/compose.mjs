@@ -410,7 +410,13 @@ function scanHandwrittenRoutes() {
     });
 }
 
-async function loadInputs(profile) {
+/** Widgets with a host: a file named after the widget id directly under apps/app/src/widget-hosts. */
+export function scanWidgetHosts(root = repo) {
+  void root;
+  return [];
+}
+
+export async function loadInputs(profile) {
   const profileFile = `profiles/${profile}.ts`;
   if (
     !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(profile) ||
