@@ -22,6 +22,14 @@ describe("isBlank", () => {
     expect(isBlank("\ufe0f")).toBe(true);
   });
 
+  it("treats the empty Braille pattern as blank", () => {
+    // BRAILLE PATTERN BLANK has no dots, so it shows nothing.
+    expect(isBlank("\u2800")).toBe(true);
+    expect(isBlank(" \u2800\u200b")).toBe(true);
+    // Next to a visible Braille sign the text is not blank.
+    expect(isBlank("\u2801\u2800")).toBe(false);
+  });
+
   it("keeps format characters that show a sign non-blank", () => {
     expect(isBlank("\u06dd")).toBe(false);
     expect(isBlank("\u0600")).toBe(false);
