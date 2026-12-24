@@ -1,0 +1,196 @@
+# Native end-to-end on the iOS simulator (M4a).
+#
+# Purpose: the iOS half of S13, the flake rate of the Maestro smoke flow on a
+# GitHub Actions simulator (docs/pipeline/simulators.md). It is the twin of
+# native-e2e.yml: the same flow over the same synthetic fixtures, on a free
+# macOS runner instead of the Android emulator. The app is built on the
+# runner itself with `expo prebuild`, CocoaPods and `xcodebuild`, so no EAS
+# build is spent and no paid plan is involved.
+#
+# Trigger policy (D-16, review 8.4 / R6): never on a pull request or a push.
+# Only a manual dispatch, with a repeat count. There is no schedule until an
+# iOS measurement exists.
+#
+# Cost: $0 while the repository is public: standard macOS runners are free.
+# Nothing here reads a secret. A simulator build needs no signing and no
+# Apple account (D-16).
+
+name: TEMPORARY iOS simulator verification
+
+on:
+  push:
+    branches: [mvp-4a-ios-verify]
+
+permissions:
+  contents: read
+
+# One run at a time per ref; a queued run waits instead of cancelling one
+# whose simulator is already booted.
+concurrency:
+  group: native-e2e-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  e2e-ios:
+    name: Maestro smoke flow on the simulator
+    runs-on: macos-26
+    # Build and pods on the shared macOS runner have not been timed yet; 90
+    # minutes leaves room for a slow first build and a batch of 20.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      # Generated widget output is git-ignored (06-4b), so compose the
+      # flagship profile before expo evaluates app.config.ts.
+      - name: Compose flagship widgets
+        run: pnpm compose --profile flagship
+      # The app env is required wherever app.config.ts is evaluated.
+      - name: Prebuild the iOS project
+        working-directory: apps/app
+        env:
+          APP_ENV: preview
+          APP_VARIANT: flagship
+        run: pnpm exec expo prebuild --platform ios --no-install --clean
+      # prebuild writes the Podfile at apps/app/ios/Podfile. The Podfile runs
+      # expo-modules-autolinking through node: same app env as prebuild, so
+      # an evaluated app.config.ts cannot fail this step.
+      - name: Install the CocoaPods dependencies
+        working-directory: apps/app/ios
+        env:
+          APP_ENV: preview
+          APP_VARIANT: flagship
+        run: pod install
+      # prebuild names the project and its workspace after the app name, and
+      # pod install puts the workspace beside the project. The name is read
+      # from there, never written here, and the shared scheme carries the
+      # same name. Only the top of that folder is searched, not Pods below
+      # it, and exactly one workspace is allowed: anything else stops here
+      # with its name, not later inside xcodebuild.
+      - name: Find the workspace and scheme
+        id: project
+        env:
+          IOS_DIR: apps/app/ios
+        run: |
+          found=""
+          count=0
+          for candidate in "$IOS_DIR"/*.xcworkspace; do
+            [ -d "$candidate" ] || continue
+            count=$((count + 1))
+            found="$found $candidate"
+            workspace="$candidate"
+          done
+          if [ "$count" -ne 1 ]; then
+            echo "error: expected exactly one .xcworkspace in $IOS_DIR, found $count:${found:- none}" >&2
+            exit 1
+          fi
+          scheme=$(basename "$workspace" .xcworkspace)
+          {
+            echo "workspace=$workspace"
+            echo "scheme=$scheme"
+          } >> "$GITHUB_OUTPUT"
+          echo "workspace: $workspace"
+          echo "scheme: $scheme"
+      - name: Print the Xcode version
+        run: xcodebuild -version
+      # A Release build embeds the JS bundle, so the simulator needs no Metro
+      # server. A simulator build is not signed. The bundle phase runs expo
+      # export:embed, which evaluates app.config.ts again: same app env as
+      # prebuild.
+      - name: Build the app for the simulator
+        env:
+          APP_ENV: preview
+          APP_VARIANT: flagship
+          WORKSPACE: ${{ steps.project.outputs.workspace }}
+          SCHEME: ${{ steps.project.outputs.scheme }}
+          DERIVED_DATA: ${{ runner.temp }}/derived-data
+        run: |
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$DERIVED_DATA" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      # The simulator app for whoever wants to rerun a failure by hand. The
+      # bundle is read from the build output the same way as the workspace.
+      - name: Zip the app
+        id: app
+        env:
+          PRODUCTS_DIR: ${{ runner.temp }}/derived-data/Build/Products/Release-iphonesimulator
+          APP_ZIP: ${{ runner.temp }}/simulator-app.zip
+        run: |
+          found=""
+          count=0
+          for candidate in "$PRODUCTS_DIR"/*.app; do
+            [ -d "$candidate" ] || continue
+            count=$((count + 1))
+            found="$found $candidate"
+            app="$candidate"
+          done
+          if [ "$count" -ne 1 ]; then
+            echo "error: expected exactly one .app in $PRODUCTS_DIR, found $count:${found:- none}" >&2
+            exit 1
+          fi
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$APP_ZIP"
+          {
+            echo "app-path=$app"
+            echo "zip-path=$APP_ZIP"
+          } >> "$GITHUB_OUTPUT"
+          ls -la "$APP_ZIP"
+      - name: Upload the simulator app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-e2e-ios-app-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ steps.app.outputs.zip-path }}
+          retention-days: 7
+          if-no-files-found: error
+      # Pinned CLI, checksum verified before unzip: never pipe a remote
+      # install script into a shell. macOS ships no sha256sum; its shasum
+      # reads the same "<sha256>  <file>" line format. Maestro needs Java:
+      # the runner image exports Java 17 as JAVA_HOME_17_arm64, handed to the
+      # next step through GITHUB_ENV once it is known to be set.
+      - name: Install Maestro
+        env:
+          MAESTRO_VERSION: cli-2.14.0
+          MAESTRO_HOME: ${{ runner.temp }}/maestro
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/maestro.zip" \
+            "https://github.com/mobile-dev-inc/Maestro/releases/download/$MAESTRO_VERSION/maestro.zip"
+          echo "8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500  $RUNNER_TEMP/maestro.zip" > "$RUNNER_TEMP/maestro.zip.sha256"
+          shasum -a 256 --check "$RUNNER_TEMP/maestro.zip.sha256"
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$MAESTRO_HOME"
+          chmod +x "$MAESTRO_HOME/maestro/bin/maestro"
+          echo "$MAESTRO_HOME/maestro/bin" >> "$GITHUB_PATH"
+          [ -n "${JAVA_HOME_17_arm64:-}" ] || { echo "::error::JAVA_HOME_17_arm64 is not set on this runner image"; exit 1; }
+          echo "JAVA_HOME=$JAVA_HOME_17_arm64" >> "$GITHUB_ENV"
+      # The script boots one available iPhone, reinstalls the app before
+      # every iteration, records each one and writes the same results.tsv.
+      - name: Run the smoke flow
+        env:
+          APP_PATH: ${{ steps.app.outputs.app-path }}
+          APP_ID: la.guia.app.preview
+          # A manual dispatch defaults to one run.
+          REPEAT: ${{ inputs.repeat || '1' }}
+          OUT_DIR: ${{ runner.temp }}/native-e2e
+          FLOW: .maestro/smoke.yaml
+        run: bash scripts/native-e2e/run-flows-ios.sh
+      - name: Upload the Maestro results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-e2e-ios-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-e2e
+          retention-days: 14
+          if-no-files-found: warn
