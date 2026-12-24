@@ -25,6 +25,7 @@ const app = "apps/app";
 const appRoutes = `${app}/src/app`;
 const routesDir = `${appRoutes}/[locale]/(widgets)/widgets`;
 const generated = `${app}/src/generated`;
+const hostsDir = `${app}/src/widget-hosts`;
 const catalogsDir = `${app}/src/i18n/locales`;
 const configFile = `${app}/app.config.generated.js`;
 const sortedUnique = (items) => [...new Set(items)].sort();
@@ -181,9 +182,28 @@ function mergeCatalogs(widgets, appCatalogs) {
   return merged;
 }
 
+/**
+ * Widgets with a host (spec mvp-cotijuba 1): a file named after the widget
+ * id directly under apps/app/src/widget-hosts. Nothing else there counts.
+ */
+export function scanWidgetHosts(root = repo) {
+  const directory = join(root, hostsDir);
+  if (!existsSync(directory)) return [];
+  const ids = WidgetManifest.shape.id.options;
+  return readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => {
+      if (!entry.isFile() || !entry.name.endsWith(".tsx")) return false;
+      return ids.includes(entry.name.slice(0, -".tsx".length));
+    })
+    .map((entry) => entry.name.slice(0, -".tsx".length))
+    .sort();
+}
+
 function generate(inputs) {
   const { profile, destinations, widgets, handwrittenRoutes, appCatalogs } =
     inputs;
+  // Absent for callers that predate hosts: no widget has one.
+  const hosts = inputs.hosts ?? [];
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(profile)) {
     throw new Error(`Invalid compose profile ${profile}`);
   }
@@ -245,6 +265,15 @@ function generate(inputs) {
         .join("") + "Screen";
     imports.push(`import * as widget${index} from "${packageName}";`);
     registry.push(`  "${id}": widget${index},`);
+    // A widget with a host renders the host's default export in place of
+    // the placeholder screen, with the route's locale and translator. The
+    // generated route is the only file that imports a host, and it is also
+    // the only place beside the registry that may import a widget package
+    // (ESLint boundary, types included). So the route takes the widget as a
+    // namespace and hands it to the host as a value: the host states the
+    // shape it needs, and the type-check of this route proves the widget
+    // fits it.
+    const hosted = hosts.includes(id);
     for (const { pattern } of manifest.routes) {
       if (routes.has(pattern))
         throw new Error(`Widget ${id} has duplicate route ${pattern}`);
@@ -253,7 +282,12 @@ function generate(inputs) {
         routeFile(pattern, id, handwrittenRoutes),
         [
           'import { useLocalSearchParams } from "expo-router";',
-          `import { ${screen} } from "${packageName}";`,
+          hosted
+            ? [
+                `import * as widget from "${packageName}";`,
+                `import Host from "@/widget-hosts/${id}";`,
+              ].join("\n")
+            : `import { ${screen} } from "${packageName}";`,
           'import { NotFoundView } from "@/components/not-found-view";',
           'import { createT, isLocale } from "@/i18n";',
           "",
@@ -261,7 +295,9 @@ function generate(inputs) {
           "  const { locale } = useLocalSearchParams<{ locale: string }>();",
           "  if (!isLocale(locale)) return <NotFoundView />;",
           "  const t = createT(locale);",
-          `  return <${screen} state="empty" t={t} />;`,
+          hosted
+            ? "  return <Host locale={locale} t={t} widget={widget} />;"
+            : `  return <${screen} state="empty" t={t} />;`,
           "}",
           "",
           "// The [locale] segment is dynamic; without static params a static",
@@ -410,7 +446,7 @@ function scanHandwrittenRoutes() {
     });
 }
 
-async function loadInputs(profile) {
+export async function loadInputs(profile) {
   const profileFile = `profiles/${profile}.ts`;
   if (
     !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(profile) ||
@@ -474,6 +510,7 @@ async function loadInputs(profile) {
     widgets,
     appCatalogs,
     handwrittenRoutes: scanHandwrittenRoutes(),
+    hosts: scanWidgetHosts(),
   };
 }
 

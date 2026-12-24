@@ -4,6 +4,8 @@
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/ui": "~58.2.0",
+    "@guia-la/api-client": "workspace:*",
+    "@guia-la/contracts": "workspace:*",
     "@guia-la/core": "workspace:*",
     "@guia-la/fixtures": "workspace:*",
     "@guia-la/ui": "workspace:*",
