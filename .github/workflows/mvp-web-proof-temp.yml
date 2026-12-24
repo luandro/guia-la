@@ -1,0 +1,52 @@
+name: TEMPORARY web proof (Cotijuba)
+on:
+  push:
+    branches: [mvp-integration]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Resolve the Playwright version
+        id: playwright
+        run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Compose default widgets
+        run: pnpm compose --profile cotijuba-web
+      - name: Export web
+        run: pnpm export:web
+      # The checked-in config matches only the transport spec. Extend that
+      # project in a disposable runner-only config, without changing CI's gate.
+      - name: Select both local API specs
+        run: |
+          node -e 'const fs = require("fs"); const p = "playwright.e2e.config.ts"; const s = fs.readFileSync(p, "utf8"); const old = "/transport-local-api\\.spec\\.ts$/"; if (!s.includes(old)) throw Error("local API selector changed"); fs.writeFileSync("playwright.proof.config.ts", s.replace(old, "/(transport-local-api|cotijuba-proof)\\.spec\\.ts$/"));'
+      - name: Run local API journeys
+        run: PLAYWRIGHT_LOCAL_API=1 pnpm exec playwright test -c playwright.proof.config.ts transport-local-api.spec.ts cotijuba-proof.spec.ts
+      - name: Upload proof
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mvp-web-proof-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            test-report/playwright
+            test-results/e2e
+          retention-days: 90
+          if-no-files-found: error

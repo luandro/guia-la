@@ -234,6 +234,7 @@ export const CI_ONLY_JOBS = {
 
 /** Other workflows: native builds and anything that needs credentials. */
 export const CI_ONLY_WORKFLOWS = {
+  "mvp-web-proof-temp.yml": "temporary integration-branch browser proof.",
   "native-builds.yml": "native EAS builds; needs Expo credentials.",
   "native-e2e-ios.yml":
     "iOS simulator smoke; builds the app with xcodebuild and needs the macOS simulator, runs by hand only.",
