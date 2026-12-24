@@ -27,20 +27,61 @@ Index a repo with `xerj autoindex <folder>`. Cite file:line for anything you rel
 ## Verification
 
 Run the check command before you report done, and paste its output.
-Today (docs-only repo):
+
+Prerequisites: Node 24 and pnpm 12.10.1 (see [README.md](README.md)), then
+once per clone:
+
+    pnpm install --frozen-lockfile
+
+Then:
 
     ./scripts/check.sh
 
-Healthy output ends with:
+It runs the docs checks (document structure and ADR status, legacy guard,
+planning build and check, hook regression tests), then `pnpm check`: format,
+lint, typecheck, i18n keys, brand colors, migration guard, flaky quarantine
+and unit tests. It exits non-zero on any failure. A full run ends with:
 
-    check-docs: OK
-    OK: 12 file(s) validated (11 phase page(s)), no problems.
     check: OK
 
-`./scripts/check.sh` exits non-zero on any failure. Pre-commit runs it plus
-trufflehog: `pre-commit install` once per clone. CI runs the same checks.
-When application code exists, Phase 02 replaces this with the workspace
-check command (lint, typecheck, unit, i18n keys, e2e smoke).
+When the workspace checks did not run, the last line says so instead:
+
+    check: OK (docs only; workspace checks skipped)
+
+That happens with `CHECK_DOCS_ONLY=1` (the pre-commit hook sets it on
+purpose) or when `node_modules` or `pnpm` is missing. It is not a pass for
+a code change: install and run again. On a fresh clone pnpm 12 can also
+install the lockfile by itself the first time the hook tests call
+`pnpm exec`, so expect a long first run.
+
+The rest of `.github/workflows/ci.yml` runs locally with one command:
+
+    pnpm check:ci                # every mirrored CI step it can run here
+    pnpm check:ci --list         # steps, prerequisites, CI-only checks
+    pnpm check:ci --only e2e,s1  # a subset; --skip works the same way
+
+It covers the docs checks (no dependencies needed), the hook tests and
+`pnpm check`, the S1 export and bundle scan, the credential check, the
+widget compose, export, exclusion and browser smokes for each profile, D1
+parity and the workerd smoke, the Expo pin check and the dependency audit,
+the Storybook and app a11y gates, E2E, the Vitest results page and visual
+(compare only). `--only` also runs any earlier step a selected step needs
+(a browser smoke needs its export). It runs every
+step even after one fails and ends with a summary. A step whose
+prerequisite is missing is listed as SKIPPED with the reason, and the last
+line then reads `check:ci: OK with skipped steps (...)`; only a run where
+every step ran ends with a bare `check:ci: OK`. `--strict` makes a skip
+fail. Prerequisites: `pnpm install --frozen-lockfile`; Chromium for the
+browser steps (`pnpm exec playwright install --with-deps chromium`); a
+running Docker daemon for visual; network access for the pin check and
+audit. It never installs browsers or updates baselines; never run
+`pnpm visual:update` without an approved baseline change. Native builds and
+credential-dependent deploys stay CI-only (`pnpm check:ci --list` names
+them). `scripts/check-ci.test.ts` fails when ci.yml gains a step the
+command does not mirror.
+
+Pre-commit runs the docs checks plus trufflehog: `pre-commit install` once
+per clone.
 
 ## Worktrees
 

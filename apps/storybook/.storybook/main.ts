@@ -12,7 +12,10 @@ const config: StorybookConfig = {
   // Globs resolve from the config dir (apps/storybook/.storybook): three
   // levels up reaches the repo root and packages/ui — learned by two empty
   // builds of this spike.
-  stories: ["../../../packages/ui/src/**/*.stories.tsx"],
+  stories: [
+    "../../../packages/ui/src/**/*.stories.tsx",
+    "../../../packages/widgets/*/src/*.stories.tsx",
+  ],
   framework: "@storybook/react-native-web-vite",
   // Accessibility (phase 03, task 8): the addon surfaces axe findings in
   // the panel. `pnpm a11y` runs its own axe pass over the built Storybook;

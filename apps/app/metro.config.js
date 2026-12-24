@@ -38,4 +38,32 @@ if (!enabled) {
   defaultConfig.resolver.blockList = [...lists, new RegExp(`^${escaped}$`)];
 }
 
-module.exports = withStorybook(defaultConfig, { enabled });
+const config = withStorybook(defaultConfig, { enabled });
+
+// Widget packages enter the app bundle graph through the generated
+// registry (Phase 06 unit 06-4b), and @guia-la/widget-sdk writes its
+// relative specifiers as `./definition.js` — the spelling the Node loader
+// hook (tools/d1-parity/ts-resolve.mjs) maps back to the `.ts` source for
+// `pnpm compose`. Metro resolves `./definition` extensionless but not an
+// explicit `.js`, so retry a failed `.js` specifier as `.ts`. Any existing
+// resolveRequest (the Storybook wrapper's) stays in the chain.
+const existingResolveRequest = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  const resolve =
+    existingResolveRequest ??
+    ((ctx, name, plat) => ctx.resolveRequest(ctx, name, plat));
+  try {
+    return resolve(context, moduleName, platform);
+  } catch (error) {
+    if (moduleName.endsWith(".js")) {
+      try {
+        return resolve(context, `${moduleName.slice(0, -3)}.ts`, platform);
+      } catch {
+        // fall through to the original resolution error
+      }
+    }
+    throw error;
+  }
+};
+
+module.exports = config;

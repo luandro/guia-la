@@ -1,10 +1,109 @@
 # Human to-do
 
-Last reconciled with GitHub: 2026-12-17.
+Last reconciled with GitHub: 2026-12-22.
 
 Items only the owner can do. Agents add rows here and keep working; they do not
 wait. Check a row off when done and note the date. Approvals must be a comment
 or review from the owner on the PR, or an entry in `planning/decisions.md`.
+
+## Open now, in order
+
+This is the full list of open owner items. The sections below hold the detail
+and the history. When an item closes, check it off here and in its section.
+
+Most urgent, it holds finished work:
+
+- [ ] **0. Let finished PRs merge while the visual job is red.** D-24 lets an
+      agent merge only when GitHub reports the PR as `CLEAN`. The non-required
+      "Visual baselines" job fails on `main` because 11 Phase 08 transport
+      images were never added, so a PR that runs this job shows `UNSTABLE`.
+      This holds [#130](https://github.com/luandro/guia-la/pull/130) and
+      [#131](https://github.com/luandro/guia-la/pull/131) (both seniors said
+      MERGE), and will hold [#129](https://github.com/luandro/guia-la/pull/129).
+      Choose one:
+      - comment on each PR that agents may merge it with only that job failing; or
+      - comment on #168 or #169 that an agent may generate the 11 missing images
+        for your review (item 5). This fixes the cause for every PR.
+
+Quick decisions, each a comment or a click:
+
+- [ ] **1. Merge [#134](https://github.com/luandro/guia-la/pull/134) (D-29).**
+      It replaces the OhMyBug review step with a Sakana review and lets a third
+      senior settle a deadlock. It edits stop-list files, so an agent cannot
+      merge it. Comment your approval naming the head SHA, then merge.
+      Unblocks: agents stop needing `SKIP_BUGHUNT=1`.
+- [ ] **2. Make the Fast gate a required check.** GitHub, Settings, Branches,
+      `main`, required status checks: add "Fast gate". Today only "Secret scan
+      (trufflehog)" and "Docs checks" are required, so a PR with failing tests
+      can still be merged. Unblocks: the Phase 04 exit gate.
+- [ ] **3. Set D-28 and ADR-0030 to approved** (suggested edits for published
+      places). You decided the content on
+      [#75](https://github.com/luandro/guia-la/pull/75#issuecomment-7819063475);
+      only the status is left, and agents may not change a decision status.
+      Unblocks: units SE-1 to SE-4 and Phase 09 unit 09-0s.
+- [ ] **4. Review the defaults in
+      [#177](https://github.com/luandro/guia-la/pull/177)** (QA pipeline for
+      every PR), in its `intent.md`: model checker off until you set
+      `QA_MODEL_ENABLED`, "Human QA" recorded but not required, three fix
+      rounds, admin screens checked only in CI, `/qa fail` restarts the count.
+      Later steps need your yes for the workflow and a `QA_FIXER_TOKEN` secret.
+- [ ] **5. Look at the visual baselines.** D-25 leaves visual approval to you.
+      - Already on `main` with no owner approval found on the PRs (checked
+        2026-12-22): `pages/root.png` (changed in #141) and the six
+        `widgets-*--empty.png` files (#137, #138), all in
+        `tools/visual-check/__screenshots__/`.
+      - Still missing: images for the new Phase 08 screens (#168, #169, #160,
+        #161). The non-required "Visual baselines" job fails on `main` until
+        they exist. An agent opens the PR with the images; you approve them
+        there.
+- [ ] **6. Review the red/green evidence of
+      [#56](https://github.com/luandro/guia-la/pull/56)**
+      (`docs/quality/red-green-demo.md`). Unblocks: the Phase 05 exit gate.
+
+Security, owner only:
+
+- [ ] **7. Revoke the possibly leaked `gho_` GitHub token** (GitHub, Settings,
+      Applications).
+- [ ] **8. Rotate the legacy WorldTides and StormGlass keys** (D-12, board task
+      T297), or record a deferral. Needed before the Phase 09 export.
+
+Accounts and spending:
+
+- [ ] **9. Cloudflare staging** (items 2, 5 and 11): D1, R2 (needs a payment
+      method on the account), an Access application with an 8 h session, the
+      deploy token and the first deploy. Unblocks: media, console, rebuild hook
+      and remote backups in Phase 07, and all Phase 09 staging work. This is the
+      largest blocker. Steps are under Phase 07 below.
+- [ ] **10. Check the guia.la domain.**
+- [ ] **11. Expo builds for December:** 12 of 15 Android and 11 of 15 iOS are
+      used ([#178](https://github.com/luandro/guia-la/issues/178)). Nothing to
+      buy. Do not add the `native` label or dispatch a build before January
+      unless you accept using the rest. The S6 phone test (Phase 08) needs one.
+
+People and content, can start any time (Phase 09 below has the detail):
+
+- [ ] **12. Choose the Cotijuba local editor and a backup.**
+- [ ] **13. Start the source checks** for boat times and place coordinates.
+- [ ] **14. Decide content licensing** (D-11, item 9).
+- [ ] **15. Approve the withdrawal policy, the privacy notice text and the pilot
+      research terms** (item 13).
+- [ ] **16. Pick who may publish imported Places** (options a, b or c).
+
+Later, each waits on something above:
+
+- [ ] **17. S6 phone test** of the offline map (Phase 08), after a build slot is
+      free.
+- [ ] **18. Weather card:** accept "unavailable only" at Phase 08 acceptance.
+- [ ] **19. Release-candidate phone checks,** including one real `tel:` call to
+      a test number you approve (Phase 08).
+- [ ] **20. Cost data** (07-12, items 3 and 13): decide whether to store cost
+      counters and whether a platform-wide view gets its own role.
+- [ ] **21. Quarterly restore drill** with you as witness, after staging exists.
+- [ ] **22. Legacy export** (items 2 and 8), after items 8 and 14.
+
+No longer owner items: D-25(c) lets two seniors settle the test-first and
+test-expectation exceptions on merged work (#52, #54, #64, #67 and #69). Agents
+will record the result here.
 
 ## Owner closeout (answered 2026-12-08)
 
@@ -85,8 +184,8 @@ Quoted from the owner's comments. Each approval covers only what it says.
   this PR at head 9621c77d5e49a088755c69d534a4e0a07bcab43b. The agent may merge
   this PR once both seniors say MERGE and CI is green."
 - [#120 comment](https://github.com/luandro/guia-la/pull/120#issuecomment-7824812101), item 13: "the agent may merge
-  this PR once both seniors say MERGE at its head and CI is green." (#120 is
-  still open on 2026-12-17.)
+  this PR once both seniors say MERGE at its head and CI is green." (#120
+  merged later.)
 
 Dependency graph: `gh api repos/luandro/guia-la/dependency-graph/sbom` exits 0
 on 2026-12-17, so the setting is on (see the #54 row above).
@@ -116,12 +215,9 @@ Phase 07 stack (merge in this order; each base is the previous branch):
       reject on the PR. #67 merged 2026-12-11. The owner approval on the PR
       approves the merge. It does not record the item 12 decision.
 - [ ] #69: the ReDoS regression test (2663a64) came after the fix (044b872).
-      Approve the test-first exception. Dismiss CodeQL alert 16
-      (`js/bad-code-sanitization` in `tools/eslint-rules/package-boundary.test.ts:65`)
-      as a false positive. The string is a hard-coded lint fixture passed to
-      ESLint's `lintText`, never evaluated. #69 merged 2026-12-11. The owner
-      approval on the PR approves the merge. It does not mention this exception
-      or alert 16. CodeQL alert 16 is still open.
+      Approve the test-first exception. #69 merged 2026-12-11. The owner
+      approval on the PR approves the merge. It does not mention this exception.
+      CodeQL alert 16 is dismissed as a false positive (checked 2026-12-22).
 - [ ] #64: the `.cjs` fixture case has no red-before-fix run (no bug to
       reproduce). Approve the exception. #64 merged 2026-12-11. The owner
       approval on the PR approves the merge. It does not record this test-first
@@ -195,9 +291,9 @@ Instruction and workflow files (governance):
       why the token is limited to the one preview Worker. A change to
       the preview tooling takes effect only after it is merged.
 - [ ] Make the Fast gate a required check (branch protection), after #119
-      (Expo SDK 58 patch versions) merges (D-16). Checked 2026-12-17: #119 is
-      open; the required checks are still "Secret scan (trufflehog)" and
-      "Docs checks".
+      (Expo SDK 58 patch versions) merges (D-16). Checked 2026-12-21: #119
+      merged on 2026-12-18, so this can be done now; the required checks are
+      still "Secret scan (trufflehog)" and "Docs checks".
 - [ ] Revoke the possibly leaked `gho_` GitHub token (owner only; the value is
       not recorded here).
 - [ ] Check the guia.la domain (owner only).
@@ -221,8 +317,7 @@ Source: [plan.md](features/phase-07-api/plan.md). Agents keep building locally w
       made the change, never the email or a hash of it. Rows are kept 24 months
       (D-17), and the job that deletes older rows must work before real editors
       use the system." The D-17 record is the PR for branch
-      `d17-audit-identity`, which waits for #120. As built on main, rows still
-      store `redacted`; #120 is open.)
+      `d17-audit-identity`. #120 merged 2026-12-18.)
 - [ ] Audit-row retention deletion job must work before real editors use the
       system (condition in the 2026-12-17 audit approval above).
 - [x] Provide the Serra timezone. Approve the Serra boat and tide fixture choice.
@@ -262,3 +357,64 @@ Source: [plan.md](features/phase-07-api/plan.md). Agents keep building locally w
 - [ ] **Human-only (item 13):** 07-12: decide live persistence of cost counters, recorded fields and retention, and whether to approve O2's per-request cost log line for Workers Logs. Not built. Local prototyping may use synthetic counters; the current contract reports `scope: "isolate"`.
 - [ ] **Human-only (item 3):** 07-12 O3: a platform-wide cost view needs a separate platform role (roles are per destination). Not built.
 - [ ] 07-14: set `CF_PLAN = "paid"` and add the `RATE_LIMITER` binding only after the account moves to Workers Paid (both need a recorded owner yes; until then the var is absent and the code reads Free, and the rate limit is a no-op).
+
+## Phase 08 (visitor widgets)
+
+- [ ] S6 phone test (08-1a, needs EAS builds under D-08). Steps are in
+      `docs/spikes/S6.md` ("What the owner needs to run"): on a scratch branch an
+      agent adds `@maplibre/maplibre-react-native@11.5.1` and a throwaway demo
+      screen; you run one `development` EAS build for Android (iOS when 04b is
+      active), create an offline pack for Cotijuba (z10 to z15), switch to
+      airplane mode, restart and record whether the map, attribution and markers
+      still show. The phase 06 EAS
+      check builds finished on 2026-12-21; it now waits for a free build slot
+      (#178, January). If the test fails, the fallback is the static map plus external maps links (review A4).
+      The native map adapter (08-1c) starts after this result.
+
+## Phase 09 (migration and field pilot)
+
+Source: the Phase 09 planning packet in PR #106
+(`docs/features/phase-09-migration-pilot/`). The verification campaign is
+human-paced and may start before Phase 07/08 finish; the import cannot. Agents
+never touch the legacy database or real import rows.
+
+Can start now:
+
+- [x] Merge PR #106 (the Phase 09 plan) when ready. Claude and Codex both
+      reviewed head 0602052 on 2026-12-19 with no blocking findings. (done
+      2026-12-19, #106 merged)
+- [ ] Choose the Cotijuba local editor and a backup who will check sources and
+      keep content current.
+- [ ] Start the source checks: boat routes, times and validity dates with the
+      operators, and where each place coordinate comes from. Record each source
+      by role or organization (never a named person), the check date and a
+      public correction contact (a role or organization channel). These are
+      source-level findings; the per-record check comes after the export.
+- [ ] **Human-only (item 9):** D-11 content licensing (09-2): keep MIT for code
+      and decide content terms separately; rule keep, ask or drop for each
+      source or asset class, including media redistribution. Legacy user photos
+      are dropped by default. Record it in `planning/decisions.md`.
+- [ ] Before the export: rotate the legacy WorldTides and StormGlass keys (D-12,
+      board task T297, listed above) or record an explicit deferral.
+- [ ] **Human-only (item 13):** approve the pilot withdrawal and recovery policy
+      and the six-locale privacy notice text (09-0n), then authorize its staging
+      publication. Real consent collection waits for the live notice.
+- [ ] **Human-only (item 13):** set the pilot research terms: recruitment,
+      consent terms, device list and pass thresholds.
+
+Decisions that unblock later Phase 09 work:
+
+- [ ] Imported Places (hard input to 09-0s and 09-5): pick one. (a) Allow an
+      explicit, journaled ownership assignment on imported drafts; (b) grant
+      the pilot editor and backup Cotijuba admin roles (item 3); or (c) the
+      owner or an admin publishes and corrects imported Places.
+- [ ] Set D-28 and ADR-0030 to approved (listed under Phase 07). The
+      suggested-edits units, including SE-1 and the SE-4 audit pruning, wait on
+      it, and 09-0s waits on SE-1.
+
+Later, owner-only (agents get counts and checksums only):
+
+- [ ] **Human-only (items 2 and 8):** after D-11, verify legacy backup/PITR
+      restorability, then run the read-only same-snapshot export with its count
+      manifest, stored encrypted outside git (09-3). Use
+      `docs/runbooks/legacy-export.md`.

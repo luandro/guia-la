@@ -204,6 +204,47 @@ describe("compareCatalogs", () => {
   });
 });
 
+describe("widget catalogs", () => {
+  it("fails and names a widget key missing from one locale", () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+    const dir = mkdtempSync(join(tmpdir(), "i18n-widget-"));
+    const scriptDir = join(dir, "tools", "i18n-check");
+    const appLocales = join(dir, "apps", "app", "src", "i18n", "locales");
+    const widgetLocales = join(dir, "packages", "widgets", "places", "locales");
+    mkdirSync(scriptDir, { recursive: true });
+    mkdirSync(appLocales, { recursive: true });
+    mkdirSync(widgetLocales, { recursive: true });
+    copyFileSync(
+      join(root, "tools/i18n-check/i18n-check.mjs"),
+      join(scriptDir, "i18n-check.mjs"),
+    );
+    for (const locale of ["en", "pt-BR", "es", "fr", "nl", "de"]) {
+      copyFileSync(
+        join(root, "apps/app/src/i18n/locales", `${locale}.json`),
+        join(appLocales, `${locale}.json`),
+      );
+      writeFileSync(
+        join(widgetLocales, `${locale}.json`),
+        JSON.stringify(
+          locale === "nl" ? {} : { widgets: { places: { empty: "Empty" } } },
+        ),
+      );
+    }
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+    );
+    const run = spawnSync(
+      process.execPath,
+      [join(scriptDir, "i18n-check.mjs")],
+      { encoding: "utf8", env },
+    );
+    expect(run.status).not.toBe(0);
+    expect(run.stderr).toContain("places");
+    expect(run.stderr).toContain("widgets.places.empty");
+    expect(run.stderr).toContain("nl");
+  });
+});
+
 describe("CLI entry (main-module detection)", () => {
   // The gate only checks catalogs when main() runs. A hand-built
   // `file://${process.argv[1]}` URL misses symlinked script paths (argv[1]

@@ -413,7 +413,8 @@ describe("OpenAPI document", () => {
       }
     }
     // 07-6b: the two place writes, the publish pair and the media registration.
-    expect(bodies, "operations carrying a body").toBe(5);
+    // 08-5c: the two service writes and their publish pair.
+    expect(bodies, "operations carrying a body").toBe(9);
   });
 
   it("answers 201 where an operation says so, and 200 everywhere else", () => {
@@ -466,9 +467,10 @@ describe("OpenAPI document", () => {
       // carrying text matches no branch (400), a blank one of any length
       // matches the blank branch and reaches the route (422).
       const admitted = (value: string) =>
-        value.length <= (max ?? 0) || new RegExp(pattern!).test(value);
+        value.length <= (max ?? 0) || new RegExp(pattern!, "u").test(value);
       expect(admitted("a".repeat(501)), name).toBe(false);
       expect(admitted(" ".repeat(501)), name).toBe(true);
+      expect(admitted("\u200b".repeat(501)), name).toBe(true);
     }
   });
 

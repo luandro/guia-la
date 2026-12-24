@@ -8,6 +8,11 @@
     "backToList": "Terug naar alle plaatsen"
   },
   "index": {
+    "destinationPicker": "Bestemming",
+    "destinations": {
+      "cotijuba": "Cotijuba",
+      "serra": "Serra"
+    },
     "title": "Kies je taal",
     "subtitle": "guia.la — lokale gidsen, in jouw taal"
   },
