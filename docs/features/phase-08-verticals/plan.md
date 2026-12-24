@@ -251,14 +251,17 @@ expiry journeys.
 
 ### Android activation boundaries
 
-Activation is pending owner decision under the [Phase 05 deferral](../../pipeline/simulators.md#phase-05-outcome-deferred).
-Recommend Option B with a runner-built Android app. Agree the S13 acceptance
-criterion before measurement and record the decision, evidence and approved
-cadence with the prototype results. Use release-candidate runs for Phase 08
-acceptance and nightly runs if the owner selects that cadence. Scheduled
-Android runs are outside the per-PR gate. The owner may instead select the
-EAS binary route; its `EXPO_TOKEN` and project link exist. That route
-still needs clean-runner install and S13 evidence before 08-8m.
+Android activation is route B, the runner-built app, measured under the
+[Phase 05 native E2E outcome](../../pipeline/simulators.md#phase-05-outcome-prototype-measured-decision-pending).
+The S13 acceptance criterion is agreed: at most 1 failure in 20 runs, above
+which the quarantine protocol applies. The smoke flow runs weekly and on
+manual dispatch, and is not required on pull requests; iOS stays deferred.
+Record the decision, evidence and approved cadence with the prototype
+results. Use release-candidate runs for Phase 08 acceptance and nightly runs
+if the owner selects that cadence. Scheduled Android runs are outside the
+per-PR gate. The owner may instead select the EAS binary route; its
+`EXPO_TOKEN` and project link exist. That route still needs clean-runner
+install and S13 evidence before 08-8m.
 
 | Unit | Files or surfaces | Test boundary | Budget |
 | --- | --- | --- | --- |

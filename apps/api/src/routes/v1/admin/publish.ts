@@ -29,8 +29,8 @@ import {
  * A place may be published only with provenance and default-locale content:
  * the API falls back to that locale (D-14), and a row without it has nothing
  * to serve. The default-locale entry must be complete, its name and summary
- * must carry text (all Unicode whitespace trimmed), it must not be a machine
- * translation, source and license must carry text, and checked_at may not be
+ * must not be blank (as isBlank reads it), it must not be a machine
+ * translation, source and license must not be blank, and checked_at may not be
  * in the future of the injected clock. The columns are NOT NULL, but a row
  * written outside the API can still hold blank text.
  */

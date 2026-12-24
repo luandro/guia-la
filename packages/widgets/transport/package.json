@@ -9,8 +9,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@guia-la/widget-sdk": "workspace:*",
-    "@guia-la/ui": "workspace:*"
+    "@guia-la/contracts": "workspace:*",
+    "@guia-la/ui": "workspace:*",
+    "@guia-la/widget-sdk": "workspace:*"
   },
   "devDependencies": {
     "@guia-la/testing": "workspace:*",

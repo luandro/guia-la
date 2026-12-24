@@ -51,7 +51,7 @@ export type {
 } from "./domain";
 export { resolveContent } from "./content";
 export type { ResolvedContent } from "./content";
-export { isBlank } from "./text";
+export { BLANK_TEXT, isBlank } from "./text";
 export {
   WEEKDAYS,
   boatScheduleFileSchema,
