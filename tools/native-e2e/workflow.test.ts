@@ -1,8 +1,18 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { parse as parseYaml, parseAllDocuments } from "yaml";
+
+import { DEFAULT_HOST, DEFAULT_PORT } from "../local-api/local-api.ts";
 
 /**
  * Static checks for .github/workflows/native-e2e.yml (Phase 05, task 8).
@@ -11,6 +21,10 @@ import { parse as parseYaml, parseAllDocuments } from "yaml";
  * actions, no secret anywhere in the file, no expression interpolation
  * inside run scripts, read-only permissions, a timeout on every job and the
  * app environment the release build is made with.
+ *
+ * M4b adds the `flow` input and what the cotijuba flow needs (the local
+ * API, plain HTTP to it inside this workflow only, a video per run), plus
+ * behaviour checks for the one shell step that edits the generated manifest.
  */
 
 const workflowPath = join(
@@ -33,6 +47,21 @@ const flowConfig = parseAllDocuments(
     "utf8",
   ),
 )[0]?.toJS() as { appId?: string } | undefined;
+
+// An absent flow must fail the tests that need it, not stop this file from
+// loading: read an empty document instead.
+const cotijubaPath = join(
+  import.meta.dirname,
+  "..",
+  "..",
+  ".maestro",
+  "cotijuba.yaml",
+);
+const cotijubaFlowConfig = (
+  existsSync(cotijubaPath)
+    ? parseAllDocuments(readFileSync(cotijubaPath, "utf8"))[0]?.toJS()
+    : undefined
+) as { appId?: string } | undefined;
 
 interface Step {
   id?: string;
@@ -281,5 +310,392 @@ describe("native-e2e.yml hygiene", () => {
     );
     expect(run).not.toContain("| bash");
     expect(run).not.toContain("| sh");
+  });
+
+  it("parses every run script with bash", () => {
+    // The check itself has to fail on a script that cannot parse.
+    const broken = spawnSync("bash", ["-n"], {
+      input: 'echo "a\n',
+      encoding: "utf8",
+    });
+    expect(broken.status).not.toBe(0);
+
+    for (const [path, step] of allSteps()) {
+      if (typeof step.run !== "string") continue;
+      const result = spawnSync("bash", ["-n"], {
+        input: step.run,
+        encoding: "utf8",
+      });
+      expect(result.status, `${path}: ${result.stderr}`).toBe(0);
+    }
+  });
+});
+
+/** The repository root, for the files the workflow builds. */
+const root = join(import.meta.dirname, "..", "..");
+
+/** What M4b adds: the flow over the five visitor features and what it needs. */
+const COTIJUBA_STEP = "Run the Cotijuba flow";
+const EDIT_STEP = "Allow plain HTTP to the local API in this build only";
+const START_STEP = "Start the local API";
+const STOP_STEP = "Stop the local API";
+/** Inside the folder the job uploads, so the server's logs travel with the results. */
+const LOCAL_API_DIR = "${{ runner.temp }}/native-e2e/local-api";
+/** The cotijuba app reads the local API; the smoke app reads nothing, as before. */
+const API_ADDRESS =
+  "${{ inputs.flow == 'cotijuba' && env.LOCAL_API_URL || '' }}";
+
+/** The one step with this exact name; the test fails if there is none. */
+function stepNamed(name: string): Step {
+  const matches = allSteps().filter(([, step]) => step.name === name);
+  if (matches.length !== 1) {
+    throw new Error(
+      `expected one step named "${name}", found ${matches.length}`,
+    );
+  }
+  return matches[0]![1];
+}
+
+/** Where a step sits in its job, or -1. */
+function stepIndex(job: string, name: string): number {
+  return (jobs[job]?.steps ?? []).findIndex((step) => step.name === name);
+}
+
+const tempDirs: string[] = [];
+
+afterAll(() => {
+  for (const dir of tempDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+interface StepRun {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/**
+ * Runs a step's `run` script the way the runner does (bash --noprofile
+ * --norc -eo pipefail) with the step's `env` values.
+ */
+function runStepScript(step: Step, env: Record<string, string>): StepRun {
+  const temp = mkdtempSync(join(tmpdir(), "native-e2e-step-"));
+  tempDirs.push(temp);
+  const script = join(temp, "step.sh");
+  writeFileSync(script, step.run ?? "", "utf8");
+
+  const childEnv: NodeJS.ProcessEnv = { ...process.env, ...env };
+  for (const key of Object.keys(childEnv)) {
+    if (key.startsWith("GIT_")) delete childEnv[key];
+  }
+
+  const result = spawnSync(
+    "bash",
+    ["--noprofile", "--norc", "-eo", "pipefail", script],
+    { env: childEnv, encoding: "utf8", timeout: 30_000 },
+  );
+  return {
+    status: result.status,
+    stdout: result.stdout,
+    stderr: result.stderr,
+  };
+}
+
+describe("native-e2e.yml flow input", () => {
+  it("takes a flow on manual dispatch, defaulting to smoke", () => {
+    const on = workflow.on as {
+      workflow_dispatch: {
+        inputs: Record<
+          string,
+          { type?: string; default?: string; options?: string[] }
+        >;
+      };
+    };
+    const flow = on.workflow_dispatch.inputs.flow;
+
+    // The default, and so the weekly schedule, is the measured smoke flow.
+    expect(flow?.type).toBe("choice");
+    expect(flow?.options).toEqual(["smoke", "cotijuba"]);
+    expect(flow?.default).toBe("smoke");
+  });
+
+  it("names the local API once, where local-api.ts starts it", () => {
+    expect(workflow.env).toEqual({
+      LOCAL_API_URL: `http://${DEFAULT_HOST}:${DEFAULT_PORT}`,
+      LOCAL_API_PORT: String(DEFAULT_PORT),
+    });
+  });
+
+  it("builds with the local API address for the cotijuba flow only", () => {
+    // Every step that evaluates app.config.ts gets the variable: compose,
+    // prebuild and the Gradle build, which reads the config again.
+    const carrying = allSteps().filter(([, step]) =>
+      Object.keys(step.env ?? {}).includes("APP_API_URL"),
+    );
+    const names = (job: string) =>
+      carrying
+        .filter(([path]) => path.startsWith(`${job}[`))
+        .map(([, step]) => step.name);
+
+    expect(names("build-android")).toEqual([
+      "Compose flagship widgets",
+      "Prebuild the Android project",
+      "Build the release APK",
+    ]);
+    expect(names("e2e-android")).toEqual([]);
+    for (const [, step] of carrying) {
+      expect(step.env?.APP_API_URL, step.name).toBe(API_ADDRESS);
+    }
+  });
+
+  it("keeps the smoke run as it was, beside the cotijuba run", () => {
+    const smoke = stepNamed("Run the smoke flow");
+    const cotijuba = stepNamed(COTIJUBA_STEP);
+
+    // Only a condition was added to the smoke run: it stays off when the
+    // cotijuba flow is asked for.
+    expect(smoke.if).toBe("${{ inputs.flow != 'cotijuba' }}");
+    expect(smoke.env).toEqual({
+      APK_PATH: "${{ runner.temp }}/apk/app-release.apk",
+      APP_ID: flowConfig?.appId,
+      REPEAT: "${{ inputs.repeat || '20' }}",
+      OUT_DIR: "${{ runner.temp }}/native-e2e",
+      FLOW: ".maestro/smoke.yaml",
+    });
+    expect(cotijuba.if).toBe("${{ inputs.flow == 'cotijuba' }}");
+    // The same emulator, the same script and the same app; the flow and
+    // what it needs differ.
+    expect(cotijuba.uses).toBe(smoke.uses);
+    expect(cotijuba.with).toEqual(smoke.with);
+    expect(cotijuba.env).toEqual({
+      APK_PATH: smoke.env?.APK_PATH,
+      APP_ID: cotijubaFlowConfig?.appId,
+      REPEAT: "${{ inputs.repeat || '1' }}",
+      OUT_DIR: smoke.env?.OUT_DIR,
+      FLOW: ".maestro/cotijuba.yaml",
+      LOCAL_API_PORT: "${{ env.LOCAL_API_PORT }}",
+      RECORD: "1",
+    });
+    expect(cotijuba.env?.APP_ID).toBe(flowConfig?.appId);
+  });
+
+  it("starts the local API before the cotijuba run and stops it after, even when it fails", () => {
+    const start = stepNamed(START_STEP);
+    const stop = stepNamed(STOP_STEP);
+
+    expect(start.if).toBe("${{ inputs.flow == 'cotijuba' }}");
+    expect(start.env).toEqual({
+      LOCAL_API_DIR,
+      LOCAL_API_PORT: "${{ env.LOCAL_API_PORT }}",
+    });
+    expect(start.run).toBe(
+      'bash scripts/native-e2e/local-api.sh start "$LOCAL_API_DIR" "$LOCAL_API_PORT"',
+    );
+    // always(): the stop runs after a failed run too, so no server outlives
+    // its job.
+    expect(stop.if).toBe("${{ always() && inputs.flow == 'cotijuba' }}");
+    expect(stop.env).toEqual({ LOCAL_API_DIR });
+    expect(stop.run).toBe(
+      'bash scripts/native-e2e/local-api.sh stop "$LOCAL_API_DIR"',
+    );
+
+    const at = (name: string) => stepIndex("e2e-android", name);
+    for (const name of [START_STEP, COTIJUBA_STEP, STOP_STEP]) {
+      expect(at(name), name).toBeGreaterThan(-1);
+    }
+    // The smoke run stays where it was, before anything the cotijuba flow adds.
+    expect(at("Run the smoke flow")).toBeLessThan(at(START_STEP));
+    expect(at(START_STEP)).toBeLessThan(at(COTIJUBA_STEP));
+    expect(at(COTIJUBA_STEP)).toBeLessThan(at(STOP_STEP));
+    // The results, the server's logs among them, are uploaded last.
+    expect(at(STOP_STEP)).toBeLessThan(at("Upload the Maestro results"));
+    expect(stepNamed("Upload the Maestro results").with?.path).toBe(
+      "${{ runner.temp }}/native-e2e",
+    );
+    expect(LOCAL_API_DIR).toContain("${{ runner.temp }}/native-e2e/");
+  });
+
+  it("installs the local API's dependencies in the emulator job for cotijuba only", () => {
+    const build = jobs["build-android"]?.steps ?? [];
+    const sources: [string, Step | undefined][] = [
+      [
+        "pnpm",
+        build.find((step) => step.uses?.startsWith("pnpm/action-setup@")),
+      ],
+      [
+        "node",
+        build.find((step) => step.uses?.startsWith("actions/setup-node@")),
+      ],
+      [
+        "install",
+        build.find((step) => step.run === "pnpm install --frozen-lockfile"),
+      ],
+    ];
+    const e2e = jobs["e2e-android"]?.steps ?? [];
+    const start = stepIndex("e2e-android", START_STEP);
+    expect(start).toBeGreaterThan(-1);
+
+    let previous = -1;
+    for (const [label, source] of sources) {
+      expect(source, label).toBeDefined();
+      const at = e2e.findIndex((step) =>
+        source?.uses ? step.uses === source.uses : step.run === source?.run,
+      );
+      expect(at, label).toBeGreaterThan(previous);
+      expect(at, label).toBeLessThan(start);
+      expect(e2e[at]?.uses, label).toBe(source?.uses);
+      expect(e2e[at]?.with, label).toEqual(source?.with);
+      expect(e2e[at]?.if, label).toBe("${{ inputs.flow == 'cotijuba' }}");
+      previous = at;
+    }
+  });
+
+  it("allows plain HTTP in the cotijuba build only, between prebuild and Gradle", () => {
+    const edit = stepNamed(EDIT_STEP);
+
+    expect(edit.if).toBe("${{ inputs.flow == 'cotijuba' }}");
+    expect(edit.env).toEqual({
+      MANIFEST: "apps/app/android/app/src/main/AndroidManifest.xml",
+    });
+    const prebuild = stepIndex("build-android", "Prebuild the Android project");
+    const at = stepIndex("build-android", EDIT_STEP);
+    const build = stepIndex("build-android", "Build the release APK");
+
+    // prebuild writes the manifest, the build reads it.
+    expect(prebuild).toBeGreaterThan(-1);
+    expect(at).toBeGreaterThan(prebuild);
+    expect(build).toBeGreaterThan(at);
+  });
+
+  it("never lets a shipped build allow plain HTTP", () => {
+    // The allowance lives in the one workflow step above. The app config is
+    // read by every build, store builds included, so it never names it.
+    for (const file of [
+      "apps/app/app.config.ts",
+      "tools/compose/compose.mjs",
+    ]) {
+      expect(readFileSync(join(root, file), "utf8"), file).not.toMatch(
+        /usesCleartextTraffic/i,
+      );
+    }
+  });
+});
+
+/** What expo prebuild writes for an app: one `<application>` start tag. */
+const MANIFEST = [
+  '<manifest xmlns:android="http://schemas.android.com/apk/res/android">',
+  '    <uses-permission android:name="android.permission.INTERNET"/>',
+  "",
+  '    <application android:name=".MainApplication" android:label="@string/app_name" android:allowBackup="false">',
+  '        <activity android:name=".MainActivity" android:exported="true">',
+  "            <intent-filter>",
+  '                <data android:scheme="guiala"/>',
+  "            </intent-filter>",
+  "        </activity>",
+  "    </application>",
+  "</manifest>",
+  "",
+].join("\n");
+const ALLOWED = '<application android:usesCleartextTraffic="true"';
+
+/** A scratch file holding this manifest text; its path. */
+function manifestHolding(text: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "native-e2e-manifest-"));
+  tempDirs.push(dir);
+  const path = join(dir, "AndroidManifest.xml");
+  writeFileSync(path, text, "utf8");
+  return path;
+}
+
+describe("native-e2e.yml plain HTTP edit", () => {
+  const step = (): Step => stepNamed(EDIT_STEP);
+
+  it("adds the allowance to the application tag and touches nothing else", () => {
+    const path = manifestHolding(MANIFEST);
+
+    const result = runStepScript(step(), { MANIFEST: path });
+
+    expect(result.status).toBe(0);
+    expect(readFileSync(path, "utf8")).toBe(
+      MANIFEST.replace("<application ", `${ALLOWED} `),
+    );
+    expect(result.stdout).toContain(ALLOWED);
+  });
+
+  it("fails naming the file when the manifest is not there", () => {
+    const dir = mkdtempSync(join(tmpdir(), "native-e2e-none-"));
+    tempDirs.push(dir);
+    const path = join(dir, "AndroidManifest.xml");
+
+    const result = runStepScript(step(), { MANIFEST: path });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("does not exist");
+    expect(result.stderr).toContain(path);
+  });
+
+  it.each([true, false])(
+    "refuses a manifest that already sets usesCleartextTraffic to %s",
+    (value) => {
+      const path = manifestHolding(
+        MANIFEST.replace(
+          "<application ",
+          `<application android:usesCleartextTraffic="${value}" `,
+        ),
+      );
+
+      const result = runStepScript(step(), { MANIFEST: path });
+
+      // The allowance must be this step's alone: a template or a plugin
+      // that sets it would reach every build.
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        "already sets android:usesCleartextTraffic",
+      );
+    },
+  );
+
+  it.each([0, 2])(
+    "fails when the manifest has %i application tags",
+    (count) => {
+      const application = [
+        '    <application android:name=".MainApplication">',
+        '        <activity android:name=".MainActivity" android:exported="true"/>',
+        "    </application>",
+      ].join("\n");
+      const path = manifestHolding(
+        [
+          '<manifest xmlns:android="http://schemas.android.com/apk/res/android">',
+          ...Array.from({ length: count }, () => application),
+          "</manifest>",
+          "",
+        ].join("\n"),
+      );
+
+      const result = runStepScript(step(), { MANIFEST: path });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("expected exactly one <application> tag");
+      expect(result.stderr).toContain(`found ${count}`);
+      expect(readFileSync(path, "utf8")).not.toContain("usesCleartextTraffic");
+    },
+  );
+
+  it("fails when the edit does not reach the application tag", () => {
+    // A tag that is not followed by a space or a bracket on its own line
+    // is left alone, and the step says so instead of passing.
+    const path = manifestHolding(
+      MANIFEST.replace(
+        '    <application android:name=".MainApplication" android:label="@string/app_name" android:allowBackup="false">',
+        '    <application\n        android:name=".MainApplication">',
+      ),
+    );
+
+    const result = runStepScript(step(), { MANIFEST: path });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("did not reach the <application> tag");
+    expect(readFileSync(path, "utf8")).not.toContain("usesCleartextTraffic");
   });
 });

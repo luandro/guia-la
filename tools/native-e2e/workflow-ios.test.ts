@@ -14,15 +14,21 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse as parseYaml, parseAllDocuments } from "yaml";
 
+import { DEFAULT_HOST, DEFAULT_PORT } from "../local-api/local-api.ts";
+
 /**
  * Static checks for .github/workflows/native-e2e-ios.yml (M4a), the iOS twin
- * of native-e2e.yml, plus behaviour checks for the two short shell steps
- * that read names from the build tree. They pin the properties a reviewer
- * cannot police by eye: the trigger set (manual dispatch only), SHA-pinned
- * actions, no secret anywhere in the file, no expression interpolation
- * inside run scripts, read-only permissions, a timeout on the job, the app
- * environment every step that evaluates app.config.ts gets, and names that
- * are read from the tree instead of guessed.
+ * of native-e2e.yml, plus behaviour checks for the short shell steps that
+ * read names from the build tree. They pin the properties a reviewer cannot
+ * police by eye: the trigger set (manual dispatch only), SHA-pinned actions,
+ * no secret anywhere in the file, no expression interpolation inside run
+ * scripts, read-only permissions, a timeout on the job, the app environment
+ * every step that evaluates app.config.ts gets, and names that are read from
+ * the tree instead of guessed.
+ *
+ * M4b adds the `flow` input and what the cotijuba flow needs (the local API,
+ * whose plain HTTP iOS lets through only with the plist's say-so), plus the
+ * behaviour of the step that checks that plist.
  */
 
 const workflowPath = join(
@@ -47,6 +53,21 @@ const flowConfig = parseAllDocuments(
     "utf8",
   ),
 )[0]?.toJS() as { appId?: string } | undefined;
+
+// An absent flow must fail the tests that need it, not stop this file from
+// loading: read an empty document instead.
+const cotijubaPath = join(
+  import.meta.dirname,
+  "..",
+  "..",
+  ".maestro",
+  "cotijuba.yaml",
+);
+const cotijubaFlowConfig = (
+  existsSync(cotijubaPath)
+    ? parseAllDocuments(readFileSync(cotijubaPath, "utf8"))[0]?.toJS()
+    : undefined
+) as { appId?: string } | undefined;
 
 interface Step {
   id?: string;
@@ -615,4 +636,240 @@ describe("native-e2e-ios.yml app packaging", () => {
     expect(result.output).toEqual({});
     expect(existsSync(dittoLog)).toBe(false);
   });
+});
+
+/** What M4b adds: the flow over the five visitor features and what it needs. */
+const COTIJUBA_STEP = "Run the Cotijuba flow";
+const CHECK_STEP = "Check that the app may reach the local API";
+const START_STEP = "Start the local API";
+const STOP_STEP = "Stop the local API";
+/** Inside the folder the job uploads, so the server's logs travel with the results. */
+const LOCAL_API_DIR = "${{ runner.temp }}/native-e2e/local-api";
+/** The cotijuba app reads the local API; the smoke app reads nothing, as before. */
+const API_ADDRESS =
+  "${{ inputs.flow == 'cotijuba' && env.LOCAL_API_URL || '' }}";
+
+describe("native-e2e-ios.yml flow input", () => {
+  it("takes a flow on manual dispatch, defaulting to smoke", () => {
+    const on = workflow.on as {
+      workflow_dispatch: {
+        inputs: Record<
+          string,
+          { type?: string; default?: string; options?: string[] }
+        >;
+      };
+    };
+    const flow = on.workflow_dispatch.inputs.flow;
+
+    expect(flow?.type).toBe("choice");
+    expect(flow?.options).toEqual(["smoke", "cotijuba"]);
+    expect(flow?.default).toBe("smoke");
+  });
+
+  it("names the local API once, where local-api.ts starts it", () => {
+    expect(workflow.env).toEqual({
+      LOCAL_API_URL: `http://${DEFAULT_HOST}:${DEFAULT_PORT}`,
+      LOCAL_API_PORT: String(DEFAULT_PORT),
+    });
+  });
+
+  it("builds with the local API address for the cotijuba flow only", () => {
+    // Every step that evaluates app.config.ts gets the variable: compose,
+    // prebuild, the pods (the Podfile runs autolinking through node) and
+    // the build (its bundle phase runs expo export:embed).
+    const carrying = allSteps().filter(([, step]) =>
+      Object.keys(step.env ?? {}).includes("APP_API_URL"),
+    );
+    expect(carrying.map(([, step]) => step.name)).toEqual([
+      "Compose flagship widgets",
+      "Prebuild the iOS project",
+      "Install the CocoaPods dependencies",
+      "Build the app for the simulator",
+    ]);
+    for (const [, step] of carrying) {
+      expect(step.env?.APP_API_URL, step.name).toBe(API_ADDRESS);
+    }
+  });
+
+  it("keeps the smoke run as it was, beside the cotijuba run", () => {
+    const smoke = stepNamed("Run the smoke flow");
+    const cotijuba = stepNamed(COTIJUBA_STEP);
+
+    // Only a condition was added to the smoke run: it stays off when the
+    // cotijuba flow is asked for.
+    expect(smoke.if).toBe("${{ inputs.flow != 'cotijuba' }}");
+    expect(smoke.run).toBe("bash scripts/native-e2e/run-flows-ios.sh");
+    expect(smoke.env).toEqual({
+      APP_PATH: "${{ steps.app.outputs.app-path }}",
+      APP_ID: flowConfig?.appId,
+      REPEAT: "${{ inputs.repeat || '1' }}",
+      OUT_DIR: "${{ runner.temp }}/native-e2e",
+      FLOW: ".maestro/smoke.yaml",
+    });
+    expect(cotijuba.if).toBe("${{ inputs.flow == 'cotijuba' }}");
+    // The same script, the same app, a video per run as before. The
+    // simulator shares the runner's loopback, so nothing is reversed into
+    // it and the app reaches the local API by its own address.
+    expect(cotijuba.run).toBe(smoke.run);
+    expect(cotijuba.env).toEqual({
+      APP_PATH: smoke.env?.APP_PATH,
+      APP_ID: cotijubaFlowConfig?.appId,
+      REPEAT: smoke.env?.REPEAT,
+      OUT_DIR: smoke.env?.OUT_DIR,
+      FLOW: ".maestro/cotijuba.yaml",
+    });
+    expect(cotijuba.env?.APP_ID).toBe(flowConfig?.appId);
+  });
+
+  it("starts the local API before the cotijuba run and stops it after, even when it fails", () => {
+    const start = stepNamed(START_STEP);
+    const stop = stepNamed(STOP_STEP);
+
+    expect(start.if).toBe("${{ inputs.flow == 'cotijuba' }}");
+    expect(start.env).toEqual({
+      LOCAL_API_DIR,
+      LOCAL_API_PORT: "${{ env.LOCAL_API_PORT }}",
+    });
+    expect(start.run).toBe(
+      'bash scripts/native-e2e/local-api.sh start "$LOCAL_API_DIR" "$LOCAL_API_PORT"',
+    );
+    // always(): the stop runs after a failed run too, so no server outlives
+    // its job.
+    expect(stop.if).toBe("${{ always() && inputs.flow == 'cotijuba' }}");
+    expect(stop.env).toEqual({ LOCAL_API_DIR });
+    expect(stop.run).toBe(
+      'bash scripts/native-e2e/local-api.sh stop "$LOCAL_API_DIR"',
+    );
+
+    // The smoke run stays where it was, before anything the cotijuba flow
+    // adds; the results are still uploaded last.
+    expect(stepIndex("Run the smoke flow")).toBeLessThan(stepIndex(START_STEP));
+    expect(stepIndex(START_STEP)).toBeLessThan(stepIndex(COTIJUBA_STEP));
+    expect(stepIndex(COTIJUBA_STEP)).toBeLessThan(stepIndex(STOP_STEP));
+    expect(stepIndex(STOP_STEP)).toBeLessThan(
+      stepIndex("Upload the Maestro results"),
+    );
+    expect(LOCAL_API_DIR).toContain("${{ runner.temp }}/native-e2e/");
+  });
+
+  it("checks that the app may reach the local API before the build, for the cotijuba flow only", () => {
+    const check = stepNamed(CHECK_STEP);
+
+    expect(check.if).toBe("${{ inputs.flow == 'cotijuba' }}");
+    expect(check.env).toEqual({ IOS_DIR: "apps/app/ios" });
+    // prebuild wrote the plist; the check comes before the minutes that
+    // the build costs.
+    expect(stepIndex("Prebuild the iOS project")).toBeLessThan(
+      stepIndex(CHECK_STEP),
+    );
+    expect(stepIndex(CHECK_STEP)).toBeLessThan(
+      stepIndex("Build the app for the simulator"),
+    );
+  });
+});
+
+/** An Info.plist as prebuild writes it, with this transport security block. */
+function infoPlist(security: string): string {
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<plist version="1.0">',
+    "<dict>",
+    "\t<key>CFBundleDisplayName</key>",
+    "\t<string>guia.la</string>",
+    "\t<key>CFBundleIdentifier</key>",
+    "\t<string>la.guia.app.preview</string>",
+    ...(security === ""
+      ? []
+      : [
+          "\t<key>NSAppTransportSecurity</key>",
+          "\t<dict>",
+          ...security.split("\n"),
+          "\t</dict>",
+        ]),
+    "\t<key>CFBundleURLTypes</key>",
+    "\t<array/>",
+    "</dict>",
+    "</plist>",
+    "",
+  ].join("\n");
+}
+
+/** The block that lets an app read plain HTTP on the local network. */
+const ALLOWS_LOCAL =
+  "\t<key>NSAllowsArbitraryLoads</key>\n\t<false/>\n\t<key>NSAllowsLocalNetworking</key>\n\t<true/>";
+
+/** A scratch apps/app/ios holding one app folder with this Info.plist. */
+function iosDirWithPlist(
+  ...plists: [appName: string, content: string][]
+): string {
+  const dir = mkdtempSync(join(tmpdir(), "native-e2e-ios-plist-"));
+  tempDirs.push(dir);
+  for (const [appName, content] of plists) {
+    const appDir = join(dir, appName);
+    mkdirSync(appDir, { recursive: true });
+    writeFileSync(join(appDir, "Info.plist"), content, "utf8");
+  }
+  return dir;
+}
+
+describe("native-e2e-ios.yml local networking check", () => {
+  const step = (): Step => stepNamed(CHECK_STEP);
+
+  it("passes when the generated Info.plist allows local networking", () => {
+    const dir = iosDirWithPlist(["guia.la", infoPlist(ALLOWS_LOCAL)]);
+    const plist = join(dir, "guia.la", "Info.plist");
+
+    const result = runStepScript(step(), { IOS_DIR: dir });
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(plist);
+    // It is a check: the plist is read, never written.
+    expect(readFileSync(plist, "utf8")).toBe(infoPlist(ALLOWS_LOCAL));
+  });
+
+  it.each([
+    [
+      "the key is false",
+      "\t<key>NSAllowsArbitraryLoads</key>\n\t<false/>\n\t<key>NSAllowsLocalNetworking</key>\n\t<false/>",
+    ],
+    ["the key is absent", "\t<key>NSAllowsArbitraryLoads</key>\n\t<false/>"],
+    ["there is no transport security block", ""],
+  ])("fails naming the file and the key when %s", (_, security) => {
+    const dir = iosDirWithPlist(["guia.la", infoPlist(security)]);
+    const plist = join(dir, "guia.la", "Info.plist");
+
+    const result = runStepScript(step(), { IOS_DIR: dir });
+
+    // The flow would read the local API over plain HTTP and fail hours
+    // later on its timeouts: fail here, before the build.
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("does not allow local networking");
+    expect(result.stderr).toContain(plist);
+    expect(result.stderr).toContain("NSAllowsLocalNetworking");
+  });
+
+  it.each([0, 2])(
+    "fails with a clear message when it finds %i Info.plist files",
+    (count) => {
+      const plists: [appName: string, content: string][] =
+        count === 0
+          ? []
+          : [
+              ["One", infoPlist(ALLOWS_LOCAL)],
+              ["Two", infoPlist(ALLOWS_LOCAL)],
+            ];
+      const dir = iosDirWithPlist(...plists);
+
+      const result = runStepScript(step(), { IOS_DIR: dir });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("exactly one app Info.plist");
+      expect(result.stderr).toContain(`found ${count}`);
+      expect(result.stderr).toContain(dir);
+      if (count === 2) {
+        expect(result.stderr).toContain("One");
+        expect(result.stderr).toContain("Two");
+      }
+    },
+  );
 });
