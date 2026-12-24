@@ -24,6 +24,13 @@ on:
         description: How many times to run the smoke flow (1-20)
         type: string
         default: "1"
+      flow:
+        description: Flow to run
+        type: choice
+        options:
+          - smoke
+          - cotijuba
+        default: smoke
 
 permissions:
   contents: read
@@ -33,6 +40,10 @@ permissions:
 concurrency:
   group: native-e2e-ios-${{ github.ref }}
   cancel-in-progress: false
+
+env:
+  LOCAL_API_URL: "http://127.0.0.1:8787"
+  LOCAL_API_PORT: "8787"
 
 jobs:
   e2e-ios:
@@ -55,6 +66,8 @@ jobs:
       # Generated widget output is git-ignored (06-4b), so compose the
       # flagship profile before expo evaluates app.config.ts.
       - name: Compose flagship widgets
+        env:
+          APP_API_URL: "${{ inputs.flow == 'cotijuba' && env.LOCAL_API_URL || '' }}"
         run: pnpm compose --profile flagship
       # The app env is required wherever app.config.ts is evaluated.
       - name: Prebuild the iOS project
@@ -62,6 +75,7 @@ jobs:
         env:
           APP_ENV: preview
           APP_VARIANT: flagship
+          APP_API_URL: "${{ inputs.flow == 'cotijuba' && env.LOCAL_API_URL || '' }}"
         run: pnpm exec expo prebuild --platform ios --no-install --clean
       # prebuild writes the Podfile at apps/app/ios/Podfile. The Podfile runs
       # expo-modules-autolinking through node: same app env as prebuild, so
@@ -71,7 +85,35 @@ jobs:
         env:
           APP_ENV: preview
           APP_VARIANT: flagship
+          APP_API_URL: "${{ inputs.flow == 'cotijuba' && env.LOCAL_API_URL || '' }}"
         run: pod install
+      - name: Check that the app may reach the local API
+        if: "${{ inputs.flow == 'cotijuba' }}"
+        env:
+          IOS_DIR: "apps/app/ios"
+        run: |
+          found=""
+          count=0
+          for candidate in "$IOS_DIR"/*/Info.plist; do
+            [ -f "$candidate" ] || continue
+            count=$((count + 1))
+            found="$found $candidate"
+            plist="$candidate"
+          done
+          if [ "$count" -ne 1 ]; then
+            echo "error: expected exactly one app Info.plist under $IOS_DIR, found $count:${found:- none}" >&2
+            exit 1
+          fi
+          if ! awk '
+            index($0, "<key>NSAllowsLocalNetworking</key>") { key = 1; next }
+            key && index($0, "<true/>") { ok = 1 }
+            key { key = 0 }
+            END { exit ok ? 0 : 1 }
+          ' "$plist"; then
+            echo "error: $plist does not allow local networking: NSAllowsLocalNetworking must be true" >&2
+            exit 1
+          fi
+          echo "$plist allows local networking"
       # prebuild names the project and its workspace after the app name, and
       # pod install puts the workspace beside the project. The name is read
       # from there, never written here, and the shared scheme carries the
@@ -112,6 +154,7 @@ jobs:
         env:
           APP_ENV: preview
           APP_VARIANT: flagship
+          APP_API_URL: "${{ inputs.flow == 'cotijuba' && env.LOCAL_API_URL || '' }}"
           WORKSPACE: ${{ steps.project.outputs.workspace }}
           SCHEME: ${{ steps.project.outputs.scheme }}
           DERIVED_DATA: ${{ runner.temp }}/derived-data
@@ -182,6 +225,7 @@ jobs:
       # The script boots one available iPhone, reinstalls the app before
       # every iteration, records each one and writes the same results.tsv.
       - name: Run the smoke flow
+        if: "${{ inputs.flow != 'cotijuba' }}"
         env:
           APP_PATH: ${{ steps.app.outputs.app-path }}
           APP_ID: la.guia.app.preview
@@ -190,6 +234,26 @@ jobs:
           OUT_DIR: ${{ runner.temp }}/native-e2e
           FLOW: .maestro/smoke.yaml
         run: bash scripts/native-e2e/run-flows-ios.sh
+      - name: Start the local API
+        if: "${{ inputs.flow == 'cotijuba' }}"
+        env:
+          LOCAL_API_DIR: ${{ runner.temp }}/native-e2e/local-api
+          LOCAL_API_PORT: "${{ env.LOCAL_API_PORT }}"
+        run: bash scripts/native-e2e/local-api.sh start "$LOCAL_API_DIR" "$LOCAL_API_PORT"
+      - name: Run the Cotijuba flow
+        if: "${{ inputs.flow == 'cotijuba' }}"
+        env:
+          APP_PATH: ${{ steps.app.outputs.app-path }}
+          APP_ID: la.guia.app.preview
+          REPEAT: ${{ inputs.repeat || '1' }}
+          OUT_DIR: ${{ runner.temp }}/native-e2e
+          FLOW: .maestro/cotijuba.yaml
+        run: bash scripts/native-e2e/run-flows-ios.sh
+      - name: Stop the local API
+        if: "${{ always() && inputs.flow == 'cotijuba' }}"
+        env:
+          LOCAL_API_DIR: ${{ runner.temp }}/native-e2e/local-api
+        run: bash scripts/native-e2e/local-api.sh stop "$LOCAL_API_DIR"
       - name: Upload the Maestro results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

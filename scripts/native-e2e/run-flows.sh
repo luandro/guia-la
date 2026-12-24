@@ -8,6 +8,9 @@
 #   OUT_DIR   where results.tsv, the JUnit XML and the debug output go
 #   FLOW      the Maestro flow file
 #   REPEAT    canonical decimal 1..20 iterations (default 1)
+#   LOCAL_API_PORT  optional port the flows reach the local API on; reversed
+#             into the emulator once before the first iteration
+#   RECORD    optional "1" to record one video per iteration into OUT_DIR
 #
 # A failed iteration is recorded, not fatal: the loop always finishes so the
 # flake rate has a denominator. Exit 0 only when every iteration passed.
@@ -23,6 +26,8 @@
 set -euo pipefail
 
 REPEAT="${REPEAT:-1}"
+LOCAL_API_PORT="${LOCAL_API_PORT:-}"
+RECORD="${RECORD:-}"
 
 # Canonical decimal only, checked before any arithmetic: 08, 00001 or an
 # oversized digit string would pass a numeric comparison and then break the
@@ -45,8 +50,33 @@ if ! [[ "$APP_ID" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$ ]]; then
   exit 2
 fi
 
+# Canonical decimal port only, checked before anything runs: this value
+# reaches the adb command line.
+if [ -n "$LOCAL_API_PORT" ]; then
+  if ! [[ "$LOCAL_API_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || [ "$LOCAL_API_PORT" -gt 65535 ]; then
+    echo "error: LOCAL_API_PORT must be a decimal integer from 1 to 65535 (got '$LOCAL_API_PORT')" >&2
+    exit 2
+  fi
+fi
+
+if [ -n "$RECORD" ] && [ "$RECORD" != "1" ]; then
+  echo "error: RECORD must be 1 or empty (got '$RECORD')" >&2
+  exit 2
+fi
+
 mkdir -p "$OUT_DIR"
 adb install -r "$APK_PATH"
+
+# A reverse mapping lasts as long as the emulator, and the script starts once
+# per emulator boot: it is made once, before the first iteration.
+if [ -n "$LOCAL_API_PORT" ]; then
+  reverse_code=0
+  adb reverse "tcp:$LOCAL_API_PORT" "tcp:$LOCAL_API_PORT" || reverse_code=$?
+  if [ "$reverse_code" -ne 0 ]; then
+    echo "error: adb reverse tcp:$LOCAL_API_PORT tcp:$LOCAL_API_PORT failed with status $reverse_code" >&2
+    exit 2
+  fi
+fi
 
 printf 'run\tresult\tseconds\texit\n' > "$OUT_DIR/results.tsv"
 passes=0
@@ -97,6 +127,27 @@ for ((i = 1; i <= REPEAT; i++)); do
     continue
   fi
 
+  # With RECORD=1, screenrecord runs on the device around the flow and its
+  # file is pulled into OUT_DIR after it finishes.
+  rec_pid=""
+  rec_started=false
+  video="$OUT_DIR/run-$i.mp4"
+  if [ "$RECORD" = "1" ]; then
+    adb shell screenrecord --bit-rate 4000000 "/sdcard/native-e2e-run-$i.mp4" \
+      >"$OUT_DIR/run-$i.screenrecord.log" 2>&1 &
+    rec_pid=$!
+    # screenrecord sends no ready signal: give it a moment, then check it is
+    # still running. One that failed at once costs nothing but its warning.
+    sleep 1
+    if kill -0 "$rec_pid" 2>/dev/null; then
+      rec_started=true
+    else
+      wait "$rec_pid" 2>/dev/null || true
+      rec_pid=""
+      echo "warning: run $i: the recorder did not start, so there is no video" >&2
+    fi
+  fi
+
   # The preparation above is not part of the measured iteration.
   start=$(date +%s)
   code=0
@@ -106,6 +157,34 @@ for ((i = 1; i <= REPEAT; i++)); do
     --debug-output "$OUT_DIR/run-$i" \
     --flatten-debug-output || code=$?
   seconds=$(( $(date +%s) - start ))
+
+  if [ "$RECORD" = "1" ]; then
+    if [ "$rec_started" = true ]; then
+      if kill -0 "$rec_pid" 2>/dev/null; then
+        adb shell 'pkill -INT screenrecord || kill -INT $(pidof screenrecord)' >/dev/null 2>&1 || true
+        rec_polls=0
+        while kill -0 "$rec_pid" 2>/dev/null; do
+          if [ "$rec_polls" -ge 30 ]; then
+            kill -KILL "$rec_pid" 2>/dev/null || true
+            echo "warning: run $i: the recorder did not stop and was killed" >&2
+            break
+          fi
+          sleep 0.5
+          rec_polls=$((rec_polls + 1))
+        done
+        wait "$rec_pid" 2>/dev/null || true
+      else
+        wait "$rec_pid" 2>/dev/null || true
+        echo "warning: run $i: the recorder ended before the flow ended" >&2
+      fi
+      if adb pull "/sdcard/native-e2e-run-$i.mp4" "$video" >/dev/null 2>&1 && [ -s "$video" ]; then
+        :
+      else
+        echo "warning: run $i has no video ($video)" >&2
+      fi
+    fi
+    adb shell rm -f "/sdcard/native-e2e-run-$i.mp4" >/dev/null 2>&1 || true
+  fi
 
   if [ "$code" -eq 0 ]; then
     result=pass

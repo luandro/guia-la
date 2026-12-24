@@ -1,0 +1,8 @@
+appId: la.guia.app.preview
+---
+- tapOn:
+    text: "Try again"
+    optional: true
+- extendedWaitUntil:
+    notVisible: "Loading tides"
+    timeout: 20000

@@ -1,0 +1,151 @@
+appId: la.guia.app.preview
+---
+# The visitor flow over all five widgets against the local API seed. Every
+# expected string comes from en.json, the widget catalogs and
+# tools/local-api/synthetic-seed.ts, pinned by tools/native-e2e/flow.test.ts.
+
+# The runner clears the app state before each run; launchApp must not
+# clear or force-stop, for the same Android task-cleanup race as smoke.yaml.
+- launchApp:
+    clearState: false
+    stopApp: false
+
+# Checkpoint 1: the language picker.
+- extendedWaitUntil:
+    visible: "Choose your language"
+    timeout: 60000
+- takeScreenshot: 01-app-opens
+
+# Checkpoint 2: English opens the places list.
+- tapOn: "English"
+- extendedWaitUntil:
+    visible: "Places in Cotijuba"
+    timeout: 30000
+- assertVisible:
+    id: "places-list"
+- takeScreenshot: 02-places
+
+# Checkpoint 3: the first place detail, then back to the list.
+- tapOn: "Ponta Norte Beach.*"
+- extendedWaitUntil:
+    visible: "Quiet beach on the island's northern tip.*"
+    timeout: 30000
+- takeScreenshot: 03-place-detail
+- tapOn: "Back to all places"
+- extendedWaitUntil:
+    visible:
+      id: "places-list"
+    timeout: 30000
+
+# Transport: the next boat, both timetables and one route's week.
+- tapOn:
+    id: "widget-link-transport"
+- extendedWaitUntil:
+    visible:
+      id: "transport-host"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "Loading transport"
+    timeout: 20000
+- runFlow: subflows/retry-transport.yaml
+- runFlow: subflows/retry-transport.yaml
+- runFlow: subflows/retry-transport.yaml
+# Checkpoint 4: the next boat, matched by day, route and source only.
+- assertVisible: "Next boat"
+- assertVisible: "(Today|Tomorrow) · .*"
+- assertVisible: ".*(Synthetic Belem terminal → Synthetic Cotijuba pier|Synthetic Cotijuba pier → Synthetic Belem terminal).*"
+- assertVisible: "Source: Synthetic seed · checked .*"
+- takeScreenshot: 04-next-boat
+- scrollUntilVisible:
+    element:
+      text: "Timetables"
+- scrollUntilVisible:
+    element:
+      text: ".*Mon, Tue, Wed, Thu, Fri, Sat, Sun · 07:30, 11:00, 14:30, 18:00, 21:30.*"
+- scrollUntilVisible:
+    element:
+      text: ".*Mon, Tue, Wed, Thu, Fri, Sat, Sun · 06:30, 09:30, 13:00, 16:30, 20:00.*"
+# Checkpoint 5: both timetables.
+- takeScreenshot: 05-timetables
+# Checkpoint 6: the way back's week.
+- tapOn:
+    text: ".*Mon, Tue, Wed, Thu, Fri, Sat, Sun · 06:30, 09:30, 13:00, 16:30, 20:00.*"
+- extendedWaitUntil:
+    visible:
+      id: "transport-back"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "Loading transport"
+    timeout: 20000
+- runFlow: subflows/retry-transport.yaml
+- runFlow: subflows/retry-transport.yaml
+- runFlow: subflows/retry-transport.yaml
+- assertVisible: "Synthetic Cotijuba pier → Synthetic Belem terminal"
+- assertVisible: "This week"
+- takeScreenshot: 06-route-week
+# Leave the route with its own back control, never the system back.
+- tapOn:
+    id: "transport-back"
+- extendedWaitUntil:
+    visible: "Transport"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "Loading transport"
+    timeout: 20000
+- runFlow: subflows/retry-transport.yaml
+- runFlow: subflows/retry-transport.yaml
+- runFlow: subflows/retry-transport.yaml
+- takeScreenshot: 07-way-back
+
+# Tides.
+- runFlow: subflows/back-to-places.yaml
+- tapOn:
+    id: "widget-link-tides"
+- extendedWaitUntil:
+    visible:
+      id: "tides-host"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "Loading tides"
+    timeout: 20000
+- runFlow: subflows/retry-tides.yaml
+- runFlow: subflows/retry-tides.yaml
+- runFlow: subflows/retry-tides.yaml
+- assertVisible: "Tides"
+- assertVisible:
+    id: "tide-bar"
+- assertVisible: "Tides for .*"
+- assertVisible: "High tide"
+- assertVisible: "Low tide"
+- scrollUntilVisible:
+    element:
+      text: "Source: Synthetic tide provider · station Synthetic tide station"
+# Checkpoint 8: the tide curve.
+- takeScreenshot: 08-tides
+
+# Local services: scrolled to the call button, asserted but never tapped.
+- runFlow: subflows/back-to-places.yaml
+- tapOn:
+    id: "widget-link-local-services"
+- extendedWaitUntil:
+    visible:
+      id: "local-services-host"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "Loading local services"
+    timeout: 20000
+- runFlow: subflows/retry-services.yaml
+- runFlow: subflows/retry-services.yaml
+- runFlow: subflows/retry-services.yaml
+- assertVisible: "Local services"
+- assertVisible:
+    id: "local-services-directory"
+- scrollUntilVisible:
+    element:
+      id: "local-service-call-moto-taxi-do-farol"
+- assertVisible:
+    id: "local-service-call-moto-taxi-do-farol"
+- assertVisible: "Synthetic Lighthouse Moto-taxi"
+- assertVisible: "Call.*"
+# Checkpoint 9: the moto-taxi directory.
+- takeScreenshot: 09-local-services
