@@ -154,7 +154,9 @@ describe("places journey state matrix", () => {
         t("places.count", { count: places.length }),
       );
 
-      const links = [...handle.container.querySelectorAll("a")];
+      const links = [
+        ...handle.container.querySelectorAll('a:not([href^="/en/widgets/"])'),
+      ];
       expect(links.map((link) => link.getAttribute("href"))).toEqual(
         places.map((place) => `/en/places/${place.slug}`),
       );
@@ -292,9 +294,9 @@ describe("places journey state matrix", () => {
       expect(status?.textContent).toBe(t("common.offlineHint"));
       // Offline is a hint, never a gate (legacy #66): the list still renders.
       expect(h1s(handle.container)).toHaveLength(1);
-      expect(handle.container.querySelectorAll("a")).toHaveLength(
-        places.length,
-      );
+      expect(
+        handle.container.querySelectorAll('a:not([href^="/en/widgets/"])'),
+      ).toHaveLength(places.length);
     } finally {
       handle.unmount();
     }
