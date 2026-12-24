@@ -9,8 +9,6 @@ import { Heading, Text, ThemeProvider, useTheme } from "@guia-la/ui";
 import { Screen } from "@/components/screen";
 import type { DestinationKey } from "@/config/env";
 import { getAppConfig } from "@/config/runtime";
-import { fixtureFlagProvider, type WidgetFlags } from "@/data/flag-fixture";
-import { registry } from "@/generated/registry";
 import { createT, LOCALES } from "@/i18n";
 import { LocaleProvider } from "@/i18n/provider";
 import {
@@ -18,7 +16,6 @@ import {
   destinationTheme,
   initialDestination,
   saveDestination,
-  selectDestinationWidgets,
 } from "@/lib/destination-switcher";
 import { linkTargetStyle } from "@/lib/link-target-style";
 import {
@@ -27,7 +24,7 @@ import {
   ogAlternateLocales,
   ogLocale,
 } from "@/lib/metadata";
-import { applyWidgetFlags } from "@/lib/widget-flags";
+import { useVisibleWidgets, widgetTitleKey } from "@/lib/visible-widgets";
 
 /**
  * Root (task 02-9): the locale entry page. Every published journey starts
@@ -100,38 +97,12 @@ function Content({
   );
   const [chosenDestination, setChosenDestination] = useState<DestinationKey>();
   const destination = chosenDestination ?? browserDestination;
-  const [loadedFlags, setLoadedFlags] = useState<{
-    destination: DestinationKey;
-    flags: WidgetFlags;
-  }>();
+  const visibleWidgets = useVisibleWidgets(destination, showPicker);
 
   useEffect(() => {
     if (!showPicker) return;
     setPreset(destinationTheme(destination));
   }, [destination, showPicker, setPreset]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void fixtureFlagProvider.getFlags(destination).then(
-      (flags) => {
-        if (!cancelled) setLoadedFlags({ destination, flags });
-      },
-      (error: unknown) => {
-        if (!cancelled) console.warn("Could not load widget flags:", error);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [destination]);
-
-  const destinationWidgets = showPicker
-    ? selectDestinationWidgets(destination, registry)
-    : registry;
-  const visibleWidgets =
-    loadedFlags?.destination === destination
-      ? applyWidgetFlags(destinationWidgets, loadedFlags.flags)
-      : destinationWidgets;
 
   function chooseDestination(selected: DestinationKey) {
     saveDestination(browserDestinationStorage, selected);
@@ -198,10 +169,7 @@ function Content({
             <Link key={id} href={`/en/widgets/${id}`} asChild>
               <Pressable style={linkTargetStyle(tokens)}>
                 <Text variant="body" style={{ color: tokens.colors.primary }}>
-                  {t(
-                    widget.manifest.routes[0]?.titleKey ??
-                      `widgets.${id}.title`,
-                  )}
+                  {t(widgetTitleKey(id, widget))}
                 </Text>
               </Pressable>
             </Link>

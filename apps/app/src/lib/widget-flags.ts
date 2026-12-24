@@ -19,6 +19,6 @@ export function applyWidgetFlags<Widget>(
           Object.hasOwn(registry, id) &&
           !(Object.hasOwn(flags, id) && flags[id] === false),
       )
-      .map((id) => [id, registry[id]]),
+      .map((id) => [id, registry[id] as Widget]),
   );
 }
