@@ -9,6 +9,9 @@
   "include": [
     "parity.run.ts",
     "workerd-http.run.ts",
-    "../../packages/testing/src/cases"
+    "../../packages/testing/src/cases",
+    "../local-api/local-api.ts",
+    "../local-api/server.ts",
+    "../local-api/synthetic-seed.ts"
   ]
 }
