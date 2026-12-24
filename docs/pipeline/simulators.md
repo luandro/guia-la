@@ -119,6 +119,22 @@ Still open:
 - The Phase 05 acceptance item for task 8 stays unchecked until the owner
   accepts the measurement.
 
+## iOS simulator workflow (M4a)
+
+`.github/workflows/native-e2e-ios.yml` runs `.maestro/smoke.yaml` on an
+iPhone simulator on a free macOS runner (`macos-26`). It triggers only on
+`workflow_dispatch`, with the same `repeat` input as Android, and has no
+schedule. One job builds the flagship preview app on the runner (`pnpm
+compose`, `expo prebuild`, `pod install`, then an unsigned Release build for
+the arm64 simulator), boots the first available iPhone and runs the flow
+`repeat` times: `scripts/native-e2e/run-flows-ios.sh` uninstalls and
+reinstalls the app before each iteration and records one video per
+iteration. It uploads the zipped app as `native-e2e-ios-app-<sha>-<attempt>`
+(7 days) and the videos, screenshots, logs and JUnit files as
+`native-e2e-ios-<sha>-<attempt>` (14 days), also when the flow fails.
+**Nothing has been measured yet:** the workflow has not run, so S13 has no
+iOS numbers and its duration is unknown. It is not a required check.
+
 ## Open questions
 
 - Whether Expo's Free plan will get any simulator minutes when "Coming soon"
