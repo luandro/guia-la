@@ -1,0 +1,212 @@
+// story-server.mjs with localApi: the web E2E server starts the real API
+// Worker (tools/local-api) as a child, forwards /v1/* to it on the export's
+// own origin, and lets a spec stop and start it again.
+//
+// Failure classes: (1) the default server changes: without the option nothing
+// is forwarded, no API is started and no control route exists; (2) the
+// browser gets anything but the Worker's own answer (a static file under
+// /v1/, a dropped query or locale header); (3) a stopped API is answered
+// with a cached or fake body instead of an error the app can retry; (4) the
+// API child outlives the server.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { LOCAL_API_CONTROL, startStoryServer } from "./story-server.mjs";
+
+/** The options this file passes (story-server.mjs is untyped JavaScript). */
+const start = (options: { root: string; localApi?: boolean }) =>
+  startStoryServer(options);
+
+/**
+ * A start bundles the Worker and boots workerd: slow on a loaded machine, and
+ * one test boots it a second time.
+ */
+vi.setConfig({ testTimeout: 300_000, hookTimeout: 300_000 });
+
+let base: string;
+let root: string;
+
+beforeAll(() => {
+  base = mkdtempSync(join(tmpdir(), "story-server-local-api-"));
+  root = join(base, "dist");
+  mkdirSync(join(root, "assets"), { recursive: true });
+  mkdirSync(join(root, "v1", "destinations"), { recursive: true });
+  writeFileSync(
+    join(root, "index.html"),
+    "<!doctype html><title>story server</title>",
+  );
+  writeFileSync(
+    join(root, "assets", "theme.css"),
+    "body { color: rebeccapurple; }",
+  );
+  // An exported file under /v1/: the forward must win over it.
+  writeFileSync(
+    join(root, "v1", "destinations", "cotijuba.html"),
+    "STATIC DECOY",
+  );
+});
+
+afterAll(() => {
+  rmSync(base, { recursive: true, force: true });
+});
+
+describe("startStoryServer without localApi", () => {
+  it("serves the export for /v1/* and has no control route", async () => {
+    const server = await start({ root });
+    try {
+      expect(server.localApi).toBeUndefined();
+      const decoy = await fetch(`${server.url}/v1/destinations/cotijuba`);
+      expect(decoy.status).toBe(200);
+      expect(await decoy.text()).toBe("STATIC DECOY");
+      const control = await fetch(`${server.url}${LOCAL_API_CONTROL}`, {
+        method: "POST",
+      });
+      expect(control.status).toBe(404);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe("startStoryServer with localApi", () => {
+  let server: Awaited<ReturnType<typeof startStoryServer>>;
+
+  /** POST an action of the control route ("", "/stop", "/start"). */
+  const control = (action = "") =>
+    fetch(`${server.url}${LOCAL_API_CONTROL}${action}`, { method: "POST" });
+  /** What a GET of the control route reports. */
+  const state = async () => {
+    const answer = await fetch(`${server.url}${LOCAL_API_CONTROL}`);
+    return (await answer.json()) as { state: string; url: string | null };
+  };
+
+  beforeAll(async () => {
+    server = await start({ root, localApi: true });
+  });
+
+  afterAll(async () => {
+    await server?.close();
+  });
+
+  it("is up, with its API on the loopback", async () => {
+    expect(server.localApi).toBeDefined();
+    const answer = await fetch(`${server.url}${LOCAL_API_CONTROL}`);
+    expect(answer.status).toBe(200);
+    const body = (await answer.json()) as { state: string; url: string };
+    expect(body.state).toBe("running");
+    expect(new URL(body.url).hostname).toBe("127.0.0.1");
+    expect(server.localApi.url()).toBe(body.url);
+  });
+
+  it("forwards /v1/* to the real Worker on the export's origin, with query and locale headers", async () => {
+    const destination = await fetch(`${server.url}/v1/destinations/cotijuba`);
+    expect(destination.status).toBe(200);
+    expect(destination.headers.get("content-type")).toContain(
+      "application/json",
+    );
+    const body = (await destination.json()) as {
+      data: { name: string };
+      meta: { source: string };
+    };
+    expect(body.data.name).toBe("Synthetic Cotijuba");
+    expect(body.meta.source).toBe("d1");
+
+    // The query string travels with the request: the seed has five places.
+    const limited = await fetch(
+      `${server.url}/v1/destinations/cotijuba/places?limit=1`,
+    );
+    const page = (await limited.json()) as { data: unknown[] };
+    expect(page.data).toHaveLength(1);
+
+    // ?locale= wins.
+    const asked = await fetch(
+      `${server.url}/v1/destinations/cotijuba/services?locale=pt-BR`,
+    );
+    const services = (await asked.json()) as {
+      data: { name: { locale: string } }[];
+    };
+    expect(services.data.length).toBeGreaterThan(0);
+    for (const service of services.data) {
+      expect(service.name.locale).toBe("pt-BR");
+    }
+    // Without it the forwarded Accept-Language picks the locale.
+    const negotiated = await fetch(
+      `${server.url}/v1/destinations/cotijuba/services`,
+      { headers: { "accept-language": "en" } },
+    );
+    const inEnglish = (await negotiated.json()) as {
+      data: { name: { locale: string } }[];
+    };
+    for (const service of inEnglish.data) {
+      expect(service.name.locale).toBe("en");
+    }
+  });
+
+  it("still serves the export for everything else", async () => {
+    const index = await fetch(server.url);
+    expect(index.status).toBe(200);
+    expect(await index.text()).toContain("<title>story server</title>");
+    const asset = await fetch(`${server.url}/assets/theme.css`);
+    expect(asset.headers.get("content-type")).toContain("text/css");
+    const missing = await fetch(`${server.url}/en/places/forest`);
+    expect(missing.status).toBe(404);
+    // The API's own address is not the export's: a direct read still works.
+    const direct = await fetch(
+      new URL("/v1/meta/build", server.localApi.url() ?? "http://invalid"),
+    );
+    expect(direct.status).toBe(200);
+  });
+
+  it("answers a stopped API with an error the app can retry, never a body", async () => {
+    const stopped = await control("/stop");
+    expect(stopped.status).toBe(200);
+    expect((await state()).state).toBe("stopped");
+
+    const answer = await fetch(`${server.url}/v1/destinations/cotijuba`);
+    expect(answer.status).toBe(503);
+    expect(answer.headers.get("cache-control")).toBe("no-store");
+    expect(await answer.text()).not.toContain("Synthetic");
+
+    // The readiness check of the control route says so too.
+    expect((await fetch(`${server.url}${LOCAL_API_CONTROL}`)).status).toBe(503);
+  });
+
+  it("a start boots a fresh API, and the forward answers again", async () => {
+    expect((await state()).state).toBe("stopped");
+    const started = await control("/start");
+    expect(started.status).toBe(200);
+    const boats = await fetch(
+      `${server.url}/v1/destinations/cotijuba/boats/next?provenance=1`,
+    );
+    expect(boats.status).toBe(200);
+    const next = (await boats.json()) as { data: { data_available: boolean } };
+    expect(next.data.data_available).toBe(true);
+    const after = await state();
+    expect(after.state).toBe("running");
+    expect(after.url === null ? "" : new URL(after.url).hostname).toBe(
+      "127.0.0.1",
+    );
+  });
+
+  it("refuses other methods and unknown actions on the control route", async () => {
+    const getStop = await fetch(`${server.url}${LOCAL_API_CONTROL}/stop`);
+    expect(getStop.status).toBe(405);
+    const postRoot = await control("");
+    expect(postRoot.status).toBe(405);
+    const unknown = await control("/restart");
+    expect(unknown.status).toBe(404);
+  });
+
+  it("close() stops the API child with the server", async () => {
+    const address = server.localApi.url();
+    expect(address).not.toBeNull();
+    await server.close();
+    if (address !== null) {
+      await expect(fetch(new URL("/v1/meta/build", address))).rejects.toThrow();
+    }
+    await expect(fetch(server.url)).rejects.toThrow();
+  });
+});

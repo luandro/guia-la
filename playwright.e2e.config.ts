@@ -10,6 +10,13 @@ import { defineConfig } from "@playwright/test";
  * Both run with the destination's zone, America/Belem (UTC-3, no DST).
  *
  * Reports (PR 05-11): list for the log, HTML for the CI artifact.
+ *
+ * Against the real API (M2): `PLAYWRIGHT_LOCAL_API=1 pnpm e2e` runs only the
+ * boats spec (apps/app/e2e/transport-local-api.spec.ts), on its own port. The
+ * E2E server then starts the real API Worker in workerd (tools/local-api,
+ * with a seeded local D1) and forwards /v1/* to it, so the browser reaches
+ * the API on the export's origin. That project alone records video and
+ * screenshots. Without the variable nothing of this is used.
  */
 
 // Scratch exports each run a dedicated spec. Default projects still use dist.
@@ -17,7 +24,10 @@ const flagshipRoot = process.env.PLAYWRIGHT_FLAGSHIP_EXPORT_ROOT;
 const widgetRoot = process.env.PLAYWRIGHT_WIDGET_EXPORT_ROOT;
 const switcherSpec = /destination-switcher\.spec\.ts$/;
 const excludedRouteSpec = /widget-excluded-route\.spec\.ts$/;
-const port = flagshipRoot ? 6108 : widgetRoot ? 6109 : 6107;
+// The boats journey needs the API: only the local-API run has it.
+const localApi = process.env.PLAYWRIGHT_LOCAL_API === "1";
+const localApiSpec = /transport-local-api\.spec\.ts$/;
+const port = flagshipRoot ? 6108 : widgetRoot ? 6109 : localApi ? 6110 : 6107;
 const ORIGIN = `http://127.0.0.1:${port}`;
 const rootArgument = flagshipRoot
   ? '"$PLAYWRIGHT_FLAGSHIP_EXPORT_ROOT"'
@@ -64,23 +74,52 @@ export default defineConfig({
             use: { browserName: "chromium" },
           },
         ]
-      : [
-          {
-            name: "chromium",
-            testIgnore: [/no-js\.spec\.ts/, switcherSpec, excludedRouteSpec],
-            use: { browserName: "chromium" },
-          },
-          {
-            name: "chromium-no-js",
-            testMatch: /no-js\.spec\.ts/,
-            use: { browserName: "chromium", javaScriptEnabled: false },
-          },
-        ],
-  webServer: {
-    command: `node tools/story-server/story-server.mjs --root ${rootArgument} --port ${port} --host 127.0.0.1${fallbackArgument}`,
-    url: `${ORIGIN}/index.html`,
-    // Never reuse: a stale server on this port would test an old export.
-    reuseExistingServer: false,
-    timeout: 30_000,
-  },
+      : localApi
+        ? [
+            {
+              name: "local-api",
+              testMatch: localApiSpec,
+              // A proof run is judged from its recording: this project only.
+              use: { browserName: "chromium", video: "on", screenshot: "on" },
+              // workerd answers slowly on a loaded machine; the app's own
+              // read deadline is unaffected.
+              timeout: 180_000,
+              expect: { timeout: 15_000 },
+            },
+          ]
+        : [
+            {
+              name: "chromium",
+              testIgnore: [
+                /no-js\.spec\.ts/,
+                switcherSpec,
+                excludedRouteSpec,
+                localApiSpec,
+              ],
+              use: { browserName: "chromium" },
+            },
+            {
+              name: "chromium-no-js",
+              testMatch: /no-js\.spec\.ts/,
+              use: { browserName: "chromium", javaScriptEnabled: false },
+            },
+          ],
+  webServer: localApi
+    ? {
+        command: `node tools/story-server/story-server.mjs --root ${rootArgument} --port ${port} --host 127.0.0.1 --local-api`,
+        // The control route answers 200 only once the API child runs: no
+        // journey starts before the API does (a page would answer earlier).
+        url: `${ORIGIN}/__e2e/local-api`,
+        // Never reuse: a stale server would test an old export or an old API.
+        reuseExistingServer: false,
+        // Booting workerd and seeding it is slow on a loaded machine.
+        timeout: 300_000,
+      }
+    : {
+        command: `node tools/story-server/story-server.mjs --root ${rootArgument} --port ${port} --host 127.0.0.1${fallbackArgument}`,
+        url: `${ORIGIN}/index.html`,
+        // Never reuse: a stale server on this port would test an old export.
+        reuseExistingServer: false,
+        timeout: 30_000,
+      },
 });
