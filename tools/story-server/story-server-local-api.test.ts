@@ -8,7 +8,16 @@
 // /v1/, a dropped query or locale header); (3) a stopped API is answered
 // with a cached or fake body instead of an error the app can retry; (4) the
 // API child outlives the server.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -145,6 +154,52 @@ describe("startStoryServer with localApi", () => {
     }
   });
 
+  it("rejects control requests from other origins and non-loopback hosts", async () => {
+    for (const headers of [
+      { origin: "https://evil.example" },
+      { host: `evil.example:${server.port}` },
+      { host: "localhost:1" },
+    ]) {
+      const status = await new Promise<number | undefined>(
+        (resolve, reject) => {
+          const req = request(
+            server.url,
+            { method: "POST", path: `${LOCAL_API_CONTROL}/stop`, headers },
+            (res) => {
+              res.resume();
+              resolve(res.statusCode);
+            },
+          );
+          req.on("error", reject);
+          req.end();
+        },
+      );
+      expect(status).toBe(403);
+    }
+    expect((await state()).state).toBe("running");
+  });
+
+  it("rejects unsafe request targets before forwarding", async () => {
+    for (const path of [
+      "//evil.example/x",
+      "/v1/../x",
+      "/v1/%2e%2e/x",
+      "http://evil.example/v1/x",
+    ]) {
+      const status = await new Promise<number | undefined>(
+        (resolve, reject) => {
+          const req = request(server.url, { path }, (res) => {
+            res.resume();
+            resolve(res.statusCode);
+          });
+          req.on("error", reject);
+          req.end();
+        },
+      );
+      expect(status, path).toBe(400);
+    }
+  });
+
   it("still serves the export for everything else", async () => {
     const index = await fetch(server.url);
     expect(index.status).toBe(200);
@@ -172,6 +227,39 @@ describe("startStoryServer with localApi", () => {
 
     // The readiness check of the control route says so too.
     expect((await fetch(`${server.url}${LOCAL_API_CONTROL}`)).status).toBe(503);
+  });
+
+  it("answers 500 with a fixed text and logs the detail when a start fails", async () => {
+    expect((await state()).state).toBe("stopped");
+    const logged: unknown[][] = [];
+    const spy = vi
+      .spyOn(console, "error")
+      .mockImplementation((...args: unknown[]) => {
+        logged.push(args);
+      });
+    const saved = process.env.NODE_OPTIONS;
+    process.env.NODE_OPTIONS = "--require /nonexistent-local-api-sabotage.cjs";
+    try {
+      const failed = await control("/start");
+      expect(failed.status).toBe(500);
+      expect(await failed.json()).toEqual({
+        state: "stopped",
+        url: null,
+        error: "local API action failed",
+      });
+      const detail = logged
+        .map((args) =>
+          args
+            .map((arg) => (arg instanceof Error ? arg.message : String(arg)))
+            .join(" "),
+        )
+        .join("\n");
+      expect(detail).toContain("before its ready line");
+    } finally {
+      if (saved === undefined) delete process.env.NODE_OPTIONS;
+      else process.env.NODE_OPTIONS = saved;
+      spy.mockRestore();
+    }
   });
 
   it("a start boots a fresh API, and the forward answers again", async () => {
@@ -208,5 +296,94 @@ describe("startStoryServer with localApi", () => {
       await expect(fetch(new URL("/v1/meta/build", address))).rejects.toThrow();
     }
     await expect(fetch(server.url)).rejects.toThrow();
+  });
+});
+
+const serverScript = join(import.meta.dirname, "story-server.mjs");
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Child pids of a process, from Linux /proc. */
+function childPids(pid: number): number[] {
+  const file = `/proc/${pid}/task/${pid}/children`;
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8")
+    .trim()
+    .split(/\s+/)
+    .filter((id) => id !== "")
+    .map(Number);
+}
+
+async function signalWhileStarting(signal: "SIGTERM" | "SIGINT") {
+  const child = spawn(
+    process.execPath,
+    [serverScript, "--root", root, "--port", "0", "--local-api"],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let out = "";
+  let err = "";
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk: string) => {
+    out += chunk;
+  });
+  child.stderr.on("data", (chunk: string) => {
+    err += chunk;
+  });
+  const exited = new Promise<{
+    code: number | null;
+    signal: NodeJS.Signals | null;
+  }>((resolve) =>
+    child.once("exit", (code, sig) => resolve({ code, signal: sig })),
+  );
+  const apiPids: number[] = [];
+  try {
+    const deadline = Date.now() + 60_000;
+    while (apiPids.length === 0 && Date.now() < deadline) {
+      if (child.exitCode !== null || child.signalCode !== null) break;
+      if (child.pid !== undefined) apiPids.push(...childPids(child.pid));
+      if (apiPids.length === 0) await sleep(10);
+    }
+    expect(apiPids.length, `no API child seen; stderr: ${err}`).toBeGreaterThan(
+      0,
+    );
+    // No ready line yet: the child was told to stop while still starting.
+    expect(out).toBe("");
+    child.kill(signal);
+    const exit = await exited;
+    expect(exit, `stderr: ${err}`).toEqual({ code: 0, signal: null });
+    for (const apiPid of apiPids) {
+      let alive = true;
+      const waitUntil = Date.now() + 10_000;
+      while (alive && Date.now() < waitUntil) {
+        try {
+          process.kill(apiPid, 0);
+          await sleep(50);
+        } catch {
+          alive = false;
+        }
+      }
+      expect(alive, `API child ${apiPid} outlived the server`).toBe(false);
+    }
+  } finally {
+    for (const apiPid of apiPids) {
+      try {
+        process.kill(apiPid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+    }
+  }
+}
+
+describe("story-server CLI with localApi", () => {
+  it("SIGTERM while the API child is still starting stops it and exits", async () => {
+    await signalWhileStarting("SIGTERM");
+  });
+
+  it("SIGINT while the API child is still starting stops it and exits", async () => {
+    await signalWhileStarting("SIGINT");
   });
 });

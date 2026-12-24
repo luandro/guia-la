@@ -10,7 +10,7 @@
 // a taken port still ends in a ready line.
 import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -43,6 +43,8 @@ const COMMAND = join(root, "tools/local-api/local-api.ts");
 const READY = /^local-api: listening on (http:\/\/\S+)$/m;
 /** Prefix of the temp state directory the command creates at each start. */
 const STATE_PREFIX = "local-api-";
+/** This suite's own temp root: other suites share the system temp folder. */
+const tempRoot = mkdtempSync(join(tmpdir(), "local-api-test-"));
 
 /** Long: a start bundles the Worker and boots workerd (100 s and more on a loaded machine). */
 const START_TIMEOUT_MS = 600_000;
@@ -65,6 +67,8 @@ interface Command {
 function start(args: string[]): Command {
   const child = spawn(process.execPath, ["--import", HOOK, COMMAND, ...args], {
     cwd: root,
+    // The child's temp state directories land under this suite's own root.
+    env: { ...process.env, TMPDIR: tempRoot },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let out = "";
@@ -154,9 +158,13 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** The temp state directories that exist right now. */
+/** This suite's temp state directories that exist right now. */
 const stateDirectories = () =>
-  readdirSync(tmpdir()).filter((name) => name.startsWith(STATE_PREFIX));
+  readdirSync(tempRoot).filter((name) => name.startsWith(STATE_PREFIX));
+
+afterAll(() => {
+  rmSync(tempRoot, { recursive: true, force: true });
+});
 
 const base = "/v1/destinations/cotijuba";
 

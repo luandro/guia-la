@@ -69,31 +69,45 @@ export function startStoryServer({
   host = "127.0.0.1",
   notFoundFallback = false,
   localApi = false,
+  signal,
 } = {}) {
+  if (signal?.aborted) {
+    return Promise.reject(new Error("story server start was cancelled"));
+  }
   // --local-api: the real API Worker as a child (tools/local-api). `running`
   // holds it while it is up; the control route and close() change that.
   let running = null;
   let starting = null;
+  let startAbort = null;
   const startApi = async () => {
     if (running !== null) return;
-    starting ??= (async () => {
-      const api = await startLocalApi();
-      // A crashed API is reported by the next read (502) and the control
-      // route; a later start brings a fresh one.
-      void api.exited.then(() => {
-        if (running === api) running = null;
-      });
-      running = api;
-    })();
-    try {
-      await starting;
-    } finally {
-      starting = null;
+    if (starting === null) {
+      const abort = new AbortController();
+      startAbort = abort;
+      starting = (async () => {
+        try {
+          const api = await startLocalApi({ signal: abort.signal });
+          // A crashed API is reported by the next read (502) and the control
+          // route; a later start brings a fresh one.
+          void api.exited.then(() => {
+            if (running === api) running = null;
+          });
+          running = api;
+        } finally {
+          if (startAbort === abort) startAbort = null;
+          starting = null;
+        }
+      })();
     }
+    await starting;
   };
   const stopApi = async () => {
-    // A start still in flight is awaited first, so it cannot undo the stop.
-    if (starting !== null) await starting.catch(() => {});
+    // A start still in flight is stopped first, so it cannot undo the stop
+    // and its child does not outlive the server.
+    if (starting !== null) {
+      startAbort?.abort();
+      await starting.catch(() => {});
+    }
     const api = running;
     running = null;
     if (api !== null) await api.stop();
@@ -114,10 +128,14 @@ export function startStoryServer({
   const forwardApi = (req, res) => {
     const api = running;
     if (api === null) return refuse(res, 503, "local api is not running");
-    const target = new URL(req.url ?? "/", api.url);
     const upstream = httpRequest(
-      target,
-      { method: req.method, headers: { ...req.headers, host: target.host } },
+      {
+        hostname: "127.0.0.1",
+        port: api.url.port,
+        path: req.url,
+        method: req.method,
+        headers: { ...req.headers, host: api.url.host },
+      },
       (answer) => {
         const headers = Object.fromEntries(
           Object.entries(answer.headers).filter(
@@ -160,6 +178,20 @@ export function startStoryServer({
     if (req.method !== "POST") {
       return answer(405, { error: "use POST" });
     }
+    const authority = req.headers.host;
+    const listeningPort = server.address().port;
+    const allowedHosts = [
+      `127.0.0.1:${listeningPort}`,
+      `localhost:${listeningPort}`,
+      `[::1]:${listeningPort}`,
+    ];
+    if (
+      !allowedHosts.includes(authority?.toLowerCase()) ||
+      (req.headers.origin !== undefined &&
+        req.headers.origin !== `http://${host}:${listeningPort}`)
+    ) {
+      return answer(403, { error: "forbidden" });
+    }
     try {
       await (action === "/stop" ? stopApi() : startApi());
       return answer(200, {
@@ -167,10 +199,11 @@ export function startStoryServer({
         url: running === null ? null : running.url.href,
       });
     } catch (error) {
+      console.error(`story-server: local API ${action} failed —`, error);
       return answer(500, {
         state: apiState(),
         url: null,
-        error: String(error?.message ?? error),
+        error: "local API action failed",
       });
     }
   };
@@ -189,9 +222,22 @@ export function startStoryServer({
 
   const server = createServer((req, res) => {
     let urlPath;
+    const target = req.url ?? "/";
+    if (localApi && (!target.startsWith("/") || target.startsWith("//"))) {
+      res.writeHead(400).end("bad request");
+      return;
+    }
     try {
       urlPath = decodeURIComponent((req.url ?? "/").split("?")[0]);
     } catch {
+      res.writeHead(400).end("bad request");
+      return;
+    }
+    if (
+      localApi &&
+      (urlPath.includes("\\") ||
+        urlPath.split("/").some((part) => part === "." || part === ".."))
+    ) {
       res.writeHead(400).end("bad request");
       return;
     }
@@ -287,6 +333,14 @@ export function startStoryServer({
     return closing;
   };
 
+  if (signal !== undefined) {
+    const onAbort = () => {
+      void close().catch(() => {});
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  }
+
   return new Promise((resolvePromise, rejectPromise) => {
     server.once("error", rejectPromise);
     server.listen(port, host, () => {
@@ -347,22 +401,50 @@ if (invokedDirectly) {
   }
   const notFoundFallback = process.argv.includes("--not-found-fallback");
   const localApi = process.argv.includes("--local-api");
-  startStoryServer({ root, port, host, notFoundFallback, localApi }).then(
-    (server) => {
-      console.log(`story-server: listening on ${server.url}`);
-      if (server.localApi === undefined) return;
-      console.error(`story-server: local API on ${server.localApi.url()}`);
-      // The API is a child of this process: a signal stops it with the server.
-      const stop = () => {
+  const cancel = new AbortController();
+  let server;
+  let stopping = false;
+  // The API is a child of this process: a signal stops it with the server,
+  // also while the child is still starting.
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    cancel.abort();
+    if (server !== undefined) {
+      server.close().then(
+        () => process.exit(0),
+        () => process.exit(1),
+      );
+    }
+  };
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
+  startStoryServer({
+    root,
+    port,
+    host,
+    notFoundFallback,
+    localApi,
+    signal: cancel.signal,
+  }).then(
+    (started) => {
+      server = started;
+      if (stopping) {
         server.close().then(
           () => process.exit(0),
           () => process.exit(1),
         );
-      };
-      process.once("SIGTERM", stop);
-      process.once("SIGINT", stop);
+        return;
+      }
+      console.log(`story-server: listening on ${started.url}`);
+      if (started.localApi === undefined) return;
+      console.error(`story-server: local API on ${started.localApi.url()}`);
     },
     (error) => {
+      if (stopping) {
+        process.exit(0);
+        return;
+      }
       console.error("story-server: ERROR —", error?.stack ?? error);
       process.exit(1);
     },

@@ -42,6 +42,7 @@ interface WebServer {
   url?: string;
   reuseExistingServer?: boolean;
   timeout?: number;
+  gracefulShutdown?: { signal: string; timeout: number };
 }
 interface Config {
   projects: Project[];
@@ -120,6 +121,7 @@ describe("the default E2E run (no local API)", () => {
 
   it("starts the plain static server once, on the default port", async () => {
     const server = webServer(await load("default"));
+    expect(server.gracefulShutdown).toBeUndefined();
     expect(server.command).not.toContain("--local-api");
     expect(server.url).toBe("http://127.0.0.1:6107/index.html");
     expect(server.reuseExistingServer).toBe(false);
@@ -152,6 +154,10 @@ describe("the local-API E2E run (PLAYWRIGHT_LOCAL_API=1)", () => {
 
   it("starts the server with the API, never a stale one, and waits for the API", async () => {
     const server = webServer(await load("local-api"));
+    expect(server.gracefulShutdown).toEqual({
+      signal: "SIGTERM",
+      timeout: 30_000,
+    });
     expect(server.command).toContain("--local-api");
     expect(server.reuseExistingServer).toBe(false);
     // Its own port: the default run's server is never met.
