@@ -31,6 +31,10 @@ set -euo pipefail
 
 REPEAT="${REPEAT:-1}"
 
+# Maestro waits 120 s for its iOS driver by default. On a CI Mac the first
+# start took just longer than that, so wait up to 10 minutes.
+export MAESTRO_DRIVER_STARTUP_TIMEOUT="${MAESTRO_DRIVER_STARTUP_TIMEOUT:-600000}"
+
 # Canonical decimal only, checked before any arithmetic: 08, 00001 or an
 # oversized digit string would pass a numeric comparison and then break the
 # loop arithmetic (octal) or overflow it.
