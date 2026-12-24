@@ -28,7 +28,7 @@ Index a repo with `xerj autoindex <folder>`. Cite file:line for anything you rel
 
 Run the check command before you report done, and paste its output.
 
-Prerequisites: Node 24 and pnpm 12.8.1 (see [README.md](README.md)), then
+Prerequisites: Node 24 and pnpm 12.10.1 (see [README.md](README.md)), then
 once per clone:
 
     pnpm install --frozen-lockfile
