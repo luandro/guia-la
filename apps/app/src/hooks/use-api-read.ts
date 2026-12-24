@@ -120,12 +120,14 @@ export function useApiRead<T>(
   useEffect(() => {
     const current = reader.current;
     if (current === null) return;
-    return startApiReadAttempt(current, (state) => {
+    const cancel = startApiReadAttempt(current, (state) => {
       if (state.status === "error") {
         // API messages can contain response text; log only their structured fields.
+        // The client writes a lowercase code from the catalog, and status 0
+        // for a request that never reached the API.
         const match =
           state.error.kind === "failed"
-            ? /^API (\d{3}) ([A-Z_]{1,64}): .* \(request ([a-zA-Z0-9_-]{1,128})\)$/s.exec(
+            ? /^API (0|\d{3}) ([a-z_]{1,64}): .* \(request ([a-zA-Z0-9_-]{1,128})\)$/s.exec(
                 state.error.message,
               )
             : null;
@@ -138,6 +140,13 @@ export function useApiRead<T>(
       }
       setSettled({ input, attempt, state });
     });
+    // A settlement belongs to this effect run alone. Going back to an earlier
+    // input reuses its attempt number, so the old answer would otherwise show
+    // again while the new read runs.
+    return () => {
+      cancel();
+      setSettled(null);
+    };
   }, [input, attempt]);
 
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
