@@ -54,6 +54,17 @@ describe("widget boundary lint", () => {
     ],
     ["testing import from production", WIDGET, 'import "@guia-la/testing";'],
     ["node:fs import from production", WIDGET, 'import "node:fs";'],
+    ["react-dom import in a widget", WIDGET, 'import "react-dom";'],
+    [
+      "react-native-web import in a widget",
+      WIDGET,
+      'import "react-native-web";',
+    ],
+    [
+      "deep react-native import in a widget",
+      WIDGET,
+      'import "react-native/Libraries/Text/Text";',
+    ],
     [
       "all-destinations fixture import from app source",
       APP,
@@ -129,6 +140,12 @@ describe("widget boundary lint", () => {
         'import "@guia-la/contracts";',
       ].join("\n"),
     ],
+    [
+      "the React platform in a widget",
+      WIDGET,
+      ['import "react";', 'import "react-native";'].join("\n"),
+    ],
+    ["React in a widget test", WIDGET_TEST, 'import { act } from "react";'],
   ])(
     "allows %s",
     async (_name, file, source) => {

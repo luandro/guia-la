@@ -7,7 +7,10 @@ export const Empty = {
   render: () => (
     <TransportScreen
       state="empty"
-      t={(key) => strings[key.split(".").at(-1) as keyof typeof strings] ?? key}
+      t={(key) => {
+        const value = strings[key.split(".").at(-1) as keyof typeof strings];
+        return typeof value === "string" ? value : key;
+      }}
     />
   ),
 };
