@@ -100,6 +100,20 @@ describe("parseCheckedContent", () => {
     ).toBe(true);
   });
 
+  it.each(["name", "summary"])("refuses a blank %s", (field) => {
+    // A space, and a character that shows as nothing.
+    for (const blank of [" ", "\u200B"]) {
+      const entry = { ...place.content["pt-BR"], [field]: blank };
+      const blanked = { ...place, content: { "pt-BR": entry } };
+      expect(problem({ ...file, places: [blanked] })).toContain(
+        `places.0.content.pt-BR.${field}: is blank`,
+      );
+    }
+    expect(
+      problem({ ...file, places: [{ ...place, source: "\u200B" }] }),
+    ).toContain("places.0.source: is blank");
+  });
+
   it("refuses what the API or the database would refuse later", () => {
     const phone = { ...service, phoneConsent };
     expect(
