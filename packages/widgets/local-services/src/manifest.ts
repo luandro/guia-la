@@ -16,9 +16,17 @@ export const manifest = defineWidget({
   stringKeys: [
     "widgets.local-services.loading",
     "widgets.local-services.empty",
+    "widgets.local-services.emptyHint",
     "widgets.local-services.error",
+    "widgets.local-services.retry",
     "widgets.local-services.offline",
     "widgets.local-services.title",
+    "widgets.local-services.call",
+    "widgets.local-services.source",
+    "widgets.local-services.checked",
+    "widgets.local-services.noContact",
+    "widgets.local-services.machineTranslated",
+    "widgets.local-services.showingOriginal",
   ],
   stories: ["src/local-services.stories.tsx"],
 });
