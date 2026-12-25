@@ -103,8 +103,15 @@ export type CheckedBoat = z.infer<typeof checkedBoatSchema>;
 /** The API's place list has no second page, and stands are places too. */
 export const MAX_LISTED_PLACES = 100;
 
+/** The API serves no timetable at all when there are more (boat-reads.ts). */
+export const MAX_BOATS = 1000;
+
+const STAND_PREFIX = "ponto-";
+const MAX_STAND_SLUG = 100 - STAND_PREFIX.length;
+
 /** The place each stand is listed at. */
-export const standSlug = (service: { slug: string }) => `ponto-${service.slug}`;
+export const standSlug = (service: { slug: string }) =>
+  STAND_PREFIX + service.slug;
 
 /**
  * A moto-taxi stand. A phone number needs the record of its owner's consent
@@ -113,7 +120,10 @@ export const standSlug = (service: { slug: string }) => `ponto-${service.slug}`;
  */
 export const checkedServiceSchema = z
   .strictObject({
-    slug: slugSchema,
+    slug: slugSchema.max(
+      MAX_STAND_SLUG,
+      `at most ${MAX_STAND_SLUG} characters, because its place adds "${STAND_PREFIX}"`,
+    ),
     location,
     content,
     phone: servicePhoneSchema.optional(),
@@ -139,7 +149,13 @@ export const checkedContentSchema = z
     destination: destinationIdSchema,
     sample: z.boolean().default(false),
     places: z.array(checkedPlaceSchema).min(1),
-    boats: z.array(checkedBoatSchema).default([]),
+    boats: z
+      .array(checkedBoatSchema)
+      .max(
+        MAX_BOATS,
+        `at most ${MAX_BOATS} boats, because the API reads no more`,
+      )
+      .default([]),
     services: z.array(checkedServiceSchema).default([]),
   })
   .superRefine((file, ctx) => {

@@ -23,7 +23,7 @@ const OLD_WORKER = `
 const OLD_PAGE = `<!doctype html><h1>Old app</h1>
   <script>navigator.serviceWorker.register("/sw.js");</script>`;
 const NEW_WORKER = readFileSync(
-  join(import.meta.dirname, "../public/sw.js"),
+  join(__dirname, "../../../tools/launch/old-app-sw.js"),
   "utf8",
 );
 

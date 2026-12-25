@@ -32,6 +32,13 @@ describe("redirectsFile", () => {
     }
   });
 
+  it("leads weather links to the screen that says weather isn't there yet", () => {
+    // Its weather card and those words: packages/widgets/tides.
+    const to = Object.fromEntries(OLD_LINKS);
+    expect(to["/clima"]).toBe("/pt-BR/widgets/tides");
+    expect(to["/weather"]).toBe("/en/widgets/tides");
+  });
+
   it("never catches a page of the new site", () => {
     for (const [from] of OLD_LINKS) {
       expect(from).not.toMatch(
@@ -47,7 +54,7 @@ describe("redirectsFile", () => {
   });
 });
 
-describe("public/sw.js", () => {
+describe("old-app-sw.js", () => {
   it("clears what the old app saved, lets go of the phone and reloads it", async () => {
     const saved = new Set([
       "workbox-precache-v2-https://cotiju.app/",
@@ -76,7 +83,7 @@ describe("public/sw.js", () => {
       delete: async (name: string) => saved.delete(name),
     };
     runInNewContext(
-      readFileSync(join(repoRoot, "apps/app/public/sw.js"), "utf8"),
+      readFileSync(join(repoRoot, "tools/launch/old-app-sw.js"), "utf8"),
       { self, caches },
     );
     const fire = async (type: string) => {

@@ -1,7 +1,6 @@
 // The launch build: the SQL that loads content, the site Cloudflare gets, and
 // both running together in one Worker under wrangler dev, offline.
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -10,6 +9,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -54,7 +55,6 @@ function exportDir(): string {
   for (const { slug } of sample().places) {
     page(`pt-BR/places/${slug}.html`, "lugar");
   }
-  cpSync(join(repoRoot, "apps/app/public/sw.js"), join(dir, "sw.js"));
   page("pt-BR/privacy.html", "privacidade");
   page("+not-found.html", "not found");
   page("_sitemap.html", "route list");
@@ -252,6 +252,29 @@ describe("the site and the API in one Worker", () => {
     return ((await res.json()) as { data: { slug: string }[] }).data;
   };
 
+  it("doesn't take another program on its port for the site", async () => {
+    let asked = 0;
+    const other = createServer((_, response) => {
+      asked += 1;
+      // One that answers like an older launch, then one that never answers.
+      if (asked === 1) response.end(JSON.stringify({ data: { builtAt: "x" } }));
+    }).listen(0, "127.0.0.1");
+    await new Promise((resolve) => other.once("listening", resolve));
+    try {
+      await expect(
+        startLocalSite({
+          exportDir: exportDir(),
+          content,
+          root: join(scratch, "taken"),
+          port: (other.address() as AddressInfo).port,
+        }),
+      ).rejects.toThrow("the local site did not start");
+    } finally {
+      other.closeAllConnections();
+      other.close();
+    }
+  }, 60_000);
+
   it("serves pages at the addresses the site links to", async () => {
     for (const [path, text] of [
       ["/", "home"],
@@ -284,6 +307,17 @@ describe("the site and the API in one Worker", () => {
     expect(res.headers.get("content-type")).toContain("javascript");
     expect(res.headers.get("cache-control")).toContain("must-revalidate");
     expect(await res.text()).toContain("unregister");
+  });
+
+  it("keeps the export's own worker when the site has an offline copy", () => {
+    const dir = exportDir();
+    writeFileSync(join(dir, "sw.js"), "// offline copy");
+    const siteDir = join(scratch, "offline-site");
+    prepareSite(dir, siteDir, "local");
+    rmSync(join(dir, "sw.js"));
+    expect(readFileSync(join(siteDir, "sw.js"), "utf8")).toBe(
+      "// offline copy",
+    );
   });
 
   it("answers an unknown page with the site's 404, and an unknown API path with the API's", async () => {
