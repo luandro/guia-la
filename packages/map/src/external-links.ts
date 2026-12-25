@@ -18,7 +18,11 @@ export function externalMapLinks(place: {
 }): ExternalMapLinks {
   const { lat, lng } = latLngSchema.parse(place.position);
   const coords = encodeURIComponent(`${lat},${lng}`);
-  const label = place.label ? encodeURIComponent(place.label) : undefined;
+  const label = place.label
+    ? encodeURIComponent(place.label)
+        .replaceAll("(", "%28")
+        .replaceAll(")", "%29")
+    : undefined;
   return {
     geo: `geo:${lat},${lng}?q=${coords}${label ? `(${label})` : ""}`,
     google: `https://www.google.com/maps/search/?api=1&query=${coords}`,
