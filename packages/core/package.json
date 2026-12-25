@@ -13,6 +13,10 @@
     "./identity": {
       "types": "./src/identity.ts",
       "default": "./src/identity.ts"
+    },
+    "./checked-content": {
+      "types": "./src/checked-content.ts",
+      "default": "./src/checked-content.ts"
     }
   },
   "scripts": {
