@@ -23,6 +23,7 @@ const PAGES = `guia-pages-${BUILD.version}`;
 const DATA = "guia-data-v1";
 // Written by the page when a visitor presses "Save for offline"; the map
 // library, the island's tiles and the photos are too big to save unasked.
+// A photo that was seen is kept here too.
 const MAP = "guia-map-v1";
 const PHOTOS = "guia-photos-v1";
 const KEEP = [CORE, PAGES, DATA, MAP, PHOTOS];
@@ -222,6 +223,20 @@ async function map(request, url) {
   return freshOr(saved, fetch(request));
 }
 
+/** A photo stays once it was seen: it is already downloaded and paid for. */
+async function photo(request) {
+  const saved = await caches.match(request);
+  if (saved) return saved;
+  const response = await fetch(request);
+  if (response.status === 200) {
+    const copy = response.clone();
+    const cache = await caches.open(PHOTOS);
+    // A phone without room still shows the photo.
+    await cache.put(request.url, copy).catch(() => {});
+  }
+  return response;
+}
+
 /** The handler for a request, or null to leave it to the browser. */
 function route(request) {
   if (request.method !== "GET") return null;
@@ -238,7 +253,8 @@ function route(request) {
       ? () => page(request, url)
       : null;
   }
-  if (/^\/(?:_expo|assets|photos|map)\//.test(url.pathname)) {
+  if (url.pathname.startsWith("/photos/")) return () => photo(request);
+  if (/^\/(?:_expo|assets|map)\//.test(url.pathname)) {
     return () => file(request);
   }
   return null;

@@ -138,7 +138,11 @@ describe("copyPhotos", () => {
   });
 
   it("refuses a photo that is too heavy for a weak signal", () => {
-    writeFileSync(join(from, photo.file), Buffer.alloc(MAX_PHOTO_BYTES + 1));
+    writeFileSync(
+      join(from, photo.file),
+      jpeg.padEnd(MAX_PHOTO_BYTES + 1),
+      "latin1",
+    );
     expect(() => copyPhotos(content, from, to)).toThrow("500 KB");
   });
 

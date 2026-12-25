@@ -399,6 +399,18 @@ describe("offline worker", () => {
   });
 });
 
+it("keeps a photo the visitor has seen, without a second download", async () => {
+  const { net, worker } = await installed();
+  net.answers.set("/photos/farol-aa.webp", () => new Response("photo"));
+  await worker.request("/photos/farol-aa.webp");
+  net.answers.set("/photos/gone.webp", () => new Response("", { status: 404 }));
+  await worker.request("/photos/gone.webp");
+  net.online = false;
+  const saved = await worker.request("/photos/farol-aa.webp");
+  expect(await saved!.text()).toBe("photo");
+  await expect(worker.request("/photos/gone.webp")).rejects.toThrow();
+});
+
 describe("what may be stored (legacy #65)", () => {
   const schedules = "/v1/destinations/cotijuba/boats/schedules";
 

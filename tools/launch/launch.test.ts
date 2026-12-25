@@ -182,9 +182,9 @@ describe("prepareSite", () => {
     expect(readFileSync(join(site, "404.html"), "utf8")).toContain("not found");
     expect(existsSync(join(site, "en/places/beach.html"))).toBe(true);
     // Without it a place's page breaks as soon as its code runs.
-    expect(
-      existsSync(join(site, "_expo/static/js/web/[slug]-abc123.js")),
-    ).toBe(true);
+    expect(existsSync(join(site, "_expo/static/js/web/[slug]-abc123.js"))).toBe(
+      true,
+    );
   });
 
   it("gives phones the guide and its photos to keep, as the site serves them", () => {

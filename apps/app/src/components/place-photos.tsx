@@ -17,6 +17,10 @@ function photosOf(place: Place): PlacePhoto[] {
   return Platform.OS === "web" ? (place.photos ?? []) : [];
 }
 
+/** Wide enough for a phone held sideways; a computer shows no giant photo. */
+const PHOTO_WIDTH = 720;
+const COVER_WIDTH = 480;
+
 const photoPath = (photo: PlacePhoto) => `/photos/${photo.file}`;
 
 /** The description in the visitor's language, else in one there is. */
@@ -52,7 +56,7 @@ export function PlacePhotos({
               height={height}
               style={{
                 width: "100%",
-                maxWidth: width,
+                maxWidth: Math.min(width, PHOTO_WIDTH),
                 height: "auto",
                 backgroundColor: tokens.colors.surface,
                 borderRadius: tokens.radius.md,
@@ -106,6 +110,7 @@ export function PlaceCover({ place }: { place: Place }) {
         backgroundColor: tokens.colors.surface,
         borderRadius: tokens.radius.md,
         margin: `${tokens.spacing.md}px ${tokens.spacing.lg}px 0`,
+        maxWidth: COVER_WIDTH,
         width: `calc(100% - ${2 * tokens.spacing.lg}px)`,
       }}
     />
