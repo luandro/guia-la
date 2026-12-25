@@ -34,7 +34,9 @@ describe("redirectsFile", () => {
 
   it("never catches a page of the new site", () => {
     for (const [from] of OLD_LINKS) {
-      expect(from).not.toMatch(/^\/(\*|en|pt-BR|es|fr|nl|de|v1|photos|_expo)/);
+      expect(from).not.toMatch(
+        /^\/(\*|(en|pt-BR|es|fr|nl|de|v1|photos|_expo)(\/|$))/,
+      );
     }
   });
 

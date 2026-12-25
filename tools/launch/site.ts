@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import { redirectsFile } from "./old-app.ts";
 import type { LaunchEnv } from "./worker-config.ts";
 
 /**
@@ -66,4 +67,5 @@ export function prepareSite(
     rmSync(notFound);
   }
   writeFileSync(join(siteDir, "_headers"), headersFile(env));
+  writeFileSync(join(siteDir, "_redirects"), redirectsFile());
 }

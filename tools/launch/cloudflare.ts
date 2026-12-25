@@ -129,7 +129,11 @@ export async function putOnline(tools: Tools, launch: Launch): Promise<string> {
       `  Version:  ${commit}`,
       `  Content:  ${content.sample ? "made-up samples" : "checked"}: ${content.places.length} places, ${content.boats.length} boat timetables, ${content.services.length} moto-taxi stands, ${phones} phone numbers`,
       `  Replaces: every place, boat timetable and moto-taxi stand in the database ${name}`,
-      ...(domain === undefined ? [] : [`  Domain:   ${domain}`]),
+      ...(domain === undefined
+        ? []
+        : [
+            `  Domain:   ${domain}, instead of what answers there now. Cloudflare replaces that address's DNS record.`,
+          ]),
       "It stays on the free plan.",
     ].join("\n"),
   );

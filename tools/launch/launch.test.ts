@@ -263,7 +263,7 @@ describe("the site and the API in one Worker", () => {
     expect(slash.headers.get("location")).toBe("/en/places");
   });
 
-  it("sends an old cotiju.app link to its page, with the query left behind", async () => {
+  it("sends an old cotiju.app link to its page", async () => {
     for (const [from, to] of [
       ["/mare", "/pt-BR/widgets/tides"],
       ["/locais/123", "/pt-BR/places"],
