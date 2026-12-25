@@ -9,6 +9,7 @@ import {
 import { join } from "node:path";
 
 import { buildWorker } from "../offline/build-sw.mjs";
+import { redirectsFile } from "./old-app.ts";
 import type { LaunchEnv } from "./worker-config.ts";
 
 /**
@@ -68,6 +69,7 @@ export function prepareSite(
     rmSync(notFound);
   }
   writeFileSync(join(siteDir, "_headers"), headersFile(env));
+  writeFileSync(join(siteDir, "_redirects"), redirectsFile());
   // Last: the offline worker lists the files that visitors can really get,
   // with the photos and without the pages removed above.
   buildWorker(siteDir);

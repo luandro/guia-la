@@ -82,6 +82,27 @@ Look at the site with your content on your own computer first, at `http://127.0.
 
 It ends with an address like `https://guia-la-live.<your name>.workers.dev`. It refuses made-up content and a clone with uncommitted changes. To change a place or add a photo, edit the file and run the command again.
 
+## 4. cotiju.app
+
+This is the step visitors notice: the old site stops showing. Do it after you have tried the live site at its `workers.dev` address.
+
+First, in Cloudflare:
+
+1. Check that `cotiju.app` is listed under your account's domains. The command can only connect a domain that Cloudflare manages.
+2. Open its **DNS > Records** and write down every record, or export them. You need them to bring back the old site. Leave the `MX` and `TXT` records alone, because email can depend on them.
+
+Then run the live command again with the domain:
+
+    pnpm launch:live --content tools/launch/content/launch.json --domain cotiju.app
+
+It replaces the DNS record of `cotiju.app` itself. Keep `--domain cotiju.app` in every later run.
+
+Old links keep working: each address of the old app leads to the closest page (`tools/launch/old-app.ts`). A phone that still opens the old app from its saved copy finds the new site's `/sw.js`, which clears that copy and reloads.
+
+**To bring back the old site:** in **Workers & Pages > guia-la-live > Settings > Domains & Routes**, remove `cotiju.app`. Then put its DNS record back as you wrote it down. Phones that visited the new site show the old one again, because nothing of the new site is saved on them.
+
+**Don't publish the old app over it.** In `luandro/cotiju-app`, a push to `main` still sends the old app to `cotiju.app` on Surge (`.github/workflows/deploy-surge.yml`). Once the domain points at Cloudflare that no longer reaches visitors, but turn the workflow off to keep it clear.
+
 ## Going back
 
     pnpm launch:back test
