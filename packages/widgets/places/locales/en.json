@@ -12,7 +12,13 @@
       "mapUnavailable": "This device can't show the map. Here are the places.",
       "open": "Open place",
       "directions": "Open in maps app",
-      "mapLabel": "Map with {{count}} places"
+      "mapLabel": "Map with {{count}} places",
+      "save": "Save for offline",
+      "saveHint": "Keeps the map and photos on this phone, for when there is no signal. Best on Wi-Fi.",
+      "saving": "Saving… {{percent}}%",
+      "saved": "Saved for offline on {{date}}",
+      "saveAgain": "Save again",
+      "saveError": "Not everything was saved. Check your connection and try again."
     }
   }
 }

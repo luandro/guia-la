@@ -12,7 +12,13 @@
       "mapUnavailable": "Este dispositivo no puede mostrar el mapa. Aquí están los lugares.",
       "open": "Abrir lugar",
       "directions": "Abrir en la app de mapas",
-      "mapLabel": "Mapa con {{count}} lugares"
+      "mapLabel": "Mapa con {{count}} lugares",
+      "save": "Guardar para usar sin conexión",
+      "saveHint": "Guarda el mapa y las fotos en este teléfono, para cuando no haya señal. Mejor con wifi.",
+      "saving": "Guardando… {{percent}} %",
+      "saved": "Guardado para usar sin conexión el {{date}}",
+      "saveAgain": "Guardar de nuevo",
+      "saveError": "No se guardó todo. Revisa tu conexión e inténtalo de nuevo."
     }
   }
 }

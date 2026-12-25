@@ -3,6 +3,8 @@ import { I18nextProvider } from "react-i18next";
 
 import type { Locale } from "@guia-la/core";
 
+import { keepPagesOffline } from "@/lib/offline-worker";
+
 import { getI18n } from "./index";
 
 /**
@@ -25,6 +27,9 @@ export function LocaleProvider({
     if (typeof document !== "undefined") {
       document.documentElement.lang = locale;
     }
+    // Only the language in use is saved: six would cost a slow connection
+    // six times as much.
+    keepPagesOffline(locale);
   }, [locale]);
   return <I18nextProvider i18n={getI18n(locale)}>{children}</I18nextProvider>;
 }

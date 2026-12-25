@@ -25,6 +25,7 @@ import { defineConfig } from "@playwright/test";
 const flagshipRoot = process.env.PLAYWRIGHT_FLAGSHIP_EXPORT_ROOT;
 const widgetRoot = process.env.PLAYWRIGHT_WIDGET_EXPORT_ROOT;
 const switcherSpec = /destination-switcher\.spec\.ts$/;
+const offlineSpec = /offline\.spec\.ts$/;
 const excludedRouteSpec = /widget-excluded-route\.spec\.ts$/;
 // These journeys need the API: only the local-API run has it.
 const localApi = process.env.PLAYWRIGHT_LOCAL_API === "1";
@@ -65,6 +66,9 @@ export default defineConfig({
     locale: "en-US",
     timezoneId: "America/Belem",
     trace: "retain-on-failure",
+    // The offline worker answers requests before a test's own routes can, so
+    // only its own spec lets it in.
+    serviceWorkers: "block",
   },
   projects: flagshipRoot
     ? [
@@ -106,12 +110,18 @@ export default defineConfig({
             {
               name: "chromium",
               testIgnore: [
+                offlineSpec,
                 /no-js\.spec\.ts/,
                 switcherSpec,
                 excludedRouteSpec,
                 localApiSpec,
               ],
               use: { browserName: "chromium" },
+            },
+            {
+              name: "chromium-offline",
+              testMatch: offlineSpec,
+              use: { browserName: "chromium", serviceWorkers: "allow" },
             },
             {
               name: "chromium-no-js",

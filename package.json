@@ -34,8 +34,8 @@
     "credentials:check": "node tools/no-credential-check/no-credential-check.mjs",
     "bundle:scan": "node tools/bundle-scan/bundle-scan.mjs",
     "dev": "pnpm compose --profile flagship && pnpm map:assets && APP_ENV=development APP_VARIANT=flagship pnpm --dir apps/app exec expo start",
-    "export:web": "pnpm compose --profile cotijuba-web && pnpm map:assets && APP_ENV=development APP_VARIANT=cotijuba-web pnpm --dir apps/app exec expo export -p web",
-    "export:web:serra": "pnpm compose --profile serra-web && pnpm map:assets && APP_ENV=development APP_VARIANT=serra-web pnpm --dir apps/app exec expo export -p web --clear",
+    "export:web": "pnpm compose --profile cotijuba-web && pnpm map:assets && APP_ENV=development APP_VARIANT=cotijuba-web pnpm --dir apps/app exec expo export -p web && pnpm offline:build",
+    "export:web:serra": "pnpm compose --profile serra-web && pnpm map:assets && APP_ENV=development APP_VARIANT=serra-web pnpm --dir apps/app exec expo export -p web --clear && pnpm offline:build",
     "storybook:build": "pnpm --filter @guia-la/storybook storybook:build",
     "a11y": "node tools/a11y-check/a11y-check.mjs",
     "a11y:app": "node tools/a11y-check/app-a11y-check.mjs",
@@ -44,6 +44,7 @@
     "s1": "pnpm export:web && ./scripts/s1-assert.sh cotijuba",
     "check": "pnpm compose --profile cotijuba-web && pnpm format:check && pnpm lint && pnpm typecheck && pnpm i18n:check && pnpm brand-colors:check && pnpm check:migrations && pnpm quarantine:check && pnpm test",
     "check:ci": "node scripts/check-ci.mjs",
+    "offline:build": "node tools/offline/build-sw.mjs",
     "map:assets": "node tools/map-assets/copy-worker.mjs",
     "e2e": "node tools/ci-e2e/run-e2e.mjs",
     "test:report": "node tools/test-report/test-report.mjs --run"
