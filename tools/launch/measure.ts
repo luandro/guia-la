@@ -47,7 +47,7 @@ const FRESH_STARTS = 8;
 const scratch = mkdtempSync(join(tmpdir(), "launch-measure-"));
 const parsed = parseCheckedContent(sampleContent(new Date()), "pt-BR");
 if (!parsed.ok) throw new Error(parsed.error.message);
-const sql = contentSql(parsed.value);
+const sql = contentSql(parsed.value, "local");
 
 const config = writeConfig(
   {

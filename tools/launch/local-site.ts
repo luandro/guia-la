@@ -51,7 +51,7 @@ export async function startLocalSite(options: {
   );
   const state = ["--local", "--persist-to", join(root, "state")];
   const sql = join(root, "content.sql");
-  writeFileSync(sql, contentSql(content));
+  writeFileSync(sql, contentSql(content, "local"));
   runWrangler(["d1", "migrations", "apply", "DB", "-c", config, ...state]);
   runWrangler(["d1", "execute", "DB", "-c", config, ...state, "--file", sql]);
 
@@ -76,10 +76,16 @@ export async function startLocalSite(options: {
   );
   const pid = child.pid;
   if (pid === undefined) throw new Error("wrangler dev did not start");
-  const stop = async () => {
+  const kill = () => {
     if (child.exitCode === null && child.signalCode === null) {
       process.kill(-pid, "SIGTERM");
     }
+  };
+  // It runs in its own process group, so nothing else would end it.
+  process.once("exit", kill);
+  const stop = async () => {
+    process.off("exit", kill);
+    kill();
     await exited;
   };
 

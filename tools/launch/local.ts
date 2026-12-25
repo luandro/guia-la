@@ -10,6 +10,10 @@ import { buildRoot, repoRoot } from "./worker-config.ts";
 
 const content = parseCheckedContent(sampleContent(new Date()), "pt-BR");
 if (!content.ok) throw new Error(content.error.message);
+// From before the start, so stopping it halfway leaves nothing running.
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => process.exit(0));
+}
 const site = await startLocalSite({
   exportDir: join(repoRoot, "apps/app/dist"),
   content: content.value,
@@ -17,6 +21,3 @@ const site = await startLocalSite({
   port: 8788,
 });
 console.log(`launch: the site and the API answer on ${site.origin}`);
-const stop = () => void site.stop().then(() => process.exit(0));
-process.once("SIGINT", stop);
-process.once("SIGTERM", stop);

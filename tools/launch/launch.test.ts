@@ -19,6 +19,7 @@ import { MAX_EXCEPTIONS } from "../../apps/api/src/boats";
 import {
   MAX_BOAT_EXCEPTIONS,
   parseCheckedContent,
+  standSlug,
   type CheckedContent,
 } from "../../packages/contracts/src/checked-content";
 import { CATEGORY_IDS } from "../../packages/core/src/index";
@@ -271,7 +272,7 @@ describe("the site and the API in one Worker", () => {
     expect(slugs(await list("/places?limit=100"))).toEqual(
       [
         ...content.places.map((p) => p.slug),
-        ...content.services.map((s) => `ponto-${s.slug}`),
+        ...content.services.map((s) => standSlug(s)),
       ].sort(),
     );
     expect(slugs(await list("/services"))).toEqual(
