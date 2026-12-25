@@ -1,7 +1,7 @@
 import { Link } from "expo-router";
 import type { Metadata } from "expo-router/server";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
 import { Heading, Text, ThemeProvider, useTheme } from "@guia-la/ui";
@@ -147,8 +147,8 @@ function Content({
 
   return (
     <Screen>
-      <View
-        style={{
+      <ScrollView
+        contentContainerStyle={{
           gap: tokens.spacing.sm,
           padding: tokens.spacing.xl,
         }}
@@ -209,7 +209,7 @@ function Content({
           ))}
         </View>
         <SiteLinks locale="en" />
-      </View>
+      </ScrollView>
     </Screen>
   );
 }
