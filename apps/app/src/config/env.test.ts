@@ -96,6 +96,10 @@ const rejectedApiUrls = [
   "https://user:pw@api.guia.la",
   " https://api.guia.la",
   "https://api.guia.la/v1 ",
+  "https://api.example.com?k=1",
+  "https://api.example.com#x",
+  "https://api.example.com?",
+  "https://api.example.com#",
 ];
 const acceptedApiUrls = [
   "https://api.guia.la",

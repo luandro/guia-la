@@ -75,7 +75,7 @@ function requireVar<T extends string>(
  * published is exactly what was validated.
  */
 function isApiUrl(value: string): boolean {
-  if (!/^https?:\/\//i.test(value) || /\s/.test(value)) return false;
+  if (!/^https?:\/\//i.test(value) || /[\s?#]/.test(value)) return false;
   try {
     const { username, password } = new URL(value);
     return username === "" && password === "";

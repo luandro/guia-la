@@ -91,6 +91,101 @@ describe("useApiRead", () => {
     vi.useRealTimers();
   });
 
+  it("warns once per failed attempt, including a failed retry, without logging response text", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const read = vi.fn(() =>
+      Promise.reject(
+        new Error("API 503 internal_error: private response (request req-1)"),
+      ),
+    );
+    const handle = renderWithTheme(<Probe input="en" read={read} />);
+    try {
+      await settle();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenLastCalledWith(
+        "Could not load API read:",
+        "API 503 internal_error (request req-1)",
+      );
+      handle.rerender(<Probe input="en" read={read} />);
+      expect(warn).toHaveBeenCalledTimes(1);
+      retry(handle);
+      await settle();
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      handle.unmount();
+      warn.mockRestore();
+    }
+  });
+
+  it("names a request that never reached the API in the log line: status 0", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // The client answers a failed request with status 0 and the catalog's
+    // internal_error (api.test.ts: "0 internal_error: network error").
+    const read = vi.fn(() =>
+      Promise.reject(
+        new Error("API 0 internal_error: network error (request unknown)"),
+      ),
+    );
+    const handle = renderWithTheme(<Probe input="en" read={read} />);
+    try {
+      await settle();
+      expect(stateOf(handle)).toEqual({
+        status: "error",
+        error: {
+          kind: "failed",
+          message: "API 0 internal_error: network error (request unknown)",
+        },
+      });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenLastCalledWith(
+        "Could not load API read:",
+        "API 0 internal_error (request unknown)",
+      );
+    } finally {
+      handle.unmount();
+      warn.mockRestore();
+    }
+  });
+
+  it("does not warn for success", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const handle = renderWithTheme(
+      <Probe input="en" read={() => Promise.resolve("ok")} />,
+    );
+    try {
+      await settle();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      handle.unmount();
+      warn.mockRestore();
+    }
+  });
+
+  it.each(["pt-BR", "en/route-2"])(
+    "does not warn for a rejected answer after changing input to %s",
+    async (next) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const first = deferred();
+      const second = deferred();
+      const read = vi
+        .fn()
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      const handle = renderWithTheme(<Probe input="en" read={read} />);
+      try {
+        await settle();
+        handle.rerender(<Probe input={next} read={read} />);
+        await settle();
+        first.reject(new Error("late"));
+        await settle();
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        handle.unmount();
+        warn.mockRestore();
+      }
+    },
+  );
+
   it("holds the loading state and makes no call during a static render", () => {
     // A static export renders without effects: the raw HTML is the loading
     // state and no request goes out (spec mvp-cotijuba 6).
@@ -259,6 +354,69 @@ describe("useApiRead", () => {
       expect(stateOf(handle)).toEqual({ status: "loading" });
       await settle();
       expect(stateOf(handle)).toEqual({ status: "loading" });
+    } finally {
+      handle.unmount();
+    }
+  });
+
+  it("is loading again after going back to an earlier input, until that read settles", async () => {
+    const first = deferred();
+    const second = deferred();
+    const third = deferred();
+    const read = vi
+      .fn<ApiReadReader<string>>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+      .mockReturnValueOnce(third.promise);
+    const handle = renderWithTheme(<Probe input="en" read={read} />);
+    try {
+      await settle();
+      act(() => {
+        first.resolve("boats, first read");
+      });
+      await settle();
+      expect(stateOf(handle)).toEqual({
+        status: "loaded",
+        data: "boats, first read",
+      });
+
+      handle.rerender(<Probe input="pt-BR" read={read} />);
+      await settle();
+      expect(read).toHaveBeenCalledTimes(2);
+
+      // Back to en, whose first answer is the last one that settled. That
+      // answer belongs to a cancelled read, so en is loading at once.
+      handle.rerender(<Probe input="en" read={read} />);
+      expect(stateOf(handle)).toEqual({ status: "loading" });
+      await settle();
+      expect(read).toHaveBeenCalledTimes(3);
+      expect(stateOf(handle)).toEqual({ status: "loading" });
+
+      // The read for the input in between answers now: it is not en's.
+      act(() => {
+        second.resolve("barcos, second read");
+      });
+      await settle();
+      expect(stateOf(handle)).toEqual({ status: "loading" });
+
+      act(() => {
+        third.resolve("boats, third read");
+      });
+      await settle();
+      expect(stateOf(handle)).toEqual({
+        status: "loaded",
+        data: "boats, third read",
+      });
+
+      // A rerender with the same input keeps that answer and starts no read.
+      const again = vi.fn(() => Promise.resolve("boats, fourth read"));
+      handle.rerender(<Probe input="en" read={again} />);
+      await settle();
+      expect(again).not.toHaveBeenCalled();
+      expect(stateOf(handle)).toEqual({
+        status: "loaded",
+        data: "boats, third read",
+      });
     } finally {
       handle.unmount();
     }
