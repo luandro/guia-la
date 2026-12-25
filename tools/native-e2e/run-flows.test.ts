@@ -74,6 +74,22 @@ interface RunOptions {
   polls?: PollOutcome[];
   /** Exit code of `adb shell pm clear`. */
   clearCode?: number;
+  /** LOCAL_API_PORT passed to the script; null leaves it unset. */
+  localApiPort?: string | null;
+  /** Exit code of `adb reverse`. */
+  reverseCode?: number;
+  /** RECORD passed to the script; null leaves it unset. */
+  record?: string | null;
+  /**
+   * What the fake `adb shell screenrecord` does:
+   * - records: stays up until the stop request, then finishes its file
+   * - ends-early: finishes its file by itself a moment after it started
+   * - does-not-start: fails at once
+   * - no-file: is stopped as usual, but leaves no file to pull
+   */
+  recorder?: "records" | "ends-early" | "does-not-start" | "no-file";
+  /** Seconds the fake `maestro` takes per call; default none. */
+  maestroSeconds?: number;
 }
 
 interface RunResult {
@@ -88,6 +104,8 @@ interface RunResult {
   tempDir: string;
   /** One line per adb or maestro call, in order, or null when none ran. */
   calls: string[] | null;
+  /** Content of run-<n>.mp4 per iteration number (1-based). */
+  videos: (string | null)[];
 }
 
 function runFlows({
@@ -96,11 +114,19 @@ function runFlows({
   appId = "la.guia.app.preview",
   polls = ["gone"],
   clearCode = 0,
+  localApiPort = null,
+  reverseCode = 0,
+  record = null,
+  recorder = "records",
+  maestroSeconds = 0,
 }: RunOptions): RunResult {
   const temp = mkdtempSync(join(tmpdir(), "native-e2e-"));
   tempDirs.push(temp);
   const bin = join(temp, "bin");
   mkdirSync(bin);
+  // What the emulator would hold: one file per recording in progress.
+  const deviceDir = join(temp, "device");
+  mkdirSync(deviceDir);
 
   // Every call from both binaries lands in one log, in order, so a test can
   // check what ran before what.
@@ -138,6 +164,46 @@ function runFlows({
       '    gone-crlf) printf "rc=1\\r\\n"; exit 0 ;;',
       "  esac",
       "fi",
+      'if [ "$1" = "reverse" ]; then',
+      `  exit "\${STUB_REVERSE_CODE:-0}"`,
+      "fi",
+      'if [ "$1" = "shell" ] && [ "$2" = "screenrecord" ]; then',
+      // $1 shell, $2 screenrecord, $3 --bit-rate, $4 the rate, $5 the file.
+      `  video="\${STUB_DEVICE_DIR}/$(basename "$5")"`,
+      '  case "$STUB_RECORDER" in',
+      '    does-not-start) echo "screenrecord: unable to create encoder" >&2; exit 1 ;;',
+      "    ends-early) sleep 1.2 ;;",
+      "  esac",
+      '  echo started > "$video"',
+      '  case "$STUB_RECORDER" in',
+      "    ends-early) ;;",
+      '    *) while [ ! -f "$video.stop" ]; do sleep 0.05; done ;;',
+      "  esac",
+      '  case "$STUB_RECORDER" in',
+      '    no-file) rm -f "$video" ;;',
+      '    *) echo finished >> "$video" ;;',
+      "  esac",
+      '  rm -f "$video.stop"',
+      "  exit 0",
+      "fi",
+      'if [ "$1" = "shell" ] && [[ "$2" == pkill* ]]; then',
+      // The stop request: every recording in progress finishes its file.
+      '  for recording in "$STUB_DEVICE_DIR"/*.mp4; do',
+      '    [ -e "$recording" ] || continue',
+      '    touch "$recording.stop"',
+      "  done",
+      "  exit 0",
+      "fi",
+      'if [ "$1" = "pull" ]; then',
+      '  device_video="$STUB_DEVICE_DIR/$(basename "$2")"',
+      '  [ -f "$device_video" ] || { echo "adb: pull: $2 does not exist" >&2; exit 1; }',
+      '  cp "$device_video" "$3"',
+      "  exit 0",
+      "fi",
+      'if [ "$1" = "shell" ] && [ "$2" = "rm" ]; then',
+      '  rm -f "$STUB_DEVICE_DIR/$(basename "$4")"',
+      "  exit 0",
+      "fi",
       "exit 0",
       "",
     ].join("\n"),
@@ -157,6 +223,7 @@ function runFlows({
       failOnCall === undefined
         ? ""
         : `if [ "$n" -eq ${failOnCall} ]; then exit 1; fi`,
+      maestroSeconds > 0 ? `sleep ${maestroSeconds}` : "",
       "exit 0",
       "",
     ].join("\n"),
@@ -171,9 +238,21 @@ function runFlows({
     GITHUB_STEP_SUMMARY: join(temp, "step-summary.md"),
     FLOW: join(temp, "smoke.yaml"),
     REPEAT: repeat,
+    STUB_DEVICE_DIR: deviceDir,
+    STUB_REVERSE_CODE: String(reverseCode),
+    STUB_RECORDER: recorder,
   };
   if (appId !== null) {
     env.APP_ID = appId;
+  }
+  // Unset by default: the smoke runs stay what they were.
+  delete env.LOCAL_API_PORT;
+  delete env.RECORD;
+  if (localApiPort !== null) {
+    env.LOCAL_API_PORT = localApiPort;
+  }
+  if (record !== null) {
+    env.RECORD = record;
   }
   for (const key of Object.keys(env)) {
     if (key.startsWith("GIT_")) delete env[key];
@@ -186,18 +265,23 @@ function runFlows({
   });
 
   const resultsPath = join(outDir, "results.tsv");
+  const results = existsSync(resultsPath)
+    ? readFileSync(resultsPath, "utf8").trimEnd().split("\n")
+    : null;
   return {
     status: result.status,
     stdout: result.stdout,
     stderr: result.stderr,
-    results: existsSync(resultsPath)
-      ? readFileSync(resultsPath, "utf8").trimEnd().split("\n")
-      : null,
+    results,
     outDir,
     tempDir: temp,
     calls: existsSync(callsLog)
       ? readFileSync(callsLog, "utf8").trimEnd().split("\n")
       : null,
+    videos: (results ?? []).slice(1).map((_, index) => {
+      const video = join(outDir, `run-${index + 1}.mp4`);
+      return existsSync(video) ? readFileSync(video, "utf8").trimEnd() : null;
+    }),
   };
 }
 
@@ -482,5 +566,173 @@ describe("run-flows.sh app state", () => {
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("APP_ID");
     expect(result.results).toBeNull();
+  });
+});
+
+/** The reverse mapping a flow that reads the local API needs. */
+function reverseCall(port: string): string {
+  return `reverse tcp:${port} tcp:${port}`;
+}
+
+/** The recording of one run, as `adb shell screenrecord` is asked for it. */
+function recordCall(run: number): string {
+  return `shell screenrecord --bit-rate 4000000 /sdcard/native-e2e-run-${run}.mp4`;
+}
+
+/** The request that ends a recording: SIGINT to screenrecord on the device. */
+function stopRecordingCall(): string {
+  return "shell pkill -INT screenrecord || kill -INT $(pidof screenrecord)";
+}
+
+/** The recording brought from the device into the uploaded folder. */
+function pullCall(result: RunResult, run: number): string {
+  return `pull /sdcard/native-e2e-run-${run}.mp4 ${join(result.outDir, `run-${run}.mp4`)}`;
+}
+
+/** The recording removed from the device. */
+function removeCall(run: number): string {
+  return `shell rm -f /sdcard/native-e2e-run-${run}.mp4`;
+}
+
+/** The calls of one recorded iteration, after the state was cleared. */
+function recordedIteration(result: RunResult, run: number): string[] {
+  return [
+    recordCall(run),
+    maestroCall(result, run),
+    stopRecordingCall(),
+    pullCall(result, run),
+    removeCall(run),
+  ];
+}
+
+describe("run-flows.sh local API port", () => {
+  it("reverses the port into the emulator once, before the first iteration", () => {
+    const result = runFlows({ repeat: "2", localApiPort: "8787" });
+
+    expect(result.status).toBe(0);
+    // A reverse mapping lasts as long as the emulator: the script starts
+    // once per emulator boot, so it is made once, never per iteration.
+    expect(result.calls).toEqual([
+      installCall(result),
+      reverseCall("8787"),
+      clearCall(),
+      pollCall(),
+      maestroCall(result, 1),
+      clearCall(),
+      pollCall(),
+      maestroCall(result, 2),
+    ]);
+  });
+
+  it("reverses nothing and records nothing when both are left empty", () => {
+    const result = runFlows({ repeat: "1", localApiPort: "", record: "" });
+
+    expect(result.status).toBe(0);
+    expect(result.calls).toEqual([
+      installCall(result),
+      clearCall(),
+      pollCall(),
+      maestroCall(result, 1),
+    ]);
+    expect(result.videos).toEqual([null]);
+  });
+
+  it.each(["0", "08", "65536", "8787; rm -rf /", " 8787"])(
+    "rejects LOCAL_API_PORT=%j with exit 2 and runs nothing",
+    (localApiPort) => {
+      const result = runFlows({ repeat: "1", localApiPort });
+
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("LOCAL_API_PORT");
+      expect(result.results).toBeNull();
+      expect(result.calls).toBeNull();
+    },
+  );
+
+  it("stops before any iteration when the reverse fails", () => {
+    const result = runFlows({
+      repeat: "2",
+      localApiPort: "8787",
+      reverseCode: 7,
+    });
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("adb reverse tcp:8787 tcp:8787");
+    expect(result.stderr).toContain("status 7");
+    expect(result.results).toBeNull();
+    expect(result.calls).toEqual([installCall(result), reverseCall("8787")]);
+  });
+});
+
+describe("run-flows.sh video", () => {
+  it("records every iteration around its flow and keeps each video", () => {
+    const result = runFlows({ repeat: "2", record: "1" });
+
+    expect(result.status).toBe(0);
+    expect(result.calls).toEqual([
+      installCall(result),
+      clearCall(),
+      pollCall(),
+      ...recordedIteration(result, 1),
+      clearCall(),
+      pollCall(),
+      ...recordedIteration(result, 2),
+    ]);
+    expect(result.videos).toEqual(["started\nfinished", "started\nfinished"]);
+  });
+
+  it.each(["yes", "0", "2"])(
+    "rejects RECORD=%j with exit 2 and runs nothing",
+    (record) => {
+      const result = runFlows({ repeat: "1", record });
+
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("RECORD");
+      expect(result.results).toBeNull();
+      expect(result.calls).toBeNull();
+    },
+  );
+
+  it("warns and goes on when the recorder does not start", () => {
+    const result = runFlows({
+      repeat: "1",
+      record: "1",
+      recorder: "does-not-start",
+    });
+
+    // The missing video costs nothing: the iteration result stands.
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain("recorder did not start");
+    expect(result.videos).toEqual([null]);
+    expect(result.calls).toEqual([
+      installCall(result),
+      clearCall(),
+      pollCall(),
+      recordCall(1),
+      maestroCall(result, 1),
+      removeCall(1),
+    ]);
+  });
+
+  it("warns when the recorder ends before the flow does, and keeps its video", () => {
+    const result = runFlows({
+      repeat: "1",
+      record: "1",
+      recorder: "ends-early",
+      maestroSeconds: 1,
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain("before the flow ended");
+    expect(result.videos).toEqual(["started\nfinished"]);
+  });
+
+  it("warns when no video can be pulled, and keeps the iteration result", () => {
+    const result = runFlows({ repeat: "1", record: "1", recorder: "no-file" });
+
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain("has no video");
+    expect(result.videos).toEqual([null]);
+    expect(resultColumn(result.results ?? [])).toEqual(["pass"]);
   });
 });

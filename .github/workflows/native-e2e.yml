@@ -22,6 +22,13 @@ on:
         description: How many times to run the smoke flow (1-20)
         type: string
         default: "1"
+      flow:
+        description: Flow to run
+        type: choice
+        options:
+          - smoke
+          - cotijuba
+        default: smoke
   schedule:
     # Weekly Wednesday 06:41 UTC, off the hour. The only automatic trigger:
     # never per PR, never per push.
@@ -35,6 +42,10 @@ permissions:
 concurrency:
   group: native-e2e-${{ github.ref }}
   cancel-in-progress: false
+
+env:
+  LOCAL_API_URL: "http://127.0.0.1:8787"
+  LOCAL_API_PORT: "8787"
 
 jobs:
   build-android:
@@ -64,6 +75,8 @@ jobs:
       # Generated widget output is git-ignored (06-4b), so compose the
       # flagship profile before expo evaluates app.config.ts.
       - name: Compose flagship widgets
+        env:
+          APP_API_URL: "${{ inputs.flow == 'cotijuba' && env.LOCAL_API_URL || '' }}"
         run: pnpm compose --profile flagship
       # The release variant embeds the JS bundle, so the emulator needs no
       # Metro server (a debug build would need one, and expo-dev-client would
@@ -73,13 +86,42 @@ jobs:
         env:
           APP_ENV: preview
           APP_VARIANT: flagship
+          APP_API_URL: "${{ inputs.flow == 'cotijuba' && env.LOCAL_API_URL || '' }}"
         run: pnpm exec expo prebuild --platform android --no-install --clean
+      - name: Allow plain HTTP to the local API in this build only
+        if: "${{ inputs.flow == 'cotijuba' }}"
+        env:
+          MANIFEST: "apps/app/android/app/src/main/AndroidManifest.xml"
+        run: |
+          if [ ! -f "$MANIFEST" ]; then
+            echo "error: $MANIFEST does not exist" >&2
+            exit 1
+          fi
+          if grep -q 'usesCleartextTraffic' "$MANIFEST"; then
+            echo "error: $MANIFEST already sets android:usesCleartextTraffic" >&2
+            exit 1
+          fi
+          count=$(grep -cE '^[[:space:]]*<application([[:space:]>]|$)' "$MANIFEST" || true)
+          if [ "$count" -ne 1 ]; then
+            echo "error: expected exactly one <application> tag in $MANIFEST, found $count" >&2
+            exit 1
+          fi
+          tmp=$(mktemp)
+          sed 's/<application /<application android:usesCleartextTraffic="true" /' "$MANIFEST" > "$tmp"
+          if ! grep -q 'usesCleartextTraffic' "$tmp"; then
+            rm -f "$tmp"
+            echo "error: did not reach the <application> tag in $MANIFEST" >&2
+            exit 1
+          fi
+          mv "$tmp" "$MANIFEST"
+          grep 'usesCleartextTraffic' "$MANIFEST"
       - name: Build the release APK
         working-directory: apps/app/android
         # expo-constants and the JS bundle task read app.config.ts again here.
         env:
           APP_ENV: preview
           APP_VARIANT: flagship
+          APP_API_URL: "${{ inputs.flow == 'cotijuba' && env.LOCAL_API_URL || '' }}"
         # x86_64 only: the emulator's architecture, so nothing else compiles.
         run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
       - name: Upload the release APK
@@ -100,6 +142,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: "${{ inputs.flow == 'cotijuba' }}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: "${{ inputs.flow == 'cotijuba' }}"
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install dependencies
+        if: "${{ inputs.flow == 'cotijuba' }}"
+        run: pnpm install --frozen-lockfile
       # The udev rule from the android-emulator-runner README: KVM must be
       # usable by the runner user for hardware acceleration.
       - name: Enable KVM
@@ -135,6 +187,7 @@ jobs:
           chmod +x "$MAESTRO_HOME/maestro/bin/maestro"
           echo "$MAESTRO_HOME/maestro/bin" >> "$GITHUB_PATH"
       - name: Run the smoke flow
+        if: "${{ inputs.flow != 'cotijuba' }}"
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           APK_PATH: ${{ runner.temp }}/apk/app-release.apk
@@ -153,6 +206,36 @@ jobs:
           emulator-options: "-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none"
           # One line: the action runs each line of the script separately.
           script: bash scripts/native-e2e/run-flows.sh
+      - name: Start the local API
+        if: "${{ inputs.flow == 'cotijuba' }}"
+        env:
+          LOCAL_API_DIR: ${{ runner.temp }}/native-e2e/local-api
+          LOCAL_API_PORT: "${{ env.LOCAL_API_PORT }}"
+        run: bash scripts/native-e2e/local-api.sh start "$LOCAL_API_DIR" "$LOCAL_API_PORT"
+      - name: Run the Cotijuba flow
+        if: "${{ inputs.flow == 'cotijuba' }}"
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          APK_PATH: ${{ runner.temp }}/apk/app-release.apk
+          APP_ID: la.guia.app.preview
+          REPEAT: ${{ inputs.repeat || '1' }}
+          OUT_DIR: ${{ runner.temp }}/native-e2e
+          FLOW: .maestro/cotijuba.yaml
+          LOCAL_API_PORT: "${{ env.LOCAL_API_PORT }}"
+          RECORD: "1"
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: "-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none"
+          # One line: the action runs each line of the script separately.
+          script: bash scripts/native-e2e/run-flows.sh
+      - name: Stop the local API
+        if: "${{ always() && inputs.flow == 'cotijuba' }}"
+        env:
+          LOCAL_API_DIR: ${{ runner.temp }}/native-e2e/local-api
+        run: bash scripts/native-e2e/local-api.sh stop "$LOCAL_API_DIR"
       - name: Upload the Maestro results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
