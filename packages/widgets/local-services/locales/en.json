@@ -13,7 +13,9 @@
       "machineTranslated": "Machine translated",
       "showingOriginal": "Showing original text",
       "retry": "Try again",
-      "emptyHint": "Services appear here once an editor has verified them."
+      "emptyHint": "Services appear here once an editor has verified them.",
+      "email": "Email",
+      "callFailed": "This device couldn't start the call. You can dial the number yourself:"
     }
   }
 }

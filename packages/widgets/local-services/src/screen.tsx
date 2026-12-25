@@ -11,6 +11,7 @@ import {
   Text,
   useTheme,
 } from "@guia-la/ui";
+import { useState } from "react";
 import { Linking, ScrollView, View } from "react-native";
 
 import { telHref } from "./tel";
@@ -25,8 +26,12 @@ export type LocalServicesScreenProps = {
   services?: readonly LocalServiceData[];
   /** Shown as a retry button on the error card; omitted means no button. */
   onRetry?: () => void;
-  /** Opens a `tel:` link; defaults to React Native's Linking. User-initiated only. */
-  onCall?: (href: string) => void;
+  /**
+   * Opens a `tel:` link; defaults to React Native's Linking. User-initiated
+   * only. A throw or a rejected promise means the device could not start the
+   * call, and the card then shows the number to dial by hand.
+   */
+  onCall?: (href: string) => unknown;
   /** Locale for the checked-at date; defaults to pt-BR, the content locale. */
   locale?: string;
 };
@@ -55,11 +60,25 @@ function ServiceCard({
 }: {
   service: LocalServiceData;
   t: (key: string) => string;
-  onCall: (href: string) => void;
+  onCall: (href: string) => unknown;
   locale: string;
 }) {
   const { tokens } = useTheme();
-  const href = telHref(service.contact?.phone);
+  const [callFailed, setCallFailed] = useState(false);
+  const phone = service.contact?.phone ?? null;
+  const email = service.contact?.email ?? null;
+  const href = telHref(phone);
+  const call = (target: string) => {
+    setCallFailed(false);
+    let result: unknown;
+    try {
+      result = onCall(target);
+    } catch {
+      setCallFailed(true);
+      return;
+    }
+    void Promise.resolve(result).catch(() => setCallFailed(true));
+  };
   const machine =
     service.name.machineTranslated || service.summary.machineTranslated;
   const original = service.name.fallback || service.summary.fallback;
@@ -92,19 +111,28 @@ function ServiceCard({
         <Button
           label={t(key("call"))}
           accessibilityLabel={`${t(key("call"))}: ${service.name.value}`}
-          onPress={() => onCall(href)}
+          onPress={() => call(href)}
           testID={`local-service-call-${service.slug}`}
         />
-      ) : (
+      ) : null}
+      {href && callFailed ? (
+        <Text variant="caption" accessibilityRole="alert">
+          {`${t(key("callFailed"))} ${phone}`}
+        </Text>
+      ) : null}
+      {!href && email ? (
+        <Text variant="caption" selectable>
+          {`${t(key("email"))}: ${email}`}
+        </Text>
+      ) : null}
+      {!href && !email ? (
         <Text variant="caption">{t(key("noContact"))}</Text>
-      )}
+      ) : null}
     </Card>
   );
 }
 
-const openTel = (href: string) => {
-  void Linking.openURL(href).catch(() => undefined);
-};
+const openTel = (href: string): Promise<unknown> => Linking.openURL(href);
 
 /**
  * The local services directory (08-5): editorial entries only, no login and

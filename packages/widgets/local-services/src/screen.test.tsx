@@ -181,6 +181,107 @@ describe("local-services directory", () => {
     }
   });
 
+  it("shows a published email when there is no phone, instead of saying no contact", () => {
+    // Qodo review on #161: an email-only listing was labelled "No published contact".
+    const emailOnly = {
+      ...SYNTHETIC_SERVICES[0]!,
+      id: "s-email",
+      slug: "s-email",
+      contact: { phone: null, email: "ponto@example.invalid" },
+    };
+    const view = renderWithTheme(
+      <LocalServicesScreen
+        state="ready"
+        services={[emailOnly]}
+        t={(value) => value}
+        onCall={() => undefined}
+      />,
+    );
+    try {
+      const card = view.container.querySelector(
+        '[data-testid="local-service-s-email"]',
+      );
+      const text = card?.textContent ?? "";
+      expect(text).toContain(
+        "widgets.local-services.email: ponto@example.invalid",
+      );
+      expect(text).not.toContain("widgets.local-services.noContact");
+      expect(
+        card?.querySelector('[data-testid^="local-service-call-"]'),
+      ).toBeNull();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  it.each([
+    ["rejects", () => Promise.reject(new Error("no dialer"))],
+    [
+      "throws",
+      () => {
+        throw new Error("no dialer");
+      },
+    ],
+  ] as const)(
+    "tells the visitor and shows the number when the call %s",
+    async (_how, onCall) => {
+      // Qodo review on #161: a failed tel: link made Call look like it did nothing.
+      const view = renderWithTheme(
+        <LocalServicesScreen
+          state="ready"
+          services={SYNTHETIC_SERVICES.slice(0, 1)}
+          t={(value) => value}
+          onCall={onCall}
+        />,
+      );
+      try {
+        const card = view.container.querySelector(
+          '[data-testid="local-service-moto-taxi-ponto-do-trapiche"]',
+        )!;
+        expect(card.textContent).not.toContain(
+          "widgets.local-services.callFailed",
+        );
+        await act(async () => {
+          (
+            card.querySelector(
+              '[data-testid^="local-service-call-"]',
+            ) as HTMLElement
+          ).click();
+        });
+        expect(card.textContent).toContain(
+          "widgets.local-services.callFailed (00) 0000-0001",
+        );
+      } finally {
+        view.unmount();
+      }
+    },
+  );
+
+  it("shows no failure message when the call opens", async () => {
+    const view = renderWithTheme(
+      <LocalServicesScreen
+        state="ready"
+        services={SYNTHETIC_SERVICES.slice(0, 1)}
+        t={(value) => value}
+        onCall={() => Promise.resolve(true)}
+      />,
+    );
+    try {
+      await act(async () => {
+        (
+          view.container.querySelector(
+            '[data-testid^="local-service-call-"]',
+          ) as HTMLElement
+        ).click();
+      });
+      expect(view.container.textContent).not.toContain(
+        "widgets.local-services.callFailed",
+      );
+    } finally {
+      view.unmount();
+    }
+  });
+
   it("names the call button after the service for screen readers", () => {
     const view = renderWithTheme(
       <LocalServicesScreen

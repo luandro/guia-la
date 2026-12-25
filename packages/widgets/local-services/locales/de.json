@@ -13,7 +13,9 @@
       "machineTranslated": "Maschinell übersetzt",
       "showingOriginal": "Originaltext wird angezeigt",
       "retry": "Erneut versuchen",
-      "emptyHint": "Dienste erscheinen hier, sobald eine Redaktion sie geprüft hat."
+      "emptyHint": "Dienste erscheinen hier, sobald eine Redaktion sie geprüft hat.",
+      "email": "E-Mail",
+      "callFailed": "Dieses Gerät konnte den Anruf nicht starten. Sie können die Nummer selbst wählen:"
     }
   }
 }

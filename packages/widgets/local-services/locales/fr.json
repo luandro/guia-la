@@ -13,7 +13,9 @@
       "machineTranslated": "Traduction automatique",
       "showingOriginal": "Texte original affiché",
       "retry": "Réessayer",
-      "emptyHint": "Les services apparaissent ici une fois vérifiés par un éditeur."
+      "emptyHint": "Les services apparaissent ici une fois vérifiés par un éditeur.",
+      "email": "E-mail",
+      "callFailed": "Cet appareil n'a pas pu lancer l'appel. Vous pouvez composer le numéro :"
     }
   }
 }
