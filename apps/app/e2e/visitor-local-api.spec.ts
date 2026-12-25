@@ -76,7 +76,10 @@ for (const locale of ["en", "pt-BR"] as const) {
     page,
   }, info) => {
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("pageerror", (error) => {
+      errors.push(error.message);
+      console.log(`page error: ${error.message}`);
+    });
     page.on("console", (message) => {
       if (message.type() === "error") errors.push(message.text());
     });

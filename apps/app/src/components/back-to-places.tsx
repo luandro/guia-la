@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { Pressable } from "react-native";
+import { Pressable, View } from "react-native";
 
 import type { Locale } from "@guia-la/core";
 import { Text, useTheme } from "@guia-la/ui";
@@ -20,18 +20,17 @@ export function BackToPlaces({
 }) {
   const { tokens } = useTheme();
   return (
-    <Link href={`/${locale}/places`} asChild>
-      <Pressable
-        testID="back-to-places"
-        style={[
-          linkTargetStyle(tokens),
-          { paddingHorizontal: tokens.spacing.lg },
-        ]}
-      >
-        <Text variant="label" style={{ color: tokens.colors.primary }}>
-          {t("common.backToList")}
-        </Text>
-      </Pressable>
-    </Link>
+    // The side padding sits on a wrapper: Link asChild copies the child's
+    // style with an object spread, so an array of styles there would throw
+    // in a browser and blank the page.
+    <View style={{ paddingHorizontal: tokens.spacing.lg }}>
+      <Link href={`/${locale}/places`} asChild>
+        <Pressable testID="back-to-places" style={linkTargetStyle(tokens)}>
+          <Text variant="label" style={{ color: tokens.colors.primary }}>
+            {t("common.backToList")}
+          </Text>
+        </Pressable>
+      </Link>
+    </View>
   );
 }

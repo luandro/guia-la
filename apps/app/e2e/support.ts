@@ -35,5 +35,7 @@ export async function logPageOnFailure(
     .locator("body")
     .ariaSnapshot({ timeout: 5_000 })
     .catch((error: unknown) => String(error));
-  console.log(`page at failure: ${page.url()}\n${shown}`);
+  console.log(
+    `page at failure: ${page.url()}\n${shown === "" ? "(blank page)" : shown}`,
+  );
 }
