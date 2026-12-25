@@ -4,6 +4,7 @@ import {
   CATEGORY_IDS,
   contentEntrySchema,
   destinationIdSchema,
+  isBlank,
   localeSchema,
   WEEKDAYS,
   type Locale,
@@ -20,7 +21,10 @@ import { servicePhoneSchema } from "./local-service";
  * live site refuses it.
  */
 
-const text = z.string().trim().min(1);
+const text = z
+  .string()
+  .trim()
+  .refine((value) => !isBlank(value), "is blank");
 const date = z.iso.date("a real YYYY-MM-DD date");
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "HH:mm local time");
 
@@ -32,7 +36,16 @@ const provenance = {
   license: text,
 };
 
-const content = z.partialRecord(localeSchema, contentEntrySchema);
+const content = z.partialRecord(
+  localeSchema,
+  contentEntrySchema.superRefine((entry, ctx) => {
+    for (const field of ["name", "summary"] as const) {
+      if (isBlank(entry[field])) {
+        ctx.addIssue({ code: "custom", path: [field], message: "is blank" });
+      }
+    }
+  }),
+);
 const location = z.strictObject({
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
