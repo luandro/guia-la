@@ -52,9 +52,12 @@ function exportDir(): string {
   page("en/places/index.html", "places");
   page("en/places/beach.html", "beach");
   page("pt-BR/places/index.html", "lugares");
+  const script = (name: string) =>
+    `<script src="/_expo/static/js/web/${name}.js" defer></script>`;
   for (const { slug } of sample().places) {
-    page(`pt-BR/places/${slug}.html`, "lugar");
+    page(`pt-BR/places/${slug}.html`, `lugar${script("[slug]-abc123")}`);
   }
+  page("pt-BR/places/sem-codigo.html", `lugar${script("[slug]-gone")}`);
   page("+not-found.html", "not found");
   page("_sitemap.html", "route list");
   page("[locale]/places.html", "template");
@@ -360,6 +363,18 @@ describe("the site and the API in one Worker", () => {
     ).rejects.toThrow(
       /\/pt-BR\/places\/nova-praia answered 404\n.*doesn't show nova-praia/,
     );
+  });
+
+  it("fails that check when a page names a script that isn't there", async () => {
+    const [first] = content.places;
+    if (!first) throw new Error("the sample has places");
+    const places = [...content.places, { ...first, slug: "sem-codigo" }];
+    await expect(
+      checkSite(site.origin, {
+        commit: "local",
+        content: { ...content, places },
+      }),
+    ).rejects.toThrow("/_expo/static/js/web/[slug]-gone.js answered 404");
   });
 
   it("lets browsers keep hashed files and re-check pages", async () => {
