@@ -17,8 +17,8 @@
 // { url(), state(), stop(), start() }, and POST /__e2e/local-api/stop|start
 // let a spec stop the API and bring it back; GET /__e2e/local-api answers 200
 // only while the API runs (Playwright's readiness check). close() stops the
-// child. Without the option nothing of this exists. Keep --host on the
-// loopback with it: the control route stops and starts a process.
+// child. Without the option nothing of this exists. With it --host
+// has to be the loopback: the control route stops and starts a process.
 
 import { createServer, request as httpRequest } from "node:http";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -46,6 +46,9 @@ export const isApiPath = (pathname) =>
 
 /** The control route of the local API child; it exists only with --local-api. */
 export const LOCAL_API_CONTROL = "/__e2e/local-api";
+
+/** The only addresses --local-api may listen on: its control route stops and starts a process. */
+const LOOPBACK = ["127.0.0.1", "localhost", "::1"];
 
 /** Hop-by-hop headers of an upstream answer: never passed on as they are. */
 const HOP_BY_HOP = [
@@ -115,6 +118,11 @@ export function startStoryServer({
 } = {}) {
   if (signal?.aborted) {
     return Promise.reject(new Error("story server start was cancelled"));
+  }
+  if (localApi && !LOOPBACK.includes(host)) {
+    return Promise.reject(
+      new Error(`--local-api needs a loopback --host, not ${host}`),
+    );
   }
   // --local-api: the real API Worker as a child (tools/local-api). `running`
   // holds it while it is up; the control route and close() change that.
