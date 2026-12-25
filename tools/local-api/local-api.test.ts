@@ -267,13 +267,14 @@ describe("the local API command", () => {
         expect(schedule.validity).toBe("current");
         expect(schedule.source.startsWith(LABEL)).toBe(true);
       }
-      const detail = await get(base + "/boats/routes/" + route.route_id);
+      const detail = await readToday(base + "/boats/routes/" + route.route_id);
       expect(detail.status).toBe(200);
       const week = boatRouteResponseSchema.parse(detail.body).data;
       expect(week.data_available).toBe(true);
       if (!week.data_available) continue;
       expect(week.days).toHaveLength(7);
-      expect(week.days[0]?.local_date).toBe(schedules.local_date);
+      // The day of this request: midnight may pass after the list was read.
+      expect(detail.dates).toContain(week.days[0]?.local_date);
       expect(week.days[0]?.departures.length).toBeGreaterThan(0);
     }
   });
