@@ -57,7 +57,7 @@ layout:
 - It measures the vertical scroll containers: computed `overflow-y`
   `auto`/`scroll`, rendered, with `scrollHeight > clientHeight + 1`. Horizontal
   scrollers are not matched, so a carousel is never expanded.
-- Nothing overflows (the root locale picker has no scroller): the untouched
+- Nothing overflows (the root locale picker fits the viewport): the untouched
   DOM is captured at the configured viewport.
 - A scroller overflows: it must already reach the bottom of the viewport
   (`rect.bottom >= viewportHeight - 1`). A scroller that ends higher is an
