@@ -10,7 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join, relative } from "node:path";
+import { extname, join, relative } from "node:path";
 
 import { parseCheckedContent } from "../../packages/contracts/src/checked-content.ts";
 import type { CheckedContent } from "../../packages/contracts/src/checked-content.ts";
@@ -90,6 +90,29 @@ export function writeSiteContent(content: CheckedContent, dir: string): void {
  */
 export const MAX_PHOTO_BYTES = 500_000;
 
+const JPEG = /^\xff\xd8\xff/;
+const IMAGE_START: Record<string, RegExp> = {
+  ".jpg": JPEG,
+  ".jpeg": JPEG,
+  ".png": /^\x89PNG\r\n\x1a\n/,
+  ".webp": /^RIFF[^]{4}WEBP/,
+};
+
+/**
+ * How EXIF, XMP and IPTC blocks begin in a JPEG, PNG or WebP. A camera or an
+ * editor writes the place and the time of a photo there.
+ */
+const CAMERA_DATA = [
+  "Exif\0\0",
+  "eXIf",
+  "EXIF",
+  "http://ns.adobe.com/x",
+  "XML:com.adobe.xmp",
+  "XMP ",
+  "Photoshop 3.0\0",
+  "Raw profile type",
+];
+
 /** Put the photos the places name into the export, at /photos/. */
 export function copyPhotos(
   content: CheckedContent,
@@ -100,8 +123,11 @@ export function copyPhotos(
     const from = join(photosDir, file);
     if (!existsSync(from)) throw new Error(`the photo ${from} is missing`);
     const bytes = readFileSync(from);
-    // JPEG, PNG and WebP each name the block that a camera fills.
-    if (["Exif\0\0", "eXIf", "EXIF"].some((mark) => bytes.includes(mark))) {
+    const kind = extname(file).toLowerCase();
+    if (!IMAGE_START[kind]?.test(bytes.toString("latin1", 0, 16))) {
+      throw new Error(`the photo ${from} isn't a ${kind} image`);
+    }
+    if (CAMERA_DATA.some((mark) => bytes.includes(mark))) {
       throw new Error(
         `the photo ${from} still holds camera data, which can say where and when it was taken: save a copy without it`,
       );

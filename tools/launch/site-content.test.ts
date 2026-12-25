@@ -117,9 +117,24 @@ describe("copyPhotos", () => {
     expect(() => copyPhotos(content, from, to)).toThrow("cachoeira.jpg");
   });
 
-  it("refuses a photo that still holds camera data, which can say where it was taken", () => {
-    writeFileSync(join(from, photo.file), "\xff\xd8..Exif\0\0..", "latin1");
-    expect(() => copyPhotos(content, from, to)).toThrow("camera data");
+  const jpeg = "\xff\xd8\xff\xe0..";
+
+  it.each([
+    ["EXIF", "Exif\0\0"],
+    ["XMP", "http://ns.adobe.com/xap/1.0/\0"],
+    ["IPTC", "Photoshop 3.0\0"],
+    ["a PNG text profile", "Raw profile type exif"],
+  ])(
+    "refuses a photo with %s, which can say where it was taken",
+    (_kind, mark) => {
+      writeFileSync(join(from, photo.file), jpeg + mark, "latin1");
+      expect(() => copyPhotos(content, from, to)).toThrow("camera data");
+    },
+  );
+
+  it("refuses a file that isn't the kind of image its name says", () => {
+    writeFileSync(join(from, photo.file), "\x89PNG\r\n\x1a\n", "latin1");
+    expect(() => copyPhotos(content, from, to)).toThrow("isn't a .jpg image");
   });
 
   it("refuses a photo that is too heavy for a weak signal", () => {
@@ -128,7 +143,7 @@ describe("copyPhotos", () => {
   });
 
   it("copies the photos the places name", () => {
-    writeFileSync(join(from, photo.file), "\xff\xd8..", "latin1");
+    writeFileSync(join(from, photo.file), jpeg, "latin1");
     copyPhotos(content, from, to);
     expect(existsSync(join(to, "photos/cachoeira.jpg"))).toBe(true);
   });
