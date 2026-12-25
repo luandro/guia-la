@@ -39,6 +39,8 @@ export interface FakeCloudflare {
   url: string;
   databases: Map<string, Database>;
   scripts: Map<string, Script>;
+  /** While true, a new version is refused, as when Cloudflare is down. */
+  refuseVersions: boolean;
   /** Requests this stand-in doesn't know; a test expects none. */
   unknown: string[];
   accounts: { id: string; name: string }[];
@@ -287,6 +289,12 @@ export async function startFakeCloudflare(): Promise<FakeCloudflare> {
         if (action === "assets-upload-session") {
           return answer({ jwt: "session", buckets: [] });
         }
+        const creates =
+          (action === "" && method === "PUT") ||
+          (action === "versions" && method === "POST");
+        if (creates && fake.refuseVersions) {
+          return missing(10021, "Refused for a test.");
+        }
         if (action === "" && method === "PUT") {
           const version = create();
           deploy(version.id, version.annotations);
@@ -368,12 +376,14 @@ export async function startFakeCloudflare(): Promise<FakeCloudflare> {
       throw new Error("closed");
     return `http://127.0.0.1:${address.port}`;
   };
-  return {
+  const fake: FakeCloudflare = {
     url: origin(),
+    refuseVersions: false,
     databases,
     scripts,
     unknown,
     accounts,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
+  return fake;
 }

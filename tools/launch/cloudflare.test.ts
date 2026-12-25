@@ -36,6 +36,7 @@ beforeEach(() => {
   cloudflare.scripts.clear();
   cloudflare.unknown.length = 0;
   cloudflare.accounts.length = 1;
+  cloudflare.refuseVersions = false;
   said = [];
   answers = [];
   checked = [];
@@ -144,6 +145,14 @@ describe("putting a version online and going back", () => {
     answers = [false];
     await expect(goBack(tools, "test")).rejects.toThrow("Nothing changed");
     expect(online()).toBe(second);
+
+    // A launch that Cloudflare refuses halfway leaves the site as it was.
+    cloudflare.refuseVersions = true;
+    await expect(launch("refused", all)).rejects.toThrow("Refused for a test");
+    cloudflare.refuseVersions = false;
+    expect(online()).toBe(second);
+    expect(places(test)).toBe(fewer.places.length);
+    expect(said.at(-1)).toContain("as it was");
 
     // Going back brings back the version and the data it had.
     await goBack(tools, "test");

@@ -67,6 +67,7 @@ The live site takes one JSON file with everything a visitor reads. Keep it outsi
 - `content` needs `pt-BR`. A missing language shows the Portuguese text with a label.
 - Visitors see `source`, `license`, `checkedAt` and each photo's `credit`. They don't see `permissionOn`, the day the photo's author agreed in writing.
 - Photos go in a folder named `photos` beside the file, at most two for each place. The command refuses a photo that still holds camera data, because that can say where it was taken.
+- A moto-taxi's `phone` needs `phoneConsent` beside it, with `consentedAt`, `recordedBy` (a role, not a name) and `scope`. If the person changes their mind, remove `phone` and run the command again: the number leaves the site and the API at once.
 - `boats` and `services` (moto-taxi stands) can stay empty. Their fields are in `packages/contracts/src/checked-content.ts`, and the command names any field that is wrong.
 
 Look at the site with your content on your own computer first, at `http://127.0.0.1:8788`:
@@ -96,6 +97,7 @@ It brings back the version that was online before, with the places, boats and mo
 | "more than one Cloudflare account" | Run the line it prints for the right account in front of the command |
 | "is online, but:" and a list | The site is up with those problems. `pnpm launch:back` brings back the version before |
 | "doesn't show version … yet" | Wait a minute and open the address. If it still shows the old version, run the command again |
+| "The new version didn't go online" | The site is as it was. Read the error under it, then run the command again |
 | "Editors have worked in the database" | The content file no longer holds everything, so the command loads nothing |
 
 ## Rehearsed without an account
