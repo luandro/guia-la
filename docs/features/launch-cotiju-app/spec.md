@@ -19,6 +19,7 @@
 13. **Old addresses.** Every route of the old app leads to the closest page. The redirects are 302, because a browser keeps a 301 for good and the old site must be able to come back.
 14. **Old saved copies.** The old app's service worker keeps serving its saved copy. The one at the same address, `/sw.js`, deletes every cache whose name doesn't start with `guia-`, unregisters itself and reloads open pages. The launch adds it (`tools/launch/old-app-sw.js`), unless the export already holds a worker of its own: an offline copy for the new site has to clear the old app's caches itself and name its own `guia-…`.
 15. **Privacy and corrections.** Every list, place and home page links to `/<locale>/privacy`, which says in plain words what the site collects, who else sees a visit, and how to have something corrected or removed. The site's `contact` comes from the content file. A place's page also offers an email that already names the place. The words are a promise in the owner's name, so the owner approves each change to them.
+16. **A warning when the site is down.** `tools/site-check/` opens the list of places, one place and the API, and fails only when a problem outlasts three tries. A free GitHub schedule runs it twice an hour and emails the owner. The owner adds the workflow file, after the domain change.
 
 ## Limits that apply
 
