@@ -141,16 +141,20 @@ describe("places list widget navigation", () => {
     },
   );
 
-  it("leaves the places widget out of its own navigation block", async () => {
+  it("links the places widget once, as the map", async () => {
     const handle = await renderPlaces("en");
     try {
       const ids = widgetLinks(handle.container).map((link) =>
         link.getAttribute("data-testid"),
       );
       expect(ids).not.toContain("widget-link-places");
-      expect(
-        handle.container.querySelector('a[href="/en/widgets/places"]'),
-      ).toBeNull();
+      const links = handle.container.querySelectorAll(
+        'a[href="/en/widgets/places"]',
+      );
+      expect(links).toHaveLength(1);
+      expect(links[0]?.textContent).toBe(
+        createT("en")("widgets.places.mapTitle"),
+      );
     } finally {
       handle.unmount();
     }
