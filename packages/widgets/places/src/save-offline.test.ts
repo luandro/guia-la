@@ -1,0 +1,156 @@
+import { openFreeMapLiberty } from "@guia-la/map";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { readSavedCopy, saveForOffline } from "./save-offline";
+
+/**
+ * Failure class served: a half-finished save that tells the visitor the map
+ * is on the phone, and a save that ignores the tile provider's limits.
+ */
+const HOST = "https://tiles.openfreemap.org";
+const bounds = { west: -48.62, south: -1.31, east: -48.47, north: -1.19 };
+
+class FakeCache {
+  entries = new Map<string, Response>();
+  async match(url: string) {
+    return this.entries.get(url)?.clone();
+  }
+  async put(url: string, response: Response) {
+    this.entries.set(url, response);
+  }
+  async delete(url: string) {
+    return this.entries.delete(url);
+  }
+  async keys() {
+    return [...this.entries.keys()].map((url) => ({ url }));
+  }
+}
+
+let stores: Map<string, FakeCache>;
+let version: string;
+let broken: RegExp | null;
+let absent: RegExp | null;
+let tileSize: number;
+let running: number;
+let most: number;
+let asked: string[];
+const map = () => stores.get("guia-map-v1")!;
+
+async function answer(url: string): Promise<Response> {
+  asked.push(url);
+  running += 1;
+  most = Math.max(most, running);
+  await new Promise((resolve) => setImmediate(resolve));
+  running -= 1;
+  if (broken?.test(url)) return new Response("busy", { status: 503 });
+  if (absent?.test(url)) return new Response("none", { status: 404 });
+  if (url === "/offline.json") {
+    return Response.json({ map: ["/map/a.mjs"], photos: ["/photos/a.webp"] });
+  }
+  if (url === openFreeMapLiberty.styleUrl) {
+    return Response.json({
+      glyphs: `${HOST}/fonts/{fontstack}/{range}.pbf`,
+      sources: { planet: { url: `${HOST}/planet` } },
+      layers: [{ layout: { "text-font": ["Noto Sans Regular"] } }],
+    });
+  }
+  if (url === `${HOST}/planet`) {
+    return Response.json({
+      tiles: [`${HOST}/planet/${version}/{z}/{x}/{y}.pbf`],
+      maxzoom: 14,
+    });
+  }
+  return new Response(new Uint8Array(tileSize));
+}
+
+beforeEach(() => {
+  stores = new Map();
+  version = "v1";
+  broken = null;
+  absent = null;
+  tileSize = 10;
+  running = 0;
+  most = 0;
+  asked = [];
+  vi.stubGlobal("caches", {
+    open: async (name: string) => {
+      const store = stores.get(name) ?? new FakeCache();
+      stores.set(name, store);
+      return store;
+    },
+  });
+  vi.stubGlobal("fetch", answer);
+  vi.stubGlobal("navigator", {
+    serviceWorker: {
+      ready: Promise.resolve({
+        active: {
+          postMessage: (_message: unknown, [port]: MessagePort[]) =>
+            port!.postMessage({ ok: true }),
+        },
+      }),
+    },
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const save = (onProgress: (done: number) => void = () => {}) =>
+  saveForOffline({ locale: "pt-BR", bounds, onProgress });
+
+it("saves the map, its fonts and the photos, and says when", async () => {
+  const progress: number[] = [];
+  const copy = await save((done) => progress.push(done));
+  expect(await readSavedCopy()).toEqual(copy);
+  expect(Date.parse(copy.at)).not.toBeNaN();
+  expect(progress.at(-1)).toBe(1);
+  expect(progress).toEqual([...progress].sort((a, b) => a - b));
+  const saved = [...map().entries.keys()];
+  expect(saved).toContain("/map/a.mjs");
+  expect(saved).toContain(openFreeMapLiberty.styleUrl);
+  expect(saved).toContain(`${HOST}/planet/v1/14/5982/8248.pbf`);
+  expect(saved).toContain(`${HOST}/fonts/Noto%20Sans%20Regular/0-255.pbf`);
+  expect([...stores.get("guia-photos-v1")!.entries.keys()]).toEqual([
+    "/photos/a.webp",
+  ]);
+});
+
+it("keeps to four downloads at a time", async () => {
+  await save();
+  expect(most).toBe(4);
+});
+
+it("does not call a stopped save finished, and resumes it", async () => {
+  broken = /\/14\/5985\//;
+  await expect(save()).rejects.toThrow(/503/);
+  expect(await readSavedCopy()).toBeNull();
+  const kept = map().entries.size;
+  expect(kept).toBeGreaterThan(10);
+
+  broken = null;
+  asked = [];
+  await save();
+  expect(await readSavedCopy()).not.toBeNull();
+  const tiles = asked.filter((url) => url.endsWith(".pbf"));
+  expect(tiles.length).toBeLessThan(map().entries.size - kept + 5);
+});
+
+it("carries on without a file the provider does not have", async () => {
+  absent = /8192-8447/;
+  await save();
+  expect(await readSavedCopy()).not.toBeNull();
+  expect([...map().entries.keys()].join()).not.toContain("8192-8447");
+});
+
+it("replaces an older map version instead of keeping both", async () => {
+  await save();
+  version = "v2";
+  await save();
+  const saved = [...map().entries.keys()].join();
+  expect(saved).toContain("/planet/v2/14/5982/8248.pbf");
+  expect(saved).not.toContain("/planet/v1/");
+});
+
+it("stops at the provider's size limit", async () => {
+  tileSize = 2 * 1024 * 1024;
+  await expect(save()).rejects.toThrow(/size limit/);
+  expect(await readSavedCopy()).toBeNull();
+});
