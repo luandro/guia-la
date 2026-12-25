@@ -784,8 +784,8 @@ describe(".maestro/cotijuba.yaml", () => {
     expect(cotijubaCommands[leaves + 1]).toEqual({
       extendedWaitUntil: { visible: transport.title, timeout: 30000 },
     });
-    // The system back lives in one named flow, and that flow is never run
-    // while a route is open. Catch the plain string form Maestro reads as a
+    // Leaving a screen lives in one named flow, and that flow is never run
+    // while a route is open. No flow uses the system back or a swipe. Catch the plain string form Maestro reads as a
     // command too.
     const isBackOrSwipe = (command: unknown): boolean =>
       command === "back" ||
@@ -803,30 +803,11 @@ describe(".maestro/cotijuba.yaml", () => {
     }
   });
 
-  it("leaves the widget screens the way each system offers, and lands on the list", () => {
-    // The widget screens hide the stack header and have no back control of
-    // their own: Android has the back button, iOS the edge swipe.
+  it("leaves the widget screens by the link they show, and lands on the list", () => {
+    // Every widget screen links back to the places (back-to-places.tsx): the
+    // same control on both systems, and the one a visitor sees.
     expect(cotijubaSubflows[BACK_FLOW]?.commands).toEqual([
-      {
-        runFlow: {
-          when: { platform: "Android" },
-          commands: ["back"],
-        },
-      },
-      {
-        runFlow: {
-          when: { platform: "iOS" },
-          commands: [
-            {
-              swipe: {
-                start: "2%, 50%",
-                end: "90%, 50%",
-                duration: 500,
-              },
-            },
-          ],
-        },
-      },
+      { tapOn: { id: "back-to-places" } },
       {
         extendedWaitUntil: {
           visible: { id: "places-list" },

@@ -224,6 +224,20 @@ const readyLine = READY_PREFIX + origin;
 /** The command the script starts, as the fake `node` receives it. */
 const commandLine = `--import ./tools/d1-parity/ts-resolve.mjs tools/local-api/local-api.ts --host ${DEFAULT_HOST} --port ${port}`;
 
+/** Block until no process answers for `pid`, at most 10 seconds. */
+function waitUntilGone(pid: number): void {
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (let polls = 0; polls < 200; polls += 1) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return;
+    }
+    Atomics.wait(pause, 0, 0, 50);
+  }
+  throw new Error(`process ${pid} is still there`);
+}
+
 describe("local-api.sh arguments", () => {
   it.each<[string[]]>([
     [[]],
@@ -401,6 +415,8 @@ describe("local-api.sh stop", () => {
     h.run(["start", h.stateDir, port]);
     const pid = Number(readFileSync(h.pidFile, "utf8"));
     process.kill(pid, "SIGKILL");
+    // Gone means reaped: until then the pid still answers signal 0.
+    waitUntilGone(pid);
 
     const result = h.run(["stop", h.stateDir]);
 
