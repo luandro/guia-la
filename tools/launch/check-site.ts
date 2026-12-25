@@ -43,6 +43,7 @@ export async function checkSite(
 
   const problems: string[] = [];
   const locale = destinations[content.destination].defaultLocale;
+  const scripts = new Set<string>();
   for (const path of [
     "/",
     `/${locale}/places`,
@@ -50,6 +51,16 @@ export async function checkSite(
   ]) {
     const res = await get(path);
     if (!res.ok) problems.push(`${path} answered ${res.status}`);
+    for (const [, src] of (await res.text()).matchAll(
+      / src="(\/_expo\/[^"]+)"/g,
+    )) {
+      if (src) scripts.add(src);
+    }
+  }
+  // A page whose code is missing still answers 200, then breaks in the browser.
+  for (const src of scripts) {
+    const res = await get(src);
+    if (!res.ok) problems.push(`${src} answered ${res.status}`);
   }
 
   const api = `/v1/destinations/${content.destination}`;
