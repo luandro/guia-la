@@ -44,6 +44,8 @@ export type LineString = z.infer<typeof lineStringSchema>;
 export const mapMarkerSchema = z.object({
   id: z.string().refine(isSlug, { message: "marker id must be a slug" }),
   position: latLngSchema,
+  /** The place's name in the visitor's language: the pin's accessible name. */
+  label: z.string().trim().min(1).optional(),
 });
 export type MapMarker = z.infer<typeof mapMarkerSchema>;
 
@@ -76,6 +78,17 @@ export const tileSourceSchema = z.object({
 export type TileSource = z.infer<typeof tileSourceSchema>;
 
 /**
+ * A picture of the area, placed at its real coordinates, drawn when the tile
+ * source cannot be reached (D-30 (e)). It is a file of the site itself, so it
+ * never points at another host.
+ */
+export const stillMapSchema = z.object({
+  url: z.string().regex(/^\/(?!\/)/, "a path on this site"),
+  bounds: bboxSchema,
+});
+export type StillMap = z.infer<typeof stillMapSchema>;
+
+/**
  * interactive: MapLibre (selected only with qualifying S6 evidence).
  * static: static image plus external maps links (review A4 fallback).
  */
@@ -93,6 +106,9 @@ const shared = {
   zoom: z.number().min(0).max(22),
   markers,
   lines: z.array(lineStringSchema).optional(),
+  /** How far the visitor can pan; the map cannot leave this box. */
+  bounds: bboxSchema.optional(),
+  still: stillMapSchema.optional(),
   /** Native only in v1; web ignores it (D-10). */
   offlineRegion: bboxSchema.optional(),
 };
@@ -114,4 +130,10 @@ export type MapViewData = z.infer<typeof mapViewPropsSchema>;
 /** Props every adapter (web, native, static fallback) accepts. */
 export type MapViewProps = MapViewData & {
   onMarkerPress?: (id: string) => void;
+  /** The pin to highlight. Changing it does not redraw the map. */
+  selectedId?: string;
+  /** Called once when the style or tiles fail to load; the pins still work. */
+  onTilesUnavailable?: () => void;
+  /** Called when no map can be drawn at all (no WebGL, or no adapter yet). */
+  onMapUnavailable?: () => void;
 };

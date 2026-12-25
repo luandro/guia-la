@@ -5,7 +5,14 @@
       "empty": "Keine Orte verfügbar",
       "error": "Orte konnten nicht geladen werden",
       "offline": "Orte sind offline nicht verfügbar",
-      "title": "Orte"
+      "title": "Orte",
+      "mapTitle": "Karte der Orte",
+      "mapHint": "Tippe auf einen Punkt, um den Ort zu sehen.",
+      "mapOffline": "Die Karte kann gerade nicht geladen werden. Die Punkte funktionieren weiter.",
+      "mapUnavailable": "Dieses Gerät kann die Karte nicht anzeigen. Hier sind die Orte.",
+      "open": "Ort öffnen",
+      "directions": "In Karten-App öffnen",
+      "mapLabel": "Karte mit {{count}} Orten"
     }
   }
 }

@@ -5,7 +5,14 @@
       "empty": "No places available",
       "error": "Could not load places",
       "offline": "Places are unavailable offline",
-      "title": "Places"
+      "title": "Places",
+      "mapTitle": "Map of places",
+      "mapHint": "Tap a pin to see the place.",
+      "mapOffline": "The map can't load right now. The pins still work.",
+      "mapUnavailable": "This device can't show the map. Here are the places.",
+      "open": "Open place",
+      "directions": "Open in maps app",
+      "mapLabel": "Map with {{count}} places"
     }
   }
 }

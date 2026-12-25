@@ -123,6 +123,15 @@ function ListContent() {
               {t("places.count", { count: state.data.places.length })}
             </Text>
           </View>
+          <View style={{ paddingHorizontal: tokens.spacing.lg }}>
+            <Link href={`/${locale}/widgets/places`} asChild>
+              <Pressable testID="map-link" style={linkTargetStyle(tokens)}>
+                <Text variant="body" style={{ color: tokens.colors.primary }}>
+                  {t("widgets.places.mapTitle")}
+                </Text>
+              </Pressable>
+            </Link>
+          </View>
           <WidgetLinks
             locale={locale}
             destination={state.data.destination.id}

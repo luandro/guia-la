@@ -28,3 +28,6 @@ playwright-report/
 # Python bytecode (planning/tools is run by scripts/check.sh)
 __pycache__/
 *.pyc
+
+# MapLibre worker copied from the installed package before each web export.
+apps/app/public/map/
