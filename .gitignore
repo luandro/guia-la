@@ -31,3 +31,7 @@ __pycache__/
 
 # MapLibre worker copied from the installed package before each web export.
 apps/app/public/map/
+
+# The checked content a launch loads (tools/launch) stays private until the
+# owner publishes it.
+tools/launch/content/

@@ -106,8 +106,17 @@ export function parseDestinationDataset(
   const categoryIds = new Set(categories.map((category) => category.id));
   const ids = new Set<string>();
   const slugs = new Set<string>();
+  const synthetic = destination.source === "synthetic";
 
   for (const place of places) {
+    if ((place.source === "synthetic") !== synthetic) {
+      return {
+        ok: false,
+        error: {
+          message: `place ${place.id} (source "${place.source}") doesn't belong with destination source "${destination.source}": made-up and checked places never mix`,
+        },
+      };
+    }
     if (!categoryIds.has(place.category)) {
       return {
         ok: false,
