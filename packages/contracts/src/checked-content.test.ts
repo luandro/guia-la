@@ -91,6 +91,29 @@ describe("parseCheckedContent", () => {
     ).toBe(true);
   });
 
+  it("needs the day a photo's author agreed in writing, and its text in the main language", () => {
+    const photo = {
+      file: "praia.jpg",
+      width: 1600,
+      height: 1200,
+      alt: { "pt-BR": "A praia" },
+      credit: "Nome de exemplo",
+      license: "Used with permission",
+      checkedAt: "2026-12-20",
+      permissionOn: "2026-12-19",
+    };
+    const withPhoto = (change: object) =>
+      problem({
+        ...file,
+        places: [{ ...place, photos: [{ ...photo, ...change }] }],
+      });
+    expect(withPhoto({})).toBe("");
+    expect(withPhoto({ permissionOn: undefined })).toContain("permissionOn");
+    expect(withPhoto({ alt: { en: "The beach" } })).toContain(
+      "places.0.photos.0.alt: needs text in pt-BR",
+    );
+  });
+
   it("refuses what the API or the database would refuse later", () => {
     const phone = { ...service, phoneConsentOn: "2026-12-20" };
     expect(
