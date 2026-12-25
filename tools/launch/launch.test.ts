@@ -263,6 +263,19 @@ describe("the site and the API in one Worker", () => {
     expect(slash.headers.get("location")).toBe("/en/places");
   });
 
+  it("sends an old cotiju.app link to its page, with the query left behind", async () => {
+    for (const [from, to] of [
+      ["/mare", "/pt-BR/widgets/tides"],
+      ["/locais/123", "/pt-BR/places"],
+      ["/transport", "/en/widgets/transport"],
+    ] as const) {
+      const res = await get(from);
+      expect(res.status, from).toBe(302);
+      expect(res.headers.get("location"), from).toBe(to);
+    }
+    expect((await get("/")).status).toBe(200);
+  });
+
   it("answers an unknown page with the site's 404, and an unknown API path with the API's", async () => {
     const page = await get("/en/nowhere");
     expect(page.status).toBe(404);
