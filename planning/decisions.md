@@ -36,6 +36,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 | D-27 | Phase 07 API choices settled by senior agreement | proposed (settled by senior agreement under D-25) | 07 |
 | D-28 | Suggested edits for published places: the creator or an admin edits a published place; other editors of the destination suggest; every place PATCH and suggestion write rechecks the live role | proposed | 07 |
 | D-29 | Review without OhMyBug: a read-only Sakana review replaces the lite hunt, the bughunter plugin is disabled, and a 3-round senior deadlock may add a third senior | approved (owner, 2026-12-25) | 00 |
+| D-30 | Small public launch on `cotiju.app`: one Worker serves the site and the API on the free plan, with newly checked content only, ahead of the Phase 09 pilot and the Phase 10 release steps | proposed | 09/10 |
 
 ---
 
@@ -248,3 +249,15 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
   - (b) The bughunter plugin is disabled for this repository in `.claude/settings.json`, so merges need no `SKIP_BUGHUNT=1`.
   - (c) Deadlock rule: when one D-24 senior says `VERDICT: MERGE` and the other says `NEEDS-CHANGES` for 3 consecutive rounds at successive heads, where each round's findings were fixed and the remaining findings are new and narrower (not a repeat, not a security, tenancy, data-loss or approval-list issue), the orchestrator runs a fresh read-only Sakana review at the same head as third senior. If Sakana ends with `VERDICT: MERGE` and no Important findings, the PR may auto-merge under D-24 with the dissenting findings filed as tests or tasks for the next unit and listed in the merge record. A `NEEDS-HUMAN` from any senior still stops the merge. All other D-24 conditions and the stop list still apply.
 - **Reversal cost:** low.
+
+## D-30: Small public launch on cotiju.app
+- **Status:** proposed
+- **Decision:**
+  - (a) A small public website for Cotijuba goes live on `cotiju.app` before the Phase 09 pilot and the Phase 10 release steps are complete. The gates of those phases stay as they are for the full release.
+  - (b) One Cloudflare Worker serves the static site and the public API on the same origin, with one D1 database behind it: one for testing and one live. It runs on the free plan (D-08).
+  - (c) The launch has no editor sign-in, R2 storage, photos, map or offline copy. Content is loaded from a checked list, not through the editor console.
+  - (d) Only newly checked content goes live. Every row carries its source, source link, check date and license. No legacy Cotiju content is used, and tides stay unavailable until a table is cleared for publication.
+  - (e) Before go-live: the site works at a temporary address with the owner's go, a privacy page and a public correction contact are up, going back to the previous version has been rehearsed, and a check reports when the site is down.
+- **Still needs the owner each time:** creating cloud resources, both setup runs, loading live data, the domain change and going live (approval-list items 1, 6 and 11), and any spending (item 5). This entry approves none of them.
+- **Not covered:** the content license (D-11), D-07, D-28, store releases, and publishing a person's phone number, which still needs the consent record and the takedown path in the approval list.
+- **Reversal cost:** low before the domain change; medium after it, because the old site stops showing there.
