@@ -5,7 +5,30 @@
       "empty": "Aucune marée disponible",
       "error": "Impossible de charger les marées",
       "offline": "Marées indisponibles hors ligne",
-      "title": "Marées"
+      "title": "Marées",
+      "retry": "Réessayer",
+      "curveHeading": "Marées du {{date}}",
+      "chartLabel": "Hauteur de la marée au fil de la journée",
+      "point": "{{time}} : {{height}} m",
+      "high": "Marée haute",
+      "low": "Marée basse",
+      "provenance": "Source : {{source}} · station {{station}}",
+      "checked": "Vérifié le {{date}}",
+      "validUntil": "Valable jusqu'au {{date}}",
+      "lastGood": "Dernière mise à jour réussie : {{date}}",
+      "noFallback": "Une courbe ancienne n'est jamais affichée à la place de celle du jour.",
+      "unavailable": {
+        "expired": "Prévisions de marée indisponibles après le {{date}}",
+        "stale": "Les prévisions de marée sont périmées",
+        "provider_failed": "La source des marées est injoignable",
+        "no_series": "Pas encore de prévisions de marée pour ce jour",
+        "series_invalid": "Les données de marée sont illisibles"
+      },
+      "weather": {
+        "title": "Météo",
+        "unavailable": "La météo n'est pas encore disponible",
+        "noSource": "Aucune source météo approuvée n'est connectée, donc aucune condition n'est affichée."
+      }
     }
   }
 }
