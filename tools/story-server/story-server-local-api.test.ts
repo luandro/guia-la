@@ -8,22 +8,20 @@
 // /v1/, a dropped query or locale header); (3) a stopped API is answered
 // with a cached or fake body instead of an error the app can retry; (4) the
 // API child outlives the server.
-import { spawn } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { request } from "node:http";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, request, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { LOCAL_API_CONTROL, startStoryServer } from "./story-server.mjs";
+import {
+  forwardRequest,
+  LOCAL_API_CONTROL,
+  startStoryServer,
+} from "./story-server.mjs";
 
 /** The options this file passes (story-server.mjs is untyped JavaScript). */
 const start = (options: { root: string; localApi?: boolean }) =>
@@ -76,6 +74,48 @@ describe("startStoryServer without localApi", () => {
       expect(control.status).toBe(404);
     } finally {
       await server.close();
+    }
+  });
+});
+
+describe("forwardRequest", () => {
+  const listen = (server: Server) =>
+    new Promise<URL>((resolve) =>
+      server.listen(0, "127.0.0.1", () =>
+        resolve(
+          new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}`),
+        ),
+      ),
+    );
+
+  it("ends the browser's answer when the API stops in the middle of a body", async () => {
+    // Headers and half a body, then the connection is gone: what a browser
+    // sees when the API child is stopped while it answers.
+    const api = createServer((_req, res) => {
+      res.writeHead(200, {
+        "content-type": "application/json",
+        "content-length": "100",
+      });
+      res.write('{"data":', () => res.destroy());
+    });
+    const target = await listen(api);
+    const front = createServer((req, res) => forwardRequest(target, req, res));
+    const url = await listen(front);
+    try {
+      const outcome = await Promise.race([
+        fetch(new URL("/v1/x", url))
+          .then((answer) => answer.text())
+          .then(
+            () => "complete",
+            () => "failed",
+          ),
+        sleep(3_000).then(() => "still waiting"),
+      ]);
+      expect(outcome).toBe("failed");
+    } finally {
+      front.closeAllConnections();
+      front.close();
+      api.close();
     }
   });
 });
@@ -288,6 +328,18 @@ describe("startStoryServer with localApi", () => {
     expect(unknown.status).toBe(404);
   });
 
+  it("a start asked for while the server closes is refused, and leaves no API behind", async () => {
+    const other = await start({ root, localApi: true });
+    try {
+      const closing = other.close();
+      await expect(other.localApi.start()).rejects.toThrow(/closing/);
+      await closing;
+      expect(other.localApi.state()).toBe("stopped");
+    } finally {
+      await other.localApi.stop();
+    }
+  });
+
   it("close() stops the API child with the server", async () => {
     const address = server.localApi.url();
     expect(address).not.toBeNull();
@@ -302,15 +354,17 @@ describe("startStoryServer with localApi", () => {
 const serverScript = join(import.meta.dirname, "story-server.mjs");
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Child pids of a process, from Linux /proc. */
+/** Child pids of a process, from ps: /proc exists only on Linux. */
 function childPids(pid: number): number[] {
-  const file = `/proc/${pid}/task/${pid}/children`;
-  if (!existsSync(file)) return [];
-  return readFileSync(file, "utf8")
-    .trim()
-    .split(/\s+/)
-    .filter((id) => id !== "")
-    .map(Number);
+  const list = spawnSync("ps", ["-A", "-o", "pid=,ppid="], {
+    encoding: "utf8",
+  });
+  if (list.status !== 0) throw new Error(`ps failed: ${list.stderr}`);
+  return list.stdout
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/).map(Number))
+    .filter(([, parent]) => parent === pid)
+    .map(([child]) => child as number);
 }
 
 async function signalWhileStarting(signal: "SIGTERM" | "SIGINT") {

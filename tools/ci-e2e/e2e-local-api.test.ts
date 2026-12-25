@@ -73,10 +73,10 @@ async function load(mode: "default" | "local-api"): Promise<Config> {
   let loaded: { default?: unknown };
   if (mode === "local-api") {
     // @ts-expect-error a Vite module id, not a path TypeScript resolves
-    loaded = await import("../../../playwright.e2e.config.ts?run=local-api");
+    loaded = await import("../../playwright.e2e.config.ts?run=local-api");
   } else {
     // @ts-expect-error a Vite module id, not a path TypeScript resolves
-    loaded = await import("../../../playwright.e2e.config.ts?run=default");
+    loaded = await import("../../playwright.e2e.config.ts?run=default");
   }
   return loaded.default as Config;
 }
