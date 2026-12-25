@@ -43,7 +43,7 @@ Source: [Workers limits](https://developers.cloudflare.com/workers/platform/limi
 | One place | 5.0 ms | 29 ms |
 | Tides, none loaded | 10.4 ms | 44 ms |
 
-Usual requests fit, except tides, which sit at the limit. The first request after a quiet spell does not fit on this computer, and a small site has many quiet spells. The test site has to show whether Cloudflare's room for overruns covers them.
+Usual requests fit, except tides, which sit at the limit. The first request of a fresh Worker does not fit on this computer. How often Cloudflare starts a fresh one for a small site, and whether its room for overruns covers that, was not measured: the test site has to show it.
 
 - **i18n:** `places.source` in the six catalogs. A source's name and terms are shown as written in the content file.
 - **Flags:** a small launch comes before the Phase 09 pilot and Phase 10, which `docs/roadmap.md` does not have yet.

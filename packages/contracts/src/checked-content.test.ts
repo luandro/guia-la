@@ -50,7 +50,7 @@ const problem = (raw: unknown) => {
 describe("parseCheckedContent", () => {
   it("accepts places, boats and moto-taxi stands with their provenance", () => {
     const result = parse({ ...file, boats: [boat], services: [service] });
-    expect(result.ok && result.value.sample).toBe(false);
+    expect(result).toMatchObject({ ok: true, value: { sample: false } });
   });
 
   it.each(["source", "sourceUrl", "checkedAt", "license"])(
@@ -151,7 +151,21 @@ describe("parseCheckedContent", () => {
       "places: at most 100",
     );
 
+    const fleet = Array.from({ length: 1001 }, (_, n) => ({
+      ...boat,
+      slug: `ida-${n}`,
+      operator: `Cooperativa ${n}`,
+    }));
+    expect(problem({ ...file, boats: fleet.slice(1) })).toBe("");
+    expect(problem({ ...file, boats: fleet })).toContain("boats: at most 1000");
+
     // Each stand is also a place, at ponto-<its slug>.
+    const named = (length: number) => ({
+      ...file,
+      services: [{ ...service, slug: "a".repeat(length) }],
+    });
+    expect(problem(named(94))).toBe("");
+    expect(problem(named(95))).toContain("services.0.slug: at most 94");
     const clash = { ...place, slug: "ponto-ponto-do-trapiche" };
     expect(
       problem({ ...file, places: [clash], services: [service] }),
