@@ -40,12 +40,13 @@ export async function startLocalSite(options: {
   mkdirSync(root, { recursive: true });
   const siteDir = join(root, "site");
   prepareSite(exportDir, siteDir, "local");
+  const builtAt = new Date().toISOString();
   const config = writeConfig(
     {
       env: "local",
       siteDir,
       databaseId: "local",
-      build: { commit: "local", builtAt: new Date().toISOString() },
+      build: { commit: "local", builtAt },
     },
     root,
   );
@@ -92,11 +93,13 @@ export async function startLocalSite(options: {
   const origin = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline && child.exitCode === null) {
-    const up = await fetch(`${origin}/v1/meta/build`).then(
-      (res) => res.ok,
-      () => false,
-    );
-    if (up) return { origin, pid, stop };
+    // Another program may hold the port: only this build knows its own time.
+    const answer = await fetch(`${origin}/v1/meta/build`, {
+      signal: AbortSignal.timeout(5_000),
+    })
+      .then((res) => res.text())
+      .catch(() => "");
+    if (answer.includes(builtAt)) return { origin, pid, stop };
     await sleep(200);
   }
   await stop();
