@@ -8,13 +8,25 @@ import {
   WEEKDAYS,
   type Weekday,
 } from "../../packages/core/src/index.ts";
-import type { CheckedContent } from "../../packages/core/src/checked-content.ts";
-import { servicePhoneSchema } from "../../packages/contracts/src/local-service.ts";
+import { standSlug } from "../../packages/contracts/src/checked-content.ts";
+import type { CheckedContent } from "../../packages/contracts/src/checked-content.ts";
 import categories from "../../packages/fixtures/cotijuba/categories.json" with { type: "json" };
+import type { LaunchEnv } from "./worker-config.ts";
 
-/** The app's own category labels, and the one the app has no places in. */
+/** The app's own category labels, and those the app has no places in yet. */
 const CATEGORIES = [
   ...categories,
+  {
+    id: "waterfall",
+    label: {
+      "pt-BR": "Cachoeira",
+      en: "Waterfall",
+      es: "Cascada",
+      fr: "Cascade",
+      nl: "Waterval",
+      de: "Wasserfall",
+    },
+  },
   {
     id: "moto-taxi",
     label: {
@@ -69,7 +81,11 @@ export function editedSql(destination: string): string {
   );
 }
 
-export function contentSql(content: CheckedContent): string {
+export function contentSql(content: CheckedContent, env: LaunchEnv): string {
+  // Every row below is published, so this is where made-up content stops.
+  if (env === "live" && content.sample) {
+    throw new Error("made-up content can't go to the live site");
+  }
   const { id, name, defaultLocale, timeZone } =
     destinations[content.destination];
   const provenance = (row: Place | Boat | Service) => ({
@@ -79,11 +95,13 @@ export function contentSql(content: CheckedContent): string {
     license: row.license,
     status: "published",
   });
-  const place = (rowId: string, categoryId: string, row: Place | Service) =>
+  // Slugs are unique per destination, ids in the whole table.
+  const rowId = (slug: string) => `${id}-${slug}`;
+  const place = (slug: string, categoryId: string, row: Place | Service) =>
     insert("places", {
-      id: rowId,
+      id: rowId(slug),
       destination_id: id,
-      slug: rowId,
+      slug,
       category_id: categoryId,
       lat: row.location.lat,
       lng: row.location.lng,
@@ -124,7 +142,7 @@ export function contentSql(content: CheckedContent): string {
     ...content.places.map((row) => place(row.slug, row.category, row)),
     ...content.boats.map((row) =>
       insert("boat_schedules", {
-        id: row.slug,
+        id: rowId(row.slug),
         destination_id: id,
         route_from: row.from,
         route_to: row.to,
@@ -138,17 +156,16 @@ export function contentSql(content: CheckedContent): string {
       }),
     ),
     ...content.services.flatMap((row) => {
-      if (row.phone !== undefined) servicePhoneSchema.parse(row.phone);
-      const stand = `ponto-${row.slug}`;
+      const stand = standSlug(row);
       const hasPhone = row.phone === undefined ? 0 : 1;
       return [
         // A service takes its category from the place it stands at.
         place(stand, "moto-taxi", row),
         insert("local_services", {
-          id: row.slug,
+          id: rowId(row.slug),
           destination_id: id,
           slug: row.slug,
-          place_id: stand,
+          place_id: rowId(stand),
           content: JSON.stringify(row.content),
           contact_phone: row.phone ?? null,
           contact_consent: hasPhone,

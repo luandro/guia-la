@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseCheckedContent } from "./checked-content.js";
+import { parseCheckedContent } from "./checked-content";
 
 const provenance = {
   source: "Associação de barqueiros",
@@ -89,6 +89,32 @@ describe("parseCheckedContent", () => {
         services: [{ ...phone, phoneConsentOn: "2026-12-20" }],
       }).ok,
     ).toBe(true);
+  });
+
+  it("refuses what the API or the database would refuse later", () => {
+    const phone = { ...service, phoneConsentOn: "2026-12-20" };
+    expect(
+      problem({ ...file, services: [{ ...phone, phone: "call me" }] }),
+    ).toContain("services.0.phone: phone number");
+
+    const exceptions = Array.from({ length: 401 }, () => ({
+      date: "2026-12-25",
+      kind: "cancelled",
+    }));
+    expect(problem({ ...file, boats: [{ ...boat, exceptions }] })).toContain(
+      "boats.0.exceptions",
+    );
+
+    // The database keeps one timetable per route, operator and start date.
+    expect(
+      problem({ ...file, boats: [boat, { ...boat, slug: "ida-2" }] }),
+    ).toContain("boats.1: the same route, operator and start date as boats.0");
+
+    // Each stand is also a place, at ponto-<its slug>.
+    const clash = { ...place, slug: "ponto-ponto-do-trapiche" };
+    expect(
+      problem({ ...file, places: [clash], services: [service] }),
+    ).toContain("services.0.slug");
   });
 
   it("refuses a slug used twice, an ended window and an impossible date", () => {

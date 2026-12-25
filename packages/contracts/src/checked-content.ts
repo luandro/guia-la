@@ -1,15 +1,16 @@
 import { z } from "zod";
 
-import { destinationIdSchema } from "./identity";
 import {
   CATEGORY_IDS,
   contentEntrySchema,
-  isCalendarDate,
+  destinationIdSchema,
   localeSchema,
+  WEEKDAYS,
   type Locale,
-} from "./domain";
-import { WEEKDAYS } from "./schedule";
-import { isSlug } from "./slug";
+} from "@guia-la/core";
+
+import { slugSchema } from "./destination";
+import { servicePhoneSchema } from "./local-service";
 
 /**
  * The one file a launch loads (docs/features/launch-cotiju-app): places,
@@ -20,12 +21,8 @@ import { isSlug } from "./slug";
  */
 
 const text = z.string().trim().min(1);
-const date = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD")
-  .refine(isCalendarDate, "real calendar date");
+const date = z.iso.date("a real YYYY-MM-DD date");
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "HH:mm local time");
-const slug = z.string().max(100).refine(isSlug, "kebab-case ascii slug");
 
 const provenance = {
   /** A role or organization, never a private person. */
@@ -42,13 +39,16 @@ const location = z.strictObject({
 });
 
 export const checkedPlaceSchema = z.strictObject({
-  slug,
+  slug: slugSchema,
   category: z.enum(CATEGORY_IDS),
   location,
   content,
   ...provenance,
 });
 export type CheckedPlace = z.infer<typeof checkedPlaceSchema>;
+
+/** The most exceptions the API serves (apps/api/src/boats.ts). */
+export const MAX_BOAT_EXCEPTIONS = 400;
 
 const boatExceptionSchema = z
   .strictObject({
@@ -63,7 +63,7 @@ const boatExceptionSchema = z
 
 export const checkedBoatSchema = z
   .strictObject({
-    slug,
+    slug: slugSchema,
     from: text,
     to: text,
     operator: text,
@@ -75,7 +75,10 @@ export const checkedBoatSchema = z
       .array(time)
       .min(1)
       .refine((d) => new Set(d).size === d.length, "a time is repeated"),
-    exceptions: z.array(boatExceptionSchema).default([]),
+    exceptions: z
+      .array(boatExceptionSchema)
+      .max(MAX_BOAT_EXCEPTIONS)
+      .default([]),
     validFrom: date,
     validUntil: date,
     ...provenance,
@@ -86,16 +89,19 @@ export const checkedBoatSchema = z
   });
 export type CheckedBoat = z.infer<typeof checkedBoatSchema>;
 
+/** The place each stand is listed at. */
+export const standSlug = (service: { slug: string }) => `ponto-${service.slug}`;
+
 /**
  * A moto-taxi stand. A phone number needs the day its owner agreed to have it
  * published; without one the stand is listed with no way to call it.
  */
 export const checkedServiceSchema = z
   .strictObject({
-    slug,
+    slug: slugSchema,
     location,
     content,
-    phone: text.optional(),
+    phone: servicePhoneSchema.optional(),
     phoneConsentOn: date.optional(),
     ...provenance,
   })
@@ -134,6 +140,35 @@ export const checkedContentSchema = z
         }
       });
     }
+    const places = new Set(file.places.map((place) => place.slug));
+    file.services.forEach((service, index) => {
+      if (places.has(standSlug(service))) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["services", index, "slug"],
+          message: `a place is already called "${standSlug(service)}"`,
+        });
+      }
+    });
+    // The database keeps one timetable per route, operator and start date.
+    const timetables = new Map<string, number>();
+    file.boats.forEach((boat, index) => {
+      const key = JSON.stringify([
+        boat.from,
+        boat.to,
+        boat.operator,
+        boat.validFrom,
+      ]);
+      const first = timetables.get(key);
+      if (first === undefined) timetables.set(key, index);
+      else {
+        ctx.addIssue({
+          code: "custom",
+          path: ["boats", index],
+          message: `the same route, operator and start date as boats.${first}`,
+        });
+      }
+    });
   });
 export type CheckedContent = z.infer<typeof checkedContentSchema>;
 

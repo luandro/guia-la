@@ -2,7 +2,7 @@
 // API's answers, and that both are the version that was just sent.
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { CheckedContent } from "../../packages/core/src/checked-content.ts";
+import type { CheckedContent } from "../../packages/contracts/src/checked-content.ts";
 import { destinations } from "../../packages/core/src/index.ts";
 
 /** A new version reaches every Cloudflare location within about a minute. */

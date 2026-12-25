@@ -4,7 +4,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { CheckedContent } from "../../packages/core/src/checked-content.ts";
+import type { CheckedContent } from "../../packages/contracts/src/checked-content.ts";
 import { contentSql, editedSql } from "./content-sql.ts";
 import { prepareSite } from "./site.ts";
 import { buildRoot, nameFor, type LaunchEnv } from "./worker-config.ts";
@@ -115,6 +115,8 @@ export interface Launch {
 export async function putOnline(tools: Tools, launch: Launch): Promise<string> {
   const { env, content, commit, domain } = launch;
   const name = nameFor(env);
+  // Refuses made-up content for the live site, before anything else happens.
+  const rows = contentSql(content, env);
   const accountName = await account(tools);
   const phones = content.services.filter((s) => s.phone !== undefined).length;
   tools.say(
@@ -140,10 +142,7 @@ export async function putOnline(tools: Tools, launch: Launch): Promise<string> {
   const sql = join(root, "content.sql");
   // D1 recognizes a file it has loaded before and may skip it, so the same
   // content loaded again, as after going back, needs a file of its own.
-  writeFileSync(
-    sql,
-    `-- Loaded ${tools.now().toISOString()}\n` + contentSql(content),
-  );
+  writeFileSync(sql, `-- Loaded ${tools.now().toISOString()}\n` + rows);
 
   // Both databases from the start, so the live one is ready to be loaded.
   const ids = await databases(tools, [nameFor("test"), nameFor("live")]);

@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 
-import { parseCheckedContent } from "../../packages/core/src/checked-content.ts";
+import { parseCheckedContent } from "../../packages/contracts/src/checked-content.ts";
 import { checkSite } from "./check-site.ts";
 import { goBack, putOnline, Stopped } from "./cloudflare.ts";
 import type { OnlineEnv, Tools } from "./cloudflare.ts";

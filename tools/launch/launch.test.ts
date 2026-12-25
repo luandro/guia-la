@@ -15,10 +15,14 @@ import { DatabaseSync } from "node:sqlite";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { MAX_EXCEPTIONS } from "../../apps/api/src/boats";
 import {
+  MAX_BOAT_EXCEPTIONS,
   parseCheckedContent,
+  standSlug,
   type CheckedContent,
-} from "../../packages/core/src/checked-content";
+} from "../../packages/contracts/src/checked-content";
+import { CATEGORY_IDS } from "../../packages/core/src/index";
 import { checkSite } from "./check-site";
 import { contentSql, editedSql, literal } from "./content-sql";
 import { startLocalSite, type LocalSite } from "./local-site";
@@ -78,7 +82,7 @@ describe("contentSql", () => {
   it("loads into the real schema, and loading again replaces the rows", () => {
     const db = database();
     const content = sample();
-    db.exec(contentSql(content));
+    db.exec(contentSql(content, "test"));
     const [first, ...rest] = content.places;
     if (!first) throw new Error("the sample has places");
     const renamed = {
@@ -86,7 +90,7 @@ describe("contentSql", () => {
       places: rest,
       boats: [{ ...content.boats[0]!, operator: "Outra; DROP TABLE places" }],
     };
-    db.exec(contentSql(renamed));
+    db.exec(contentSql(renamed, "test"));
     const count = (table: string) =>
       db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n;
     // Every service adds the place it stands at.
@@ -102,7 +106,10 @@ describe("contentSql", () => {
     const content = sample();
     const boat = { ...content.boats[0]!, days: ["mon", "sun"] as const };
     db.exec(
-      contentSql({ ...content, boats: [{ ...boat, days: [...boat.days] }] }),
+      contentSql(
+        { ...content, boats: [{ ...boat, days: [...boat.days] }] },
+        "test",
+      ),
     );
     expect(
       db.prepare("SELECT days_of_week AS d FROM boat_schedules").get(),
@@ -114,17 +121,34 @@ describe("contentSql", () => {
     ).toEqual({ contact_phone: null, publish_contact: 0 });
   });
 
-  it("refuses a phone number the API would not serve", () => {
+  it("has a category for every kind of place the app knows", () => {
+    const db = database();
     const content = sample();
-    const service = { ...content.services[0]!, phone: "call me" };
-    expect(() => contentSql({ ...content, services: [service] })).toThrow(
-      "phone number",
+    const places = CATEGORY_IDS.map((category) => ({
+      ...content.places[0]!,
+      slug: category,
+      category,
+    }));
+    db.exec(contentSql({ ...content, places }, "test"));
+    expect(db.prepare("SELECT COUNT(*) AS n FROM places").get()).toEqual({
+      n: places.length + content.services.length,
+    });
+  });
+
+  it("never turns made-up content into rows for the live site", () => {
+    expect(() => contentSql(sample(), "live")).toThrow("made-up");
+    expect(contentSql({ ...sample(), sample: false }, "live")).toContain(
+      "INSERT INTO places",
     );
+  });
+
+  it("allows a boat as many exceptions as the API serves", () => {
+    expect(MAX_BOAT_EXCEPTIONS).toBe(MAX_EXCEPTIONS);
   });
 
   it("can tell when editors have already worked in the database", () => {
     const db = database();
-    db.exec(contentSql(sample()));
+    db.exec(contentSql(sample(), "test"));
     const edited = () => db.prepare(editedSql("cotijuba")).get();
     expect(edited()).toEqual({ edited: 0 });
     db.exec(
@@ -193,6 +217,14 @@ describe("workerConfig", () => {
       "workers_dev",
     ]);
   });
+
+  it("starts no scheduled work: the API's own would load made-up tides", () => {
+    // apps/api/src/scheduled.ts runs on a cron trigger only, and its one
+    // provider is the synthetic fixture (D-30 keeps tides unavailable).
+    for (const env of ["local", "test", "live"] as const) {
+      expect(workerConfig({ ...settings, env })).not.toHaveProperty("triggers");
+    }
+  });
 });
 
 describe("the site and the API in one Worker", () => {
@@ -243,7 +275,7 @@ describe("the site and the API in one Worker", () => {
     expect(slugs(await list("/places?limit=100"))).toEqual(
       [
         ...content.places.map((p) => p.slug),
-        ...content.services.map((s) => `ponto-${s.slug}`),
+        ...content.services.map((s) => standSlug(s)),
       ].sort(),
     );
     expect(slugs(await list("/services"))).toEqual(

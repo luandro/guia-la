@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   parseCheckedContent,
   type CheckedContent,
-} from "../../packages/core/src/checked-content";
+} from "../../packages/contracts/src/checked-content";
 import { goBack, putOnline, type Tools } from "./cloudflare";
 import { startFakeCloudflare, type FakeCloudflare } from "./fake-cloudflare";
 import { sampleContent } from "./sample-content";
@@ -74,6 +74,14 @@ const launch = (commit: string, content = sample()) =>
   putOnline(tools, { env: "test", content, commit });
 
 describe("putting a version online and going back", () => {
+  it("puts no made-up content on the live site", async () => {
+    await expect(
+      putOnline(tools, { env: "live", content: sample(), commit: "a" }),
+    ).rejects.toThrow("made-up content can't go to the live site");
+    expect(said).toEqual([]);
+    expect(cloudflare.databases.size).toBe(0);
+  });
+
   it("changes nothing when the owner says no", async () => {
     answers = [false];
     await expect(launch("a")).rejects.toThrow("Nothing changed");

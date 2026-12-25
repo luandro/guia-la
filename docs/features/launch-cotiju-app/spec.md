@@ -6,10 +6,10 @@
 
 1. **One Worker.** It serves the static export and `/v1/*` at one address, with one D1 database. Only `/v1/*` runs code, because Cloudflare serves site files free and without a limit.
 2. **Same everywhere.** The local run, the test site and the live site use the same generated settings, migrations and content load. They differ in name, database and domain.
-3. **Content file.** Places, boat times and moto-taxi stands come from one private JSON file (`@guia-la/core/checked-content`). Each entry carries its source, a link, the check date and its terms. A phone number also needs the date its owner agreed. The file never enters git.
-4. **Made-up content stays labelled.** A sample file says `sample: true`, and the live site refuses it. Every site but the live one is kept out of search results.
+3. **Content file.** Places, boat times and moto-taxi stands come from one private JSON file (`packages/contracts/src/checked-content.ts`). Each entry carries its source, a link, the check date and its terms. A phone number also needs the date its owner agreed; the file is the record of that agreement, and the database holds only that there is one. The file never enters git.
+4. **Made-up content stays labelled.** A sample file says `sample: true`, and no row is written for the live site from one. Every site but the live one is kept out of search results.
 5. **Loading replaces.** The file is the whole truth at launch. A load refuses to run once editors have worked in the database.
-6. **Tides** load nothing until a source permits it, so the API says they are unavailable.
+6. **Tides** load nothing until a source permits it, so the API says they are unavailable. The Worker gets no cron trigger until then, because the scheduled import still reads a made-up source (`apps/api/src/scheduled.ts`).
 7. **No request logs.** They would hold visitor IP addresses.
 8. **The owner's commands ask first.** Each names the account, what it will change and what is online now, and changes nothing before a typed `yes`. Each launch ends by checking the site from outside.
 9. **Going back restores code and data together.** Every launch writes the database's Time Travel bookmark from just before its load into the version's message, so `pnpm launch:back` can return both. Migrations are part of the database, so they go back too.
