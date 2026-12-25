@@ -52,14 +52,19 @@ function exportDir(): string {
   page("en/places/index.html", "places");
   page("en/places/beach.html", "beach");
   page("pt-BR/places/index.html", "lugares");
+  const script = (name: string) =>
+    `<script src="/_expo/static/js/web/${name}.js" defer></script>`;
   for (const { slug } of sample().places) {
-    page(`pt-BR/places/${slug}.html`, "lugar");
+    page(`pt-BR/places/${slug}.html`, `lugar${script("[slug]-abc123")}`);
   }
+  page("pt-BR/places/sem-codigo.html", `lugar${script("[slug]-gone")}`);
   page("+not-found.html", "not found");
   page("_sitemap.html", "route list");
   page("[locale]/places.html", "template");
   page("en/(widgets)/widgets/tides.html", "copy");
   page("_expo/static/js/app-abc123.js", "script");
+  // The code of the page every place shares: Expo names it after the route.
+  page("_expo/static/js/web/[slug]-abc123.js", "place script");
   page("_expo/.routes.json", "{}");
   return dir;
 }
@@ -177,6 +182,10 @@ describe("prepareSite", () => {
     }
     expect(readFileSync(join(site, "404.html"), "utf8")).toContain("not found");
     expect(existsSync(join(site, "en/places/beach.html"))).toBe(true);
+    // Without it a place's page breaks as soon as its code runs.
+    expect(existsSync(join(site, "_expo/static/js/web/[slug]-abc123.js"))).toBe(
+      true,
+    );
   });
 
   it("keeps every site but the live one out of search results", () => {
@@ -286,6 +295,13 @@ describe("the site and the API in one Worker", () => {
     }
     const slash = await get("/en/places/");
     expect(slash.headers.get("location")).toBe("/en/places");
+    // The Worker redirects to the same name with its brackets encoded, and a
+    // browser follows.
+    const script = await fetch(
+      `${site.origin}/_expo/static/js/web/[slug]-abc123.js`,
+    );
+    expect(script.status).toBe(200);
+    expect(await script.text()).toContain("place script");
   });
 
   it("sends an old cotiju.app link to its page", async () => {
@@ -389,6 +405,18 @@ describe("the site and the API in one Worker", () => {
     ).rejects.toThrow(
       /\/pt-BR\/places\/nova-praia answered 404\n.*photos\/nova-praia.jpg answered 404\n.*doesn't show nova-praia/,
     );
+  });
+
+  it("fails that check when a page names a script that isn't there", async () => {
+    const [first] = content.places;
+    if (!first) throw new Error("the sample has places");
+    const places = [...content.places, { ...first, slug: "sem-codigo" }];
+    await expect(
+      checkSite(site.origin, {
+        commit: "local",
+        content: { ...content, places },
+      }),
+    ).rejects.toThrow("/_expo/static/js/web/[slug]-gone.js answered 404");
   });
 
   it("lets browsers keep hashed files and re-check pages", async () => {
