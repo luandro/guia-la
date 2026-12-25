@@ -59,6 +59,43 @@ const HOP_BY_HOP = [
   "proxy-authenticate",
 ];
 
+/** An answer that is not the API's: never cached, safe to retry. */
+function refuse(res, status, text) {
+  res.writeHead(status, {
+    "content-type": "text/plain; charset=utf-8",
+    "cache-control": "no-store",
+    "retry-after": "1",
+  });
+  res.end(text);
+}
+
+/** Forward one request to the API at `target` and pass its answer on as it is. */
+export function forwardRequest(target, req, res) {
+  const upstream = httpRequest(
+    {
+      hostname: "127.0.0.1",
+      port: target.port,
+      path: req.url,
+      method: req.method,
+      headers: { ...req.headers, host: target.host },
+    },
+    (answer) => {
+      const headers = Object.fromEntries(
+        Object.entries(answer.headers).filter(
+          ([name]) => !HOP_BY_HOP.includes(name),
+        ),
+      );
+      res.writeHead(answer.statusCode ?? 502, headers);
+      answer.pipe(res);
+    },
+  );
+  upstream.on("error", () => {
+    if (res.headersSent) res.destroy();
+    else refuse(res, 502, "local api did not answer");
+  });
+  req.pipe(upstream);
+}
+
 /**
  * Serve `root` on `host:port` (0 picks an ephemeral port) and resolve with
  * the reachable URL, the actual port, and an async `close()`.
@@ -115,42 +152,10 @@ export function startStoryServer({
   const apiState = () =>
     running !== null ? "running" : starting !== null ? "starting" : "stopped";
 
-  /** An answer that is not the API's: never cached, safe to retry. */
-  const refuse = (res, status, text) => {
-    res.writeHead(status, {
-      "content-type": "text/plain; charset=utf-8",
-      "cache-control": "no-store",
-      "retry-after": "1",
-    });
-    res.end(text);
-  };
-
   const forwardApi = (req, res) => {
     const api = running;
     if (api === null) return refuse(res, 503, "local api is not running");
-    const upstream = httpRequest(
-      {
-        hostname: "127.0.0.1",
-        port: api.url.port,
-        path: req.url,
-        method: req.method,
-        headers: { ...req.headers, host: api.url.host },
-      },
-      (answer) => {
-        const headers = Object.fromEntries(
-          Object.entries(answer.headers).filter(
-            ([name]) => !HOP_BY_HOP.includes(name),
-          ),
-        );
-        res.writeHead(answer.statusCode ?? 502, headers);
-        answer.pipe(res);
-      },
-    );
-    upstream.on("error", () => {
-      if (res.headersSent) res.destroy();
-      else refuse(res, 502, "local api did not answer");
-    });
-    req.pipe(upstream);
+    forwardRequest(api.url, req, res);
   };
 
   const controlApi = async (req, res, action) => {
