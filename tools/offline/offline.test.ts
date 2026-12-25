@@ -71,13 +71,24 @@ function write(file: string, text: string) {
 /** Start the built worker against fakes and return its handlers. */
 function start(net: Net, stores: Map<string, FakeCache>) {
   const handlers = new Map<string, (event: unknown) => void>();
-  const state = { skipped: false, claimed: false };
+  const state = { skipped: false, claimed: false, reloaded: [] as string[] };
+  const windows = [
+    {
+      url: `${ORIGIN}/mare`,
+      navigate: async (url: string) => void state.reloaded.push(url),
+    },
+    // A page the browser won't let the worker move.
+    { url: "x", navigate: async () => Promise.reject(new Error("no")) },
+  ];
   const self = {
     location: new URL(ORIGIN),
     addEventListener: (name: string, fn: (event: unknown) => void) =>
       handlers.set(name, fn),
     skipWaiting: async () => void (state.skipped = true),
-    clients: { claim: async () => void (state.claimed = true) },
+    clients: {
+      claim: async () => void (state.claimed = true),
+      matchAll: async () => windows,
+    },
   };
   const caches = {
     keys: async () => [...stores.keys()],
@@ -274,6 +285,13 @@ describe("offline worker", () => {
     expect([...stores.keys()].every((name) => name.startsWith("guia-"))).toBe(
       true,
     );
+    // The old app's page is still on the screen: open the new site there.
+    expect(worker.state.reloaded).toEqual([`${ORIGIN}/mare`]);
+  });
+
+  it("never reloads a page of this site under a visitor's hands", async () => {
+    const { worker } = await installed();
+    expect(worker.state.reloaded).toEqual([]);
   });
 
   it("carries saved languages over to a new version, without cutting in", async () => {

@@ -1,7 +1,6 @@
 // The launch build: the SQL that loads content, the site Cloudflare gets, and
 // both running together in one Worker under wrangler dev, offline.
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -58,7 +57,6 @@ function exportDir(): string {
   for (const { slug } of sample().places) {
     page(`pt-BR/places/${slug}.html`, "lugar");
   }
-  cpSync(join(repoRoot, "apps/app/public/sw.js"), join(dir, "sw.js"));
   page("+not-found.html", "not found");
   page("_sitemap.html", "route list");
   page("[locale]/places.html", "template");
@@ -295,11 +293,11 @@ describe("the site and the API in one Worker", () => {
     expect((await get("/")).status).toBe(200);
   });
 
-  it("serves the worker that clears the old app's saved copy", async () => {
+  it("serves the worker that replaces the old app's saved copy", async () => {
     const res = await get("/sw.js");
     expect(res.headers.get("content-type")).toContain("javascript");
     expect(res.headers.get("cache-control")).toContain("must-revalidate");
-    expect(await res.text()).toContain("unregister");
+    expect(await res.text()).toContain("__GUIA_BUILD__");
   });
 
   it("answers an unknown page with the site's 404, and an unknown API path with the API's", async () => {

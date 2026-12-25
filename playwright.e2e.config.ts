@@ -25,7 +25,7 @@ import { defineConfig } from "@playwright/test";
 const flagshipRoot = process.env.PLAYWRIGHT_FLAGSHIP_EXPORT_ROOT;
 const widgetRoot = process.env.PLAYWRIGHT_WIDGET_EXPORT_ROOT;
 const switcherSpec = /destination-switcher\.spec\.ts$/;
-const offlineSpec = /offline\.spec\.ts$/;
+const offlineSpec = /(?:offline|old-app-copy)\.spec\.ts$/;
 const excludedRouteSpec = /widget-excluded-route\.spec\.ts$/;
 // These journeys need the API: only the local-API run has it.
 const localApi = process.env.PLAYWRIGHT_LOCAL_API === "1";

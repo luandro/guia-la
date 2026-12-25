@@ -22,10 +22,7 @@ const OLD_WORKER = `
   });`;
 const OLD_PAGE = `<!doctype html><h1>Old app</h1>
   <script>navigator.serviceWorker.register("/sw.js");</script>`;
-const NEW_WORKER = readFileSync(
-  join(import.meta.dirname, "../public/sw.js"),
-  "utf8",
-);
+const NEW_WORKER = readFileSync(join(__dirname, "../dist/sw.js"), "utf8");
 
 let server: Server;
 let origin: string;
@@ -64,17 +61,17 @@ test("a phone with the old app's saved copy gets the new site by itself", async 
 
   launched = true;
   // The saved copy answers first; its own update check then finds the new
-  // worker, which clears the copy and reloads the page.
+  // worker, which clears the copy and reloads the page. Every address of this
+  // small server answers, so the worker can fill its own copy.
   await page.goto(`${origin}/mare`);
   await expect(page.getByRole("heading", { name: "New site" })).toBeVisible();
   await expect
     .poll(() =>
-      page.evaluate(async () => ({
-        saved: await caches.keys(),
-        workers: (await navigator.serviceWorker.getRegistrations()).length,
-      })),
+      page.evaluate(async () =>
+        (await caches.keys()).filter((name) => !name.startsWith("guia-")),
+      ),
     )
-    .toEqual({ saved: [], workers: 0 });
+    .toEqual([]);
 
   // And it stays: the next visit is the new site from the start.
   await page.goto(origin);
