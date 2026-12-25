@@ -126,6 +126,23 @@ describe("forwardRequest", () => {
   });
 });
 
+describe("startStoryServer with localApi on another address", () => {
+  it("refuses to start: the control route stops and starts a process", async () => {
+    const outcome = await startStoryServer({
+      root,
+      host: "0.0.0.0",
+      localApi: true,
+    }).then(
+      async (opened: { close(): Promise<void> }) => {
+        await opened.close();
+        return "started";
+      },
+      (error: Error) => error.message,
+    );
+    expect(outcome).toMatch(/loopback/);
+  });
+});
+
 describe("startStoryServer with localApi", () => {
   let server: Awaited<ReturnType<typeof startStoryServer>>;
 
