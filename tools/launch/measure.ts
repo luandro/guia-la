@@ -12,7 +12,7 @@ import { createRequire } from "node:module";
 import { availableParallelism, cpus, tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { parseCheckedContent } from "../../packages/core/src/checked-content.ts";
+import { parseCheckedContent } from "../../packages/contracts/src/checked-content.ts";
 import { contentSql } from "./content-sql.ts";
 import { sampleContent } from "./sample-content.ts";
 import { repoRoot } from "./worker-config.ts";

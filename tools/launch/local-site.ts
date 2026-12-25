@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { CheckedContent } from "../../packages/core/src/checked-content.ts";
+import type { CheckedContent } from "../../packages/contracts/src/checked-content.ts";
 import { contentSql } from "./content-sql.ts";
 import { prepareSite } from "./site.ts";
 import { runWrangler, startWrangler, writeConfig } from "./wrangler.ts";

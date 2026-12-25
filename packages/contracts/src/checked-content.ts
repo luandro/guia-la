@@ -1,15 +1,16 @@
 import { z } from "zod";
 
-import { destinationIdSchema } from "./identity";
 import {
   CATEGORY_IDS,
   contentEntrySchema,
-  isCalendarDate,
+  destinationIdSchema,
   localeSchema,
+  WEEKDAYS,
   type Locale,
-} from "./domain";
-import { WEEKDAYS } from "./schedule";
-import { isSlug } from "./slug";
+} from "@guia-la/core";
+
+import { slugSchema } from "./destination";
+import { servicePhoneSchema } from "./local-service";
 
 /**
  * The one file a launch loads (docs/features/launch-cotiju-app): places,
@@ -20,12 +21,8 @@ import { isSlug } from "./slug";
  */
 
 const text = z.string().trim().min(1);
-const date = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD")
-  .refine(isCalendarDate, "real calendar date");
+const date = z.iso.date("a real YYYY-MM-DD date");
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "HH:mm local time");
-const slug = z.string().max(100).refine(isSlug, "kebab-case ascii slug");
 
 const provenance = {
   /** A role or organization, never a private person. */
@@ -42,7 +39,7 @@ const location = z.strictObject({
 });
 
 export const checkedPlaceSchema = z.strictObject({
-  slug,
+  slug: slugSchema,
   category: z.enum(CATEGORY_IDS),
   location,
   content,
@@ -63,7 +60,7 @@ const boatExceptionSchema = z
 
 export const checkedBoatSchema = z
   .strictObject({
-    slug,
+    slug: slugSchema,
     from: text,
     to: text,
     operator: text,
@@ -92,7 +89,7 @@ export type CheckedBoat = z.infer<typeof checkedBoatSchema>;
  */
 export const checkedServiceSchema = z
   .strictObject({
-    slug,
+    slug: slugSchema,
     location,
     content,
     phone: text.optional(),

@@ -8,7 +8,7 @@ import {
   WEEKDAYS,
   type Weekday,
 } from "../../packages/core/src/index.ts";
-import type { CheckedContent } from "../../packages/core/src/checked-content.ts";
+import type { CheckedContent } from "../../packages/contracts/src/checked-content.ts";
 import { servicePhoneSchema } from "../../packages/contracts/src/local-service.ts";
 import categories from "../../packages/fixtures/cotijuba/categories.json" with { type: "json" };
 

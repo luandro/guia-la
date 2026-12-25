@@ -3,7 +3,7 @@
 // http://127.0.0.1:8788, with made-up content. Stop it with Ctrl+C.
 import { join } from "node:path";
 
-import { parseCheckedContent } from "../../packages/core/src/checked-content.ts";
+import { parseCheckedContent } from "../../packages/contracts/src/checked-content.ts";
 import { startLocalSite } from "./local-site.ts";
 import { sampleContent } from "./sample-content.ts";
 import { buildRoot, repoRoot } from "./worker-config.ts";
