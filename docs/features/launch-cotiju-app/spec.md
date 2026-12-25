@@ -1,0 +1,42 @@
+# Spec: small public launch on cotiju.app
+
+- **Intent:** [intent.md](intent.md)
+
+## Requirements
+
+1. **One Worker.** It serves the static export and `/v1/*` at one address, with one D1 database. Only `/v1/*` runs code, because Cloudflare serves site files free and without a limit.
+2. **Same everywhere.** The local run, the test site and the live site use the same generated settings, migrations and content load. They differ in name, database and domain.
+3. **Content file.** Places, boat times and moto-taxi stands come from one private JSON file (`@guia-la/core/checked-content`). Each entry carries its source, a link, the check date and its terms. A phone number also needs the date its owner agreed. The file never enters git.
+4. **Made-up content stays labelled.** A sample file says `sample: true`, and the live site refuses it. Every site but the live one is kept out of search results.
+5. **Loading replaces.** The file is the whole truth at launch. A load refuses to run once editors have worked in the database.
+6. **Tides** load nothing until a source permits it, so the API says they are unavailable.
+7. **No request logs.** They would hold visitor IP addresses.
+
+## Limits that apply
+
+| Limit on the free plan | Value |
+|---|---|
+| API requests | 100,000 a day |
+| Processing per API request | 10 ms, with some room for occasional overruns |
+| Files in one version of the site | 20,000, of 25 MiB at most each |
+
+Source: [Workers limits](https://developers.cloudflare.com/workers/platform/limits/). A small set of photos can ship as site files under them, without R2.
+
+## Processing time, measured 2026-12-25
+
+`pnpm launch:measure` in workerd on one core of a 2.30 GHz Xeon, 400 requests per route. The numbers include the local HTTP server and the database engine, so they are an upper bound for that computer. Cloudflare's machines differ.
+
+| Route | Usual request | First request of a fresh Worker (median of 8) |
+|---|---|---|
+| No database | 1.3 ms | 11 ms |
+| Next boats | 5.0 ms | 30 ms (40 ms before time zones loaded at start-up) |
+| Boat timetable | 5.4 ms | 31 ms (42 ms before) |
+| Moto-taxi list | 6.0 ms | 31 ms |
+| Places list | 5.3 ms | 36 ms |
+| One place | 5.0 ms | 29 ms |
+| Tides, none loaded | 10.4 ms | 44 ms |
+
+Usual requests fit, except tides, which sit at the limit. The first request after a quiet spell does not fit on this computer, and a small site has many quiet spells. The test site has to show whether Cloudflare's room for overruns covers them.
+
+- **i18n:** no visitor text in this unit.
+- **Flags:** a small launch comes before the Phase 09 pilot and Phase 10, which `docs/roadmap.md` does not have yet.

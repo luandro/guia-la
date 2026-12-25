@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+
+import { parseCheckedContent } from "./checked-content.js";
+
+const provenance = {
+  source: "Associação de barqueiros",
+  sourceUrl: "https://example.org/horarios",
+  checkedAt: "2026-12-20",
+  license: "Used with permission",
+};
+const content = {
+  "pt-BR": { name: "Praia", summary: "Uma praia.", machineTranslated: false },
+};
+const place = {
+  slug: "praia-do-teste",
+  category: "beach",
+  location: { lat: -1.24, lng: -48.55 },
+  content,
+  ...provenance,
+};
+const boat = {
+  slug: "ida",
+  from: "Belém",
+  to: "Cotijuba",
+  operator: "Operadora",
+  days: ["mon", "sun"],
+  departures: ["07:30"],
+  validFrom: "2026-12-01",
+  validUntil: "2027-01-31",
+  ...provenance,
+};
+const service = {
+  slug: "ponto-do-trapiche",
+  location: place.location,
+  content,
+  ...provenance,
+};
+const file = { destination: "cotijuba", places: [place] };
+const parse = (raw: unknown) => parseCheckedContent(raw, "pt-BR");
+const problem = (raw: unknown) => {
+  const result = parse(raw);
+  return result.ok ? "" : result.error.message;
+};
+
+describe("parseCheckedContent", () => {
+  it("accepts places, boats and moto-taxi stands with their provenance", () => {
+    const result = parse({ ...file, boats: [boat], services: [service] });
+    expect(result.ok && result.value.sample).toBe(false);
+  });
+
+  it.each(["source", "sourceUrl", "checkedAt", "license"])(
+    "refuses an entry without its %s",
+    (field) => {
+      const incomplete: Record<string, unknown> = { ...place };
+      delete incomplete[field];
+      expect(problem({ ...file, places: [incomplete] })).toContain(
+        `places.0.${field}`,
+      );
+    },
+  );
+
+  it("refuses a source link that is not http(s)", () => {
+    expect(
+      problem({ ...file, places: [{ ...place, sourceUrl: "mailto:a@b.c" }] }),
+    ).toContain("places.0.sourceUrl");
+  });
+
+  it("refuses text missing in the language the others fall back to", () => {
+    const english = { en: content["pt-BR"] };
+    expect(
+      problem({ ...file, services: [{ ...service, content: english }] }),
+    ).toContain("services.0.content: needs text in pt-BR");
+  });
+
+  it("refuses made-up content unless the file says it is a sample", () => {
+    const madeUp = { ...place, source: "Synthetic sample" };
+    expect(problem({ ...file, places: [madeUp] })).toContain("sample: true");
+    expect(parse({ ...file, sample: true, places: [madeUp] }).ok).toBe(true);
+  });
+
+  it("refuses a phone number without the day its owner agreed", () => {
+    const phone = { ...service, phone: "(00) 0000-0001" };
+    expect(problem({ ...file, services: [phone] })).toContain(
+      "services.0.phoneConsentOn",
+    );
+    expect(
+      parse({
+        ...file,
+        services: [{ ...phone, phoneConsentOn: "2026-12-20" }],
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("refuses a slug used twice, an ended window and an impossible date", () => {
+    expect(problem({ ...file, places: [place, place] })).toContain(
+      '"praia-do-teste" is used twice',
+    );
+    expect(
+      problem({ ...file, boats: [{ ...boat, validUntil: "2026-11-30" }] }),
+    ).toContain("boats.0.validUntil");
+    expect(
+      problem({ ...file, boats: [{ ...boat, validFrom: "2026-02-31" }] }),
+    ).toContain("boats.0.validFrom");
+  });
+
+  it("refuses a field it does not know, so a typo is not dropped", () => {
+    expect(problem({ ...file, bots: [] })).toContain("bots");
+  });
+});
