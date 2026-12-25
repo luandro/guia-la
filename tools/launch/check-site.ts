@@ -46,7 +46,7 @@ export async function checkSite(
   const photos = content.places.flatMap((place) => place.photos ?? []);
   for (const path of [
     "/",
-    // Phones with the old cotiju.app depend on it (apps/app/public/sw.js).
+    // Phones with the old cotiju.app depend on it (old-app-sw.js).
     "/sw.js",
     `/${locale}/places`,
     ...content.places.map(({ slug }) => `/${locale}/places/${slug}`),

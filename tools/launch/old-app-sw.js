@@ -3,8 +3,9 @@
 // checks this file again on each visit, finds this version, and is done with
 // the old app: its copies go, and open pages load again from the network.
 //
-// The site's own offline copy belongs in this file too, because an address has
-// one service worker. Its cache names start with "guia-", which are kept here.
+// An address has one service worker, so once the export holds an offline copy
+// of the site, its worker takes this one's place and has to clear the old
+// app's copies too. Its own names start with "guia-", which are kept here.
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
