@@ -75,9 +75,14 @@ so regex literals, JSX text and nested templates cannot hide a call.
 
 ## Real-device smoke list for RC
 
-Maestro is deferred ([budgets.md](budgets.md#native-e2e)), so before each
-release candidate a person runs these on a real device and records the result
-in the RC checklist:
+Maestro runs on Android, but only as a smoke flow on the weekly schedule and
+manual dispatch
+([native-e2e.yml](../../.github/workflows/native-e2e.yml)); it is not required
+on pull requests, and the owner's threshold is at most 1 failure in 20 runs,
+above which this quarantine protocol applies
+([budgets.md](budgets.md#native-e2e)). iOS stays deferred. Before each release
+candidate a person runs these on a real device and records the result in the
+RC checklist:
 
 1. The app opens to the first screen without a crash.
 2. The destination renders (name, content and places list).

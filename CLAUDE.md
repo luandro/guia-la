@@ -85,11 +85,11 @@ The authoring agent never approves its own PR.
 
 The full cycle below is for hard PRs only: production code paths, security,
 money, concurrency, data handling, or wide/risky diffs. Do not spend codex or
-ohmybug reviews on setup, docs, config, or scaffolding PRs — self-review
-those, log the skip with `goal log`, and merge. The OhMyBug pre-PR gate
-hook refuses `gh pr merge` until a hunt has run; for these PRs use its
-documented escape hatch: `SKIP_BUGHUNT=1 gh pr merge <n> --merge --delete-branch`.
-For a hard PR, use it only after the review cycle under D-24 or with owner authorization. Two limits apply:
+Sakana reviews on setup, docs, config, or scaffolding PRs — self-review
+those, log the skip with `goal log`, and merge with
+`gh pr merge <n> --merge --delete-branch --match-head-commit <sha>`.
+For a hard PR, merge only after the review cycle under D-24 or with owner
+authorization. Two limits apply:
 
 - A setup or config PR that touches auth, tenancy, secrets, deploy, billing
   or CI workflow files is a hard PR.
@@ -100,24 +100,21 @@ For a hard PR, use it only after the review cycle under D-24 or with owner autho
   [docs/security/APPROVAL-LIST.md](docs/security/APPROVAL-LIST.md) item 9 is
   the only list.
 
-If a hard PR does not trigger the hunt (step 2), stop unless D-24 applies:
-the owner merges it or authorizes `SKIP_BUGHUNT=1` for it on the PR. Under
-D-24, an agent merges a qualifying PR with `SKIP_BUGHUNT=1` after the review
-cycle and records it per REVIEW.md. Every hard PR goes
-through, in order:
+If a hard PR does not trigger the Sakana review (step 2), stop unless D-24 applies:
+the owner merges it or authorizes the merge on the PR. Under
+D-24, an agent merges a qualifying PR after the review
+cycle and records it per REVIEW.md. A senior deadlock follows D-29(c).
+Every hard PR goes through, in order:
 
 1. **codex review** — `codex review` (config already pins `gpt-6.2-sol`,
    effort `low`). If usage or quota is unavailable, note the skip in
    the goal tracker (`goal log`) and continue. A PR cannot merge under D-24 without this review.
-2. **ohmybug review, mode lite** — run the `bughunter` skill's hunt with
-   `submit_review` and `hunt_mode: "lite"`, and quote the price `get_balance`
-   reports. It is paid; the owner pre-authorizes lite hunts on the triggers
-   below (standing exception in `docs/security/APPROVAL-LIST.md`). Run it only after codex review and only when either:
-   codex reported a critical or high finding, or the diff exceeds ~300 changed
-   lines touching auth, payments, or concurrency. This cycle overrides the
-   bughunter skill's own trigger: the hunt is never the first response to a
-   review request and never runs before codex review. Address confirmed
-   findings before merge.
+2. **Sakana review, read-only** (D-29(a)) — when codex reported a critical
+   or high finding, or the diff exceeds ~300 changed lines touching auth,
+   payments or concurrency, run:
+   `sakana exec -C <worktree> --permission-mode read-only -o <out.md> - < <brief.md>`.
+   It runs only after codex review; it is never the first response to a
+   review request. Fix or answer its Important findings before merge.
 3. **RevEngine GitHub Action (`/review`)** — `.github/workflows/review.yml`
    runs `laude-institute/rev-engine` on the Claude subscription
    (`CLAUDE_CODE_OAUTH_TOKEN` repository secret) when a collaborator with write

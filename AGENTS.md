@@ -28,7 +28,7 @@ Index a repo with `xerj autoindex <folder>`. Cite file:line for anything you rel
 
 Run the check command before you report done, and paste its output.
 
-Prerequisites: Node 24 and pnpm 12.8.1 (see [README.md](README.md)), then
+Prerequisites: Node 24 and pnpm 12.10.1 (see [README.md](README.md)), then
 once per clone:
 
     pnpm install --frozen-lockfile
@@ -129,8 +129,8 @@ once, record it, and proceed.
   handling, auth, tenancy, secrets, deploy, billing, CI workflow files, or a
   wide/risky diff. Full review cycle (run by the orchestrator, see CLAUDE.md).
 - **Non-hard PR**: docs, setup, config, scaffolding. Self-review; merge with
-  `SKIP_BUGHUNT=1 gh pr merge <n> --merge --delete-branch` (the OhMyBug pre-PR
-  hook's escape hatch). Never on a hard PR, except under D-24 (auto-merge).
+  `gh pr merge <n> --merge --delete-branch --match-head-commit <sha>`.
+  Never on a hard PR, except under D-24 (auto-merge).
 - **Governance files** (`AGENTS.md`, `CLAUDE.md`, `SPEC.md`, `REVIEW.md`,
   `docs/security/`, `planning/decisions.md`, `docs/adr/`, `.github/workflows/`,
   `.claude/`): a recorded owner approval before merge, except under D-24; stop-list files still need it.
@@ -145,8 +145,8 @@ once, record it, and proceed.
     and there are zero unresolved review threads.
   - A behaviour change has a test committed red first, with red and green runs
     quoted, per TDD above.
-  - A hard PR runs the PR review cycle first: codex review and OhMyBug lite
-    when its triggers fire. `SKIP_BUGHUNT=1` is allowed for the merge after it.
+  - A hard PR runs the PR review cycle first: codex review, and the D-29
+    Sakana review when its triggers fire.
   - Post the merge record as a PR comment per REVIEW.md. Never post an approval
     or an “Owner approval” comment on the owner's behalf.
   - **Stop list:** approval-list actions 1-6, 8, 10, 11 and 13; removing,
@@ -163,6 +163,7 @@ once, record it, and proceed.
     concern, an unresolved architecture decision, a `Won't fix:`/`Deferred:`
     trade-off, 5 rounds without converging, a failed or skipped RevEngine run,
     or a human `CHANGES_REQUESTED`).
+  - **Deadlock (D-29):** see D-29(c); the merge record names the third senior.
   - **Precedence:** D-24 overrides any older or narrower merge rule in
     feature intents, specs and plans, READMEs, guides and skills. Where they
     conflict, D-24 and this section win. Approvals that are not merge gates

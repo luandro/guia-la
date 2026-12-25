@@ -61,7 +61,7 @@ const bad = (what: string) => new RangeError("invalid " + what);
 /** A bounded id: the same rule the read side applies. */
 const idOf = (value: unknown) => str(value, "id");
 
-/** Non-empty once every Unicode whitespace is trimmed (the API's rule, stricter than the column CHECK's). */
+/** Text that isBlank does not call blank (the API's rule, stricter than the column CHECK's). */
 function nonBlank(value: unknown, what: string): string {
   if (typeof value !== "string" || isBlank(value)) {
     throw bad(what);
