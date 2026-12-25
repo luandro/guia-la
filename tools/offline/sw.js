@@ -130,13 +130,20 @@ async function addMissing(cache, paths) {
 }
 
 async function activate() {
-  for (const name of await caches.keys()) {
+  const names = await caches.keys();
+  for (const name of names) {
     if (!KEEP.includes(name)) await caches.delete(name);
   }
   // A photo withdrawn from the site also leaves the phones that saved it.
   await dropOthers(PHOTOS, BUILD.photos);
   await dropOthers(MAP, [...BUILD.map, SAVED_MARK]);
   await self.clients.claim();
+  // The old app is still on the screen, and its files are gone: open the new
+  // site there. A page of this site is never reloaded.
+  if (names.some((name) => !name.startsWith("guia-"))) {
+    const pages = await self.clients.matchAll({ type: "window" });
+    await Promise.allSettled(pages.map((page) => page.navigate(page.url)));
+  }
 }
 
 /** Delete this site's files that `paths` does not name; keep other hosts'. */

@@ -97,9 +97,9 @@ Then run the live command again with the domain:
 
 It replaces the DNS record of `cotiju.app` itself. Keep `--domain cotiju.app` in every later run.
 
-Old links keep working: each address of the old app leads to the closest page (`tools/launch/old-app.ts`). A phone that still opens the old app from its saved copy finds the new site's `/sw.js`, which clears that copy and reloads.
+Old links keep working: each address of the old app leads to the closest page (`tools/launch/old-app.ts`). A phone that still opens the old app from its saved copy finds the new site's `/sw.js`, which clears that copy, reloads, and saves the new guide.
 
-**To bring back the old site:** in **Workers & Pages > guia-la-live > Settings > Domains & Routes**, remove `cotiju.app`. Then put its DNS record back as you wrote it down. Phones that visited the new site show the old one again, because nothing of the new site is saved on them.
+**To bring back the old site:** in **Workers & Pages > guia-la-live > Settings > Domains & Routes**, remove `cotiju.app`. Then put its DNS record back as you wrote it down. Phones that visited the new site show the old one again when they have signal, because the saved guide is only shown without it.
 
 **Don't publish the old app over it.** In `luandro/cotiju-app`, a push to `main` still sends the old app to `cotiju.app` on Surge (`.github/workflows/deploy-surge.yml`). Once the domain points at Cloudflare that no longer reaches visitors, but turn the workflow off to keep it clear.
 
