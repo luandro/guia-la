@@ -43,11 +43,10 @@ export async function checkSite(
 
   const problems: string[] = [];
   const locale = destinations[content.destination].defaultLocale;
-  const [place] = content.places;
   for (const path of [
     "/",
     `/${locale}/places`,
-    `/${locale}/places/${place?.slug}`,
+    ...content.places.map(({ slug }) => `/${locale}/places/${slug}`),
   ]) {
     const res = await get(path);
     if (!res.ok) problems.push(`${path} answered ${res.status}`);
@@ -56,7 +55,7 @@ export async function checkSite(
   const api = `/v1/destinations/${content.destination}`;
   const routes: [path: string, slugs: string[] | null][] = [
     [`${api}/places?limit=100`, content.places.map((p) => p.slug)],
-    [`${api}/services`, content.services.map((s) => s.slug)],
+    [`${api}/services?limit=100`, content.services.map((s) => s.slug)],
     [`${api}/boats/next`, null],
     [`${api}/boats/schedules`, null],
     [`${api}/tides`, null],

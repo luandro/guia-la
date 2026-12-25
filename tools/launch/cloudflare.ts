@@ -104,6 +104,10 @@ async function databases(
   return found;
 }
 
+/** Put a database back to where it stood at a Time Travel bookmark. */
+const restore = (tools: Tools, name: string, bookmark: string) =>
+  json(tools, ["d1", "time-travel", "restore", name, "--bookmark", bookmark]);
+
 export interface Launch {
   env: OnlineEnv;
   content: CheckedContent;
@@ -178,22 +182,30 @@ export async function putOnline(tools: Tools, launch: Launch): Promise<string> {
       `Editors have worked in the database ${name}, and loading the content file would undo their changes. Nothing was loaded.`,
     );
   }
-  await tools.wrangler(["d1", "execute", ...db, "--yes", "--file", sql]);
-  tools.say("Loaded the content.");
-
   const report = join(root, "deploy.ndjson");
-  await tools.wrangler(
-    [
-      "deploy",
-      "-c",
-      config,
-      "--autoconfig",
-      "false",
-      "--message",
-      `data-before:${bookmark} code:${commit.slice(0, 7)}`,
-    ],
-    { WRANGLER_OUTPUT_FILE_PATH: report },
-  );
+  try {
+    await tools.wrangler(["d1", "execute", ...db, "--yes", "--file", sql]);
+    tools.say("Loaded the content.");
+    await tools.wrangler(
+      [
+        "deploy",
+        "-c",
+        config,
+        "--autoconfig",
+        "false",
+        "--message",
+        `data-before:${bookmark} code:${commit.slice(0, 7)}`,
+      ],
+      { WRANGLER_OUTPUT_FILE_PATH: report },
+    );
+  } catch (error) {
+    // The version online before still answers: give it back its data.
+    await restore(tools, name, bookmark);
+    tools.say(
+      `The new version didn't go online. The ${env} site is as it was.`,
+    );
+    throw error;
+  }
   const deployed = readFileSync(report, "utf8")
     .split("\n")
     .filter(Boolean)
@@ -231,6 +243,14 @@ export async function goBack(tools: Tools, env: OnlineEnv): Promise<void> {
     );
   }
   const about = (id: string) => versions.find((v) => v.id === id);
+  // Wrangler lists the latest ten of each. After many launches and returns
+  // the list can start too late to say what came before.
+  const since = (id: string) => about(id)?.metadata.created_on ?? "";
+  if (!(since(previous) !== "" && since(previous) < since(current))) {
+    throw new Stopped(
+      `Cloudflare's list no longer shows what was online before this version of the ${env} site. Launch the version you want instead.`,
+    );
+  }
   const when = (id: string) =>
     about(id)?.metadata.created_on.slice(0, 16).replace("T", " ") ?? id;
   const bookmark = DATA_MARK.exec(
@@ -256,15 +276,6 @@ export async function goBack(tools: Tools, env: OnlineEnv): Promise<void> {
     "--message",
     "launch:back",
   ]);
-  if (bookmark !== undefined) {
-    await json(tools, [
-      "d1",
-      "time-travel",
-      "restore",
-      name,
-      "--bookmark",
-      bookmark,
-    ]);
-  }
+  if (bookmark !== undefined) await restore(tools, name, bookmark);
   tools.say("The earlier version is back online.");
 }
