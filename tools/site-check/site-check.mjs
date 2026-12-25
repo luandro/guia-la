@@ -13,23 +13,29 @@ const LIST = "/pt-BR/places";
 const API = "/v1/destinations/cotijuba/places?limit=1";
 
 async function get(origin, path) {
-  const response = await fetch(origin + path, {
-    headers: { "cache-control": "no-cache" },
-    signal: AbortSignal.timeout(15_000),
-  }).catch((error) => {
-    throw new Error(`${path}: ${error.cause?.code ?? error.message}`);
-  });
-  const text = await response.text();
-  if (!response.ok) throw new Error(`${path}: answered ${response.status}`);
-  return text;
+  try {
+    const response = await fetch(origin + path, {
+      headers: { "cache-control": "no-cache" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new Error(`answered ${response.status}`);
+    return await response.text();
+  } catch (error) {
+    throw new Error(`${path}: ${error.cause?.code ?? error.message}`, {
+      cause: error,
+    });
+  }
 }
 
 async function pages(origin) {
   const list = await get(origin, LIST);
   const place = list.match(/href="(\/pt-BR\/places\/[a-z0-9-]+)"/)?.[1];
   if (!place) throw new Error(`${LIST}: isn't the guide's list of places`);
-  if (!(await get(origin, place)).includes("<h1")) {
-    throw new Error(`${place}: has no title`);
+  const page = await get(origin, place);
+  // The list names the place too. An error screen's title isn't on it.
+  const title = page.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1];
+  if (!title || !list.includes(title)) {
+    throw new Error(`${place}: doesn't show that place`);
   }
 }
 
@@ -41,7 +47,7 @@ async function api(origin) {
   } catch {
     // Not JSON: another program answered.
   }
-  if (!Array.isArray(places) || places.length === 0) {
+  if (typeof places?.[0]?.slug !== "string") {
     throw new Error(`${API}: names no place`);
   }
 }

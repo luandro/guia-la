@@ -123,7 +123,7 @@ GitHub can check the site twice an hour and email you when it fails. It costs no
 Open a pull request from that branch and merge it. Then start it once by hand, under **Actions > Site check > Run workflow**, and see that it passes.
 
 - Each check opens the list of places, one place and the API. It fails when one of them still fails after three tries in a minute. The email names your workflow, and its log says what is wrong.
-- GitHub emails the person who last changed the schedule in that file, so merge it with your own account. A lasting outage sends an email for each check.
+- GitHub emails the person who last changed the schedule in that file, so merge it with your own account. In your GitHub **Settings > Notifications**, under **Actions**, email has to be on. A lasting outage sends an email for each check.
 - GitHub can run a check late or skip one when it is busy, and it turns the schedule off after 60 days without any change in the repository. It then has to be turned on again under **Actions**.
 
 You can run the same check any time:
