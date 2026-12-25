@@ -319,6 +319,26 @@ describe("startStoryServer with localApi", () => {
     );
   });
 
+  it("a start with tides=none boots an API without a tide series; any other value is refused", async () => {
+    const refused = await control("/start?tides=some");
+    expect(refused.status).toBe(400);
+    expect((await control("/stop")).status).toBe(200);
+    expect((await control("/start?tides=none")).status).toBe(200);
+    const tides = await fetch(
+      `${server.url}/v1/destinations/cotijuba/tides`,
+    ).then((answer) => answer.json());
+    expect(tides).toMatchObject({
+      data: { data_available: false, reason: "no_series" },
+    });
+    // A plain start brings the full seed back.
+    expect((await control("/stop")).status).toBe(200);
+    expect((await control("/start")).status).toBe(200);
+    const again = await fetch(
+      `${server.url}/v1/destinations/cotijuba/tides`,
+    ).then((answer) => answer.json());
+    expect(again).toMatchObject({ data: { data_available: true } });
+  });
+
   it("refuses other methods and unknown actions on the control route", async () => {
     const getStop = await fetch(`${server.url}${LOCAL_API_CONTROL}/stop`);
     expect(getStop.status).toBe(405);
