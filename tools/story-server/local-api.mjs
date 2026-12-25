@@ -27,9 +27,10 @@ export const STOP_GRACE_MS = 20_000;
 /**
  * Start the local API command and wait for its ready line.
  *
- * @param {{ cwd?: string, stderr?: (text: string) => void, signal?: AbortSignal }} [options]
+ * @param {{ cwd?: string, stderr?: (text: string) => void, signal?: AbortSignal, tides?: boolean }} [options]
  *   cwd: the repository root to run from (default: this repository's);
  *   stderr: receives the command's stderr (default: this process's stderr);
+ *   tides: false seeds no tide series (--no-tides);
  *   signal: cancels a start in flight, stopping the child before rejecting.
  * @returns {Promise<{ url: URL, exited: Promise<{ code: number | null, signal: NodeJS.Signals | null }>, stop(): Promise<{ code: number | null, signal: NodeJS.Signals | null }> }>}
  *   Resolves once the command listens; rejects when it exits, cannot be
@@ -51,6 +52,7 @@ export async function startLocalApi(options = {}) {
       "127.0.0.1",
       "--port",
       "0",
+      ...(options.tides === false ? ["--no-tides"] : []),
     ],
     { cwd, stdio: ["ignore", "pipe", "pipe"] },
   );

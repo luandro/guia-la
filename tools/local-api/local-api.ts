@@ -6,9 +6,10 @@
 // mocked response).
 //
 //   node --import ./tools/d1-parity/ts-resolve.mjs tools/local-api/local-api.ts \
-//     [--host <host>] [--port <port>]
+//     [--host <host>] [--port <port>] [--no-tides]
 //
-// --host defaults to 127.0.0.1 and --port to 8787 (0 picks a free port). The
+// --host defaults to 127.0.0.1 and --port to 8787 (0 picks a free port).
+// --no-tides seeds no tide series, the state before a table is licensed. The
 // command stays up until SIGTERM or SIGINT.
 //
 // It prints one line on stdout once it listens, and nothing else there
@@ -41,16 +42,22 @@ export const DEFAULT_PORT = 8787;
 export interface LocalApiOptions {
   host: string;
   port: number;
+  /** False: seed no tide series (--no-tides). */
+  tides: boolean;
 }
 
-/** The command line: a host, and a port from 0 (a free port) to 65535. */
+/** The command line: a host, a port from 0 (a free port) to 65535, and the seed. */
 export function parseArguments(argv: string[]): LocalApiOptions {
-  let values: { host?: string; port?: string };
+  let values: { host?: string; port?: string; "no-tides"?: boolean };
   try {
     ({ values } = parseArgs({
       args: argv,
       strict: true,
-      options: { host: { type: "string" }, port: { type: "string" } },
+      options: {
+        host: { type: "string" },
+        port: { type: "string" },
+        "no-tides": { type: "boolean" },
+      },
     }));
   } catch (error) {
     throw new Error("local-api: " + (error as Error).message, {
@@ -66,7 +73,7 @@ export function parseArguments(argv: string[]): LocalApiOptions {
         ": expected 0 (a free port) to 65535",
     );
   }
-  return { host, port: Number(rawPort) };
+  return { host, port: Number(rawPort), tides: values["no-tides"] !== true };
 }
 
 /** Run the command; resolves with its exit code once it has stopped. */

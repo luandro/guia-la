@@ -44,7 +44,7 @@
     "s1": "pnpm export:web && ./scripts/s1-assert.sh cotijuba",
     "check": "pnpm compose --profile cotijuba-web && pnpm format:check && pnpm lint && pnpm typecheck && pnpm i18n:check && pnpm brand-colors:check && pnpm check:migrations && pnpm quarantine:check && pnpm test",
     "check:ci": "node scripts/check-ci.mjs",
-    "e2e": "playwright test -c playwright.e2e.config.ts",
+    "e2e": "node tools/ci-e2e/run-e2e.mjs",
     "test:report": "node tools/test-report/test-report.mjs --run"
   },
   "devDependencies": {

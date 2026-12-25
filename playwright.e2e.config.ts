@@ -11,12 +11,14 @@ import { defineConfig } from "@playwright/test";
  *
  * Reports (PR 05-11): list for the log, HTML for the CI artifact.
  *
- * Against the real API (M2): `PLAYWRIGHT_LOCAL_API=1 pnpm e2e` runs only the
- * boats spec (apps/app/e2e/transport-local-api.spec.ts), on its own port. The
+ * Against the real API (M2, M3): `PLAYWRIGHT_LOCAL_API=1 pnpm e2e` runs only
+ * the boats spec and the whole visit (apps/app/e2e/*-local-api.spec.ts), on
+ * their own port; a plain `pnpm e2e` runs them after the default specs. The
  * E2E server then starts the real API Worker in workerd (tools/local-api,
  * with a seeded local D1) and forwards /v1/* to it, so the browser reaches
  * the API on the export's origin. That project alone records video and
- * screenshots. Without the variable nothing of this is used.
+ * screenshots, and it writes its report and results to its own folders.
+ * Without the variable nothing of this is used.
  */
 
 // Scratch exports each run a dedicated spec. Default projects still use dist.
@@ -24,9 +26,9 @@ const flagshipRoot = process.env.PLAYWRIGHT_FLAGSHIP_EXPORT_ROOT;
 const widgetRoot = process.env.PLAYWRIGHT_WIDGET_EXPORT_ROOT;
 const switcherSpec = /destination-switcher\.spec\.ts$/;
 const excludedRouteSpec = /widget-excluded-route\.spec\.ts$/;
-// The boats journey needs the API: only the local-API run has it.
+// These journeys need the API: only the local-API run has it.
 const localApi = process.env.PLAYWRIGHT_LOCAL_API === "1";
-const localApiSpec = /transport-local-api\.spec\.ts$/;
+const localApiSpec = /-local-api\.spec\.ts$/;
 const port = flagshipRoot ? 6108 : widgetRoot ? 6109 : localApi ? 6110 : 6107;
 const ORIGIN = `http://127.0.0.1:${port}`;
 const rootArgument = flagshipRoot
@@ -48,9 +50,15 @@ export default defineConfig({
   retries: 0,
   reporter: [
     ["list"],
-    ["html", { outputFolder: "test-report/playwright", open: "never" }],
+    [
+      "html",
+      {
+        outputFolder: `test-report/playwright${localApi ? "-local-api" : ""}`,
+        open: "never",
+      },
+    ],
   ],
-  outputDir: "test-results/e2e",
+  outputDir: `test-results/e2e${localApi ? "-local-api" : ""}`,
   use: {
     baseURL: ORIGIN,
     viewport: { width: 390, height: 844 },

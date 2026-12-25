@@ -413,16 +413,23 @@ export function syntheticRows(at: Date): SyntheticRows {
 
 /**
  * Write the seed of the start instant `at`: the destination first (every
- * other row is scoped to it), then each table in one batch.
+ * other row is scoped to it), then each table in one batch. `tides: false`
+ * leaves the tide rows out: the state before a tide table is licensed.
  */
-export async function seedSynthetic(db: D1Like, at: Date): Promise<void> {
+export async function seedSynthetic(
+  db: D1Like,
+  at: Date,
+  { tides = true }: { tides?: boolean } = {},
+): Promise<void> {
   const rows = syntheticRows(at);
   const destination = await seedDestination(db, rows.destination);
   await seedRows(db, destination, "categories", rows.categories);
   await seedRows(db, destination, "places", rows.places);
   await seedRows(db, destination, "boatSchedules", rows.boatSchedules);
-  await seedRows(db, destination, "tideObservations", rows.tideObservations);
-  await seedRows(db, destination, "tideFetchStatus", rows.tideFetchStatus);
+  if (tides) {
+    await seedRows(db, destination, "tideObservations", rows.tideObservations);
+    await seedRows(db, destination, "tideFetchStatus", rows.tideFetchStatus);
+  }
   await seedRows(db, destination, "localServices", rows.localServices);
   await seedEditorRole(db, destination, rows.editorRole);
 }

@@ -31,7 +31,9 @@ export async function startLocalApi(
     gracefulSignals: true,
   });
   try {
-    await seedSynthetic(worker.d1 as unknown as D1Like, now());
+    await seedSynthetic(worker.d1 as unknown as D1Like, now(), {
+      tides: options.tides,
+    });
   } catch (error) {
     await worker.dispose();
     throw error;
