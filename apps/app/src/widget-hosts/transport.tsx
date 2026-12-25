@@ -10,6 +10,7 @@ import type {
 } from "@guia-la/contracts";
 import { Heading, Text, useTheme, type HeadingLevel } from "@guia-la/ui";
 
+import { BackToPlaces } from "@/components/back-to-places";
 import { ErrorView, LoadingView } from "@/components/journey-ui";
 import { Screen } from "@/components/screen";
 import {
@@ -127,6 +128,7 @@ function HostBody({ locale, t, widget }: TransportHostProps) {
         paddingVertical: tokens.spacing.lg,
       }}
     >
+      <BackToPlaces locale={locale} t={t} />
       {/* The page's one h1: the widget's own headings sit under it. */}
       <Heading level={1} style={{ paddingHorizontal: side }}>
         {t("widgets.transport.title")}

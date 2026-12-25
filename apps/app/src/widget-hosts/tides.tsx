@@ -6,6 +6,7 @@ import type { Locale } from "@guia-la/core";
 import type { TideData } from "@guia-la/contracts";
 import { useTheme } from "@guia-la/ui";
 
+import { BackToPlaces } from "@/components/back-to-places";
 import { Screen } from "@/components/screen";
 import { hasApi, readTides } from "@/data/api";
 import { LocaleProvider } from "@/i18n/provider";
@@ -64,6 +65,7 @@ export default function TidesHost({ locale, t, widget }: TidesHostProps) {
     // it keeps the document's language in step on web.
     <LocaleProvider locale={locale}>
       <Screen testID="tides-host">
+        <BackToPlaces locale={locale} t={t} />
         <HostBody locale={locale} t={t} widget={widget} />
       </Screen>
     </LocaleProvider>

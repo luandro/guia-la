@@ -5,6 +5,7 @@ import type { Locale } from "@guia-la/core";
 import type { LocalServiceData } from "@guia-la/contracts";
 import { Heading, useTheme } from "@guia-la/ui";
 
+import { BackToPlaces } from "@/components/back-to-places";
 import { Screen } from "@/components/screen";
 import { hasApi, listLocalServices } from "@/data/api";
 import { useApiRead } from "@/hooks/use-api-read";
@@ -68,6 +69,7 @@ export default function LocalServicesHost({
     // it keeps the document's language in step on web.
     <LocaleProvider locale={locale}>
       <Screen testID="local-services-host">
+        <BackToPlaces locale={locale} t={t} />
         <HostBody locale={locale} t={t} widget={widget} />
       </Screen>
     </LocaleProvider>
