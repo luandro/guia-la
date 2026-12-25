@@ -60,6 +60,8 @@ function exportDir(): string {
   page("[locale]/places.html", "template");
   page("en/(widgets)/widgets/tides.html", "copy");
   page("_expo/static/js/app-abc123.js", "script");
+  // The code of the page every place shares: Expo names it after the route.
+  page("_expo/static/js/web/[slug]-abc123.js", "place script");
   page("_expo/.routes.json", "{}");
   return dir;
 }
@@ -177,6 +179,10 @@ describe("prepareSite", () => {
     }
     expect(readFileSync(join(site, "404.html"), "utf8")).toContain("not found");
     expect(existsSync(join(site, "en/places/beach.html"))).toBe(true);
+    // Without it a place's page breaks as soon as its code runs.
+    expect(existsSync(join(site, "_expo/static/js/web/[slug]-abc123.js"))).toBe(
+      true,
+    );
   });
 
   it("keeps every site but the live one out of search results", () => {
@@ -286,6 +292,13 @@ describe("the site and the API in one Worker", () => {
     }
     const slash = await get("/en/places/");
     expect(slash.headers.get("location")).toBe("/en/places");
+    // The Worker redirects to the same name with its brackets encoded, and a
+    // browser follows.
+    const script = await fetch(
+      `${site.origin}/_expo/static/js/web/[slug]-abc123.js`,
+    );
+    expect(script.status).toBe(200);
+    expect(await script.text()).toContain("place script");
   });
 
   it("answers an unknown page with the site's 404, and an unknown API path with the API's", async () => {

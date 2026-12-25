@@ -49,7 +49,9 @@ export function prepareSite(
     withFileTypes: true,
   })) {
     if (
-      entry.name.startsWith("[") ||
+      // Not under _expo/: a route's code there is named after the route too.
+      (entry.name.startsWith("[") &&
+        !entry.parentPath.startsWith(join(siteDir, "_expo"))) ||
       entry.name === "(widgets)" ||
       entry.name === "_sitemap.html" ||
       entry.name === ".routes.json"
