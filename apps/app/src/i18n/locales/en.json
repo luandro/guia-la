@@ -29,6 +29,48 @@
     "empty": "No places here yet.",
     "emptyDetail": "This destination has no published places so far."
   },
+  "privacy": {
+    "title": "Privacy and corrections",
+    "description": "What this site knows about you, who delivers it, and how to report a mistake.",
+    "changed": "Last changed on {{date}}",
+    "reportPage": "Report a mistake on this page",
+    "reportSubject": "Correction: {{name}}",
+    "write": "Write to {{email}}",
+    "sections": {
+      "corrections": {
+        "title": "Report a mistake",
+        "body": "Is something wrong or out of date? Write to us and name the place or the page."
+      },
+      "notDone": {
+        "title": "What this site doesn't do",
+        "body": "It has no accounts, no ads and no visitor statistics. It sets no cookies and never asks where you are."
+      },
+      "host": {
+        "title": "Who delivers the site",
+        "body": "Cloudflare delivers the pages. To do that, it sees your internet (IP) address, the page you open and your type of browser, as any web host does. We keep no record of your visits."
+      },
+      "map": {
+        "title": "The map",
+        "body": "The map comes from OpenFreeMap. When you open it, OpenFreeMap sees your IP address and which part of the map you load."
+      },
+      "phone": {
+        "title": "What stays on your phone",
+        "body": "The site can keep a copy of its pages, photos and map on your phone, so that it works without signal. The copy holds nothing about you. Clearing the site's data in your browser removes it."
+      },
+      "email": {
+        "title": "If you write to us",
+        "body": "We see your email address and what you wrote. We use them only to answer you and correct the guide, and we delete your message within 6 months."
+      },
+      "people": {
+        "title": "People and businesses in the guide",
+        "body": "We publish a person's phone number only if they agreed. If you are in the guide and want something changed or removed, write to us and we will do it."
+      },
+      "rights": {
+        "title": "Your rights",
+        "body": "{{name}} is responsible for this site. You can ask us what we hold about you, and have it corrected or deleted. Brazil's data protection law (LGPD) gives you these rights, and you can also complain to the authority, ANPD."
+      }
+    }
+  },
   "notFound": {
     "title": "Page not found",
     "description": "The page you are looking for does not exist.",

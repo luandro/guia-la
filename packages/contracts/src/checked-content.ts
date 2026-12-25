@@ -7,6 +7,7 @@ import {
   localeSchema,
   MAX_PLACE_PHOTOS,
   placePhotoSchema,
+  siteContactSchema,
   WEEKDAYS,
   type Locale,
 } from "@guia-la/core";
@@ -148,6 +149,8 @@ export const checkedContentSchema = z
   .strictObject({
     destination: destinationIdSchema,
     sample: z.boolean().default(false),
+    /** Who visitors write to, and who answers for the site. */
+    contact: siteContactSchema.optional(),
     places: z.array(checkedPlaceSchema).min(1),
     boats: z
       .array(checkedBoatSchema)
@@ -159,6 +162,13 @@ export const checkedContentSchema = z
     services: z.array(checkedServiceSchema).default([]),
   })
   .superRefine((file, ctx) => {
+    if (!file.sample && file.contact === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["contact"],
+        message: "visitors need someone to report a mistake to",
+      });
+    }
     for (const list of ["places", "boats", "services"] as const) {
       const seen = new Set<string>();
       file[list].forEach((row, index) => {

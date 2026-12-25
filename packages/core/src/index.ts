@@ -34,6 +34,7 @@ export {
   contentEntrySchema,
   MAX_PLACE_PHOTOS,
   placePhotoSchema,
+  siteContactSchema,
   destinationSchema,
   localeSchema,
   machineTranslatedFieldsSchema,

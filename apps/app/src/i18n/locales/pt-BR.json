@@ -29,6 +29,48 @@
     "empty": "Ainda não há lugares aqui.",
     "emptyDetail": "Este destino ainda não tem lugares publicados."
   },
+  "privacy": {
+    "title": "Privacidade e correções",
+    "description": "O que este site sabe sobre você, quem o entrega e como avisar de um erro.",
+    "changed": "Última alteração em {{date}}",
+    "reportPage": "Avisar de um erro nesta página",
+    "reportSubject": "Correção: {{name}}",
+    "write": "Escrever para {{email}}",
+    "sections": {
+      "corrections": {
+        "title": "Avise de um erro",
+        "body": "Algo está errado ou desatualizado? Escreva para nós e diga qual é o lugar ou a página."
+      },
+      "notDone": {
+        "title": "O que este site não faz",
+        "body": "Não tem contas, anúncios nem estatísticas de visitantes. Não usa cookies e nunca pergunta onde você está."
+      },
+      "host": {
+        "title": "Quem entrega o site",
+        "body": "A Cloudflare entrega as páginas. Para isso, ela vê seu endereço de internet (IP), a página que você abre e o tipo do seu navegador, como qualquer hospedagem. Não guardamos registro das suas visitas."
+      },
+      "map": {
+        "title": "O mapa",
+        "body": "O mapa vem do OpenFreeMap. Quando você abre o mapa, o OpenFreeMap vê seu endereço IP e qual parte do mapa você carrega."
+      },
+      "phone": {
+        "title": "O que fica no seu celular",
+        "body": "O site pode guardar no seu celular uma cópia das páginas, das fotos e do mapa, para funcionar sem sinal. A cópia não tem nada sobre você. Limpar os dados do site no navegador apaga a cópia."
+      },
+      "email": {
+        "title": "Se você escrever para nós",
+        "body": "Vemos seu endereço de e-mail e o que você escreveu. Usamos isso só para responder e corrigir o guia, e apagamos sua mensagem em até 6 meses."
+      },
+      "people": {
+        "title": "Pessoas e negócios no guia",
+        "body": "Só publicamos o telefone de uma pessoa se ela concordou. Se você está no guia e quer mudar ou retirar algo, escreva para nós e faremos isso."
+      },
+      "rights": {
+        "title": "Seus direitos",
+        "body": "{{name}} é responsável por este site. Você pode perguntar o que temos sobre você e pedir para corrigir ou apagar. A Lei Geral de Proteção de Dados (LGPD) garante esses direitos, e você também pode reclamar à autoridade, a ANPD."
+      }
+    }
+  },
   "notFound": {
     "title": "Página não encontrada",
     "description": "A página que você procura não existe.",

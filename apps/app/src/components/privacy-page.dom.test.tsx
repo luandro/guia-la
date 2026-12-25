@@ -68,18 +68,18 @@ describe("privacy page", () => {
 });
 
 describe("SiteLinks", () => {
-  const show = (name?: string) =>
+  const show = (name?: string, to?: typeof contact) =>
     links(
       renderWithTheme(
         <LocaleProvider locale="en">
-          <SiteLinks locale="en" placeName={name} />
+          <SiteLinks locale="en" placeName={name} contact={to} />
         </LocaleProvider>,
       ).container,
     );
 
   it("leads to the privacy page, and on a place to a report that names it", () => {
     expect(show()).toEqual(["/en/privacy"]);
-    expect(show("Praia & mar")).toEqual([
+    expect(show("Praia & mar", contact)).toEqual([
       "mailto:guia@example.org?subject=Correction%3A%20Praia%20%26%20mar",
       "/en/privacy",
     ]);

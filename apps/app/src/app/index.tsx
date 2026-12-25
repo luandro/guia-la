@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Heading, Text, ThemeProvider, useTheme } from "@guia-la/ui";
 
 import { Screen } from "@/components/screen";
+import { SiteLinks } from "@/components/site-links";
 import type { DestinationKey } from "@/config/env";
 import { getAppConfig } from "@/config/runtime";
 import { fixtureFlagProvider, type WidgetFlags } from "@/data/flag-fixture";
@@ -207,6 +208,7 @@ function Content({
             </Link>
           ))}
         </View>
+        <SiteLinks locale="en" />
       </View>
     </Screen>
   );
