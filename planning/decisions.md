@@ -36,7 +36,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 | D-27 | Phase 07 API choices settled by senior agreement | proposed (settled by senior agreement under D-25) | 07 |
 | D-28 | Suggested edits for published places: the creator or an admin edits a published place; other editors of the destination suggest; every place PATCH and suggestion write rechecks the live role | proposed | 07 |
 | D-29 | Review without OhMyBug: a read-only Sakana review replaces the lite hunt, the bughunter plugin is disabled, and a 3-round senior deadlock may add a third senior | approved (owner, 2026-12-25) | 00 |
-| D-30 | Small public launch on `cotiju.app`: one Worker serves the site and the API on the free plan, with newly checked content only, ahead of the Phase 09 pilot and the Phase 10 release steps | proposed | 09/10 |
+| D-30 | Small public launch on `cotiju.app`: one Worker serves the site and the API on the free plan, with newly checked content, photos, a map and an offline copy, ahead of the Phase 09 pilot and the Phase 10 release steps | proposed | 09/10 |
 
 ---
 
@@ -255,9 +255,12 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 - **Decision:**
   - (a) A small public website for Cotijuba goes live on `cotiju.app` before the Phase 09 pilot and the Phase 10 release steps are complete. The gates of those phases stay as they are for the full release.
   - (b) One Cloudflare Worker serves the static site and the public API on the same origin, with one D1 database behind it: one for testing and one live. It runs on the free plan (D-08).
-  - (c) The launch has no editor sign-in, R2 storage, photos, map or offline copy. Content is loaded from a checked list, not through the editor console.
-  - (d) Only newly checked content goes live. Every row carries its source, source link, check date and license. No legacy Cotiju content is used, and tides stay unavailable until a table is cleared for publication.
-  - (e) Before go-live: the site works at a temporary address with the owner's go, a privacy page and a public correction contact are up, going back to the previous version has been rehearsed, and a check reports when the site is down.
+  - (c) The launch includes photos, an interactive map and an offline copy. Editor sign-in and R2 storage stay out, and content is loaded from a checked list, not through the editor console.
+  - (d) Photos are new ones of places, each with its author, written permission to publish, credit and alternative text, and with no recognizable person in it. They ship as files of the site, so R2 is not needed, and they stay out of git.
+  - (e) The website map uses OpenFreeMap (D-05) and shows its attribution. When the tiles cannot load or the phone is offline, a still map of the island with the same places takes its place.
+  - (f) On the web, the offline copy holds the app, the checked content, the photos and the still map after a first visit with a connection. It holds public content only, shows when each item was checked, and never shows a boat time or tide past its validity. This adopts the web half of D-10 for this launch; the native half stays open.
+  - (g) Only newly checked content goes live. Every row carries its source, source link, check date and license. No legacy Cotiju content is used, and tides stay unavailable until a table is cleared for publication.
+  - (h) Before go-live: the site works at a temporary address with the owner's go, a privacy page and a public correction contact are up, going back to the previous version has been rehearsed, and a check reports when the site is down.
 - **Still needs the owner each time:** creating cloud resources, both setup runs, loading live data, the domain change and going live (approval-list items 1, 6 and 11), and any spending (item 5). This entry approves none of them.
-- **Not covered:** the content license (D-11), D-07, D-28, store releases, and publishing a person's phone number, which still needs the consent record and the takedown path in the approval list.
+- **Not covered:** the content license (D-11), the native map and native offline copy (S6), D-07, D-28, store releases, photos of recognizable people, and publishing a person's phone number, which still needs the consent record and the takedown path in the approval list.
 - **Reversal cost:** low before the domain change; medium after it, because the old site stops showing there.
