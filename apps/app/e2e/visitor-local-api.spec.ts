@@ -11,7 +11,9 @@ import { join } from "node:path";
 
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
-import { placesFor } from "./support";
+import { logPageOnFailure, placesFor } from "./support";
+
+test.afterEach(logPageOnFailure);
 
 const CONTROL = "/__e2e/local-api";
 type Words = "en" | "pt-BR";
@@ -94,6 +96,9 @@ for (const locale of ["en", "pt-BR"] as const) {
     ).toBeVisible();
     await picture(page, info, "03-place");
     await page.getByText(appCopy(locale).common.backToList).click();
+    // The navigator keeps the earlier list, hidden, under the new one.
+    await expect(page.getByTestId("places-list")).toHaveCount(2);
+    await expect(page.getByTestId("places-list").last()).toBeVisible();
 
     const boats = widgetCopy("transport", locale);
     await open(page, "transport", locale);

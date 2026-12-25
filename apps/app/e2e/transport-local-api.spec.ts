@@ -27,6 +27,9 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import copy from "../src/i18n/locales/en.json";
+import { logPageOnFailure } from "./support";
+
+test.afterEach(logPageOnFailure);
 
 /** The API's prefix for the destination, as @guia-la/api-client spells it. */
 const API = "/v1/destinations/cotijuba";

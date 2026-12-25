@@ -88,7 +88,14 @@ export default defineConfig({
               name: "local-api",
               testMatch: localApiSpec,
               // A proof run is judged from its recording: this project only.
-              use: { browserName: "chromium", video: "on", screenshot: "on" },
+              use: {
+                browserName: "chromium",
+                video: "on",
+                screenshot: "on",
+                // A control that cannot be used fails here, not at the
+                // journey's own three minutes.
+                actionTimeout: 15_000,
+              },
               // workerd answers slowly on a loaded machine; the app's own
               // read deadline is unaffected.
               timeout: 180_000,
