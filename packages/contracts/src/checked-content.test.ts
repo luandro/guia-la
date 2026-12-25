@@ -35,6 +35,11 @@ const service = {
   content,
   ...provenance,
 };
+const phoneConsent = {
+  consentedAt: "2026-12-20",
+  recordedBy: "Associação de mototaxistas",
+  scope: "phone number on cotiju.app",
+};
 const file = { destination: "cotijuba", places: [place] };
 const parse = (raw: unknown) => parseCheckedContent(raw, "pt-BR");
 const problem = (raw: unknown) => {
@@ -78,21 +83,25 @@ describe("parseCheckedContent", () => {
     expect(parse({ ...file, sample: true, places: [madeUp] }).ok).toBe(true);
   });
 
-  it("refuses a phone number without the day its owner agreed", () => {
+  it("refuses a phone number without the full record of its owner's consent", () => {
     const phone = { ...service, phone: "(00) 0000-0001" };
     expect(problem({ ...file, services: [phone] })).toContain(
-      "services.0.phoneConsentOn",
+      "services.0.phoneConsent",
     );
+    const partial = { ...phoneConsent, scope: undefined };
+    expect(
+      problem({ ...file, services: [{ ...phone, phoneConsent: partial }] }),
+    ).toContain("services.0.phoneConsent.scope");
     expect(
       parse({
         ...file,
-        services: [{ ...phone, phoneConsentOn: "2026-12-20" }],
+        services: [{ ...phone, phoneConsent }],
       }).ok,
     ).toBe(true);
   });
 
   it("refuses what the API or the database would refuse later", () => {
-    const phone = { ...service, phoneConsentOn: "2026-12-20" };
+    const phone = { ...service, phoneConsent };
     expect(
       problem({ ...file, services: [{ ...phone, phone: "call me" }] }),
     ).toContain("services.0.phone: phone number");
@@ -109,6 +118,15 @@ describe("parseCheckedContent", () => {
     expect(
       problem({ ...file, boats: [boat, { ...boat, slug: "ida-2" }] }),
     ).toContain("boats.1: the same route, operator and start date as boats.0");
+
+    const many = Array.from({ length: 100 }, (_, n) => ({
+      ...place,
+      slug: `praia-${n}`,
+    }));
+    expect(problem({ ...file, places: many })).toBe("");
+    expect(problem({ ...file, places: many, services: [service] })).toContain(
+      "places: at most 100",
+    );
 
     // Each stand is also a place, at ponto-<its slug>.
     const clash = { ...place, slug: "ponto-ponto-do-trapiche" };
