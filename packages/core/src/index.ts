@@ -51,6 +51,7 @@ export type {
   Place,
   Result,
   ReviewedFields,
+  SiteContact,
 } from "./domain";
 export { resolveContent } from "./content";
 export type { ResolvedContent } from "./content";
