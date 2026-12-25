@@ -313,14 +313,25 @@ describe("the site and the API in one Worker", () => {
     ).rejects.toThrow("doesn't show version other yet (it shows: local)");
     const [first] = content.places;
     if (!first) throw new Error("the sample has places");
-    const places = [...content.places, { ...first, slug: "nova-praia" }];
+    const photo = {
+      file: "nova-praia.jpg",
+      width: 16,
+      height: 9,
+      alt: { "pt-BR": "A praia" },
+      credit: "Exemplo",
+      license: "CC0-1.0",
+      checkedAt: "2026-12-20",
+      permissionOn: "2026-12-19",
+    };
+    const added = { ...first, slug: "nova-praia", photos: [photo] };
+    const places = [...content.places, added];
     await expect(
       checkSite(site.origin, {
         commit: "local",
         content: { ...content, places },
       }),
     ).rejects.toThrow(
-      /\/pt-BR\/places\/nova-praia answered 404\n.*doesn't show nova-praia/,
+      /\/pt-BR\/places\/nova-praia answered 404\n.*photos\/nova-praia.jpg answered 404\n.*doesn't show nova-praia/,
     );
   });
 
