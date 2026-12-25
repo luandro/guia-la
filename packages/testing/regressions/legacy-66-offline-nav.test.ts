@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadFixture } from "@guia-la/testing/fixtures";
 import { renderWithTheme } from "@guia-la/testing/render";
 
+import { registry } from "../../../apps/app/src/generated/registry";
 import { createT } from "../../../apps/app/src/i18n";
 
 /**
@@ -69,6 +70,18 @@ const t = createT("en");
 const destination = loadFixture("cotijuba", "destination");
 const places = loadFixture("cotijuba", "places");
 
+/** The other screens the list links, above the places (MVP M3). */
+const WIDGET_LINKS = Object.keys(registry)
+  .filter((id) => id !== "places")
+  .map((id) => `/en/widgets/${id}`);
+const placeLinks = places.map((place) => `/en/places/${place.slug}`);
+
+function hrefs(container: HTMLElement): (string | null)[] {
+  return [...container.querySelectorAll("a")].map((a) =>
+    a.getAttribute("href"),
+  );
+}
+
 const originalOnLine = Object.getOwnPropertyDescriptor(navigator, "onLine");
 
 afterEach(() => {
@@ -96,7 +109,8 @@ describe("legacy-66-offline-nav (#66: navigator.onLine blocks navigation)", () =
       expect(status?.textContent).toBe(t("common.offlineHint"));
 
       // Offline is a hint, never a gate (legacy #66): the real list still
-      // renders its heading, count and one link per place.
+      // renders its heading, count, the links to the other screens and one
+      // link per place.
       const headings = [...handle.container.querySelectorAll("h1")];
       expect(headings).toHaveLength(1);
       expect(headings[0]?.textContent).toBe(
@@ -106,10 +120,7 @@ describe("legacy-66-offline-nav (#66: navigator.onLine blocks navigation)", () =
         t("places.count", { count: places.length }),
       );
 
-      const links = [...handle.container.querySelectorAll("a")];
-      expect(links.map((link) => link.getAttribute("href"))).toEqual(
-        places.map((place) => `/en/places/${place.slug}`),
-      );
+      expect(hrefs(handle.container)).toEqual([...WIDGET_LINKS, ...placeLinks]);
 
       expect(handle.container.querySelector('[role="progressbar"]')).toBeNull();
       expect(handle.container.querySelector('[role="alert"]')).toBeNull();
@@ -128,9 +139,7 @@ describe("legacy-66-offline-nav (#66: navigator.onLine blocks navigation)", () =
       const status = handle.container.querySelector('[role="status"]');
       expect(status?.textContent).toBe("");
       expect(handle.container.querySelectorAll("h1")).toHaveLength(1);
-      expect(handle.container.querySelectorAll("a")).toHaveLength(
-        places.length,
-      );
+      expect(hrefs(handle.container)).toEqual([...WIDGET_LINKS, ...placeLinks]);
     } finally {
       handle.unmount();
     }
