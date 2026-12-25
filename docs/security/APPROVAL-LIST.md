@@ -13,7 +13,7 @@
 4. **Store publication** — any app-store release, listing or metadata change. The owner must own `guia.la` before the first store release (D-01).
 5. **Spending** — any paid plan, paid tool or paid service, and any move off free tiers. This includes any service that needs a payment method on the account (R2 does). Free tiers only for now (D-08): no Workers Paid, no Expo Starter. An upgrade is a new owner decision.
 6. **Domain purchase and DNS** — buy a domain or change a DNS record. This includes `guia.la` and `cotiju.app`.
-7. **Disabling required checks** — do not remove, skip or weaken a check, gate, hook, required job or review step without owner approval. See the `SKIP_BUGHUNT` exceptions below.
+7. **Disabling required checks** — do not remove, skip or weaken a check, gate, hook, required job or review step without owner approval.
 8. **Legacy production** — any production action on `luandro/cotiju-app`. Access is read-only. Legacy backups and exports are owner-run only, with a backup before any export. Never commit legacy personal data, or media with unverified rights, to git, fixtures, staging or PR artifacts.
 9. **Governance files** — edits to `AGENTS.md`, `CLAUDE.md`, `SPEC.md`, `REVIEW.md`, `docs/security/`, `planning/decisions.md`, `docs/adr/`, `.github/workflows/` or `.claude/` need a recorded owner approval before merge. D-24 supplies that approval within its limits; its stop-list files still need a per-PR yes.
 10. **Repository visibility** — never change the repository between private and public.
@@ -23,9 +23,9 @@
 
 ## Standing exceptions
 
-- Docs/setup non-hard PRs merge with `SKIP_BUGHUNT=1` per AGENTS.md. Never on a hard PR, except under D-24 (auto-merge).
-- **Auto-merge (D-24)**: a PR that meets the auto-merge conditions in AGENTS.md may be merged by an agent, including `SKIP_BUGHUNT=1` for the OhMyBug pre-PR hook on that PR only. This standing yes covers item 9 and item 7 only for `SKIP_BUGHUNT=1` on those PRs, after the hard PR review cycle where applicable. It never covers items 1-6, 8 or 10-13, weakening any check or test, or edits to this file. The D-24 stop list also requires owner approval for dependency changes (except as D-25 item (b) allows), policy edits and decision status changes.
-- The owner pre-authorizes OhMyBug lite hunts on the AGENTS.md triggers — they run only after codex review, in the order AGENTS.md fixes.
+- Docs/setup non-hard PRs merge per AGENTS.md. Never on a hard PR, except under D-24 (auto-merge).
+- **Auto-merge (D-24)**: a PR that meets the auto-merge conditions in AGENTS.md may be merged by an agent. This standing yes covers item 9 on those PRs, after the hard PR review cycle where applicable. It never covers items 1-8 or 10-13, weakening any check or test, or edits to this file. The D-24 stop list also requires owner approval for dependency changes (except as D-25 item (b) allows), policy edits and decision status changes.
+- The OhMyBug hunt was removed by D-29 (owner, 2026-12-18); its Sakana replacement needs no approval.
 - **Senior-agreement decisions (D-25, approved by the owner 2026-12-12):** a PR that meets the D-24 conditions except the single rule the chosen D-25 item lifts may also settle the questions listed in D-25 without a per-PR owner yes. Item (b) lifts only the D-24 stop-list entry "dependency or lockfile changes, including Dependabot PRs"; every other D-24 condition and stop-list entry still applies. Item (c) lifts only the red-first evidence condition, and only for work already merged to main; any new behavior change still needs a red test first. Item (d) allows dismissing a code-scanning alert only as a false positive with written evidence that the flagged code cannot be exploited or is not a real secret; a real secret or real vulnerability is never dismissed, including in test code, and a real secret goes to the owner (item 2). It never covers approval-list items 1-6, 8, 10, 11 and 13, visual judgment, weakening any check or correct test, edits to this file, D-24, D-25, ADR-0026, ADR-0027 or the AGENTS.md auto-merge section, or decision status changes. Unresolved questions go to `docs/human-todo.md`.
 
 ## Secrets policy
