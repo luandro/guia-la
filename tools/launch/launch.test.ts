@@ -55,6 +55,7 @@ function exportDir(): string {
     page(`pt-BR/places/${slug}.html`, "lugar");
   }
   cpSync(join(repoRoot, "apps/app/public/sw.js"), join(dir, "sw.js"));
+  page("pt-BR/privacy.html", "privacidade");
   page("+not-found.html", "not found");
   page("_sitemap.html", "route list");
   page("[locale]/places.html", "template");
