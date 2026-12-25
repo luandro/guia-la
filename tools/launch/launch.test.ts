@@ -1,7 +1,6 @@
 // The launch build: the SQL that loads content, the site Cloudflare gets, and
 // both running together in one Worker under wrangler dev, offline.
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
