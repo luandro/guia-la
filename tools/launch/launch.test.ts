@@ -50,7 +50,9 @@ function exportDir(): string {
   page("en/places/index.html", "places");
   page("en/places/beach.html", "beach");
   page("pt-BR/places/index.html", "lugares");
-  page("pt-BR/places/praia-da-ponta-norte.html", "praia");
+  for (const { slug } of sample().places) {
+    page(`pt-BR/places/${slug}.html`, "lugar");
+  }
   page("+not-found.html", "not found");
   page("_sitemap.html", "route list");
   page("[locale]/places.html", "template");
@@ -311,7 +313,7 @@ describe("the site and the API in one Worker", () => {
     ).rejects.toThrow("doesn't show version other yet (it shows: local)");
     const [first] = content.places;
     if (!first) throw new Error("the sample has places");
-    const places = [{ ...first, slug: "nova-praia" }];
+    const places = [...content.places, { ...first, slug: "nova-praia" }];
     await expect(
       checkSite(site.origin, {
         commit: "local",
