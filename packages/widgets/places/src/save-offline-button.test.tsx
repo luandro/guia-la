@@ -44,7 +44,7 @@ it("shows nothing where a copy cannot be kept", async () => {
 it("downloads only when pressed, and shows how far it is", async () => {
   offline.canSaveOffline.mockReturnValue(true);
   offline.readSavedCopy.mockResolvedValue(null);
-  let finish = (_copy: { at: string }) => {};
+  let finish: (copy: { at: string }) => void = () => {};
   offline.saveForOffline.mockImplementation(
     ({ onProgress }: { onProgress: (done: number) => void }) => {
       onProgress(0.426);
