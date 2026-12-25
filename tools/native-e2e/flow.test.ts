@@ -573,6 +573,10 @@ describe(".maestro/cotijuba.yaml", () => {
         "apps/app/src/widget-hosts/transport.tsx",
         'testID="transport-back"',
       ],
+      "back-to-places": [
+        "apps/app/src/components/back-to-places.tsx",
+        'testID="back-to-places"',
+      ],
       "tides-host": [
         "apps/app/src/widget-hosts/tides.tsx",
         'testID="tides-host"',
