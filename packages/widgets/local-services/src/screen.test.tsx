@@ -257,6 +257,75 @@ describe("local-services directory", () => {
     },
   );
 
+  it("ignores a stale failure from an earlier press once a later call opens", async () => {
+    // Qodo review on #202: an earlier rejection could mark the latest call failed.
+    const pending: Array<{ resolve: () => void; reject: () => void }> = [];
+    const onCall = () =>
+      new Promise<void>((resolve, reject) => {
+        pending.push({ resolve, reject: () => reject(new Error("late")) });
+      });
+    const view = renderWithTheme(
+      <LocalServicesScreen
+        state="ready"
+        services={SYNTHETIC_SERVICES.slice(0, 1)}
+        t={(value) => value}
+        onCall={onCall}
+      />,
+    );
+    try {
+      const button = view.container.querySelector(
+        '[data-testid^="local-service-call-"]',
+      ) as HTMLElement;
+      act(() => button.click());
+      act(() => button.click());
+      await act(async () => pending[1]!.resolve());
+      await act(async () => pending[0]!.reject());
+      expect(view.container.textContent).not.toContain(
+        "widgets.local-services.callFailed",
+      );
+    } finally {
+      view.unmount();
+    }
+  });
+
+  it("drops a failure message when the listing's phone changes", async () => {
+    // Qodo review on #202: a failure for an old number stayed beside a new one.
+    const first = SYNTHETIC_SERVICES[0]!;
+    const props = {
+      state: "ready" as const,
+      t: (value: string) => value,
+      onCall: () => Promise.reject(new Error("no dialer")),
+    };
+    const view = renderWithTheme(
+      <LocalServicesScreen {...props} services={[first]} />,
+    );
+    try {
+      await act(async () => {
+        (
+          view.container.querySelector(
+            '[data-testid^="local-service-call-"]',
+          ) as HTMLElement
+        ).click();
+      });
+      expect(view.container.textContent).toContain(
+        "widgets.local-services.callFailed",
+      );
+      view.rerender(
+        <LocalServicesScreen
+          {...props}
+          services={[
+            { ...first, contact: { phone: "(00) 0000-0009", email: null } },
+          ]}
+        />,
+      );
+      expect(view.container.textContent).not.toContain(
+        "widgets.local-services.callFailed",
+      );
+    } finally {
+      view.unmount();
+    }
+  });
+
   it("shows no failure message when the call opens", async () => {
     const view = renderWithTheme(
       <LocalServicesScreen

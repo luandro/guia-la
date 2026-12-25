@@ -11,7 +11,7 @@ import {
   Text,
   useTheme,
 } from "@guia-la/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Linking, ScrollView, View } from "react-native";
 
 import { telHref } from "./tel";
@@ -64,20 +64,28 @@ function ServiceCard({
   locale: string;
 }) {
   const { tokens } = useTheme();
-  const [callFailed, setCallFailed] = useState(false);
+  // The link whose latest call failed: the message shows only while the card
+  // still offers that same link, and only the latest press may set it.
+  const [failedHref, setFailedHref] = useState<string | null>(null);
+  const attempt = useRef(0);
   const phone = service.contact?.phone ?? null;
   const email = service.contact?.email ?? null;
   const href = telHref(phone);
+  const callFailed = href !== null && failedHref === href;
   const call = (target: string) => {
-    setCallFailed(false);
+    const mine = ++attempt.current;
+    const fail = () => {
+      if (attempt.current === mine) setFailedHref(target);
+    };
+    setFailedHref(null);
     let result: unknown;
     try {
       result = onCall(target);
     } catch {
-      setCallFailed(true);
+      fail();
       return;
     }
-    void Promise.resolve(result).catch(() => setCallFailed(true));
+    void Promise.resolve(result).catch(fail);
   };
   const machine =
     service.name.machineTranslated || service.summary.machineTranslated;
@@ -115,7 +123,7 @@ function ServiceCard({
           testID={`local-service-call-${service.slug}`}
         />
       ) : null}
-      {href && callFailed ? (
+      {callFailed ? (
         <Text variant="caption" accessibilityRole="alert">
           {`${t(key("callFailed"))} ${phone}`}
         </Text>
