@@ -25,8 +25,8 @@ async function handle(c: Context<ApiEnv>): Promise<Response> {
   const parsed = OPERATIONS.registerAdminMedia.body.safeParse(body.value);
   if (!parsed.success) return fail(c, 400, "bad_request");
   const { attribution, license } = parsed.data;
-  // Well formed, but the rights metadata is missing (absent or only
-  // whitespace, Unicode included): 422, never a 400 shape error.
+  // Well formed, but the rights metadata is missing (absent or blank, as
+  // isBlank reads it): 422, never a 400 shape error.
   if (
     license === undefined ||
     attribution === undefined ||

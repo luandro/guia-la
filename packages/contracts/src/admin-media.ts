@@ -1,6 +1,6 @@
 // Contracts of the media registration route (07-6b): metadata only, no upload
 // or presign (07-7). A media row is a draft until 07-7 publishes it.
-import { localeSchema } from "@guia-la/core";
+import { BLANK_TEXT, localeSchema } from "@guia-la/core";
 import { z } from "zod";
 
 import {
@@ -61,8 +61,8 @@ export const adminMediaAltInputSchema = z.partialRecord(
 );
 
 /**
- * A rights field: at most 500 characters once it carries text. A blank value
- * of any length is admitted, so the route's blank check answers 422 before
+ * A rights field: at most 500 characters once it carries text. A blank value (as isBlank
+ * reads it) of any length is admitted, so the route's blank check answers 422 before
  * the length limit. Both branches are part of the schema (not a refine the
  * generated document would drop), so OpenAPI carries the same rule the wire
  * applies: over 500 with text is 400, blank of any length reaches the route
@@ -70,7 +70,7 @@ export const adminMediaAltInputSchema = z.partialRecord(
  */
 const rightsTextSchema = z.union([
   z.string().max(500),
-  z.string().regex(/^\s*$/u, "blank text"),
+  z.string().regex(BLANK_TEXT, "blank text"),
 ]);
 
 /**
