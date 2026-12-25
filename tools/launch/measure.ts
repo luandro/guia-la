@@ -59,7 +59,7 @@ const config = writeConfig(
   scratch,
 );
 const bundleDir = join(scratch, "bundle");
-runWrangler(["deploy", "--dry-run", "-c", config, "--outdir", bundleDir]);
+await runWrangler(["deploy", "--dry-run", "-c", config, "--outdir", bundleDir]);
 const script = readFileSync(join(bundleDir, "index.js"), "utf8");
 
 /** The workerd processes this process started. */

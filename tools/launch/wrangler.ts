@@ -1,6 +1,7 @@
 // Wrangler, Cloudflare's own command line, at the version this repository
 // already pins for web previews (tools/web-preview).
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -14,26 +15,30 @@ const env = {
   WRANGLER_HIDE_BANNER: "true",
 };
 
-/** Runs one Wrangler command and returns what it printed. */
-export type RunWrangler = (args: string[]) => string;
+/** Runs one Wrangler command and resolves with what it printed. */
+export type RunWrangler = (
+  args: string[],
+  extraEnv?: Record<string, string>,
+) => Promise<string>;
 
-export const runWrangler: RunWrangler = (args) => {
-  const done = spawnSync(binary, args, {
+export const runWrangler: RunWrangler = async (args, extraEnv) => {
+  const child = spawn(binary, args, {
     cwd: repoRoot,
-    env,
-    encoding: "utf8",
-    // Wrangler asks its own questions on the terminal; output is read here.
-    stdio: ["inherit", "pipe", "pipe"],
-    maxBuffer: 64 * 1024 * 1024,
+    env: { ...env, ...extraEnv },
+    stdio: ["ignore", "pipe", "pipe"],
   });
-  if (done.error) throw done.error;
-  if (done.status !== 0) {
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8").on("data", (text) => (stdout += text));
+  child.stderr.setEncoding("utf8").on("data", (text) => (stderr += text));
+  const [code] = (await once(child, "close")) as [number | null];
+  if (code !== 0) {
     throw new Error(
       `wrangler ${args.slice(0, 3).join(" ")} failed:\n` +
-        (done.stderr + done.stdout).trim(),
+        (stderr + stdout).trim(),
     );
   }
-  return done.stdout;
+  return stdout;
 };
 
 /** Start a Wrangler command that keeps running (wrangler dev). */
