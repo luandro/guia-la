@@ -462,7 +462,12 @@ const rule = {
         }
         return;
       }
-      if (spec.startsWith("@/") && isTest) {
+      // Only the testing package maps `@/` to app source (its tsconfig), so
+      // only its tests get the alias; another package's test file importing
+      // `@/...` is judged like production code.
+      // The testing package's tsconfig is the only one mapping `@/`.
+      const aliasedTest = isTest && ownPackageDir === "testing";
+      if (spec.startsWith("@/") && aliasedTest) {
         // Regression tests may reach app source through the alias, but never
         // another package's directory or a third-party install directly.
         const targets = [alias(spec), aliasCanonical(spec)];

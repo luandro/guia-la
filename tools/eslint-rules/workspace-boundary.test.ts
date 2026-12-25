@@ -423,6 +423,14 @@ describe("checks dependencies against the importer", () => {
     );
   });
 
+  it("rejects the app path alias in a test outside the testing package", () => {
+    expectOne(
+      'export { default } from "@/app/[locale]/places/index";',
+      "packages/core/src/sample.test.ts",
+      "@/app/[locale]/places/index",
+    );
+  });
+
   it("rejects the app path alias in production package code", () => {
     expectOne(
       'export { default } from "@/app/[locale]/places/index";',
