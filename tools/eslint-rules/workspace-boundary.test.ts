@@ -124,6 +124,17 @@ const SYNTAXES: Record<string, [literal: string, template?: string]> = {
   ],
 };
 
+/**
+ * The TypeScript wrappers a specifier literal may sit in. Each adds a type,
+ * not a runtime value, so the literal is still the whole specifier.
+ */
+const WRAPPERS: Record<string, (literal: string) => string> = {
+  "as assertion": (literal) => `${literal} as string`,
+  "satisfies expression": (literal) => `${literal} satisfies string`,
+  "non-null assertion": (literal) => `${literal}!`,
+  "angle-bracket assertion": (literal) => `<string>${literal}`,
+};
+
 describe("checks dependencies against the importer", () => {
   it("rejects an undeclared sibling package", () => {
     expectOne('import { Button } from "@guia-la/ui";', CORE, "@guia-la/ui");
@@ -160,6 +171,16 @@ describe("checks dependencies against the importer", () => {
     );
   });
 
+  it("allows a test to import its own package directory", () => {
+    // `..` from packages/core/src is packages/core itself: the directory
+    // owns its own manifest, so it is not another package's source.
+    expectClean('import core from "..";', CORE_TEST);
+  });
+
+  it("rejects a test importing a sibling package directory", () => {
+    expectOne('import ui from "../../ui";', CORE_TEST, "../../ui");
+  });
+
   it("rejects an encoded relative sibling import in a package", () => {
     const spec = "./%2e%2e/../ui/src/components/Button";
     expectOne(
@@ -179,6 +200,17 @@ describe("checks dependencies against the importer", () => {
       TESTING,
       "@guia-la/ui/src/components/hitSlop",
     );
+  });
+
+  it("rejects a declared workspace package src import spelled with dot segments", () => {
+    // The subpath of a bare specifier is path text: a "." or an empty
+    // segment spells the same file as none at all.
+    for (const spec of [
+      "@guia-la/ui/./src/components/hitSlop",
+      "@guia-la/ui//src/components/hitSlop",
+    ]) {
+      expectOne(`import { Button } from "${spec}";`, TESTING, spec);
+    }
   });
 
   it("allows a declared workspace package root import by name", () => {
@@ -219,6 +251,15 @@ describe("checks dependencies against the importer", () => {
       'export { x } from "@/../../../packages/ui/src/index";',
       TESTING_REGRESSION,
       "@/../../../packages/ui/src/index",
+    );
+  });
+
+  it("rejects a doubled-slash alias traversal into another package", () => {
+    const spec = "@//../../../packages/ui/src/index";
+    expectOne(
+      `export { x } from ${JSON.stringify(spec)};`,
+      TESTING_REGRESSION,
+      spec,
     );
   });
 
@@ -310,6 +351,16 @@ describe("checks dependencies against the importer", () => {
     expectOne('require("@guia-la/ui" + "/src/x");', CORE, "@guia-la/ui/src/x");
   });
 
+  for (const [name, wrap] of Object.entries(WRAPPERS)) {
+    it("judges a literal inside a TypeScript " + name, () => {
+      expectOne(
+        `const ui = import(${wrap('"@guia-la/ui/src/x"')});`,
+        CORE,
+        "@guia-la/ui/src/x",
+      );
+    });
+  }
+
   it("allows a declared dependency subpath", () => {
     expectClean('import { identity } from "@guia-la/core/identity";', UI);
   });
@@ -392,6 +443,21 @@ describe("blocks app source paths", () => {
       expectOne(`import { x } from "${specifier}";`, APP, specifier);
     });
   }
+
+  // The subpath of a bare specifier is path text: a "." or an empty segment
+  // spells the same file as none at all.
+  for (const specifier of [
+    "@guia-la/map/./src/index.ts",
+    "@guia-la/map//src/index.ts",
+  ]) {
+    it("rejects " + specifier, () => {
+      expectOne(`import { x } from "${specifier}";`, APP, specifier);
+    });
+  }
+
+  it("allows a non-src subpath spelled with a dot segment", () => {
+    expectClean('import { x } from "@guia-la/ui/./src-tools";', APP);
+  });
 
   it("rejects a relative path into a package src directory", () => {
     expectOne(
@@ -496,6 +562,28 @@ describe("blocks app source paths", () => {
       APP,
       "@/../../../packages/ui/src/components/hitSlop",
     );
+  });
+
+  it("rejects app alias traversals whose suffix starts with a slash", () => {
+    // `@/` + `/..`: the suffix stays relative to the app source (or assets)
+    // directory; it must not be read as an absolute path from the root.
+    for (const spec of [
+      "@//../../../packages/ui/src/components/hitSlop",
+      "@/assets//../../../packages/ui/src/components/hitSlop",
+    ]) {
+      const messages = lint(`import { x } from ${JSON.stringify(spec)};`, APP);
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toMatchObject({
+        ruleId: "workspace/boundary",
+        severity: 2,
+        messageId: "appSource",
+      });
+    }
+  });
+
+  it("keeps a doubled-slash alias inside the app clean", () => {
+    expectClean('import { x } from "@//lib/helper";', APP);
+    expectClean('import logo from "@/assets//logo.png";', APP);
   });
 
   it("rejects a local path to a package directory", () => {
