@@ -9,6 +9,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -248,6 +250,29 @@ describe("the site and the API in one Worker", () => {
     expect(res.status).toBe(200);
     return ((await res.json()) as { data: { slug: string }[] }).data;
   };
+
+  it("doesn't take another program on its port for the site", async () => {
+    let asked = 0;
+    const other = createServer((_, response) => {
+      asked += 1;
+      // One that answers like an older launch, then one that never answers.
+      if (asked === 1) response.end(JSON.stringify({ data: { builtAt: "x" } }));
+    }).listen(0, "127.0.0.1");
+    await new Promise((resolve) => other.once("listening", resolve));
+    try {
+      await expect(
+        startLocalSite({
+          exportDir: exportDir(),
+          content,
+          root: join(scratch, "taken"),
+          port: (other.address() as AddressInfo).port,
+        }),
+      ).rejects.toThrow("the local site did not start");
+    } finally {
+      other.closeAllConnections();
+      other.close();
+    }
+  }, 60_000);
 
   it("serves pages at the addresses the site links to", async () => {
     for (const [path, text] of [
