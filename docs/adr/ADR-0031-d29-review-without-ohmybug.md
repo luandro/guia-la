@@ -1,7 +1,7 @@
 # ADR-0031. Review without OhMyBug, and the senior deadlock rule
 
 - **Decision register:** D-29
-- **Status:** proposed
+- **Status:** approved — owner, 2026-12-25 (the recorded approval is the owner's comment on PR #134 naming head 1cb7bb6)
 - **Date:** 2026-12-18
 - **Deciders:** owner
 - **Phase gate:** 00
