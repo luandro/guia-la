@@ -89,12 +89,16 @@ export const checkedBoatSchema = z
   });
 export type CheckedBoat = z.infer<typeof checkedBoatSchema>;
 
+/** The API's place list has no second page, and stands are places too. */
+export const MAX_LISTED_PLACES = 100;
+
 /** The place each stand is listed at. */
 export const standSlug = (service: { slug: string }) => `ponto-${service.slug}`;
 
 /**
- * A moto-taxi stand. A phone number needs the day its owner agreed to have it
- * published; without one the stand is listed with no way to call it.
+ * A moto-taxi stand. A phone number needs the record of its owner's consent
+ * (docs/security/APPROVAL-LIST.md, privacy baseline); without one the stand
+ * is listed with no way to call it. The record stays in this file.
  */
 export const checkedServiceSchema = z
   .strictObject({
@@ -102,12 +106,20 @@ export const checkedServiceSchema = z
     location,
     content,
     phone: servicePhoneSchema.optional(),
-    phoneConsentOn: date.optional(),
+    phoneConsent: z
+      .strictObject({
+        consentedAt: date,
+        /** The role that asked and noted the answer, not a person's name. */
+        recordedBy: text,
+        /** What was agreed, such as "phone number on cotiju.app". */
+        scope: text,
+      })
+      .optional(),
     ...provenance,
   })
-  .refine((s) => s.phone === undefined || s.phoneConsentOn !== undefined, {
-    path: ["phoneConsentOn"],
-    message: "a phone number needs the date its owner agreed",
+  .refine((s) => s.phone === undefined || s.phoneConsent !== undefined, {
+    path: ["phoneConsent"],
+    message: "a phone number needs the record of its owner's consent",
   });
 export type CheckedService = z.infer<typeof checkedServiceSchema>;
 
@@ -138,6 +150,13 @@ export const checkedContentSchema = z
             message: "made-up content belongs in a file marked sample: true",
           });
         }
+      });
+    }
+    if (file.places.length + file.services.length > MAX_LISTED_PLACES) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["places"],
+        message: `at most ${MAX_LISTED_PLACES} places and stands together, because the API lists no more`,
       });
     }
     const places = new Set(file.places.map((place) => place.slug));
