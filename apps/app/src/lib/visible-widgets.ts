@@ -11,14 +11,11 @@ import { applyWidgetFlags } from "@/lib/widget-flags";
  * Both screens read the composed registry and run the same fixture flag
  * provider, so a hidden flag or registry order cannot drift between them.
  *
- * `restrictToDestination` keeps the root page's destination-picker behaviour:
- * the picker narrows the flagship union to the chosen destination; other
- * profiles already hold only their destination's widgets.
+ * The composed flagship registry holds every destination's widgets together,
+ * so the list always narrows it to the destination on screen, on every
+ * platform: native builds have no destination picker to correct it later.
  */
-export function useVisibleWidgets(
-  destination: DestinationKey,
-  restrictToDestination: boolean,
-) {
+export function useVisibleWidgets(destination: DestinationKey) {
   const [loadedFlags, setLoadedFlags] = useState<{
     destination: DestinationKey;
     flags: WidgetFlags;
@@ -39,9 +36,7 @@ export function useVisibleWidgets(
     };
   }, [destination]);
 
-  const destinationWidgets = restrictToDestination
-    ? selectDestinationWidgets(destination, registry)
-    : registry;
+  const destinationWidgets = selectDestinationWidgets(destination, registry);
   return loadedFlags?.destination === destination
     ? applyWidgetFlags(destinationWidgets, loadedFlags.flags)
     : destinationWidgets;

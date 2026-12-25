@@ -155,11 +155,11 @@ function WidgetLinks({
 }) {
   const { t } = useTranslation();
   const { tokens } = useTheme();
-  // Same visible set as the root page: on web a destination's registry is
-  // narrowed to the active destination (the flagship picker sets it); on
-  // native, and for destination-specific profiles, the composed registry is
-  // already the one destination's widgets.
-  const visibleWidgets = useVisibleWidgets(destination, Platform.OS === "web");
+  // Same visible set as the root page: narrow the composed registry to this
+  // destination on every platform. The flagship profile (used by phone
+  // builds) holds every destination's widgets together, so native cannot
+  // rely on the registry already being one destination's.
+  const visibleWidgets = useVisibleWidgets(destination);
   return (
     <View
       style={{
