@@ -138,6 +138,25 @@ temporary branch with a longer flow
 The smoke flow has not been repeated, so S13 has no iOS numbers. It is not a
 required check.
 
+## The whole visit on a phone (M4b)
+
+Both native workflows take a `flow` input: `smoke` (the default, and what the
+weekly Android run uses) or `cotijuba`. The `cotijuba` flow
+(`.maestro/cotijuba.yaml`) walks language, places, boats, tides and the
+moto-taxi directory against the real API Worker, started on the runner by
+`scripts/native-e2e/local-api.sh` with the synthetic seed. The build of that
+run alone gets `APP_API_URL=http://127.0.0.1:8787`; on Android it also allows
+plain HTTP. The flow leaves each screen by the link it shows
+(`back-to-places`), never by the system back or a swipe. It asserts the call
+button and never taps it. No EAS build is spent.
+
+One run of an earlier version of this flow passed on each system on
+2026-12-25, on a temporary branch at e27b996: Android
+([run 51699726765](https://github.com/luandro/guia-la/actions/runs/51699726765))
+and iPhone
+([run 51699726651](https://github.com/luandro/guia-la/actions/runs/51699726651)).
+That version left the screens with the system back and a swipe.
+
 ## Open questions
 
 - Whether Expo's Free plan will get any simulator minutes when "Coming soon"
