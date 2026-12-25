@@ -53,6 +53,16 @@ describe("siteProblems", () => {
       { [LIST]: [200, "<h1>This domain is parked</h1>"] },
       "isn't the guide's list of places",
     ],
+    [
+      "the not-found screen where a place should be",
+      { [PLACE]: [200, "<h1>Página não encontrada</h1>"] },
+      "doesn't show that place",
+    ],
+    [
+      "an API that names nothing",
+      { [API]: [200, '{"data":[{}]}'] },
+      "no place",
+    ],
     ["a place that is gone", { [PLACE]: [404, ""] }, "answered 404"],
     ["a failing API", { [API]: [500, "{}"] }, "answered 500"],
     ["an API with no places", { [API]: [200, '{"data":[]}'] }, "no place"],
@@ -63,6 +73,19 @@ describe("siteProblems", () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain(message);
   });
+});
+
+it("names the address that stops halfway", async () => {
+  const half = createServer((_, response) => {
+    response.writeHead(200, { "content-length": "100" });
+    response.write("half");
+    setTimeout(() => response.destroy(), 20);
+  }).listen(0, "127.0.0.1");
+  await new Promise((resolve) => half.once("listening", resolve));
+  const { port } = half.address() as AddressInfo;
+  const problems = await siteProblems(`http://127.0.0.1:${port}`);
+  half.close();
+  expect(problems.map((problem) => problem.split(":")[0])).toEqual([LIST, API]);
 });
 
 describe("checkSite", () => {
