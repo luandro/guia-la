@@ -86,6 +86,11 @@ export function forwardRequest(target, req, res) {
         ),
       );
       res.writeHead(answer.statusCode ?? 502, headers);
+      // pipe() ends the answer only on a complete body: one that is cut has
+      // to be cut for the browser too, or it would wait for the rest.
+      answer.once("close", () => {
+        if (!answer.complete) res.destroy();
+      });
       answer.pipe(res);
     },
   );
@@ -116,7 +121,10 @@ export function startStoryServer({
   let running = null;
   let starting = null;
   let startAbort = null;
+  let closing;
   const startApi = async () => {
+    // A child started now would outlive the server that stops it.
+    if (closing !== undefined) throw new Error("story server is closing");
     if (running !== null) return;
     if (starting === null) {
       const abort = new AbortController();
@@ -326,7 +334,6 @@ export function startStoryServer({
     res.end(readFileSync(realFilePath));
   });
 
-  let closing;
   /** Stop the local API (with --local-api), then the server. Idempotent. */
   const close = () => {
     closing ??= (async () => {
