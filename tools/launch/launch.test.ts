@@ -56,7 +56,6 @@ function exportDir(): string {
   for (const { slug } of sample().places) {
     page(`pt-BR/places/${slug}.html`, "lugar");
   }
-  cpSync(join(repoRoot, "apps/app/public/sw.js"), join(dir, "sw.js"));
   page("+not-found.html", "not found");
   page("_sitemap.html", "route list");
   page("[locale]/places.html", "template");
@@ -308,6 +307,17 @@ describe("the site and the API in one Worker", () => {
     expect(res.headers.get("content-type")).toContain("javascript");
     expect(res.headers.get("cache-control")).toContain("must-revalidate");
     expect(await res.text()).toContain("unregister");
+  });
+
+  it("keeps the export's own worker when the site has an offline copy", () => {
+    const dir = exportDir();
+    writeFileSync(join(dir, "sw.js"), "// offline copy");
+    const siteDir = join(scratch, "offline-site");
+    prepareSite(dir, siteDir, "local");
+    rmSync(join(dir, "sw.js"));
+    expect(readFileSync(join(siteDir, "sw.js"), "utf8")).toBe(
+      "// offline copy",
+    );
   });
 
   it("answers an unknown page with the site's 404, and an unknown API path with the API's", async () => {
