@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { parseCheckedContent } from "../../packages/contracts/src/checked-content";
-import { createFixtureLoader, destinations } from "../../packages/core/src";
+import { destinations } from "../../packages/core/src";
 import {
   copyPhotos,
   readContentFile,
@@ -67,7 +67,7 @@ const content = parsed.value;
 describe("siteContent", () => {
   it("is a destination the app's own loader accepts, with only its places", () => {
     const files = siteContent(content);
-    const loaded = createFixtureLoader(destinations.cotijuba).loadDestination({
+    const loaded = destinations.cotijuba.fixtureLoader.loadDestination({
       destination: files["destination.json"],
       categories: files["categories.json"],
       places: files["places.json"],

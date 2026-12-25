@@ -22,6 +22,7 @@
     "count_other": "{{count}} places",
     "loading": "Loading places…",
     "verifiedAt": "Verified on {{date}}",
+    "source": "Source: {{source}} ({{license}})",
     "timeout": "This is taking longer than expected.",
     "errorTitle": "Something went wrong",
     "errorDetail": "The places could not be loaded.",

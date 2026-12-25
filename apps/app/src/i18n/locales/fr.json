@@ -22,6 +22,7 @@
     "count_other": "{{count}} lieux",
     "loading": "Chargement des lieux…",
     "verifiedAt": "Vérifié le {{date}}",
+    "source": "Source : {{source}} ({{license}})",
     "timeout": "Cela prend plus de temps que prévu.",
     "errorTitle": "Une erreur est survenue",
     "errorDetail": "Impossible de charger les lieux.",

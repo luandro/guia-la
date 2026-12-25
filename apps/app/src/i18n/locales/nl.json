@@ -22,6 +22,7 @@
     "count_other": "{{count}} plaatsen",
     "loading": "Plaatsen laden…",
     "verifiedAt": "Gecontroleerd op {{date}}",
+    "source": "Bron: {{source}} ({{license}})",
     "timeout": "Dit duurt langer dan verwacht.",
     "errorTitle": "Er ging iets mis",
     "errorDetail": "De plaatsen konden niet worden geladen.",

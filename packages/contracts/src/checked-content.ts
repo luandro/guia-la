@@ -5,6 +5,8 @@ import {
   contentEntrySchema,
   destinationIdSchema,
   localeSchema,
+  MAX_PLACE_PHOTOS,
+  placePhotoSchema,
   WEEKDAYS,
   type Locale,
 } from "@guia-la/core";
@@ -38,11 +40,20 @@ const location = z.strictObject({
   lng: z.number().min(-180).max(180),
 });
 
+/**
+ * A photo needs the day its author agreed in writing to its publication
+ * (D-30 d). That day stays in this file; the site shows the credit.
+ */
+export const checkedPhotoSchema = placePhotoSchema.extend({
+  permissionOn: date,
+});
+
 export const checkedPlaceSchema = z.strictObject({
   slug: slugSchema,
   category: z.enum(CATEGORY_IDS),
   location,
   content,
+  photos: z.array(checkedPhotoSchema).max(MAX_PLACE_PHOTOS).optional(),
   ...provenance,
 });
 export type CheckedPlace = z.infer<typeof checkedPlaceSchema>;
@@ -184,12 +195,21 @@ export function parseCheckedContent(
   | { ok: false; error: { message: string } } {
   const parsed = checkedContentSchema.safeParse(raw);
   const problems = parsed.success
-    ? (["places", "services"] as const).flatMap((list) =>
-        parsed.data[list].flatMap((row, index) =>
-          row.content[defaultLocale] === undefined
-            ? [`${list}.${index}.content: needs text in ${defaultLocale}`]
-            : [],
+    ? [
+        ...parsed.data.places.flatMap((row, index) => [
+          [`places.${index}.content`, row.content] as const,
+          ...(row.photos ?? []).map(
+            (photo, n) =>
+              [`places.${index}.photos.${n}.alt`, photo.alt] as const,
+          ),
+        ]),
+        ...parsed.data.services.map(
+          (row, index) => [`services.${index}.content`, row.content] as const,
         ),
+      ].flatMap(([path, text]) =>
+        text[defaultLocale] === undefined
+          ? [`${path}: needs text in ${defaultLocale}`]
+          : [],
       )
     : parsed.error.issues.map(
         (issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`,

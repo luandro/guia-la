@@ -22,6 +22,7 @@
     "count_other": "{{count}} Orte",
     "loading": "Orte werden geladen…",
     "verifiedAt": "Geprüft am {{date}}",
+    "source": "Quelle: {{source}} ({{license}})",
     "timeout": "Das dauert länger als erwartet.",
     "errorTitle": "Etwas ist schiefgelaufen",
     "errorDetail": "Die Orte konnten nicht geladen werden.",

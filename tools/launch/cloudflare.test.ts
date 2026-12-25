@@ -98,6 +98,25 @@ describe("putting a version online and going back", () => {
     expect(cloudflare.databases.size).toBe(0);
   }, 60_000);
 
+  it("puts checked content on the live site and its domain, and leaves the test site alone", async () => {
+    const live = "guia-la-live";
+    const content = sample({ sample: false });
+    const origin = await putOnline(tools, {
+      env: "live",
+      content,
+      commit: "a",
+      domain: "example.org",
+    });
+    expect(origin).toBe("https://example.org");
+    expect(said.join("\n")).toContain("Domain:   example.org");
+    expect([...cloudflare.scripts.keys()]).toEqual([live]);
+    expect(cloudflare.scripts.get(live)?.domains).toEqual(["example.org"]);
+    expect(places(live)).toBe(content.places.length);
+    // Created and still empty.
+    expect(() => places("guia-la-test")).toThrow("no such table");
+    expect(cloudflare.unknown).toEqual([]);
+  }, 60_000);
+
   // One long journey: every step is several real Wrangler runs.
   it("launches, replaces, goes back, launches again, and stops for editors", async () => {
     const test = "guia-la-test";

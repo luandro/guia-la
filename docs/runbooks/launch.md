@@ -21,6 +21,66 @@ Run it again any time. It replaces the test site with the version in your clone.
 
 Open the address on your phone. Then look at **Workers & Pages > guia-la-test > Metrics** in Cloudflare: the free plan allows 10 ms of CPU time per request, and errors named "exceeded CPU" mean that it isn't enough.
 
+## 2. The content file
+
+The live site takes one JSON file with everything a visitor reads. Keep it outside git, for example in `tools/launch/content/launch.json`, which git ignores. It is also the record of where each entry came from and who agreed to it, so keep a backup.
+
+```json
+{
+  "destination": "cotijuba",
+  "places": [
+    {
+      "slug": "praia-de-exemplo",
+      "category": "beach",
+      "location": { "lat": -1.24, "lng": -48.55 },
+      "content": {
+        "pt-BR": {
+          "name": "Praia de exemplo",
+          "summary": "Uma frase sobre o lugar.",
+          "machineTranslated": false
+        }
+      },
+      "photos": [
+        {
+          "file": "praia-de-exemplo.jpg",
+          "width": 1600,
+          "height": 1200,
+          "alt": { "pt-BR": "O que a foto mostra" },
+          "credit": "Quem tirou a foto",
+          "license": "Uso autorizado",
+          "checkedAt": "2026-12-20",
+          "permissionOn": "2026-12-19"
+        }
+      ],
+      "source": "Associação de exemplo",
+      "sourceUrl": "https://example.org/praias",
+      "checkedAt": "2026-12-20",
+      "license": "Uso autorizado"
+    }
+  ],
+  "boats": [],
+  "services": []
+}
+```
+
+- `category` is `beach`, `restaurant`, `stay`, `waterfall` or `trail`.
+- `content` needs `pt-BR`. A missing language shows the Portuguese text with a label.
+- Visitors see `source`, `license`, `checkedAt` and each photo's `credit`. They don't see `permissionOn`, the day the photo's author agreed in writing.
+- Photos go in a folder named `photos` beside the file, at most two for each place. The command refuses a photo that still holds camera data, because that can say where it was taken.
+- `boats` and `services` (moto-taxi stands) can stay empty. Their fields are in `packages/contracts/src/checked-content.ts`, and the command names any field that is wrong.
+
+Look at the site with your content on your own computer first, at `http://127.0.0.1:8788`:
+
+    pnpm launch:local --content tools/launch/content/launch.json
+
+`pnpm launch:test --content <file>` puts the same on the test site, where anyone with the address can read it.
+
+## 3. The live site
+
+    pnpm launch:live --content tools/launch/content/launch.json
+
+It ends with an address like `https://guia-la-live.<your name>.workers.dev`. It refuses made-up content and a clone with uncommitted changes. To change a place or add a photo, edit the file and run the command again.
+
 ## Going back
 
     pnpm launch:back test
