@@ -24,7 +24,7 @@ import {
   standSlug,
   type CheckedContent,
 } from "../../packages/contracts/src/checked-content";
-import { CATEGORY_IDS } from "../../packages/core/src/index";
+import { CATEGORY_IDS, UI_LOCALES } from "../../packages/core/src/index";
 import { checkSite } from "./check-site";
 import { contentSql, editedSql, literal } from "./content-sql";
 import { startLocalSite, type LocalSite } from "./local-site";
@@ -55,7 +55,7 @@ function exportDir(): string {
   for (const { slug } of sample().places) {
     page(`pt-BR/places/${slug}.html`, "lugar");
   }
-  page("pt-BR/privacy.html", "privacidade");
+  for (const locale of UI_LOCALES) page(`${locale}/privacy.html`, "privacy");
   page("+not-found.html", "not found");
   page("_sitemap.html", "route list");
   page("[locale]/places.html", "template");
