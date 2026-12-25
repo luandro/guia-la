@@ -49,7 +49,11 @@ function exportDir(): string {
   page("index.html", "home");
   page("en/places/index.html", "places");
   page("en/places/beach.html", "beach");
-  page("pt-BR/places/index.html", "lugares");
+  for (const locale of ["pt-BR", "es", "fr", "nl", "de"]) {
+    page(`${locale}/places/index.html`, "lugares");
+  }
+  page("sw.js", "an older worker");
+  page("photos/beach.jpg", "a photo");
   for (const { slug } of sample().places) {
     page(`pt-BR/places/${slug}.html`, "lugar");
   }
@@ -175,6 +179,19 @@ describe("prepareSite", () => {
     }
     expect(readFileSync(join(site, "404.html"), "utf8")).toContain("not found");
     expect(existsSync(join(site, "en/places/beach.html"))).toBe(true);
+  });
+
+  it("gives phones the guide and its photos to keep, as the site serves them", () => {
+    const site = join(scratch, "offline");
+    prepareSite(exportDir(), site, "live");
+    const worker = readFileSync(join(site, "sw.js"), "utf8");
+    expect(worker).not.toContain("an older worker");
+    // Photos arrive after the export, so an earlier list would miss them.
+    expect(worker).toContain('"/photos/beach.jpg"');
+    expect(worker).toContain('"/en/places/beach"');
+    // The first page asks for every file named here: one that is gone from
+    // the site would stop the whole copy.
+    expect(worker).not.toMatch(/\[locale\]|\(widgets\)|_sitemap/);
   });
 
   it("keeps every site but the live one out of search results", () => {

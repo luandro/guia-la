@@ -16,6 +16,7 @@ import { parseCheckedContent } from "../../packages/contracts/src/checked-conten
 import { destinations } from "../../packages/core/src";
 import {
   copyPhotos,
+  MAX_PHOTO_BYTES,
   readContentFile,
   refuseMadeUp,
   siteContent,
@@ -119,6 +120,11 @@ describe("copyPhotos", () => {
   it("refuses a photo that still holds camera data, which can say where it was taken", () => {
     writeFileSync(join(from, photo.file), "\xff\xd8..Exif\0\0..", "latin1");
     expect(() => copyPhotos(content, from, to)).toThrow("camera data");
+  });
+
+  it("refuses a photo that is too heavy for a weak signal", () => {
+    writeFileSync(join(from, photo.file), Buffer.alloc(MAX_PHOTO_BYTES + 1));
+    expect(() => copyPhotos(content, from, to)).toThrow("500 KB");
   });
 
   it("copies the photos the places name", () => {
