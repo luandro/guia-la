@@ -24,6 +24,7 @@
     "loading": "Orte werden geladen…",
     "verifiedAt": "Geprüft am {{date}}",
     "source": "Quelle: {{source}} ({{license}})",
+    "photoCredit": "Foto: {{credit}} ({{license}})",
     "timeout": "Das dauert länger als erwartet.",
     "errorTitle": "Etwas ist schiefgelaufen",
     "errorDetail": "Die Orte konnten nicht geladen werden.",

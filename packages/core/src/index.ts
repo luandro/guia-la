@@ -48,6 +48,7 @@ export type {
   DestinationData,
   Locale,
   Place,
+  PlacePhoto,
   Result,
   ReviewedFields,
 } from "./domain";

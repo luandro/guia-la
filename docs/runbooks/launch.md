@@ -66,7 +66,7 @@ The live site takes one JSON file with everything a visitor reads. Keep it outsi
 - `category` is `beach`, `restaurant`, `stay`, `waterfall` or `trail`.
 - `content` needs `pt-BR`. A missing language shows the Portuguese text with a label.
 - Visitors see `source`, `license`, `checkedAt` and each photo's `credit`. They don't see `permissionOn`, the day the photo's author agreed in writing.
-- Photos go in a folder named `photos` beside the file, at most two for each place. The command refuses a photo that still holds camera data, because that can say where it was taken.
+- Photos go in a folder named `photos` beside the file, at most two for each place. The command refuses a photo that still holds camera data, because that can say where it was taken, and one heavier than 500 KB, because visitors open it on a weak signal.
 - A moto-taxi's `phone` needs `phoneConsent` beside it, with `consentedAt`, `recordedBy` (a role, not a name) and `scope`. If the person changes their mind, remove `phone` and run the command again: the number leaves the site and the API at once.
 - `boats` and `services` (moto-taxi stands) can stay empty. Their fields are in `packages/contracts/src/checked-content.ts`, and the command names any field that is wrong.
 

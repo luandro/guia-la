@@ -84,6 +84,12 @@ export function writeSiteContent(content: CheckedContent, dir: string): void {
   }
 }
 
+/**
+ * The heaviest photo the site takes. Visitors open it on the island's weak
+ * signal, and "Save for offline" keeps every photo on the phone.
+ */
+export const MAX_PHOTO_BYTES = 500_000;
+
 /** Put the photos the places name into the export, at /photos/. */
 export function copyPhotos(
   content: CheckedContent,
@@ -98,6 +104,11 @@ export function copyPhotos(
     if (["Exif\0\0", "eXIf", "EXIF"].some((mark) => bytes.includes(mark))) {
       throw new Error(
         `the photo ${from} still holds camera data, which can say where and when it was taken: save a copy without it`,
+      );
+    }
+    if (bytes.length > MAX_PHOTO_BYTES) {
+      throw new Error(
+        `the photo ${from} has ${Math.ceil(bytes.length / 1000)} KB: save a smaller copy, up to ${MAX_PHOTO_BYTES / 1000} KB`,
       );
     }
     cpSync(from, join(exportDir, "photos", file));

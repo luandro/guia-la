@@ -191,7 +191,7 @@ describe("prepareSite", () => {
     expect(worker).toContain('"/en/places/beach"');
     // The first page asks for every file named here: one that is gone from
     // the site would stop the whole copy.
-    expect(worker).not.toMatch(/\[locale\]|\(widgets\)|_sitemap/);
+    expect(worker).not.toMatch(/\/\[locale\]|\(widgets\)|_sitemap/);
   });
 
   it("keeps every site but the live one out of search results", () => {

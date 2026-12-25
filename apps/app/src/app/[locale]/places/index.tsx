@@ -15,6 +15,7 @@ import {
   ShowingOriginalBadge,
 } from "@/components/journey-ui";
 import { NotFoundView } from "@/components/not-found-view";
+import { PlaceCover } from "@/components/place-photos";
 import { Screen } from "@/components/screen";
 import type { DestinationKey } from "@/config/env";
 import { getJourneyDataset } from "@/data/destination";
@@ -262,6 +263,7 @@ function PlaceRow({
         markers,
       })}
     >
+      <PlaceCover place={place} />
       <ListRow
         title={content.name}
         description={label}

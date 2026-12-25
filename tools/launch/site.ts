@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import { buildWorker } from "../offline/build-sw.mjs";
 import type { LaunchEnv } from "./worker-config.ts";
 
 /**
@@ -32,7 +33,8 @@ export function headersFile(env: LaunchEnv): string {
 /**
  * Copy the export to `siteDir`, without the pages Expo writes for its own
  * router (the literal "[locale]" templates, the "(widgets)" copies and the
- * route list), and give Cloudflare the 404 page and headers it looks for.
+ * route list), and give Cloudflare the 404 page and headers it looks for and
+ * phones the guide to keep.
  */
 export function prepareSite(
   exportDir: string,
@@ -66,4 +68,7 @@ export function prepareSite(
     rmSync(notFound);
   }
   writeFileSync(join(siteDir, "_headers"), headersFile(env));
+  // Last: the offline worker lists the files that visitors can really get,
+  // with the photos and without the pages removed above.
+  buildWorker(siteDir);
 }

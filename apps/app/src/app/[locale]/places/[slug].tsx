@@ -14,6 +14,7 @@ import {
   ShowingOriginalBadge,
 } from "@/components/journey-ui";
 import { NotFoundView } from "@/components/not-found-view";
+import { PlacePhotos } from "@/components/place-photos";
 import { PlaceSource } from "@/components/place-source";
 import { Screen } from "@/components/screen";
 import { getJourneyDataset } from "@/data/destination";
@@ -168,6 +169,7 @@ function DetailContent({ slug }: { slug: string }) {
             {category.label[locale]}
           </Text>
         ) : null}
+        <PlacePhotos place={place} defaultLocale={destination.defaultLocale} />
         <Text variant="body">{content.summary}</Text>
         <View
           style={{
