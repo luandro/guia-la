@@ -143,7 +143,9 @@ async function activate() {
   // site there. A page of this site is never reloaded.
   if (names.some((name) => !name.startsWith("guia-"))) {
     const pages = await self.clients.matchAll({ type: "window" });
-    await Promise.allSettled(pages.map((page) => page.navigate(page.url)));
+    // Not awaited: the page's request waits for this worker to be active, and
+    // it would never be while it waited for the page.
+    for (const page of pages) page.navigate(page.url).catch(() => {});
   }
 }
 
