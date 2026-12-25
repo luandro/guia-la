@@ -2,13 +2,13 @@
 // manifest declares (plus itself, Node built-ins and local files), and an app
 // may not reach a package's src directory. Paths are judged from where the
 // importer sits in the workspace, so every report names both ends of the edge.
-// Specifiers are folded statically: string literals, substitution-free
-// templates, constant `+` concatenations, and template substitutions that fold
-// themselves. A dynamic tail is judged by its conclusive static prefix (a
-// workspace package `/src` path, or a traversal into `node_modules`); a wholly
-// unknown or inconclusive specifier is left unchecked (allowed): the rule
-// judges only what the source text proves, and runtime values are outside a
-// static analysis.
+// Specifiers are folded statically: string literals (also inside a TypeScript
+// type wrapper), substitution-free templates, constant `+` concatenations, and
+// template substitutions that fold themselves. A dynamic tail is judged by its
+// conclusive static prefix (a workspace package `/src` path, or a traversal
+// into `node_modules`); a wholly unknown or inconclusive specifier is left
+// unchecked (allowed): the rule judges only what the source text proves, and
+// runtime values are outside a static analysis.
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import path from "node:path";
@@ -59,13 +59,24 @@ function normalizeSpecifier(input) {
     return { target, spec: normalizePathText(target) };
   }
   // Bare specifier: the package root is manifest-matching text and stays
-  // exact; only the subpath is path text.
+  // exact; only the subpath is path text. A "." or empty segment followed by
+  // a separator spells the same file as none: `pkg/./src` and `pkg//src` are
+  // `pkg/src`.
   const parts = target.split(/[\\/]/);
   const rootLength = target.startsWith("@") ? 2 : 1;
   const rest = parts.slice(rootLength).join("/");
   if (!rest) return { target, spec: target };
   const root = parts.slice(0, rootLength).join("/");
-  return { target, spec: `${root}/${normalizePathText(rest)}` };
+  // The last segment stays as written: for an incomplete specifier a trailing
+  // "/" is the confirmed segment boundary its judgement depends on.
+  const segments = normalizePathText(rest).split("/");
+  const last = segments.length - 1;
+  const subpath = segments
+    .filter(
+      (segment, index) => index === last || (segment !== "" && segment !== "."),
+    )
+    .join("/");
+  return { target, spec: subpath ? `${root}/${subpath}` : root };
 }
 
 /** Pathname text: no query/fragment, decoded once, `/` separators. */
@@ -237,12 +248,23 @@ function boundaryMatch(target, pattern, prefix, complete) {
   return match[0].endsWith("/") || prefix.endsWith("/");
 }
 
+/** Expressions that wrap one expression with a TypeScript type. */
+const TYPE_WRAPPERS = new Set([
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+  "TSNonNullExpression",
+  "TSTypeAssertion",
+]);
+
 /**
  * The static text of a specifier, folded as far as it is known: `complete`
  * says whether the text is the whole specifier or only a prefix of it.
  */
 function staticSpecifier(node) {
   if (!node) return null;
+  // A TypeScript wrapper adds a type, not a runtime value: the literal
+  // inside one is the same literal.
+  if (TYPE_WRAPPERS.has(node.type)) return staticSpecifier(node.expression);
   if (node.type === "Literal") {
     return typeof node.value === "string"
       ? { text: node.value, complete: true }
@@ -338,11 +360,13 @@ const rule = {
     // apps/app/assets and `@/*` to apps/app/src; Vitest's `@` alias maps every
     // `@/` import to apps/app/src. packages/testing/tsconfig.json maps it to
     // apps/app/src only.
+    // The suffix is joined, never resolved: both resolvers prefix the alias,
+    // so `@//../x` is `<alias>/../x`, not an absolute path from `/`.
     const aliasTarget = (spec) => {
       if (inApps && spec.startsWith("@/assets/")) {
-        return path.resolve(appAssets, spec.slice("@/assets/".length));
+        return path.join(appAssets, spec.slice("@/assets/".length));
       }
-      return path.resolve(appSrc, spec.slice(2));
+      return path.join(appSrc, spec.slice(2));
     };
     const alias = (spec) => posix(path.relative(cwd, aliasTarget(spec)));
     const aliasCanonical = (spec) =>
@@ -352,9 +376,14 @@ const rule = {
     // A workspace package is identified by its directory under packages/,
     // which may be nested (packages/widgets/guides): the nearest manifest at
     // or above a path says which one owns it. The importer's own is "" when it
-    // has no manifest of its own.
+    // has no manifest of its own. An existing directory is searched from
+    // itself, anything else from its parent: `..` from packages/core/src
+    // names packages/core, whose own manifest says so.
     const owningPackage = (absPath) => {
-      const manifestPath = nearestManifest(cwd, path.dirname(absPath));
+      const manifestPath = nearestManifest(
+        cwd,
+        isDirectory(absPath) ? absPath : path.dirname(absPath),
+      );
       const dir = path.dirname(manifestPath);
       const prefix = path.join(cwd, "packages");
       if (dir !== prefix && !dir.startsWith(prefix + path.sep)) return "";
@@ -510,7 +539,7 @@ const rule = {
         // an alias is safe only when each one stays inside the app.
         for (const aliasPath of [
           aliasTarget(spec),
-          path.resolve(appSrc, spec.slice(2)),
+          path.join(appSrc, spec.slice(2)),
         ]) {
           if (!absTargets.includes(aliasPath)) absTargets.push(aliasPath);
         }
