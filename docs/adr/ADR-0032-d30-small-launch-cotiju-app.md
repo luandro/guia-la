@@ -1,7 +1,7 @@
 # ADR-0032. Small public launch on cotiju.app
 
 - **Decision register:** D-30
-- **Status:** proposed
+- **Status:** approved — owner, 2026-12-26 (the recorded approval is the owner's comment on PR #200 naming head d980cdf)
 - **Date:** 2026-12-25
 - **Deciders:** owner
 - **Phase gate:** 09/10

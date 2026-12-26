@@ -36,7 +36,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 | D-27 | Phase 07 API choices settled by senior agreement | proposed (settled by senior agreement under D-25) | 07 |
 | D-28 | Suggested edits for published places: the creator or an admin edits a published place; other editors of the destination suggest; every place PATCH and suggestion write rechecks the live role | proposed | 07 |
 | D-29 | Review without OhMyBug: a read-only Sakana review replaces the lite hunt, the bughunter plugin is disabled, and a 3-round senior deadlock may add a third senior | approved (owner, 2026-12-25) | 00 |
-| D-30 | Small public launch on `cotiju.app`: one Worker serves the site and the API on the free plan, with newly checked content, photos, a map and an offline copy, ahead of the Phase 09 pilot and the Phase 10 release steps | proposed | 09/10 |
+| D-30 | Small public launch on `cotiju.app`: one Worker serves the site and the API on the free plan, with newly checked content, photos, a map and an offline copy, ahead of the Phase 09 pilot and the Phase 10 release steps | approved (owner, 2026-12-26) | 09/10 |
 
 ---
 
@@ -251,7 +251,7 @@ An `approved` entry names who decided it and when in its status line; D-00 and D
 - **Reversal cost:** low.
 
 ## D-30: Small public launch on cotiju.app
-- **Status:** proposed
+- **Status:** approved — owner, 2026-12-26 (the recorded approval is the owner's comment on PR #200 naming head d980cdf)
 - **Decision:**
   - (a) A small public website for Cotijuba goes live on `cotiju.app` before the Phase 09 pilot and the Phase 10 release steps are complete. The gates of those phases stay as they are for the full release.
   - (b) One Cloudflare Worker serves the static site and the public API on the same origin, with one D1 database behind it: one for testing and one live. It runs on the free plan (D-08).
