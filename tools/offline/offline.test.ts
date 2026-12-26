@@ -374,6 +374,7 @@ describe("offline worker", () => {
       await map.put("/_expo/static/js/web/map-2.js", new Response("old"));
       await map.put("/__saved-for-offline", new Response("{}"));
       stores.set("guia-map-v1", map);
+      net.answers.set("/photos/farol-aa.webp", () => new Response("photo"));
       return { net, map, next };
     };
     const paths = (map: FakeCache) =>
