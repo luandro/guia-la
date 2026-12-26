@@ -81,13 +81,21 @@ Numbered so PRs and tests can cite them (`QA-R3`).
   owner `/qa fail` sets a `QA round reset` status on the head it named. The
   count is the number of fixer-push records after the newest reset (or since
   the PR opened). The `QA-Fix-Round` trailer is for people reading history
-  only. Every push job lists the SHAs it pushed in a run artifact,
-  `qa-fixer-pushes.json`.
-  - **Recovery:** before any new fixer push, the push job reconciles: every
-    PR commit whose SHA appears in a `qa-fixer-pushes.json` from this
-    workflow but has no `QA fix round` status gets that status written
-    first. If the reconcile cannot read or write a record, nothing is pushed
-    and the comment says the loop is waiting for the owner.
+  only.
+  - **Record before push:** before it pushes, the push job writes a durable
+    intent record: a PR comment, `qa-fixer-intent <round> <sha>`, naming the
+    round and the commit SHA it is about to push. Only comments written by the
+    workflow's own GitHub Actions identity count, so a person or another bot
+    cannot forge one. Only
+    after that comment exists does it push, and only after the push does it
+    set the `QA fix round <n>` status.
+  - **Fail-closed recovery:** before any new fixer push, the push job
+    reconciles every intent record that has no matching round status. An
+    intent SHA that is now in the PR's history counts as a round and gets its
+    status written; an intent SHA that is not in the history is marked
+    `abandoned` by editing that comment and does not count. If any intent
+    record cannot be read, matched or written, nothing is pushed and the QA
+    comment says the loop is waiting for the owner.
   - **Serialization:** the owner-command job and the fixer push job share
     one concurrency group per PR (`qa-loop-<pr>`, never cancelled in
     progress), so a reset and a push never run at the same time. The push

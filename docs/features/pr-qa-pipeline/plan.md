@@ -60,8 +60,10 @@ the PR before step 7 turns on fixing.
 - **Step 7:** patch validator rejects each forbidden path, an edited test
   assertion and an oversized patch, and accepts an added test; round counter
   from the pipeline's own round and reset statuses, ignoring a hand-written
-  `QA-Fix-Round` trailer; a pushed SHA with a missing round status is
-  recovered before the next push, and an unreadable record blocks the push;
+  `QA-Fix-Round` trailer; the intent record is written before the push; a
+  pushed SHA with a missing round status is recovered before the next push,
+  an unpushed intent is marked abandoned, and an unreadable record blocks the
+  push;
   the command and push jobs share one concurrency group; each stop rule.
 - **Step 8:** API e2e red against an API missing a route the journey calls;
   seeding is deterministic (same rows twice).
