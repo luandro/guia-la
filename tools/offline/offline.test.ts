@@ -72,7 +72,12 @@ function write(file: string, text: string) {
 function start(net: Net, stores: Map<string, FakeCache>) {
   const handlers = new Map<string, (event: unknown) => void>();
   const state = { skipped: false, claimed: false };
+  const registration = {
+    installing: null as object | null,
+    waiting: null as object | null,
+  };
   const self = {
+    registration,
     location: new URL(ORIGIN),
     addEventListener: (name: string, fn: (event: unknown) => void) =>
       handlers.set(name, fn),
@@ -130,7 +135,7 @@ function start(net: Net, stores: Map<string, FakeCache>) {
     });
     return answer as Promise<Response> | null;
   };
-  return { lifecycle, request, state };
+  return { lifecycle, request, state, registration };
 }
 
 beforeEach(() => {
@@ -312,6 +317,49 @@ describe("offline worker", () => {
     expect(page?.status).toBe(200);
   });
 
+  it("shows the older copy of a language until the new one is there", async () => {
+    const { net, stores, worker } = await installed();
+    write("fr/places/farol.html", "fr farol 2");
+    net.answers.set("/fr/places/farol", () => new Response("fr farol 1"));
+    buildWorker(dist);
+    const next = start(net, stores);
+    await next.lifecycle("install");
+    const save = { data: { type: "save-pages", locale: "fr" }, ports: [] };
+    await worker.lifecycle("message", save);
+    const older = [...stores.keys()].filter((n) => n.startsWith("guia-pages"));
+    net.online = false;
+    await next.lifecycle("activate");
+    const open = async () => {
+      const page = await next.request("/fr/places/farol", { mode: "navigate" });
+      return page!.text();
+    };
+    expect(await open()).toBe("fr farol 1");
+    // With signal again the new copy arrives, and the older one can go.
+    net.online = true;
+    net.answers.set("/fr/places/farol", () => new Response("fr farol 2"));
+    await next.lifecycle("message", save);
+    net.online = false;
+    expect(await open()).toBe("fr farol 2");
+    const left = [...stores.keys()].filter((n) => n.startsWith("guia-pages"));
+    expect(left).toHaveLength(1);
+    expect(older).toHaveLength(1);
+    expect(left).not.toEqual(older);
+  });
+
+  it("leaves the copy of a version that is waiting alone", async () => {
+    const { net, stores, worker } = await installed();
+    write("en/places/farol.html", "corrected");
+    buildWorker(dist);
+    await start(net, stores).lifecycle("install");
+    const before = [...stores.keys()];
+    worker.registration.waiting = {};
+    await worker.lifecycle("message", {
+      data: { type: "save-pages", locale: "fr" },
+      ports: [],
+    });
+    expect([...stores.keys()]).toEqual(expect.arrayContaining(before));
+  });
+
   it("takes over without a signal, too", async () => {
     const { net, stores, worker } = await installed();
     write("fr/places/farol.html", "fr farol 2");
@@ -432,6 +480,16 @@ describe("what may be stored (legacy #65)", () => {
     net.online = false;
     const saved = await worker.request(schedules);
     expect(await saved!.text()).toBe("times");
+  });
+
+  it("passes an answer on when the phone has no room to keep it", async () => {
+    const { net, stores, worker } = await installed();
+    const full = new FakeCache(net);
+    full.put = async () => Promise.reject(new Error("QuotaExceededError"));
+    stores.set("guia-data-v1", full);
+    net.answers.set(schedules, () => new Response("times"));
+    const answer = await worker.request(schedules);
+    expect(await answer!.text()).toBe("times");
   });
 
   it("leaves a boat list from yesterday to the network when it can", async () => {
