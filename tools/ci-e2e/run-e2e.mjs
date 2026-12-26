@@ -13,9 +13,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-/** Each of these already picks one part of the config. */
-const SELECTORS = [
-  "PLAYWRIGHT_LOCAL_API",
+/** Each of these points the config at a scratch export. */
+const EXPORT_ROOTS = [
   "PLAYWRIGHT_FLAGSHIP_EXPORT_ROOT",
   "PLAYWRIGHT_WIDGET_EXPORT_ROOT",
 ];
@@ -29,7 +28,11 @@ const SELECTORS = [
  */
 export function e2eRuns(args, env) {
   const command = ["test", "-c", "playwright.e2e.config.ts", ...args];
-  const asked = args.length > 0 || SELECTORS.some((name) => env[name]);
+  const asked =
+    args.length > 0 ||
+    // The config turns the mode on for "1" alone.
+    env.PLAYWRIGHT_LOCAL_API === "1" ||
+    EXPORT_ROOTS.some((name) => env[name]);
   if (asked) return [{ args: command, env }];
   return [
     { args: command, env },
