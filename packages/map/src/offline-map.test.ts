@@ -101,6 +101,16 @@ describe("planOfflineMap", () => {
     );
   });
 
+  it("asks for a list of fonts the way the map does, commas and all", () => {
+    const layers = [
+      { layout: { "text-font": ["Noto Sans Regular", "Arial Unicode MS"] } },
+    ];
+    const { assets } = planOfflineMap({ ...style, layers }, planet, island, 14);
+    expect(assets).toContain(
+      "https://tiles.example.org/fonts/Noto%20Sans%20Regular,Arial%20Unicode%20MS/0-255.pbf",
+    );
+  });
+
   it("refuses an area over the provider's limit", () => {
     const state = { west: -52, south: -4, east: -46, north: 0 };
     expect(() => planOfflineMap(style, planet, state, 14)).toThrow(
