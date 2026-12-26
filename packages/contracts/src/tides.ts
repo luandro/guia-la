@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { slugSchema } from "./destination";
 import { successEnvelopeSchema } from "./envelope";
+import { tideTableSchema } from "./tide-tables";
 
 export const tideParamsSchema = z.strictObject({ slug: slugSchema });
 
@@ -18,6 +19,8 @@ export const tidePointSchema = z.strictObject({
   /** The same instant as a wall time in the destination's zone. */
   local_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   height_m: z.number().finite(),
+  /** Set on the points of a published table (`table`), never on samples. */
+  turn: z.enum(["high", "low"]).optional(),
 });
 export type TidePointPayload = z.infer<typeof tidePointSchema>;
 
@@ -40,6 +43,11 @@ export const tideDataSchema = z.discriminatedUnion("data_available", [
       /** Inclusive at second precision: ending at 23:59:59 local still covers that day. */
       valid_until: z.iso.datetime(),
     }),
+    /**
+     * Set when the points are the highs and lows of a published table. They
+     * are then the only heights known: nothing may be drawn between them.
+     */
+    table: tideTableSchema.optional(),
     /** Only points inside the local day, ascending. */
     points: z.array(tidePointSchema).min(1),
   }),

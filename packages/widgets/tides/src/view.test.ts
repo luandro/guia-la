@@ -13,8 +13,14 @@ import {
   SERIES,
   serverFailure,
   seriesInvalid,
+  tableDay,
 } from "./fixtures";
-import { formatInstant, tideExtremes, toTidesView } from "./view";
+import {
+  formatInstant,
+  formatTableHeight,
+  tideExtremes,
+  toTidesView,
+} from "./view";
 
 const at = (iso: string) => new Date(iso);
 
@@ -22,6 +28,7 @@ describe("tide fixtures", () => {
   it.each([
     ["available day", availableDay],
     ["last series day", lastSeriesDay],
+    ["published table day", tableDay],
     ["after series end", afterSeriesEnd],
     ["provider failed", providerFailed],
     ["no series", noSeries],
@@ -51,6 +58,36 @@ describe("toTidesView", () => {
     if (view.kind !== "curve") throw new Error("expected a curve");
     expect(view.points).toHaveLength(24);
     expect(view.points[0]).toEqual({ localTime: "00:00", heightM: 2.35 });
+  });
+
+  it("lists a published table's tides, first and last of the day included, and draws no curve", () => {
+    const view = toTidesView(tableDay, at("2027-01-14T15:00:00Z"));
+    expect(view).toMatchObject({
+      kind: "table",
+      localDate: "2027-01-14",
+      checkedAt: SERIES.fetched_at,
+      validUntil: "2027-01-15T03:00:00.000Z",
+      table: { station: "Fixture Point", license: "CC0-1.0" },
+      tides: [
+        { localTime: "02:10", heightM: 3.4, turn: "high" },
+        { localTime: "08:20", heightM: 0.55, turn: "low" },
+        { localTime: "14:35", heightM: 3.2, turn: "high" },
+        { localTime: "20:50", heightM: 0.6, turn: "low" },
+      ],
+    });
+    expect(view).not.toHaveProperty("points");
+  });
+
+  it("stops showing yesterday's table once local midnight has passed", () => {
+    expect(toTidesView(tableDay, at("2027-01-15T03:00:00Z"))).toMatchObject({
+      kind: "unavailable",
+      reason: "expired",
+    });
+  });
+
+  it("writes a table's heights with the two decimals it prints", () => {
+    expect(formatTableHeight(3.9, "pt-BR")).toBe("3,90");
+    expect(formatTableHeight(0, "en")).toBe("0.00");
   });
 
   it("stops showing a cached curve once local midnight has passed (legacy #62)", () => {
