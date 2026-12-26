@@ -129,7 +129,11 @@ export async function saveForOffline({
   const keep = async ({ cache, url }: { cache: Cache; url: string }) => {
     const saved = await cache.match(url);
     if (saved) return count(cache, (await saved.blob()).size);
-    const response = await fetch(url);
+    // A photo's address stays when its picture changes, so that is checked.
+    const response = await fetch(
+      url,
+      cache === photos ? { cache: "no-cache" } : undefined,
+    );
     // The provider has no file for this font range or empty sea tile; the
     // map draws without it, online too. The guide's own map code is needed.
     if (provided.has(url) && response.status === 404) return;

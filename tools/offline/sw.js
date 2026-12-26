@@ -162,7 +162,8 @@ async function renewSaved() {
   await addMissing(map, BUILD.map);
   const photos = await caches.open(PHOTOS);
   for (const path of BUILD.photos) {
-    if (!(await photos.match(path))) await storePhoto(path, await fetch(path));
+    if (await photos.match(path)) continue;
+    await storePhoto(path, await fetch(path, { cache: "no-cache" }));
   }
 }
 
@@ -345,7 +346,8 @@ async function photo(event) {
   const saved = await (await caches.open(PHOTOS)).match(path);
   if (saved && isCurrent(path, saved)) return saved;
   try {
-    const response = await fetch(request);
+    // Checked with the site: the browser may still hold an older picture.
+    const response = await fetch(path, { cache: "no-cache" });
     // The picture shows while it arrives. A phone without room keeps none.
     event.waitUntil(storePhoto(path, response.clone()).catch(() => {}));
     return response;
