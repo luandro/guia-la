@@ -45,6 +45,8 @@ Source: [Workers limits](https://developers.cloudflare.com/workers/platform/limi
 | One place | 5.0 ms | 29 ms |
 | Tides, none loaded | 10.4 ms | 44 ms |
 
+A day from the tide table costs what the empty answer costs: 11.4 ms beside 11.9 ms, measured together on 2026-12-26 on a slower computer (2.10 GHz), where next boats took 7 ms.
+
 Usual requests fit, except tides, which sit at the limit. The first request of a fresh Worker does not fit on this computer. How often Cloudflare starts a fresh one for a small site, and whether its room for overruns covers that, was not measured: the test site has to show it.
 
 - **i18n:** `places.source` and `privacy.*` in the six catalogs. A source's name and terms are shown as written in the content file.
