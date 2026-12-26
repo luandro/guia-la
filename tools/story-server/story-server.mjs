@@ -51,6 +51,10 @@ export const LOCAL_API_CONTROL = "/__e2e/local-api";
 /** The only addresses --local-api may listen on: its control route stops and starts a process. */
 const LOOPBACK = ["127.0.0.1", "localhost", "::1"];
 
+/** The origin of a server on `host`: an IPv6 address goes in brackets. */
+export const originOf = (host, port) =>
+  `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
+
 /** Hop-by-hop headers of an upstream answer: never passed on as they are. */
 const HOP_BY_HOP = [
   "connection",
@@ -218,7 +222,7 @@ export function startStoryServer({
     if (
       !allowedHosts.includes(authority?.toLowerCase()) ||
       (req.headers.origin !== undefined &&
-        req.headers.origin !== `http://${host}:${listeningPort}`)
+        req.headers.origin !== originOf(host, listeningPort))
     ) {
       return answer(403, { error: "forbidden" });
     }
@@ -394,7 +398,7 @@ export function startStoryServer({
         // readiness check turns 200) only once the API runs.
         if (localApi) await startApi();
         return {
-          url: `http://${host}:${listeningPort}`,
+          url: originOf(host, listeningPort),
           port: listeningPort,
           close,
           ...(localApi

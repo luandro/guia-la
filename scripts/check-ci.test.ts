@@ -194,6 +194,7 @@ describe("check:ci runner", () => {
       PLAYWRIGHT_WIDGET_EXPORT_ROOT: "/elsewhere",
       PLAYWRIGHT_WIDGET_PROFILE: "flagship",
       PLAYWRIGHT_NOT_FOUND_FALLBACK: "1",
+      PLAYWRIGHT_LOCAL_API: "1",
       PATH: "/bin",
     });
     expect(env).toEqual({ CI: "1", PATH: "/bin" });

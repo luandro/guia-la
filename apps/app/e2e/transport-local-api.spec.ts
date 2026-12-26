@@ -191,11 +191,20 @@ function pageAnswer<T>(page: Page, path: string): Promise<Answer<T>> {
 
 /** Open the transport page and prove it shows what the API answered. */
 async function expectTransportPage(page: Page, locale: Words) {
-  const text = words[locale];
   const next = pageAnswer<BoatsNext>(page, "/boats/next");
   const listed = pageAnswer<Schedules>(page, "/boats/schedules");
   await page.goto(`/${locale}/widgets/transport`);
-  const [boats, schedules] = [await next, await listed];
+  await expectBoats(page, locale, await next, await listed);
+}
+
+/** Prove the open transport page shows these two answers of the API. */
+async function expectBoats(
+  page: Page,
+  locale: Words,
+  boats: Answer<BoatsNext>,
+  schedules: Answer<Schedules>,
+) {
+  const text = words[locale];
 
   // Same origin, and the real API: never a mocked answer.
   expect(new URL(page.url()).origin).toBe(new URL(boats.origin).origin);
@@ -361,49 +370,67 @@ test("a route opens its week, and the way back returns to the transport page", a
   ).toBeVisible();
 });
 
-test("a stopped API leaves an error with retry for each read; a returned API answers the retry", async ({
-  page,
-  request,
-}) => {
-  await page.goto("/en/widgets/transport");
-  const timetables = page.getByRole("heading", {
-    level: 2,
-    name: words.en.schedules.heading,
+test.describe("while the API is stopped", () => {
+  // Whatever stopped the test below, the specs after it need the API. A start
+  // while it runs changes nothing.
+  test.afterEach(async ({ request }) => {
+    const started = await request.post(`${CONTROL}/start`, {
+      timeout: 180_000,
+    });
+    expect(started.ok()).toBe(true);
   });
-  await expect(timetables).toBeVisible();
 
-  // Stop the real API: the E2E server's control route stops its child.
-  const stopped = await request.post(`${CONTROL}/stop`, { timeout: 60_000 });
-  expect(stopped.ok()).toBe(true);
+  test("a stopped API leaves an error with retry for each read; a returned API answers the retry", async ({
+    page,
+    request,
+  }) => {
+    await page.goto("/en/widgets/transport");
+    const timetables = page.getByRole("heading", {
+      level: 2,
+      name: words.en.schedules.heading,
+    });
+    await expect(timetables).toBeVisible();
 
-  // The API lets a browser keep an answer for 60 seconds: drop those copies,
-  // so that the reload has to ask the stopped API.
-  const devtools = await page.context().newCDPSession(page);
-  await devtools.send("Network.clearBrowserCache");
+    // Stop the real API: the E2E server's control route stops its child.
+    const stopped = await request.post(`${CONTROL}/stop`, { timeout: 60_000 });
+    expect(stopped.ok()).toBe(true);
 
-  // Fresh reads fail, and the page shows its error with a way to retry.
-  const refused = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname.startsWith(API) &&
-      response.status() >= 500,
-    { timeout: 30_000 },
-  );
-  await page.reload();
-  expect((await refused).status()).toBe(503);
-  const retry = page.getByRole("button", { name: copy.common.retry });
-  await expect(retry.first()).toBeVisible();
-  await expect(
-    page.getByRole("alert").filter({ hasText: words.en.error }).first(),
-  ).toBeVisible();
-  // Nothing from before the stop is shown as current.
-  await expect(page.getByText(/·\s*\d\d:\d\d/)).toHaveCount(0);
+    // The API lets a browser keep an answer for 60 seconds: drop those copies,
+    // so that the reload has to ask the stopped API.
+    const devtools = await page.context().newCDPSession(page);
+    await devtools.send("Network.clearBrowserCache");
 
-  // A fresh API (a fresh seed), then every read that failed is retried.
-  const started = await request.post(`${CONTROL}/start`, { timeout: 180_000 });
-  expect(started.ok()).toBe(true);
-  for (let i = 0; i < 4 && (await retry.count()) > 0; i++) {
+    // Fresh reads fail, and the page shows its error with a way to retry.
+    const refused = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname.startsWith(API) &&
+        response.status() >= 500,
+      { timeout: 30_000 },
+    );
+    await page.reload();
+    expect((await refused).status()).toBe(503);
+    const retry = page.getByRole("button", { name: copy.common.retry });
+    // One error for each read: the next boat and the timetables.
+    await expect(retry).toHaveCount(2);
+    await expect(
+      page.getByRole("alert").filter({ hasText: words.en.error }),
+    ).toHaveCount(2);
+    // Nothing from before the stop is shown as current.
+    await expect(page.getByText(/·\s*\d\d:\d\d/)).toHaveCount(0);
+
+    // A fresh API (a fresh seed), then every read that failed is retried.
+    const started = await request.post(`${CONTROL}/start`, {
+      timeout: 180_000,
+    });
+    expect(started.ok()).toBe(true);
+    const next = pageAnswer<BoatsNext>(page, "/boats/next");
+    const listed = pageAnswer<Schedules>(page, "/boats/schedules");
     await retry.first().click();
-  }
-  await expect(timetables).toBeVisible();
-  await expect(retry).toHaveCount(0);
+    await expect(retry).toHaveCount(1);
+    await retry.click();
+    // A button that is gone may only be a read still loading: both sections
+    // show what the API now answers.
+    await expectBoats(page, "en", await next, await listed);
+    await expect(retry).toHaveCount(0);
+  });
 });

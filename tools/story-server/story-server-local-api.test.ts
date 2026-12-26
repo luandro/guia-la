@@ -26,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   forwardRequest,
   LOCAL_API_CONTROL,
+  originOf,
   startStoryServer,
 } from "./story-server.mjs";
 
@@ -156,6 +157,13 @@ describe("forwardRequest", () => {
       api.closeAllConnections();
       api.close();
     }
+  });
+});
+
+describe("originOf", () => {
+  it("puts an IPv6 address in brackets, so a browser can open it", () => {
+    expect(originOf("::1", 6106)).toBe("http://[::1]:6106");
+    expect(originOf("127.0.0.1", 6106)).toBe("http://127.0.0.1:6106");
   });
 });
 
@@ -590,11 +598,7 @@ describe("story-server CLI with localApi", () => {
       );
       process.kill(-(child.pid as number), "SIGTERM");
       await exited;
-      const leftover = () =>
-        readdirSync(tmp).filter(
-          (name) =>
-            name.startsWith("local-api-") || name.startsWith("miniflare-"),
-        );
+      const leftover = () => readdirSync(tmp);
       const waitUntil = Date.now() + 20_000;
       while (leftover().length > 0 && Date.now() < waitUntil) await sleep(100);
       expect(leftover()).toEqual([]);

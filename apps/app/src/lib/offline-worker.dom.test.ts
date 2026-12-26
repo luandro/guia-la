@@ -95,3 +95,13 @@ it("keeps the photos the first page showed before the worker was there", async (
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
 });
+
+it("asks again on a later screen when the signal failed the first time", async () => {
+  worker.controller = {};
+  read.readBoatSchedules.mockRejectedValueOnce(new Error("no signal"));
+  await keep("en");
+  await keep("en");
+  expect(read.readBoatSchedules).toHaveBeenCalledTimes(2);
+  await keep("en");
+  expect(read.readBoatSchedules).toHaveBeenCalledTimes(2);
+});

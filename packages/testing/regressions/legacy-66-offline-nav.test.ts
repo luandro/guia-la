@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { loadFixture } from "@guia-la/testing/fixtures";
 import { renderWithTheme } from "@guia-la/testing/render";
+import { flagshipRegistry } from "@guia-la/testing/widgets";
 
-import { registry } from "../../../apps/app/src/generated/registry";
+import cotijuba from "../../../destinations/cotijuba/destination";
 import { createT } from "../../../apps/app/src/i18n";
 
 /**
@@ -33,6 +34,11 @@ vi.mock("@/data/destination", async () => {
   };
   return { getJourneyDataset: () => ({ ok: true as const, value }) };
 });
+
+// Every destination's widgets, whatever profile was composed last.
+vi.mock("@/generated/registry", async () => ({
+  registry: (await import("@guia-la/testing/widgets")).flagshipRegistry,
+}));
 
 // This trap lives in packages/testing, which does not resolve the app's
 // native dependencies. Mock the router and the safe-area provider through the
@@ -70,9 +76,9 @@ const t = createT("en");
 const destination = loadFixture("cotijuba", "destination");
 const places = loadFixture("cotijuba", "places");
 
-/** The other screens the list links, above the places (MVP M3). */
-const WIDGET_LINKS = Object.keys(registry)
-  .filter((id) => id !== "places")
+/** The destination's other screens the list links, above the places (MVP M3). */
+const WIDGET_LINKS = Object.keys(flagshipRegistry)
+  .filter((id) => id !== "places" && new Set<string>(cotijuba.widgets).has(id))
   .map((id) => `/en/widgets/${id}`);
 // The map of the places comes first, above the other widgets.
 const MAP_LINK = "/en/widgets/places";
