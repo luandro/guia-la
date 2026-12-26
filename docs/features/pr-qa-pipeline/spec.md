@@ -109,14 +109,14 @@ Numbered so PRs and tests can cite them (`QA-R3`).
   Anyone else's command is ignored with a notice in the job log.
 - **QA-R12 Reset on push.** A new head commit on a `ui` or `ui-api` PR sets
   `Human QA` = pending on that commit.
-- **QA-R13 UI and API e2e on workerd.** For tracks `ui-api` and `api`, CI
-  starts the PR's API Worker on workerd through Miniflare (as
-  `tools/d1-parity/workerd-http.run.ts` does), with a fresh local D1, the
-  PR's migrations from `packages/db/drizzle` applied and `packages/fixtures`
-  seeded, and runs the API e2e journeys against it. When the app reads an API
-  base URL at build time (phase 08 route wiring), the web export is built
-  pointed at that local API and the app journeys run against it too. No cloud
-  account, no network.
+- **QA-R13 UI and API e2e with the local site.** For tracks `ui-api` and
+  `api`, CI runs the PR's site and API together with `pnpm launch:local`
+  (`tools/launch/local-site.ts`: one Worker under `wrangler dev`, the
+  migrations and the checked content load that go online, no Cloudflare
+  account), as `apps/app/e2e/launch-site.spec.ts` already does, and runs the
+  app and API e2e journeys against that origin. The app reads its API address
+  through `apiBaseUrlFor` (`apps/app/src/config/runtime.ts`). Extend the
+  launch tooling where needed; do not build a second harness.
 - **QA-R14 Kill switches.** `QA_MODEL_ENABLED` and `QA_FIXER_ENABLED` are
   repository variables, off by default. Off means the stage is skipped and the
   comment says "Model check off". No other part depends on them.
@@ -144,8 +144,7 @@ pull_request ──► qa-track (classify) ──► ci.yml (Fast gate, e2e, a11
     `apps/storybook/dist/index.json`.
   - `tools/qa-model/` capture script, model prompt, findings schema, round
     counter and patch validator (QA-R6 to QA-R9).
-  - `tools/qa-api-harness/` workerd API with seeded D1 (QA-R13), sharing
-    bundling code with `tools/d1-parity` rather than copying it.
+  - No new API harness: QA-R13 reuses `tools/launch/` (`launch:local`).
 - **Workflows:**
   - `web-preview.yml`: build job also runs `pnpm storybook:build` and copies
     `apps/storybook/dist` to `apps/app/dist/storybook/` before the stamp,
@@ -161,10 +160,11 @@ pull_request ──► qa-track (classify) ──► ci.yml (Fast gate, e2e, a11
   except the model endpoint, no tools, read-only inputs mounted, JSON output
   file, as `review.yml` runs RevEngine. Model and effort come from
   `vars.QA_MODEL` and `vars.QA_EFFORT` with defaults in the workflow.
-- **Hosted API preview (later, not in this build):** per-PR API Worker preview
-  plus a per-PR D1 `guia-la-pr-<n>` seeded with fixtures, created on deploy
-  and deleted on close and by the daily sweep; app export built with that API
-  URL; no R2; admin routes behind Access. Needs owner approval items 3 and 11
+- **Hosted API preview (later, not in this build):** a per-PR copy of the
+  launch Worker (site and API in one, built from `tools/launch/worker-config.ts`)
+  plus a per-PR D1 `guia-la-pr-<n>` seeded with the checked content load,
+  created on deploy and deleted on close and by the daily sweep; no R2; admin
+  routes behind Access. Needs owner approval items 3 and 11
   and the spike in the intent's open questions.
 
 ## i18n

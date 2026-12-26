@@ -8,6 +8,12 @@ One PR per step, each based on `main`, each test-first (D-15: commit the
 failing test, quote the red and green runs in the PR). Steps 1 and 2 can run
 in parallel; every later step needs the one before it merged.
 
+**First round (refreshed 2026-12-26): steps 1 to 3 only.** The cotiju.app
+launch comes first. Steps 1 to 3 cost nothing, touch no native build path
+(`NATIVE_PATH_PATTERNS` in `tools/native-trigger/decide.mjs`), and give the
+owner a Storybook link per UI PR. Steps 4 to 8 start after the launch, at the
+owner's word.
+
 | Step | PR | Requirements | Files that change | Needs from the owner |
 | --- | --- | --- | --- | --- |
 | 0 | Merge #131 (comment tool) and #130 (provenance tool), then their wiring PR | QA-R10 base | `tools/web-preview/*`, `web-preview.yml` | Review and merge; workflow approval |
@@ -18,7 +24,7 @@ in parallel; every later step needs the one before it merged.
 | 5 | Model checker, report only | QA-R6, QA-R7, QA-R14 | `tools/qa-model/` (capture, prompt, schema, tests), `qa.yml` checker job | Workflow approval; set `QA_MODEL_ENABLED` when ready |
 | 6 | Owner commands and `Human QA` status | QA-R11, QA-R12 | `qa.yml` command job, `tools/qa-model/commands.mjs` | Workflow approval |
 | 7 | Model fixer and loop bounds | QA-R8, QA-R9, QA-R14 | `tools/qa-model/validate-patch.mjs`, `rounds.mjs`, `qa.yml` fix, check and push jobs | Workflow approval; create `QA_FIXER_TOKEN`; set `QA_FIXER_ENABLED` |
-| 8 | UI and API e2e on workerd | QA-R13 | `tools/qa-api-harness/`, `apps/api/e2e/`, `ci.yml` `e2e-api` job | Workflow approval |
+| 8 | UI and API e2e with the local site | QA-R13 | extend `tools/launch/` and `apps/app/e2e/`, `ci.yml` `e2e-api` job | Workflow approval |
 | 9 | Hosted API preview (not in this build) | spec Design, last bullet | spike doc under `docs/spikes/` first | Approval items 3 and 11, Cloudflare token scope |
 
 After step 5, run the checker report-only on at least three real UI PRs (the
@@ -83,7 +89,7 @@ the PR before step 7 turns on fixing.
   paid tier risk (D-08); the existing preview Worker already serves static
   files.
 - **A shared staging API for every PR:** PRs that change migrations would
-  break each other; per-PR databases or the workerd harness avoid that.
+  break each other; per-PR databases or the local site avoid that.
 - **Putting the loop in `transistir/factory-runtime` now:** the factory does
   not run on guia-la yet; `qa.yml` is the bridge and is switched off when it
   does.

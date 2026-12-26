@@ -15,13 +15,15 @@
      Storybook deep links, app preview links and a short checklist, who answers
      `/qa pass` or `/qa fail <notes>`.
   UI-only PRs get Storybook and the app preview. UI and API PRs also get e2e
-  with a real API and seeded database (first in CI on workerd, later a hosted
+  with a real API and seeded database (first in CI with the launch's local
+  site, later a hosted
   per-PR API preview). API-only PRs get e2e and the existing code reviewers, with no model UI
   check and no human UI step.
 - **Affected users and systems:** the owner (human QA); agents that author PRs
   (Claude threads, Codex, Antigravity, later the Transistir factory); GitHub
   Actions; the `guia-la-preview` Cloudflare Worker; `tools/web-preview`;
-  Storybook (`apps/storybook`); the e2e suites; later `apps/api` and D1.
+  Storybook (`apps/storybook`); the e2e suites; later the launch tooling in
+  `tools/launch/` (one Worker for the site and the API) and D1.
 - **Constraints:**
   - D-08 free tiers only. No paid plan. Model runs use the owner's existing
     plan token (`CLAUDE_CODE_OAUTH_TOKEN`, already used by `review.yml`) behind
@@ -49,9 +51,13 @@
   2. `Human QA` is a commit status recorded on every UI-track PR. Making it
      required is the owner's D-24 and branch-rule change.
   3. Three fix rounds per PR.
-  4. Admin screens are checked only in the workerd e2e until a preview Access
+  4. Admin screens are checked only in the local-site e2e until a preview Access
      application exists.
   5. An owner `/qa fail` starts a fresh count of three rounds.
+- **Launch first (refreshed 2026-12-26):** the launch on cotiju.app comes
+  before this pipeline. The first build round is plan steps 1 to 3 only: they
+  cost nothing, start no Expo build and give the owner a Storybook link on UI
+  PRs during launch work. Steps 4 to 8 wait until after the launch.
 - **Open questions:**
   - How many D1 databases the Workers Free plan allows, and whether a Worker
     preview version can bind its own D1 database (decides the hosted API

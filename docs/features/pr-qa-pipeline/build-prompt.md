@@ -17,10 +17,15 @@ prompt if they disagree:
 6. `.github/workflows/web-preview.yml`, `.github/workflows/review.yml` and
    `tools/web-preview/` (the trust model and code style to copy)
 
-**Goal.** Deliver plan steps 1 to 8 as separate pull requests against
-`main`, in the plan's order. Step 0 (PRs #131 and #130 and their wiring) and
-step 9 (hosted API preview) are not yours: check whether step 0 has merged
-before you start step 4, and stop at step 9.
+**Goal.** Deliver plan steps 1, 2 and 3 as separate pull requests against
+`main`. Steps 1 and 2 can run in parallel; step 3 builds on step 2. Then stop
+and report: steps 4 to 9 are a later round that starts only at the owner's
+word, after the cotiju.app launch.
+
+**Launch week care:** other agents are landing the cotiju.app launch at the
+same time. Rebase on `main` before each PR. Touch no path listed in
+`NATIVE_PATH_PATTERNS` (`tools/native-trigger/decide.mjs`), because those
+start paid native builds. Do not change `tools/launch/` in this round.
 
 **How to work, for every step:**
 
