@@ -44,7 +44,9 @@ function inCharge(): Promise<void> {
  * again takes them from the browser's own store and lets the worker keep them.
  */
 function keepShownPhotos(): void {
-  for (const { src } of document.querySelectorAll("img")) {
+  for (const { src, naturalWidth } of document.querySelectorAll("img")) {
+    // A width means it has loaded; the list's far photos wait to be seen.
+    if (naturalWidth === 0) continue;
     if (!src.startsWith(`${location.origin}/photos/`)) continue;
     void fetch(src, { cache: "force-cache" }).catch(() => {});
   }
