@@ -22,6 +22,29 @@ export const Directory = {
     />
   ),
 };
+// A published email and no phone: the card shows the address, not "no contact".
+export const EmailOnly = {
+  render: () => (
+    <LocalServicesScreen
+      state="ready"
+      services={[
+        {
+          ...SYNTHETIC_SERVICES[0]!,
+          id: "fx-svc-email",
+          slug: "moto-taxi-so-email",
+          name: {
+            ...SYNTHETIC_SERVICES[0]!.name,
+            value: "Moto-táxi só por e-mail (fictício)",
+          },
+          contact: { phone: null, email: "ponto@example.invalid" },
+        },
+      ]}
+      t={t}
+      onCall={noCall}
+      locale="en"
+    />
+  ),
+};
 export const Loading = {
   render: () => <LocalServicesScreen state="loading" t={t} />,
 };

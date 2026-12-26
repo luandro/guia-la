@@ -13,7 +13,9 @@
       "machineTranslated": "Tradução automática",
       "showingOriginal": "Mostrando o texto original",
       "retry": "Tentar de novo",
-      "emptyHint": "Os serviços aparecem aqui depois que um editor os verifica."
+      "emptyHint": "Os serviços aparecem aqui depois que um editor os verifica.",
+      "email": "E-mail",
+      "callFailed": "Este aparelho não conseguiu iniciar a ligação. Você pode discar o número:"
     }
   }
 }

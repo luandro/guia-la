@@ -25,6 +25,8 @@ export const manifest = defineWidget({
     "widgets.local-services.source",
     "widgets.local-services.checked",
     "widgets.local-services.noContact",
+    "widgets.local-services.email",
+    "widgets.local-services.callFailed",
     "widgets.local-services.machineTranslated",
     "widgets.local-services.showingOriginal",
   ],

@@ -13,7 +13,9 @@
       "machineTranslated": "Automatisch vertaald",
       "showingOriginal": "Originele tekst getoond",
       "retry": "Opnieuw proberen",
-      "emptyHint": "Diensten verschijnen hier zodra een redacteur ze heeft gecontroleerd."
+      "emptyHint": "Diensten verschijnen hier zodra een redacteur ze heeft gecontroleerd.",
+      "email": "E-mail",
+      "callFailed": "Dit apparaat kon het gesprek niet starten. Je kunt het nummer zelf bellen:"
     }
   }
 }
