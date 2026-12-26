@@ -75,6 +75,8 @@ The live site takes one JSON file with everything a visitor reads. Keep it outsi
 - A moto-taxi's `phone` needs `phoneConsent` beside it, with `consentedAt`, `recordedBy` (a role, not a name) and `scope`. If the person changes their mind, remove `phone` and run the command again: the number leaves the site and the API at once.
 - `boats` and `services` (moto-taxi stands) can stay empty. Their fields are in `packages/contracts/src/checked-content.ts`, and the command names any field that is wrong.
 
+Tides aren't in the file. Every launch loads the Brazilian Navy's printed table for Ilha do Mosqueiro (`tools/launch/tides/`), the nearest place that has one, and the site credits it. It covers 2027 only: from January 1, 2028 the site says that tides are out of date, until someone adds the next year's table, as [the notes beside it](../../tools/launch/tides/README.md) say.
+
 Look at the site with your content on your own computer first, at `http://127.0.0.1:8788`:
 
     pnpm launch:local --content tools/launch/content/launch.json

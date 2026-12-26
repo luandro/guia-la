@@ -14,6 +14,7 @@ import {
   manifest,
 } from "@guia-la/widgets-tides";
 import { act } from "react";
+import { Linking, Platform } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -23,6 +24,7 @@ import {
   networkFailure,
   noSeries,
   providerFailed,
+  tableDay,
 } from "./fixtures";
 
 const LOCALES = ["en", "pt-BR", "es", "fr", "nl", "de"];
@@ -166,6 +168,96 @@ describe("tides screen with data", () => {
           null,
         );
       }
+    } finally {
+      view.unmount();
+    }
+  });
+
+  it("lists a published table as highs and lows with where they hold, and draws no bars", async () => {
+    const view = render(async () => tableDay);
+    try {
+      await settle();
+      const rows = [...view.container.querySelectorAll('[role="listitem"]')];
+      expect(rows.map((row) => row.textContent)).toEqual([
+        "02:10widgets.tides.highwidgets.tides.height(height=3.40)",
+        "08:20widgets.tides.lowwidgets.tides.height(height=0.55)",
+        "14:35widgets.tides.highwidgets.tides.height(height=3.20)",
+        "20:50widgets.tides.lowwidgets.tides.height(height=0.60)",
+      ]);
+      expect(bars(view.container)).toHaveLength(0);
+      const text = textOf(view.container);
+      for (const part of [
+        "widgets.tides.curveHeading(date=Jan 14, 2027",
+        "widgets.tides.tableStation(station=Fixture Point)",
+        "widgets.tides.tableDiffers",
+        "widgets.tides.notForNavigation",
+        // The day it was checked: no hour is known.
+        "widgets.tides.checked(date=Jan 10, 2027)",
+        "widgets.tides.validUntil(date=Jan 15, 2027",
+      ]) {
+        expect(text).toContain(part);
+      }
+      expect(text).not.toContain("widgets.tides.chartLabel");
+    } finally {
+      view.unmount();
+    }
+  });
+
+  it("links a table's credit to the table and to its license", async () => {
+    const view = render(async () => tableDay);
+    try {
+      await settle();
+      const links = [...view.container.querySelectorAll("a")];
+      expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual(
+        [
+          [
+            "widgets.tides.tableSource(publisher=Synthetic tide office (not real data))",
+            "https://example.invalid/tide-tables",
+          ],
+          [
+            "widgets.tides.tableLicense(license=CC0-1.0)",
+            "https://example.invalid/license",
+          ],
+        ],
+      );
+      expect(links[0]?.getAttribute("rel")).toContain("noopener");
+    } finally {
+      view.unmount();
+    }
+  });
+
+  it("opens a table's credit from a phone app, where there are no anchors", async () => {
+    const os = Platform.OS;
+    const open = vi
+      .spyOn(Linking, "openURL")
+      .mockRejectedValue(new Error("no"));
+    Platform.OS = "android";
+    const view = render(async () => tableDay);
+    try {
+      await settle();
+      expect(view.container.querySelectorAll("a")).toHaveLength(0);
+      const link = view.container.querySelector('[role="link"]');
+      act(() => (link as HTMLElement).click());
+      expect(open).toHaveBeenCalledWith("https://example.invalid/tide-tables");
+    } finally {
+      Platform.OS = os;
+      open.mockRestore();
+      view.unmount();
+    }
+  });
+
+  it("takes a table down at local midnight while the screen stays open", async () => {
+    vi.setSystemTime(new Date("2027-01-15T02:59:00Z"));
+    const view = render(async () => tableDay);
+    try {
+      await settle();
+      expect(textOf(view.container)).toContain("Fixture Point");
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+      });
+      const text = textOf(view.container);
+      expect(text).toContain("widgets.tides.unavailable.expired");
+      expect(text).not.toContain("Fixture Point");
     } finally {
       view.unmount();
     }

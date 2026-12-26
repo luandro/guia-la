@@ -408,6 +408,85 @@ describe("resolveTideDay: honest states", () => {
   });
 });
 
+describe("resolveTideDay: a published table", () => {
+  const TABLE = { source: "marinha-chm-2027", stationId: "ilha-do-mosqueiro" };
+  const point = (at: string, heightM: number) => ({ at: ms(at), heightM });
+  const table = (over: Partial<Series> = {}) =>
+    series({
+      ...TABLE,
+      fetchedAt: iso("2026-12-26T12:00:00Z"),
+      validFrom: iso("2027-04-01T03:00:00Z"),
+      validUntil: iso("2027-05-01T02:59:59Z"),
+      points: [
+        point("2027-04-01T06:40:00-03:00", 2.55),
+        point("2027-04-01T12:06:00-03:00", 1.26),
+        point("2027-04-01T18:57:00-03:00", 2.83),
+        point("2027-04-02T01:38:00-03:00", 1.18),
+      ],
+      ...over,
+    });
+  const noon = "2027-04-01T12:00:00-03:00";
+
+  it("holds until its last day, however long ago it was copied", () => {
+    const r = resolve(noon, [table()], []);
+    expect(r).toMatchObject({ available: true, localDate: "2027-04-01" });
+    expect(r.available && r.validUntil).toEqual(iso("2027-04-02T03:00:00Z"));
+    expect(resolve("2027-05-01T12:00:00-03:00", [table()], [])).toMatchObject({
+      available: false,
+      reason: "stale",
+    });
+  });
+
+  it("gives any other source, or another station under its name, no such pass", () => {
+    for (const other of [
+      { source: "src" },
+      { stationId: "st" },
+      { source: "toString" },
+    ]) {
+      const r = resolve(noon, [table(other)], []);
+      expect(r).toMatchObject({ available: false, reason: "stale" });
+    }
+  });
+
+  it("carries the table's credit and says which tide is high and which is low", () => {
+    const r = resolve(noon, [table()], []);
+    if (!r.available) throw new Error("expected available");
+    expect(r.table?.station).toBe("Ilha do Mosqueiro");
+    expect(r.points.map((p) => p.turn)).toEqual(["high", "low", "high"]);
+  });
+
+  it("reads each tide against the nearest one, so a tide the table leaves out misleads nobody", () => {
+    const points = [
+      point("2027-04-01T01:00:00-03:00", 0.5),
+      point("2027-04-01T07:00:00-03:00", 2.55),
+      point("2027-04-01T19:20:00-03:00", 2.83),
+      point("2027-04-02T01:20:00-03:00", 1.18),
+    ];
+    const r = resolve(noon, [table({ points })], []);
+    expect(r.available && r.points.map((p) => p.turn)).toEqual([
+      "low",
+      "high",
+      "high",
+    ]);
+  });
+
+  it("names no turn it cannot know", () => {
+    const alone = resolve(
+      noon,
+      [table({ points: table().points.slice(0, 1) })],
+      [],
+    );
+    expect(alone.available && alone.points[0]?.turn).toBeUndefined();
+  });
+
+  it("leaves the samples of a curve as they were", () => {
+    const r = resolve("2026-12-06T12:00:00Z", [series()]);
+    if (!r.available) throw new Error("expected available");
+    expect(r.table).toBeNull();
+    expect(r.points.every((p) => !("turn" in p))).toBe(true);
+  });
+});
+
 describe("parseSeries", () => {
   const row = (over: Record<string, unknown> = {}) => ({
     id: "s1",

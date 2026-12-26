@@ -39,7 +39,7 @@ const ROUTES = {
   "moto-taxi list": `${API}/services`,
   "places list": `${API}/places`,
   "one place": `${API}/places/praia-da-ponta-norte`,
-  "tides (none loaded)": `${API}/tides`,
+  tides: `${API}/tides`,
 };
 const REQUESTS = 400;
 const FRESH_STARTS = 8;
