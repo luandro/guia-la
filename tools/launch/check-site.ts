@@ -43,11 +43,13 @@ export async function checkSite(
 
   const problems: string[] = [];
   const locale = destinations[content.destination].defaultLocale;
+  const photos = content.places.flatMap((place) => place.photos ?? []);
   const scripts = new Set<string>();
   for (const path of [
     "/",
     `/${locale}/places`,
     ...content.places.map(({ slug }) => `/${locale}/places/${slug}`),
+    ...photos.map((photo) => `/photos/${photo.file}`),
   ]) {
     const res = await get(path);
     if (!res.ok) problems.push(`${path} answered ${res.status}`);

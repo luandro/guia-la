@@ -13,6 +13,9 @@
 7. **No request logs.** They would hold visitor IP addresses.
 8. **The owner's commands ask first.** Each names the account and what it will change, and going back also names what is online now. Nothing changes before a typed `yes`. Each launch ends by checking the site from outside.
 9. **Going back restores code and data together.** Every launch writes the database's Time Travel bookmark from just before its load into the version's message, so `pnpm launch:back` can return both. Migrations are part of the database, so they go back too.
+10. **One file, both sides.** The build turns the content file into files in the shape of the app's fixtures, and Metro takes them in the fixtures' place, so the pages and the API show the same places. A site built from content is refused if a fixture id is anywhere in it.
+11. **Checked and made-up never mix.** A fixture carries a fixture id; a checked place carries its source, link and terms, which its page shows. The app's loader refuses a destination that holds both.
+12. **Photos** are files of the site at `/photos/<file>`, at most two for each place, each with its credit, terms, text for people who can't see it, and the day its author agreed in writing. That day stays in the content file.
 
 ## Limits that apply
 
@@ -40,5 +43,5 @@ Source: [Workers limits](https://developers.cloudflare.com/workers/platform/limi
 
 Usual requests fit, except tides, which sit at the limit. The first request of a fresh Worker does not fit on this computer. How often Cloudflare starts a fresh one for a small site, and whether its room for overruns covers that, was not measured: the test site has to show it.
 
-- **i18n:** no visitor text in this unit.
+- **i18n:** `places.source` in the six catalogs. A source's name and terms are shown as written in the content file.
 - **Flags:** a small launch comes before the Phase 09 pilot and Phase 10, which `docs/roadmap.md` does not have yet.

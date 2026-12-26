@@ -14,6 +14,7 @@ import {
   ShowingOriginalBadge,
 } from "@/components/journey-ui";
 import { NotFoundView } from "@/components/not-found-view";
+import { PlaceSource } from "@/components/place-source";
 import { Screen } from "@/components/screen";
 import { getJourneyDataset } from "@/data/destination";
 import { useDestination } from "@/hooks/use-destination";
@@ -187,6 +188,7 @@ function DetailContent({ slug }: { slug: string }) {
         <Text variant="caption" style={{ color: tokens.colors.textMuted }}>
           {t("places.verifiedAt", { date: verified })}
         </Text>
+        <PlaceSource place={place} />
         <Link href={`/${locale}/places`} asChild>
           <Pressable style={linkTargetStyle(tokens)}>
             <Text variant="label" style={{ color: tokens.colors.primary }}>

@@ -44,6 +44,7 @@
     "s1": "pnpm export:web && ./scripts/s1-assert.sh cotijuba",
     "launch:login": "pnpm --dir tools/web-preview exec wrangler login",
     "launch:test": "node --import ./tools/d1-parity/ts-resolve.mjs tools/launch/launch.ts test",
+    "launch:live": "node --import ./tools/d1-parity/ts-resolve.mjs tools/launch/launch.ts live",
     "launch:back": "node --import ./tools/d1-parity/ts-resolve.mjs tools/launch/launch.ts back",
     "launch:local": "node --import ./tools/d1-parity/ts-resolve.mjs tools/launch/local.ts",
     "launch:measure": "node --import ./tools/d1-parity/ts-resolve.mjs tools/launch/measure.ts",

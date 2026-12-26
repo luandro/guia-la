@@ -1,43 +1,26 @@
 #!/usr/bin/env node
 // The owner's launch commands (docs/runbooks/launch.md):
 //
-//   pnpm launch:test          put the test site online, with made-up content
-//   pnpm launch:back <site>   bring back the version before (test or live)
+//   pnpm launch:test [--content <file>]    the test site; made-up content
+//                                          unless a file is given
+//   pnpm launch:live --content <file> [--domain <domain>]
+//   pnpm launch:back test|live             bring back the version before
 //
 // Each one says what it will change and waits for a yes.
-import { spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { parseArgs } from "node:util";
 
 import { parseCheckedContent } from "../../packages/contracts/src/checked-content.ts";
+import { exportSite, run, type ContentFile } from "./build.ts";
 import { checkSite } from "./check-site.ts";
 import { goBack, putOnline, Stopped } from "./cloudflare.ts";
-import type { OnlineEnv, Tools } from "./cloudflare.ts";
+import type { Tools } from "./cloudflare.ts";
 import { sampleContent } from "./sample-content.ts";
-import { repoRoot } from "./worker-config.ts";
+import { readContentFile } from "./site-content.ts";
 import { runWrangler } from "./wrangler.ts";
 
-function run(
-  command: string,
-  args: string[],
-  env: Record<string, string | undefined>,
-) {
-  const done = spawnSync(command, args, {
-    cwd: repoRoot,
-    env: { ...process.env, ...env },
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (done.error) throw done.error;
-  if (done.status !== 0) {
-    throw new Error(
-      `${command} ${args.join(" ")} failed:\n${done.stdout}${done.stderr}`,
-    );
-  }
-  return done.stdout;
-}
-
-const tools: Tools = {
+const tools = (file?: ContentFile): Tools => ({
   wrangler: runWrangler,
   say: (line) => console.log(line),
   async confirm(question) {
@@ -46,58 +29,82 @@ const tools: Tools = {
     prompt.close();
     return answer.trim().toLowerCase() === "yes";
   },
-  buildSite(env: OnlineEnv) {
-    console.log("Building the site. This takes a minute or two…");
-    const build = {
-      APP_ENV: env === "live" ? "production" : "staging",
-      APP_VARIANT: "cotijuba-web",
-      // Unset: the site reads the API at its own address.
-      APP_API_URL: undefined,
-    };
-    run("pnpm", ["compose", "--profile", "cotijuba-web"], build);
-    run(
-      "pnpm",
-      ["--dir", "apps/app", "exec", "expo", "export", "-p", "web", "--clear"],
-      build,
-    );
-    // The gates every export passes in CI.
-    run("pnpm", ["bundle:scan"], build);
-    run("pnpm", ["credentials:check"], build);
-    return join(repoRoot, "apps/app/dist");
-  },
+  buildSite: (env) => exportSite(env, file),
   checkSite,
   now: () => new Date(),
-};
+});
 
-function commit(): string {
-  const id = run("git", ["rev-parse", "HEAD"], {}).trim();
-  const changed = run("git", ["status", "--porcelain"], {}).trim() !== "";
-  return changed ? `${id}-changed` : id;
+/** What is checked out, and whether it differs from its commit. */
+function checkout() {
+  return {
+    commit: run("git", ["rev-parse", "HEAD"]).trim(),
+    changed: run("git", ["status", "--porcelain"]).trim() !== "",
+  };
 }
 
-async function main([command, site]: string[]): Promise<void> {
+function sample() {
+  const parsed = parseCheckedContent(sampleContent(new Date()), "pt-BR");
+  if (!parsed.ok) throw new Error(parsed.error.message);
+  return parsed.value;
+}
+
+async function main(args: string[]): Promise<void> {
+  const {
+    positionals: [command, site],
+    values,
+  } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { content: { type: "string" }, domain: { type: "string" } },
+  });
+  // pnpm runs this from the repository's root; the owner may be elsewhere.
+  const path =
+    values.content && resolve(process.env.INIT_CWD ?? ".", values.content);
+  const file = path ? { path, content: readContentFile(path) } : undefined;
+
   if (command === "test") {
-    const content = parseCheckedContent(sampleContent(new Date()), "pt-BR");
-    if (!content.ok) throw new Error(content.error.message);
-    const origin = await putOnline(tools, {
+    const { commit, changed } = checkout();
+    const origin = await putOnline(tools(file), {
       env: "test",
-      content: content.value,
-      commit: commit(),
+      content: file?.content ?? sample(),
+      commit: changed ? `${commit}-changed` : commit,
     });
     console.log(
       `\nThe test site is online: ${origin}\n` +
-        "Its places, boats and moto-taxis are made up. Try it on your phone.",
+        (file ? "" : "Its places, boats and moto-taxis are made up. ") +
+        "Try it on your phone.",
     );
+  } else if (command === "live") {
+    if (!file) {
+      throw new Stopped("Name the content: pnpm launch:live --content <file>");
+    }
+    const { commit, changed } = checkout();
+    if (changed) {
+      throw new Stopped(
+        "This clone has changes that aren't in its commit (git status lists them). The live site only takes a commit.",
+      );
+    }
+    const origin = await putOnline(tools(file), {
+      env: "live",
+      content: file.content,
+      commit,
+      domain: values.domain,
+    });
+    console.log(`\nThe live site is online: ${origin}`);
   } else if (command === "back" && (site === "test" || site === "live")) {
-    await goBack(tools, site);
+    await goBack(tools(), site);
   } else {
-    throw new Stopped("Use: pnpm launch:test, or pnpm launch:back test|live");
+    throw new Stopped(
+      "Use: pnpm launch:test, pnpm launch:live --content <file>, or pnpm launch:back test|live",
+    );
   }
 }
 
 main(process.argv.slice(2)).catch((error: unknown) => {
   console.error(
-    error instanceof Stopped ? `\n${error.message}` : `\nIt failed: ${error}`,
+    error instanceof Stopped
+      ? `\n${error.message}`
+      : `\nIt failed: ${error instanceof Error ? error.message : error}`,
   );
   process.exitCode = 1;
 });

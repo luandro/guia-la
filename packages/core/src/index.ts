@@ -32,6 +32,8 @@ export {
   UI_LOCALES,
   categorySchema,
   contentEntrySchema,
+  MAX_PLACE_PHOTOS,
+  placePhotoSchema,
   destinationSchema,
   localeSchema,
   machineTranslatedFieldsSchema,

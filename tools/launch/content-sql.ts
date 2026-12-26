@@ -10,23 +10,12 @@ import {
 } from "../../packages/core/src/index.ts";
 import { standSlug } from "../../packages/contracts/src/checked-content.ts";
 import type { CheckedContent } from "../../packages/contracts/src/checked-content.ts";
-import categories from "../../packages/fixtures/cotijuba/categories.json" with { type: "json" };
+import { CATEGORIES } from "./categories.ts";
 import type { LaunchEnv } from "./worker-config.ts";
 
-/** The app's own category labels, and those the app has no places in yet. */
-const CATEGORIES = [
-  ...categories,
-  {
-    id: "waterfall",
-    label: {
-      "pt-BR": "Cachoeira",
-      en: "Waterfall",
-      es: "Cascada",
-      fr: "Cascade",
-      nl: "Waterval",
-      de: "Wasserfall",
-    },
-  },
+/** Moto-taxi stands are places to the database, not to the app. */
+const DATABASE_CATEGORIES = [
+  ...CATEGORIES,
   {
     id: "moto-taxi",
     label: {
@@ -125,7 +114,7 @@ export function contentSql(content: CheckedContent, env: LaunchEnv): string {
       locales: JSON.stringify(UI_LOCALES),
       time_zone: timeZone,
     }).replace(/;$/, " ON CONFLICT (id) DO NOTHING;"),
-    ...CATEGORIES.map((category) =>
+    ...DATABASE_CATEGORIES.map((category) =>
       insert("categories", {
         id: category.id,
         destination_id: id,
