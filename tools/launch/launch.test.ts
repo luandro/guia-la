@@ -304,6 +304,37 @@ describe("the site and the API in one Worker", () => {
     expect(await script.text()).toContain("place script");
   });
 
+  it("sends an old cotiju.app link to its page", async () => {
+    for (const [from, to] of [
+      ["/mare", "/pt-BR/widgets/tides"],
+      ["/locais/123", "/pt-BR/places"],
+      ["/transport", "/en/widgets/transport"],
+    ] as const) {
+      const res = await get(from);
+      expect(res.status, from).toBe(302);
+      expect(res.headers.get("location"), from).toBe(to);
+    }
+    expect((await get("/")).status).toBe(200);
+  });
+
+  it("serves the worker that clears the old app's saved copy", async () => {
+    const res = await get("/sw.js");
+    expect(res.headers.get("content-type")).toContain("javascript");
+    expect(res.headers.get("cache-control")).toContain("must-revalidate");
+    expect(await res.text()).toContain("unregister");
+  });
+
+  it("keeps the export's own worker when the site has an offline copy", () => {
+    const dir = exportDir();
+    writeFileSync(join(dir, "sw.js"), "// offline copy");
+    const siteDir = join(scratch, "offline-site");
+    prepareSite(dir, siteDir, "local");
+    rmSync(join(dir, "sw.js"));
+    expect(readFileSync(join(siteDir, "sw.js"), "utf8")).toBe(
+      "// offline copy",
+    );
+  });
+
   it("answers an unknown page with the site's 404, and an unknown API path with the API's", async () => {
     const page = await get("/en/nowhere");
     expect(page.status).toBe(404);

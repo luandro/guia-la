@@ -47,6 +47,8 @@ export async function checkSite(
   const scripts = new Set<string>();
   for (const path of [
     "/",
+    // Phones with the old cotiju.app depend on it (old-app-sw.js).
+    "/sw.js",
     `/${locale}/places`,
     ...content.places.map(({ slug }) => `/${locale}/places/${slug}`),
     ...photos.map((photo) => `/photos/${photo.file}`),

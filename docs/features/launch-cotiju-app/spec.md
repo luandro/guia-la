@@ -16,6 +16,8 @@
 10. **One file, both sides.** The build turns the content file into files in the shape of the app's fixtures, and Metro takes them in the fixtures' place, so the pages and the API show the same places. A site built from content is refused if a fixture id is anywhere in it.
 11. **Checked and made-up never mix.** A fixture carries a fixture id; a checked place carries its source, link and terms, which its page shows. The app's loader refuses a destination that holds both.
 12. **Photos** are files of the site at `/photos/<file>`, at most two for each place, each with its credit, terms, text for people who can't see it, and the day its author agreed in writing. That day stays in the content file.
+13. **Old addresses.** Every route of the old app leads to the closest page. The redirects are 302, because a browser keeps a 301 for good and the old site must be able to come back.
+14. **Old saved copies.** The old app's service worker keeps serving its saved copy. The one at the same address, `/sw.js`, deletes every cache whose name doesn't start with `guia-`, unregisters itself and reloads open pages. The launch adds it (`tools/launch/old-app-sw.js`), unless the export already holds a worker of its own: an offline copy for the new site has to clear the old app's caches itself and name its own `guia-…`.
 
 ## Limits that apply
 

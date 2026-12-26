@@ -8,7 +8,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import type { LaunchEnv } from "./worker-config.ts";
+import { redirectsFile } from "./old-app.ts";
+import { repoRoot, type LaunchEnv } from "./worker-config.ts";
 
 /**
  * Response headers for site files. The Worker sets its own on /v1/*. File
@@ -32,7 +33,8 @@ export function headersFile(env: LaunchEnv): string {
 /**
  * Copy the export to `siteDir`, without the pages Expo writes for its own
  * router (the literal "[locale]" templates, the "(widgets)" copies and the
- * route list), and give Cloudflare the 404 page and headers it looks for.
+ * route list), and add what Cloudflare looks for (the 404 page, headers and
+ * redirects) and the worker that ends the old app's saved copy.
  */
 export function prepareSite(
   exportDir: string,
@@ -68,4 +70,9 @@ export function prepareSite(
     rmSync(notFound);
   }
   writeFileSync(join(siteDir, "_headers"), headersFile(env));
+  writeFileSync(join(siteDir, "_redirects"), redirectsFile());
+  const worker = join(siteDir, "sw.js");
+  if (!existsSync(worker)) {
+    cpSync(join(repoRoot, "tools/launch/old-app-sw.js"), worker);
+  }
 }

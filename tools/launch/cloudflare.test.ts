@@ -111,7 +111,9 @@ describe("putting a version online and going back", () => {
       domain: "example.org",
     });
     expect(origin).toBe("https://example.org");
-    expect(said.join("\n")).toContain("Domain:   example.org");
+    expect(said.join("\n")).toMatch(
+      /Domain: +example\.org, instead of what answers there now/,
+    );
     expect([...cloudflare.scripts.keys()]).toEqual([live]);
     expect(cloudflare.scripts.get(live)?.domains).toEqual(["example.org"]);
     expect(places(live)).toBe(content.places.length);
