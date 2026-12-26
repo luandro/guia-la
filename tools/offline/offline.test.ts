@@ -360,6 +360,47 @@ describe("offline worker", () => {
     expect([...stores.keys()]).toEqual(expect.arrayContaining(before));
   });
 
+  describe("a save that ends while a new version waits", () => {
+    const NEW = "/_expo/static/js/web/map-9.js";
+    const waiting = async () => {
+      const { net, stores } = await installed();
+      rmSync(join(dist, "_expo/static/js/web/map-2.js"));
+      write(NEW.slice(1), 'const c = "maplibregl-canvas"; // 9');
+      buildWorker(dist);
+      const next = start(net, stores);
+      await next.lifecycle("install");
+      // The save began before the new version, so it holds the older code.
+      const map = new FakeCache(net);
+      await map.put("/_expo/static/js/web/map-2.js", new Response("old"));
+      await map.put("/__saved-for-offline", new Response("{}"));
+      stores.set("guia-map-v1", map);
+      return { net, map, next };
+    };
+    const paths = (map: FakeCache) =>
+      [...map.entries.keys()].map((url) => new URL(url).pathname);
+
+    it("gets the new version's map code", async () => {
+      const { net, map, next } = await waiting();
+      net.answers.set(NEW, () => new Response("new"));
+      await next.lifecycle("activate");
+      expect(paths(map).sort()).toEqual(["/__saved-for-offline", NEW]);
+    });
+
+    it("gets it later when the signal is gone, and keeps the older until then", async () => {
+      const { net, map, next } = await waiting();
+      net.online = false;
+      await next.lifecycle("activate");
+      expect(paths(map)).toContain("/_expo/static/js/web/map-2.js");
+      net.online = true;
+      net.answers.set(NEW, () => new Response("new"));
+      await next.lifecycle("message", {
+        data: { type: "save-pages", locale: "en" },
+        ports: [],
+      });
+      expect(paths(map).sort()).toEqual(["/__saved-for-offline", NEW]);
+    });
+  });
+
   it("takes over without a signal, too", async () => {
     const { net, stores, worker } = await installed();
     write("fr/places/farol.html", "fr farol 2");
