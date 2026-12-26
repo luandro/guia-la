@@ -78,17 +78,6 @@ export const tileSourceSchema = z.object({
 export type TileSource = z.infer<typeof tileSourceSchema>;
 
 /**
- * A picture of the area, placed at its real coordinates, drawn when the tile
- * source cannot be reached (D-30 (e)). It is a file of the site itself, so it
- * never points at another host.
- */
-export const stillMapSchema = z.object({
-  url: z.string().regex(/^\/(?!\/)/, "a path on this site"),
-  bounds: bboxSchema,
-});
-export type StillMap = z.infer<typeof stillMapSchema>;
-
-/**
  * interactive: MapLibre (selected only with qualifying S6 evidence).
  * static: static image plus external maps links (review A4 fallback).
  */
@@ -108,7 +97,6 @@ const shared = {
   lines: z.array(lineStringSchema).optional(),
   /** How far the visitor can pan; the map cannot leave this box. */
   bounds: bboxSchema.optional(),
-  still: stillMapSchema.optional(),
   /** Native only in v1; web ignores it (D-10). */
   offlineRegion: bboxSchema.optional(),
 };

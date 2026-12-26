@@ -151,7 +151,6 @@ describe("tileSourceSchema", () => {
 });
 
 describe("mapViewPropsSchema", () => {
-  const box = { west: -48.6, south: -1.3, east: -48.5, north: -1.2 };
   const props = {
     mode: "interactive",
     center: cotijuba,
@@ -166,13 +165,6 @@ describe("mapViewPropsSchema", () => {
 
   it("accepts interactive props", () => {
     expect(mapViewPropsSchema.safeParse(props).success).toBe(true);
-  });
-
-  it("accepts a still picture of the site itself", () => {
-    const still = { url: "/map/cotijuba.webp", bounds: box };
-    expect(mapViewPropsSchema.safeParse({ ...props, still }).success).toBe(
-      true,
-    );
   });
 
   it("accepts static mode without a tile source", () => {
@@ -192,17 +184,6 @@ describe("mapViewPropsSchema", () => {
   it.each<[unknown, string]>([
     [{ ...props, zoom: -1 }, "negative zoom"],
     [{ ...props, zoom: 23 }, "zoom above 22"],
-    [
-      {
-        ...props,
-        still: { url: "https://other.example.org/map.webp", bounds: box },
-      },
-      "a still picture on another host",
-    ],
-    [
-      { ...props, still: { url: "//other.example.org/map.webp", bounds: box } },
-      "a still picture on another host, without a scheme",
-    ],
     [{ ...props, mode: "satellite" }, "unknown mode"],
     [
       {
