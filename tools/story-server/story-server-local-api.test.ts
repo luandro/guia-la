@@ -9,7 +9,13 @@
 // with a cached or fake body instead of an error the app can retry; (4) the
 // API child outlives the server.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -117,6 +123,55 @@ describe("forwardRequest", () => {
       front.close();
       api.close();
     }
+  });
+
+  it("cancels the API's work when the browser goes away before the answer", async () => {
+    // An API that takes the request and never answers it.
+    let reached = () => {};
+    let dropped = () => {};
+    const received = new Promise<void>((resolve) => (reached = resolve));
+    const cancelled = new Promise<void>((resolve) => (dropped = resolve));
+    const api = createServer((req) => {
+      req.socket.once("close", dropped);
+      reached();
+    });
+    const target = await listen(api);
+    const front = createServer((req, res) => forwardRequest(target, req, res));
+    const url = await listen(front);
+    const browser = request(new URL("/v1/x", url));
+    browser.on("error", () => {});
+    try {
+      browser.end();
+      await received;
+      browser.destroy();
+      const outcome = await Promise.race([
+        cancelled.then(() => "cancelled"),
+        sleep(3_000).then(() => "still working"),
+      ]);
+      expect(outcome).toBe("cancelled");
+    } finally {
+      browser.destroy();
+      front.closeAllConnections();
+      front.close();
+      api.closeAllConnections();
+      api.close();
+    }
+  });
+});
+
+describe("startStoryServer cancelled before it listens", () => {
+  it("rejects instead of leaving the caller waiting", async () => {
+    const cancel = new AbortController();
+    const started = startStoryServer({ root, signal: cancel.signal }).then(
+      () => "started",
+      (error: Error) => error.message,
+    );
+    cancel.abort();
+    const outcome = await Promise.race([
+      started,
+      sleep(3_000).then(() => "still waiting"),
+    ]);
+    expect(outcome).toMatch(/cancelled/);
   });
 });
 
@@ -377,6 +432,22 @@ describe("startStoryServer with localApi", () => {
     }
   });
 
+  it("close() waits for a stop that is still under way", async () => {
+    const other = await start({ root, localApi: true });
+    const address = other.localApi.url();
+    let stopped = false;
+    const stopping = other.localApi.stop().then(() => {
+      stopped = true;
+    });
+    try {
+      expect(address).not.toBeNull();
+      await other.close();
+      expect(stopped).toBe(true);
+    } finally {
+      await stopping;
+    }
+  });
+
   it("close() stops the API child with the server", async () => {
     const address = server.localApi.url();
     expect(address).not.toBeNull();
@@ -476,5 +547,64 @@ describe("story-server CLI with localApi", () => {
 
   it("SIGINT while the API child is still starting stops it and exits", async () => {
     await signalWhileStarting("SIGINT");
+  });
+
+  it("a process-group SIGTERM followed by the stop signal leaves no temp state", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "story-server-group-tmp-"));
+    const child = spawn(
+      process.execPath,
+      [serverScript, "--root", root, "--port", "0", "--local-api"],
+      {
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: true,
+        env: { ...process.env, TMPDIR: tmp },
+      },
+    );
+    let out = "";
+    let err = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      out += chunk;
+    });
+    child.stderr.on("data", (chunk: string) => {
+      err += chunk;
+    });
+    const exited = new Promise<{
+      code: number | null;
+      signal: NodeJS.Signals | null;
+    }>((resolve) =>
+      child.once("exit", (code, sig) => resolve({ code, signal: sig })),
+    );
+    try {
+      const deadline = Date.now() + 180_000;
+      while (
+        !out.includes("story-server: listening on ") &&
+        Date.now() < deadline
+      ) {
+        if (child.exitCode !== null || child.signalCode !== null) break;
+        await sleep(50);
+      }
+      expect(out, `no ready line; stderr: ${err}`).toContain(
+        "story-server: listening on ",
+      );
+      process.kill(-(child.pid as number), "SIGTERM");
+      await exited;
+      const leftover = () =>
+        readdirSync(tmp).filter(
+          (name) =>
+            name.startsWith("local-api-") || name.startsWith("miniflare-"),
+        );
+      const waitUntil = Date.now() + 20_000;
+      while (leftover().length > 0 && Date.now() < waitUntil) await sleep(100);
+      expect(leftover()).toEqual([]);
+    } finally {
+      try {
+        process.kill(-(child.pid as number), "SIGKILL");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
