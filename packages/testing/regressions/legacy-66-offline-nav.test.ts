@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { loadFixture } from "@guia-la/testing/fixtures";
 import { renderWithTheme } from "@guia-la/testing/render";
+import { flagshipRegistry } from "@guia-la/testing/widgets";
 
+import cotijuba from "../../../destinations/cotijuba/destination";
 import { createT } from "../../../apps/app/src/i18n";
 
 /**
@@ -32,6 +34,11 @@ vi.mock("@/data/destination", async () => {
   };
   return { getJourneyDataset: () => ({ ok: true as const, value }) };
 });
+
+// Every destination's widgets, whatever profile was composed last.
+vi.mock("@/generated/registry", async () => ({
+  registry: (await import("@guia-la/testing/widgets")).flagshipRegistry,
+}));
 
 // This trap lives in packages/testing, which does not resolve the app's
 // native dependencies. Mock the router and the safe-area provider through the
@@ -69,6 +76,20 @@ const t = createT("en");
 const destination = loadFixture("cotijuba", "destination");
 const places = loadFixture("cotijuba", "places");
 
+/** The destination's other screens the list links, above the places (MVP M3). */
+const WIDGET_LINKS = Object.keys(flagshipRegistry)
+  .filter((id) => id !== "places" && new Set<string>(cotijuba.widgets).has(id))
+  .map((id) => `/en/widgets/${id}`);
+const placeLinks = places.map((place) => `/en/places/${place.slug}`);
+/** Every link of the list, in order; the page's own closing link is last. */
+const LINKS = [...WIDGET_LINKS, ...placeLinks, "/en/privacy"];
+
+function hrefs(container: HTMLElement): (string | null)[] {
+  return [...container.querySelectorAll("a")].map((a) =>
+    a.getAttribute("href"),
+  );
+}
+
 const originalOnLine = Object.getOwnPropertyDescriptor(navigator, "onLine");
 
 afterEach(() => {
@@ -96,7 +117,8 @@ describe("legacy-66-offline-nav (#66: navigator.onLine blocks navigation)", () =
       expect(status?.textContent).toBe(t("common.offlineHint"));
 
       // Offline is a hint, never a gate (legacy #66): the real list still
-      // renders its heading, count and one link per place.
+      // renders its heading, count, the links to the other screens and one
+      // link per place.
       const headings = [...handle.container.querySelectorAll("h1")];
       expect(headings).toHaveLength(1);
       expect(headings[0]?.textContent).toBe(
@@ -106,11 +128,7 @@ describe("legacy-66-offline-nav (#66: navigator.onLine blocks navigation)", () =
         t("places.count", { count: places.length }),
       );
 
-      const links = [...handle.container.querySelectorAll("a")];
-      expect(links.map((link) => link.getAttribute("href"))).toEqual(
-        // One for each place, then the page's own closing link.
-        [...places.map((place) => `/en/places/${place.slug}`), "/en/privacy"],
-      );
+      expect(hrefs(handle.container)).toEqual(LINKS);
 
       expect(handle.container.querySelector('[role="progressbar"]')).toBeNull();
       expect(handle.container.querySelector('[role="alert"]')).toBeNull();
@@ -129,9 +147,7 @@ describe("legacy-66-offline-nav (#66: navigator.onLine blocks navigation)", () =
       const status = handle.container.querySelector('[role="status"]');
       expect(status?.textContent).toBe("");
       expect(handle.container.querySelectorAll("h1")).toHaveLength(1);
-      expect(handle.container.querySelectorAll("a")).toHaveLength(
-        places.length + 1,
-      );
+      expect(hrefs(handle.container)).toEqual(LINKS);
     } finally {
       handle.unmount();
     }

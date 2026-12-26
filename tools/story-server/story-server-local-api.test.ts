@@ -26,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   forwardRequest,
   LOCAL_API_CONTROL,
+  originOf,
   startStoryServer,
 } from "./story-server.mjs";
 
@@ -125,6 +126,35 @@ describe("forwardRequest", () => {
     }
   });
 
+  it("never sends a request on a connection the API may be closing", async () => {
+    // workerd closes a connection that was idle for 5 s, without a hint. A
+    // request sent on it at that moment is reset, and the visitor's read
+    // fails. This API resets every second request of a connection.
+    const seen = new WeakSet();
+    const api = createServer((req, res) => {
+      if (seen.has(req.socket)) return req.socket.destroy();
+      seen.add(req.socket);
+      res.end("answer");
+    });
+    const target = await listen(api);
+    const front = createServer((req, res) => forwardRequest(target, req, res));
+    const url = await listen(front);
+    try {
+      for (let read = 1; read <= 3; read++) {
+        const answer = await fetch(new URL("/v1/x", url));
+        expect([answer.status, await answer.text()], `read ${read}`).toEqual([
+          200,
+          "answer",
+        ]);
+      }
+    } finally {
+      front.closeAllConnections();
+      front.close();
+      api.closeAllConnections();
+      api.close();
+    }
+  });
+
   it("cancels the API's work when the browser goes away before the answer", async () => {
     // An API that takes the request and never answers it.
     let reached = () => {};
@@ -156,6 +186,13 @@ describe("forwardRequest", () => {
       api.closeAllConnections();
       api.close();
     }
+  });
+});
+
+describe("originOf", () => {
+  it("puts an IPv6 address in brackets, so a browser can open it", () => {
+    expect(originOf("::1", 6106)).toBe("http://[::1]:6106");
+    expect(originOf("127.0.0.1", 6106)).toBe("http://127.0.0.1:6106");
   });
 });
 
@@ -389,6 +426,26 @@ describe("startStoryServer with localApi", () => {
     expect(after.url === null ? "" : new URL(after.url).hostname).toBe(
       "127.0.0.1",
     );
+  });
+
+  it("a start with tides=none boots an API without a tide series; any other value is refused", async () => {
+    const refused = await control("/start?tides=some");
+    expect(refused.status).toBe(400);
+    expect((await control("/stop")).status).toBe(200);
+    expect((await control("/start?tides=none")).status).toBe(200);
+    const tides = await fetch(
+      `${server.url}/v1/destinations/cotijuba/tides`,
+    ).then((answer) => answer.json());
+    expect(tides).toMatchObject({
+      data: { data_available: false, reason: "no_series" },
+    });
+    // A plain start brings the full seed back.
+    expect((await control("/stop")).status).toBe(200);
+    expect((await control("/start")).status).toBe(200);
+    const again = await fetch(
+      `${server.url}/v1/destinations/cotijuba/tides`,
+    ).then((answer) => answer.json());
+    expect(again).toMatchObject({ data: { data_available: true } });
   });
 
   it("refuses other methods and unknown actions on the control route", async () => {

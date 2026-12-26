@@ -16,7 +16,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { startLocalApi } from "./local-api.mjs";
+import { descendants, startLocalApi } from "./local-api.mjs";
 
 let cwd: string;
 let state: string | undefined;
@@ -86,3 +86,11 @@ it("a start that ignores the stop signal is killed and leaves no temp state and 
     timeout: 5_000,
   });
 }, 30_000);
+
+it("only the command's own processes count as its descendants", () => {
+  const listing =
+    "    1     0\n   10     1\n   11    10\n   12    11\n   20     1\n";
+  expect(descendants(10, listing)).toEqual([11, 12]);
+  // A command that could not be spawned has no pid: nothing is below it.
+  expect(descendants(undefined, listing)).toEqual([]);
+});

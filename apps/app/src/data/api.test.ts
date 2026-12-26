@@ -5,14 +5,18 @@ import type {
   BoatRouteData,
   BoatScheduleListData,
   BoatSchedulePayload,
+  LocalServiceData,
+  TideData,
 } from "@guia-la/contracts";
 
 import {
   getApiClient,
   hasApi,
+  listLocalServices,
   readBoatRoute,
   readBoatSchedules,
   readNextBoats,
+  readTides,
 } from "./api";
 
 /**
@@ -137,6 +141,81 @@ const ROUTE: BoatRouteData = {
     },
   ],
 };
+
+// A synthetic tide day and directory in the contracts' shapes (spec
+// mvp-cotijuba 7); every name is made up.
+const TIDE_DAY: TideData = {
+  data_available: true,
+  timezone: "America/Belem",
+  local_date: "2026-12-23",
+  source: "Synthetic Harbour Office tide table",
+  station_id: "synthetic-station-01",
+  series: {
+    fetched_at: "2026-11-01T12:00:00.000Z",
+    valid_from: "2026-12-01T03:00:00.000Z",
+    valid_until: "2026-12-31T02:59:59.000Z",
+  },
+  points: [
+    { at: "2026-12-23T15:00:00.000Z", local_time: "12:00", height_m: 1.2 },
+  ],
+};
+
+/** The server says why it has no curve and sends no point at all. */
+const TIDE_UNAVAILABLE: TideData = {
+  data_available: false,
+  reason: "no_series",
+  timezone: "America/Belem",
+  local_date: "2026-12-23",
+  last_good_fetch_at: null,
+};
+
+const SERVICES: LocalServiceData[] = [
+  {
+    id: "fx-svc-001",
+    slug: "synthetic-pier-stand",
+    category_id: "moto-taxi",
+    name: {
+      value: "Synthetic Pier Stand (fictitious)",
+      locale: "pt-BR",
+      fallback: false,
+      machineTranslated: false,
+    },
+    summary: {
+      value: "Fictitious stand near the pier, for tests only.",
+      locale: "pt-BR",
+      fallback: false,
+      machineTranslated: false,
+    },
+    // The placeholder area code (00) is no real line's.
+    contact: { phone: "(00) 0000-0001", email: null },
+    source: "Synthetic Fixture Desk",
+    source_url: "https://fixtures.example.invalid/cotijuba/services",
+    license: "CC0-1.0",
+    checked_at: "2026-12-01T12:00:00.000Z",
+  },
+  {
+    id: "fx-svc-002",
+    slug: "synthetic-village-stand",
+    category_id: "moto-taxi",
+    name: {
+      value: "Synthetic Village Stand (fictitious)",
+      locale: "pt-BR",
+      fallback: false,
+      machineTranslated: false,
+    },
+    summary: {
+      value: "Fictitious record with no published contact.",
+      locale: "pt-BR",
+      fallback: false,
+      machineTranslated: false,
+    },
+    contact: null,
+    source: "Synthetic Fixture Desk",
+    source_url: "https://fixtures.example.invalid/cotijuba/services",
+    license: "CC0-1.0",
+    checked_at: "2026-11-20T12:00:00.000Z",
+  },
+];
 
 const READERS = [
   ["next boats", () => readNextBoats()],
@@ -288,6 +367,116 @@ describe("boat readers", () => {
   });
 });
 
+describe("tide reader", () => {
+  it("reads the tides whole, for the build's destination, and sends no query key", async () => {
+    // The whole result, envelope included: the tide screen compares
+    // meta.valid_until with now and drops a curve that expired, so the reader
+    // must not cut the answer down to its data.
+    fetchMock.mockResolvedValue(answer(TIDE_DAY));
+
+    await expect(readTides()).resolves.toEqual({
+      ok: true,
+      data: TIDE_DAY,
+      meta: META,
+    });
+
+    // The local day comes from the server clock: a query key is a 400.
+    expect(requestedUrl()).toBe(
+      "https://api.example.test/v1/destinations/cotijuba/tides",
+    );
+  });
+
+  it("reads for the destination the build serves", async () => {
+    build.extra.destinationId = "serra";
+    fetchMock.mockResolvedValue(answer(TIDE_DAY));
+
+    await readTides();
+
+    expect(requestedUrl()).toBe(
+      "https://api.example.test/v1/destinations/serra/tides",
+    );
+  });
+
+  it("keeps an unavailable answer whole: its reason is what the screen shows", async () => {
+    fetchMock.mockResolvedValue(answer(TIDE_UNAVAILABLE));
+
+    await expect(readTides()).resolves.toEqual({
+      ok: true,
+      data: TIDE_UNAVAILABLE,
+      meta: META,
+    });
+  });
+
+  it("settles a failed answer as the result instead of rejecting: the screen shows its own error and retry", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(refusal(404)));
+
+    await expect(readTides()).resolves.toEqual({
+      ok: false,
+      status: 404,
+      error: {
+        code: "not_found",
+        reason: "not_found",
+        message: "no destination",
+        requestId: "req-1",
+      },
+    });
+  });
+
+  it("settles a request that never reached the API as a failure, not as a rejection", async () => {
+    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+
+    await expect(readTides()).resolves.toEqual({
+      ok: false,
+      status: 0,
+      error: {
+        code: "internal_error",
+        reason: "internal_error",
+        message: "network error",
+        requestId: "unknown",
+      },
+    });
+  });
+});
+
+describe("local services reader", () => {
+  it("lists the published services for the build's destination, in the route's locale, up to 100", async () => {
+    fetchMock.mockResolvedValue(answer(SERVICES));
+
+    await expect(listLocalServices("en")).resolves.toEqual(SERVICES);
+
+    expect(requestedUrl()).toBe(
+      "https://api.example.test/v1/destinations/cotijuba/services?locale=en&limit=100",
+    );
+  });
+
+  it("asks in the locale it is given", async () => {
+    fetchMock.mockResolvedValue(answer(SERVICES));
+
+    await listLocalServices("pt-BR");
+
+    expect(requestedUrl()).toBe(
+      "https://api.example.test/v1/destinations/cotijuba/services?locale=pt-BR&limit=100",
+    );
+  });
+
+  it("answers an empty directory as an empty list, not as a failure", async () => {
+    fetchMock.mockResolvedValue(answer([]));
+
+    await expect(listLocalServices("en")).resolves.toEqual([]);
+  });
+
+  it("is a rejected read when a record is not the contract's shape", async () => {
+    // A record without its provenance is not a service the screen may show.
+    const noSource: Record<string, unknown> = { ...SERVICES[0] };
+    Reflect.deleteProperty(noSource, "source");
+    fetchMock.mockResolvedValue(answer([noSource]));
+
+    await expect(listLocalServices("en")).rejects.toThrow(
+      "200 internal_error: invalid response body",
+    );
+  });
+});
+
 describe("a failed answer", () => {
   it.each(READERS)(
     "rejects the read of the %s with the status, code and message",
@@ -330,6 +519,16 @@ describe("a build with no API", () => {
     for (const [, read] of READERS) {
       await expect(read()).rejects.toThrow(/APP_API_URL/);
     }
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects the tide and local services readers too, and makes no request", async () => {
+    delete build.extra.apiUrl;
+    platform.os = "android";
+
+    await expect(readTides()).rejects.toThrow(/APP_API_URL/);
+    await expect(listLocalServices("en")).rejects.toThrow(/APP_API_URL/);
 
     expect(fetchMock).not.toHaveBeenCalled();
   });

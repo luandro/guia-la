@@ -14,7 +14,8 @@
     "./render": "./src/render.tsx",
     "./d1": "./src/d1.ts",
     "./cases": "./src/cases/index.ts",
-    "./sql-split": "./src/sql-split.ts"
+    "./sql-split": "./src/sql-split.ts",
+    "./widgets": "./src/widgets.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

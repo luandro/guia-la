@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createRequire } from "node:module";
-import { act, type ReactNode } from "react";
+import { act, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Locale } from "@guia-la/core";
@@ -65,6 +65,22 @@ vi.mock("@/data/api", () => ({
   readBoatSchedules: api.schedules,
   readBoatRoute: api.route,
 }));
+
+// The way back to the list is a real Link: keep its anchor without loading
+// expo-router's navigator.
+vi.mock("expo-router", async () => {
+  const react = await import("react");
+  return {
+    Link: ({
+      href,
+      children,
+    }: {
+      href: string;
+      asChild?: boolean;
+      children: ReactElement<object>;
+    }) => react.cloneElement(children, { href } as object),
+  };
+});
 
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -255,6 +271,24 @@ afterEach(() => {
 });
 
 describe("transport host", () => {
+  it("links back to the places list in the route's language, whatever the state", async () => {
+    // A phone has no other control on this screen: without the link an
+    // iPhone visitor can only leave with a gesture nothing shows.
+    api.hasApi = false;
+    for (const locale of ["en", "pt-BR"] as const) {
+      const handle = render(locale);
+      try {
+        await settle();
+        const back = all(handle.container, '[data-testid="back-to-places"]');
+        expect(back).toHaveLength(1);
+        expect(back[0]?.getAttribute("href")).toBe(`/${locale}/places`);
+        expect(back[0]?.textContent).toBe(createT(locale)("common.backToList"));
+      } finally {
+        handle.unmount();
+      }
+    }
+  });
+
   it("holds the loading state and makes no read during a static render", () => {
     // A static export renders without effects: the raw HTML of the route is
     // the loading state, and no request goes out (spec mvp-cotijuba 6).

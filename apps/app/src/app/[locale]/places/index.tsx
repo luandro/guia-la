@@ -1,6 +1,6 @@
 import { Link, useLocalSearchParams } from "expo-router";
 import type { Metadata } from "expo-router/server";
-import { Platform, ScrollView, View } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
 import { resolveContent, type Locale, type Place } from "@guia-la/core";
@@ -17,17 +17,24 @@ import {
 import { NotFoundView } from "@/components/not-found-view";
 import { Screen } from "@/components/screen";
 import { SiteLinks } from "@/components/site-links";
+import type { DestinationKey } from "@/config/env";
 import { getJourneyDataset } from "@/data/destination";
 import { useDestination } from "@/hooks/use-destination";
 import { createT, isLocale, LOCALES } from "@/i18n";
 import { LocaleProvider } from "@/i18n/provider";
-import { placeRowLinkAccessibilityLabel } from "@/lib/place-row-link-accessibility";
+import { linkTargetStyle } from "@/lib/link-target-style";
 import {
   destinationOgImage,
   languageAlternates,
   ogAlternateLocales,
   ogLocale,
 } from "@/lib/metadata";
+import { placeRowLinkAccessibilityLabel } from "@/lib/place-row-link-accessibility";
+import {
+  CONNECTED_WIDGETS,
+  useVisibleWidgets,
+  widgetTitleKey,
+} from "@/lib/visible-widgets";
 
 /**
  * Places list (task 02-9): /<locale>/places — one static page per locale.
@@ -121,6 +128,10 @@ function ListContent() {
               {t("places.count", { count: state.data.places.length })}
             </Text>
           </View>
+          <WidgetLinks
+            locale={locale}
+            destination={state.data.destination.id}
+          />
           {state.data.places.map((place) => (
             <PlaceRow
               key={place.id}
@@ -140,6 +151,50 @@ function ListContent() {
         </ScrollView>
       )}
     </Screen>
+  );
+}
+
+function WidgetLinks({
+  locale,
+  destination,
+}: {
+  locale: Locale;
+  destination: DestinationKey;
+}) {
+  const { t } = useTranslation();
+  const { tokens } = useTheme();
+  // Same visible set as the root page: narrow the composed registry to this
+  // destination on every platform. The flagship profile (used by phone
+  // builds) holds every destination's widgets together, so native cannot
+  // rely on the registry already being one destination's.
+  const visibleWidgets = useVisibleWidgets(destination);
+  // Only connected screens: a placeholder has nothing to show and no way
+  // back. The places widget is this page, and it has no host either.
+  const linked = Object.entries(visibleWidgets).filter(([id]) =>
+    CONNECTED_WIDGETS.includes(id),
+  );
+  if (linked.length === 0) return null;
+  return (
+    <View
+      style={{
+        gap: tokens.spacing.xs,
+        paddingHorizontal: tokens.spacing.lg,
+        paddingBottom: tokens.spacing.sm,
+      }}
+    >
+      {linked.map(([id, widget]) => (
+        <Link key={id} href={`/${locale}/widgets/${id}`} asChild>
+          <Pressable
+            testID={`widget-link-${id}`}
+            style={linkTargetStyle(tokens)}
+          >
+            <Text variant="body" style={{ color: tokens.colors.primary }}>
+              {t(widgetTitleKey(id, widget))}
+            </Text>
+          </Pressable>
+        </Link>
+      ))}
+    </View>
   );
 }
 
