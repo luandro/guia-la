@@ -150,6 +150,12 @@ it("carries on without a file the provider does not have", async () => {
   expect([...map().entries.keys()].join()).not.toContain("8192-8447");
 });
 
+it("does not call the map saved without the guide's own map code", async () => {
+  absent = /^\/map\//;
+  await expect(save()).rejects.toThrow("/map/a.mjs");
+  expect(await readSavedCopy()).toBeNull();
+});
+
 it("replaces an older map version instead of keeping both", async () => {
   await save();
   version = "v2";

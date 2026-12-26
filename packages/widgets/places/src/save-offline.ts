@@ -114,6 +114,7 @@ export async function saveForOffline({
       .map((url) => ({ cache: map, url })),
     ...site.photos.map((url) => ({ cache: photos, url })),
   ];
+  const provided = new Set([...plan.assets, ...plan.tiles]);
   const total = jobs.length;
   let bytes = 0;
   let done = 0;
@@ -130,8 +131,8 @@ export async function saveForOffline({
     if (saved) return count(cache, (await saved.blob()).size);
     const response = await fetch(url);
     // The provider has no file for this font range or empty sea tile; the
-    // map draws without it, online too.
-    if (cache === map && response.status === 404) return;
+    // map draws without it, online too. The guide's own map code is needed.
+    if (provided.has(url) && response.status === 404) return;
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
     const body = await response.blob();
     count(cache, body.size);
@@ -166,7 +167,7 @@ export async function saveForOffline({
     );
   }
   await map.put(styleUrl, styleResponse);
-  const current = new Set([styleUrl, ...plan.assets, ...plan.tiles]);
+  const current = new Set([styleUrl, ...provided]);
   const host = new URL(styleUrl).origin;
   for (const { url } of await map.keys()) {
     // Tiles of an earlier map version, which nothing asks for any more.
