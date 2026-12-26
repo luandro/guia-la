@@ -402,6 +402,32 @@ describe("offline worker", () => {
     });
   });
 
+  it("keeps the older map code while an older page still needs it", async () => {
+    const { net, stores, worker } = await installed();
+    const OLD = "/_expo/static/js/web/map-2.js";
+    const NEW = "/_expo/static/js/web/map-9.js";
+    rmSync(join(dist, OLD));
+    write(NEW.slice(1), 'const c = "maplibregl-canvas"; // 9');
+    buildWorker(dist);
+    const next = start(net, stores);
+    await next.lifecycle("install");
+    const save = { data: { type: "save-pages", locale: "fr" }, ports: [] };
+    await worker.lifecycle("message", save);
+    const map = new FakeCache(net);
+    await map.put(OLD, new Response("old"));
+    await map.put("/__saved-for-offline", new Response("{}"));
+    stores.set("guia-map-v1", map);
+    net.answers.set(NEW, () => new Response("new"));
+    net.answers.set("/photos/farol-aa.webp", () => new Response("photo"));
+    const page = net.answers.get("/fr/places/farol")!;
+    net.answers.delete("/fr/places/farol");
+    await next.lifecycle("activate");
+    expect([...map.entries.keys()]).toContain(`${ORIGIN}${OLD}`);
+    net.answers.set("/fr/places/farol", page);
+    await next.lifecycle("message", save);
+    expect([...map.entries.keys()]).not.toContain(`${ORIGIN}${OLD}`);
+  });
+
   it("takes over without a signal, too", async () => {
     const { net, stores, worker } = await installed();
     write("fr/places/farol.html", "fr farol 2");

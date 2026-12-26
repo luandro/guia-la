@@ -92,15 +92,11 @@ async function saveLanguage(locale) {
   // While a newer version waits, the other copy is its own, not an older one.
   const { installing, waiting } = self.registration;
   if (installing || waiting) return;
-  await dropOlder();
   // A weak signal can leave this undone; the next page tries again.
-  await catchUp().catch(() => {});
-}
-
-/** Bring a saved copy up to this version, then let its older files go. */
-async function catchUp() {
-  await renewSaved();
-  await dropOthers(MAP, [...BUILD.map, SAVED_MARK]);
+  await renewSaved().then(
+    () => dropOlder(),
+    () => dropOlder(false),
+  );
 }
 
 /** Whether every page of a language is in this version's copy. */
@@ -160,16 +156,22 @@ async function activate() {
   // What was saved while this version waited is only in the older copy. Pages
   // can't open until this is over, so a weak signal ends the try, and the
   // older files stay until the new ones are here.
-  const work = [...(await savedLocales(names)).map(savePages), catchUp()];
-  await withTimeout(Promise.allSettled(work), SLOW_MS).catch(() => {});
-  await dropOlder();
+  const work = [renewSaved(), ...(await savedLocales(names)).map(savePages)];
+  const [renewed] = await withTimeout(Promise.allSettled(work), SLOW_MS).catch(
+    () => [],
+  );
+  await dropOlder(renewed?.status === "fulfilled");
   // A photo withdrawn from the site also leaves the phones that saved it.
   await dropOthers(PHOTOS, BUILD.photos);
   await self.clients.claim();
 }
 
-/** Delete older copies, but not one that still holds a language alone. */
-async function dropOlder() {
+/**
+ * Delete older copies, but not one that still holds a language alone. The map
+ * code of older versions goes only after all of them, and only when a saved
+ * copy has the new code.
+ */
+async function dropOlder(renewed = true) {
   const names = await caches.keys();
   const older = names.filter((name) => !KEEP.includes(name));
   let needed = false;
@@ -180,6 +182,7 @@ async function dropOlder() {
     if (needed && /^guia-(?:core|pages)-/.test(name)) continue;
     await caches.delete(name);
   }
+  if (renewed && !needed) await dropOthers(MAP, [...BUILD.map, SAVED_MARK]);
 }
 
 /** The saved page of this version, else of an older one kept for it. */
