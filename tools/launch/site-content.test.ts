@@ -44,6 +44,7 @@ const photo = {
 };
 const raw = {
   destination: "cotijuba",
+  contact: { name: "Associação de exemplo", email: "guia@example.org" },
   places: [
     {
       slug: "cachoeira-de-teste",
@@ -75,6 +76,7 @@ describe("siteContent", () => {
     });
     if (!loaded.ok) throw new Error(loaded.error.message);
     expect(loaded.value.categories.map((c) => c.id)).toEqual(["waterfall"]);
+    expect(loaded.value.destination.contact).toEqual(raw.contact);
     expect(loaded.value.places).toHaveLength(1);
     expect(loaded.value.places[0]).toMatchObject({
       id: "cotijuba-cachoeira-de-teste",

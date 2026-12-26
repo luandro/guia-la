@@ -65,6 +65,7 @@ export function siteContent(content: CheckedContent): Record<string, unknown> {
       timeZone,
       locales: UI_LOCALES,
       source: "checked",
+      contact: content.contact,
     },
     "categories.json": CATEGORIES.filter((category) => used.has(category.id)),
     "places.json": places,

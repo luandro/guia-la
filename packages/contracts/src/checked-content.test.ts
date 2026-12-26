@@ -40,7 +40,8 @@ const phoneConsent = {
   recordedBy: "Associação de mototaxistas",
   scope: "phone number on cotiju.app",
 };
-const file = { destination: "cotijuba", places: [place] };
+const contact = { name: "Associação de exemplo", email: "guia@example.org" };
+const file = { destination: "cotijuba", contact, places: [place] };
 const parse = (raw: unknown) => parseCheckedContent(raw, "pt-BR");
 const problem = (raw: unknown) => {
   const result = parse(raw);
@@ -50,7 +51,7 @@ const problem = (raw: unknown) => {
 describe("parseCheckedContent", () => {
   it("accepts places, boats and moto-taxi stands with their provenance", () => {
     const result = parse({ ...file, boats: [boat], services: [service] });
-    expect(result.ok && result.value.sample).toBe(false);
+    expect(result).toMatchObject({ ok: true, value: { sample: false } });
   });
 
   it.each(["source", "sourceUrl", "checkedAt", "license"])(
@@ -81,6 +82,15 @@ describe("parseCheckedContent", () => {
     const madeUp = { ...place, source: "Synthetic sample" };
     expect(problem({ ...file, places: [madeUp] })).toContain("sample: true");
     expect(parse({ ...file, sample: true, places: [madeUp] }).ok).toBe(true);
+  });
+
+  it("needs someone to write to, unless the content is a sample", () => {
+    const without = { ...file, contact: undefined };
+    expect(problem(without)).toContain("contact");
+    expect(parse({ ...without, sample: true }).ok).toBe(true);
+    expect(
+      problem({ ...file, contact: { ...contact, email: "guia" } }),
+    ).toContain("contact.email");
   });
 
   it("refuses a phone number without the full record of its owner's consent", () => {
@@ -123,6 +133,20 @@ describe("parseCheckedContent", () => {
     );
   });
 
+  it.each(["name", "summary"])("refuses a blank %s", (field) => {
+    // A space, and a character that shows as nothing.
+    for (const blank of [" ", "\u200B"]) {
+      const entry = { ...place.content["pt-BR"], [field]: blank };
+      const blanked = { ...place, content: { "pt-BR": entry } };
+      expect(problem({ ...file, places: [blanked] })).toContain(
+        `places.0.content.pt-BR.${field}: is blank`,
+      );
+    }
+    expect(
+      problem({ ...file, places: [{ ...place, source: "\u200B" }] }),
+    ).toContain("places.0.source: is blank");
+  });
+
   it("refuses what the API or the database would refuse later", () => {
     const phone = { ...service, phoneConsent };
     expect(
@@ -151,7 +175,21 @@ describe("parseCheckedContent", () => {
       "places: at most 100",
     );
 
+    const fleet = Array.from({ length: 1001 }, (_, n) => ({
+      ...boat,
+      slug: `ida-${n}`,
+      operator: `Cooperativa ${n}`,
+    }));
+    expect(problem({ ...file, boats: fleet.slice(1) })).toBe("");
+    expect(problem({ ...file, boats: fleet })).toContain("boats: at most 1000");
+
     // Each stand is also a place, at ponto-<its slug>.
+    const named = (length: number) => ({
+      ...file,
+      services: [{ ...service, slug: "a".repeat(length) }],
+    });
+    expect(problem(named(94))).toBe("");
+    expect(problem(named(95))).toContain("services.0.slug: at most 94");
     const clash = { ...place, slug: "ponto-ponto-do-trapiche" };
     expect(
       problem({ ...file, places: [clash], services: [service] }),

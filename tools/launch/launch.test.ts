@@ -9,6 +9,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -22,7 +24,7 @@ import {
   standSlug,
   type CheckedContent,
 } from "../../packages/contracts/src/checked-content";
-import { CATEGORY_IDS } from "../../packages/core/src/index";
+import { CATEGORY_IDS, UI_LOCALES } from "../../packages/core/src/index";
 import { checkSite } from "./check-site";
 import { contentSql, editedSql, literal } from "./content-sql";
 import { startLocalSite, type LocalSite } from "./local-site";
@@ -54,9 +56,13 @@ function exportDir(): string {
   }
   page("sw.js", "an older worker");
   page("photos/beach.jpg", "a photo");
+  const script = (name: string) =>
+    `<script src="/_expo/static/js/web/${name}.js" defer></script>`;
   for (const { slug } of sample().places) {
-    page(`pt-BR/places/${slug}.html`, "lugar");
+    page(`pt-BR/places/${slug}.html`, `lugar${script("[slug]-abc123")}`);
   }
+  for (const locale of UI_LOCALES) page(`${locale}/privacy.html`, "privacy");
+  page("pt-BR/places/sem-codigo.html", `lugar${script("[slug]-gone")}`);
   page("+not-found.html", "not found");
   page("_sitemap.html", "route list");
   page("[locale]/places.html", "template");
@@ -272,6 +278,29 @@ describe("the site and the API in one Worker", () => {
     return ((await res.json()) as { data: { slug: string }[] }).data;
   };
 
+  it("doesn't take another program on its port for the site", async () => {
+    let asked = 0;
+    const other = createServer((_, response) => {
+      asked += 1;
+      // One that answers like an older launch, then one that never answers.
+      if (asked === 1) response.end(JSON.stringify({ data: { builtAt: "x" } }));
+    }).listen(0, "127.0.0.1");
+    await new Promise((resolve) => other.once("listening", resolve));
+    try {
+      await expect(
+        startLocalSite({
+          exportDir: exportDir(),
+          content,
+          root: join(scratch, "taken"),
+          port: (other.address() as AddressInfo).port,
+        }),
+      ).rejects.toThrow("the local site did not start");
+    } finally {
+      other.closeAllConnections();
+      other.close();
+    }
+  }, 60_000);
+
   it("serves pages at the addresses the site links to", async () => {
     for (const [path, text] of [
       ["/", "home"],
@@ -284,6 +313,13 @@ describe("the site and the API in one Worker", () => {
     }
     const slash = await get("/en/places/");
     expect(slash.headers.get("location")).toBe("/en/places");
+    // The Worker redirects to the same name with its brackets encoded, and a
+    // browser follows.
+    const script = await fetch(
+      `${site.origin}/_expo/static/js/web/[slug]-abc123.js`,
+    );
+    expect(script.status).toBe(200);
+    expect(await script.text()).toContain("place script");
   });
 
   it("sends an old cotiju.app link to its page", async () => {
@@ -376,6 +412,18 @@ describe("the site and the API in one Worker", () => {
     ).rejects.toThrow(
       /\/pt-BR\/places\/nova-praia answered 404\n.*photos\/nova-praia.jpg answered 404\n.*doesn't show nova-praia/,
     );
+  });
+
+  it("fails that check when a page names a script that isn't there", async () => {
+    const [first] = content.places;
+    if (!first) throw new Error("the sample has places");
+    const places = [...content.places, { ...first, slug: "sem-codigo" }];
+    await expect(
+      checkSite(site.origin, {
+        commit: "local",
+        content: { ...content, places },
+      }),
+    ).rejects.toThrow("/_expo/static/js/web/[slug]-gone.js answered 404");
   });
 
   it("lets browsers keep hashed files and re-check pages", async () => {

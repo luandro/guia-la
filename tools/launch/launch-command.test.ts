@@ -41,7 +41,11 @@ const place = {
 const file = join(scratch, "launch.json");
 writeFileSync(
   file,
-  JSON.stringify({ destination: "cotijuba", places: [place] }),
+  JSON.stringify({
+    destination: "cotijuba",
+    contact: { name: "Associação de exemplo", email: "guia@example.org" },
+    places: [place],
+  }),
 );
 
 describe("pnpm launch:live", () => {

@@ -93,3 +93,19 @@ test("unknown route shows the branded not-found with a way out", async ({
   await page.getByText(copy.notFound.back).click();
   await expect(page).toHaveURL(/\/$/);
 });
+
+test("privacy: a small phone scrolls to its link on the home page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 480 });
+  await page.goto("/");
+  const link = page.getByRole("link", { name: copy.privacy.title });
+  await expect(link).not.toBeInViewport();
+  await page.mouse.move(180, 240);
+  await page.mouse.wheel(0, 2000);
+  await expect(link).toBeInViewport();
+  await link.click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: copy.privacy.title }),
+  ).toBeVisible();
+});

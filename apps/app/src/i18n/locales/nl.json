@@ -31,6 +31,48 @@
     "empty": "Nog geen plaatsen hier.",
     "emptyDetail": "Deze bestemming heeft nog geen gepubliceerde plaatsen."
   },
+  "privacy": {
+    "title": "Privacy en correcties",
+    "description": "Wat deze site over je weet, wie hem levert en hoe je een fout meldt.",
+    "changed": "Laatst gewijzigd op {{date}}",
+    "reportPage": "Meld een fout op deze pagina",
+    "reportSubject": "Correctie: {{name}}",
+    "write": "Schrijf naar {{email}}",
+    "sections": {
+      "corrections": {
+        "title": "Meld een fout",
+        "body": "Klopt er iets niet of is iets verouderd? Schrijf ons en noem de plek of de pagina."
+      },
+      "notDone": {
+        "title": "Wat deze site niet doet",
+        "body": "Er zijn geen accounts, geen advertenties en geen bezoekersstatistieken. De site plaatst geen cookies en vraagt nooit waar je bent."
+      },
+      "host": {
+        "title": "Wie de site levert",
+        "body": "Cloudflare levert de pagina's. Daarvoor ziet het je internetadres (IP), de pagina die je opent en je type browser, zoals elke webhost. Wij bewaren niets over je bezoeken."
+      },
+      "map": {
+        "title": "De kaart",
+        "body": "De kaart komt van OpenFreeMap. Als je de kaart opent, ziet OpenFreeMap je IP-adres en welk deel van de kaart je laadt."
+      },
+      "phone": {
+        "title": "Wat op je telefoon blijft",
+        "body": "De site kan een kopie van de pagina's, foto's en kaart op je telefoon bewaren, zodat hij zonder bereik werkt. In die kopie staat niets over jou. Als je de sitegegevens in je browser wist, is de kopie weg."
+      },
+      "email": {
+        "title": "Als je ons schrijft",
+        "body": "We zien je e-mailadres en wat je schreef. We gebruiken dat alleen om je te antwoorden en de gids te verbeteren, en we verwijderen je bericht binnen 6 maanden."
+      },
+      "people": {
+        "title": "Mensen en bedrijven in de gids",
+        "body": "We publiceren iemands telefoonnummer alleen als diegene akkoord ging. Sta je in de gids en wil je iets laten wijzigen of verwijderen? Schrijf ons, dan doen we dat."
+      },
+      "rights": {
+        "title": "Je rechten",
+        "body": "{{name}} is verantwoordelijk voor deze site. Je kunt vragen wat we over je hebben en het laten verbeteren of verwijderen. De Braziliaanse wet op gegevensbescherming (LGPD) geeft je die rechten, en je kunt ook een klacht indienen bij de toezichthouder, de ANPD."
+      }
+    }
+  },
   "notFound": {
     "title": "Pagina niet gevonden",
     "description": "De pagina die je zoekt bestaat niet.",

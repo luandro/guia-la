@@ -24,12 +24,21 @@ describe("redirectsFile", () => {
     for (const path of routes) {
       const rule = OLD_LINKS.find(([from]) => covers(from, path));
       expect(rule, path).toBeDefined();
-      expect(rule?.[1]).toMatch(/^\/(pt-BR|en)\/(places|widgets\/[a-z-]+)$/);
+      expect(rule?.[1]).toMatch(
+        /^\/(pt-BR|en)\/(places|privacy|widgets\/[a-z-]+)$/,
+      );
     }
   });
 
   it("leads the old map to the new one", () => {
     expect(OLD_LINKS).toContainEqual(["/mapa", "/pt-BR/widgets/places"]);
+  });
+
+  it("leads weather links to the screen that says weather isn't there yet", () => {
+    // Its weather card and those words: packages/widgets/tides.
+    const to = Object.fromEntries(OLD_LINKS);
+    expect(to["/clima"]).toBe("/pt-BR/widgets/tides");
+    expect(to["/weather"]).toBe("/en/widgets/tides");
   });
 
   it("never catches a page of the new site", () => {

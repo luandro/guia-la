@@ -34,8 +34,8 @@ export function headersFile(env: LaunchEnv): string {
 /**
  * Copy the export to `siteDir`, without the pages Expo writes for its own
  * router (the literal "[locale]" templates, the "(widgets)" copies and the
- * route list), and give Cloudflare the 404 page and headers it looks for and
- * phones the guide to keep.
+ * route list), and add what Cloudflare looks for (the 404 page, headers and
+ * redirects) and the worker that keeps the guide on phones.
  */
 export function prepareSite(
   exportDir: string,

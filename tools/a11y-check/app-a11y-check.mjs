@@ -25,8 +25,8 @@
 //      the binary in the Playwright cache via PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
 //      or the first chromium-* build it finds under ~/.cache/ms-playwright;
 //   3. plans the pages (app-a11y-rules.mjs): / (index.html), every
-//      /<locale>/places/ and one /<locale>/places/<slug> per locale, the
-//      first exported slug in sort order; every planned file must exist or
+//      /<locale>/places/, one /<locale>/places/<slug> per locale (the first
+//      exported slug in sort order) and every /<locale>/privacy; every planned file must exist or
 //      the gate fails before launching a browser;
 //   4. loads each page once and runs axe with wcag2a/wcag2aa/wcag21a/wcag21aa
 //      — one axe run per page, no second pass;

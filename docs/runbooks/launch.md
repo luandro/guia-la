@@ -28,6 +28,10 @@ The live site takes one JSON file with everything a visitor reads. Keep it outsi
 ```json
 {
   "destination": "cotijuba",
+  "contact": {
+    "name": "Associação de exemplo",
+    "email": "guia@example.org"
+  },
   "places": [
     {
       "slug": "praia-de-exemplo",
@@ -63,6 +67,7 @@ The live site takes one JSON file with everything a visitor reads. Keep it outsi
 }
 ```
 
+- `contact` is who answers for the site and gets the mistakes visitors report. The name and address are public, on the privacy page and in the report link of each place. The live site needs one.
 - `category` is `beach`, `restaurant`, `stay`, `waterfall` or `trail`.
 - `content` needs `pt-BR`. A missing language shows the Portuguese text with a label.
 - Visitors see `source`, `license`, `checkedAt` and each photo's `credit`. They don't see `permissionOn`, the day the photo's author agreed in writing.
@@ -81,6 +86,8 @@ Look at the site with your content on your own computer first, at `http://127.0.
     pnpm launch:live --content tools/launch/content/launch.json
 
 It ends with an address like `https://guia-la-live.<your name>.workers.dev`. It refuses made-up content and a clone with uncommitted changes. To change a place or add a photo, edit the file and run the command again.
+
+Read `/pt-BR/privacy` there before you connect the domain. It is your promise to visitors: what the site collects, who delivers it, and that reports are answered and deleted within 6 months. Its words are in the six files under `apps/app/src/i18n/locales/`.
 
 ## 4. cotiju.app
 
@@ -102,6 +109,26 @@ Old links keep working: each address of the old app leads to the closest page (`
 **To bring back the old site:** in **Workers & Pages > guia-la-live > Settings > Domains & Routes**, remove `cotiju.app`. Then put its DNS record back as you wrote it down. Phones that visited the new site show the old one again when they have signal, because the saved guide is only shown without it.
 
 **Don't publish the old app over it.** In `luandro/cotiju-app`, a push to `main` still sends the old app to `cotiju.app` on Surge (`.github/workflows/deploy-surge.yml`). Once the domain points at Cloudflare that no longer reaches visitors, but turn the workflow off to keep it clear.
+
+## 5. A warning when the site is down
+
+GitHub can check the site twice an hour and email you when it fails. It costs nothing, because this repository is public. Agents can't add workflow files here, so once `cotiju.app` shows the new site, add it yourself from a clone of `main`:
+
+    git switch -c site-check
+    cp tools/site-check/site-check.yml .github/workflows/
+    git add .github/workflows/site-check.yml
+    git commit -m "Check that cotiju.app is up"
+    git push -u origin site-check
+
+Open a pull request from that branch and merge it. Then start it once by hand, under **Actions > Site check > Run workflow**, and see that it passes.
+
+- Each check opens the list of places, one place and the API. It fails when one of them still fails after three tries in a minute. The email names your workflow, and its log says what is wrong.
+- GitHub emails the person who last changed the schedule in that file, so merge it with your own account. In your GitHub **Settings > Notifications**, under **Actions**, email has to be on. A lasting outage sends an email for each check.
+- GitHub can run a check late or skip one when it is busy, and it turns the schedule off after 60 days without any change in the repository. It then has to be turned on again under **Actions**.
+
+You can run the same check any time:
+
+    node tools/site-check/site-check.mjs https://cotiju.app
 
 ## Going back
 

@@ -4,9 +4,11 @@ import {
   CATEGORY_IDS,
   contentEntrySchema,
   destinationIdSchema,
+  isBlank,
   localeSchema,
   MAX_PLACE_PHOTOS,
   placePhotoSchema,
+  siteContactSchema,
   WEEKDAYS,
   type Locale,
 } from "@guia-la/core";
@@ -22,7 +24,10 @@ import { servicePhoneSchema } from "./local-service";
  * live site refuses it.
  */
 
-const text = z.string().trim().min(1);
+const text = z
+  .string()
+  .trim()
+  .refine((value) => !isBlank(value), "is blank");
 const date = z.iso.date("a real YYYY-MM-DD date");
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "HH:mm local time");
 
@@ -34,7 +39,16 @@ const provenance = {
   license: text,
 };
 
-const content = z.partialRecord(localeSchema, contentEntrySchema);
+const content = z.partialRecord(
+  localeSchema,
+  contentEntrySchema.superRefine((entry, ctx) => {
+    for (const field of ["name", "summary"] as const) {
+      if (isBlank(entry[field])) {
+        ctx.addIssue({ code: "custom", path: [field], message: "is blank" });
+      }
+    }
+  }),
+);
 const location = z.strictObject({
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
@@ -103,8 +117,15 @@ export type CheckedBoat = z.infer<typeof checkedBoatSchema>;
 /** The API's place list has no second page, and stands are places too. */
 export const MAX_LISTED_PLACES = 100;
 
+/** The API serves no timetable at all when there are more (boat-reads.ts). */
+export const MAX_BOATS = 1000;
+
+const STAND_PREFIX = "ponto-";
+const MAX_STAND_SLUG = 100 - STAND_PREFIX.length;
+
 /** The place each stand is listed at. */
-export const standSlug = (service: { slug: string }) => `ponto-${service.slug}`;
+export const standSlug = (service: { slug: string }) =>
+  STAND_PREFIX + service.slug;
 
 /**
  * A moto-taxi stand. A phone number needs the record of its owner's consent
@@ -113,7 +134,10 @@ export const standSlug = (service: { slug: string }) => `ponto-${service.slug}`;
  */
 export const checkedServiceSchema = z
   .strictObject({
-    slug: slugSchema,
+    slug: slugSchema.max(
+      MAX_STAND_SLUG,
+      `at most ${MAX_STAND_SLUG} characters, because its place adds "${STAND_PREFIX}"`,
+    ),
     location,
     content,
     phone: servicePhoneSchema.optional(),
@@ -138,11 +162,26 @@ export const checkedContentSchema = z
   .strictObject({
     destination: destinationIdSchema,
     sample: z.boolean().default(false),
+    /** Who visitors write to, and who answers for the site. */
+    contact: siteContactSchema.optional(),
     places: z.array(checkedPlaceSchema).min(1),
-    boats: z.array(checkedBoatSchema).default([]),
+    boats: z
+      .array(checkedBoatSchema)
+      .max(
+        MAX_BOATS,
+        `at most ${MAX_BOATS} boats, because the API reads no more`,
+      )
+      .default([]),
     services: z.array(checkedServiceSchema).default([]),
   })
   .superRefine((file, ctx) => {
+    if (!file.sample && file.contact === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["contact"],
+        message: "visitors need someone to report a mistake to",
+      });
+    }
     for (const list of ["places", "boats", "services"] as const) {
       const seen = new Set<string>();
       file[list].forEach((row, index) => {
