@@ -291,6 +291,108 @@ The owner decided these in a governance PR that edits `.github/workflows/`:
   check that the URL serves the export, updates on push, and is gone on
   close ([provenance.md](../../pipeline/provenance.md)).
 
+## PR 04-3a notes (staged rollout)
+
+- 04-3 ships in two PRs. The comment jobs check out the default branch, so
+  a PR that adds `tools/web-preview/pr-comment.mjs` and wires it at once
+  fails its own comment jobs. #126 had both and is superseded.
+  - 04-3a (this PR) holds the tool and its tests only. It changes no
+    workflow.
+  - The wiring PR comes after 04-3a and 04-4a merge. It adds the comment
+    jobs, which run `pr-comment.mjs sync`, and its own run is the live
+    check.
+- Design change from review: the comment is derived from observed state,
+  not from the job results of the run that invokes it.
+  - The tool reads the PR, the newest Web preview run for the PR head and
+    that run's build, deploy and delete jobs.
+  - It reads the commit the preview serves from `live-commit.json`.
+  - It renders from that, skips the write when nothing changed, and
+    re-reads the PR just before writing.
+  - So every comment job, in any arrival order, writes the same text for
+    the current head. A displaced or cancelled job loses nothing, because
+    the next job derives the same state.
+  - A partial rerun still lists the reused jobs: GitHub returned the build
+    job with the new attempt's number for run 50328780134, attempts 2 and 3.
+- Round 1 review changes:
+  - Runs are scoped to the PR. Test-report runs count only when the CI run
+    is a `pull_request` event whose `pull_requests` has exactly one entry
+    naming this PR; a run that cannot be attributed to one PR gives no report
+    link. Preview runs use the run name instead (see Round 4).
+  - The preview URL is deterministic, built from the PR number and the
+    `PREVIEW_SUBDOMAIN` setting:
+    `https://pr-<n>-guia-la-preview.<subdomain>.workers.dev`. No hint and
+    no cached value can replace it, and the hidden state line is gone.
+  - The workflow-run link names the observed run and attempt, so every
+    caller writes the same body byte for byte.
+- Round 2 review changes:
+  - Test reports are scoped to the PR: a CI run counts only when it is a
+    `pull_request` event whose `pull_requests` has exactly one entry naming
+    this PR; a run that cannot be attributed to one PR gives no report link
+    (preview runs use the run name instead).
+  - An unreadable preview after a green deploy is reported once, as "could
+    not be read, so this head is not confirmed". The body says "does not
+    serve this head" only when a served commit was read and differs.
+  - Jobs are read for the observed attempt
+    (`/actions/runs/<id>/attempts/<n>/jobs`), so the run link and the job
+    results always describe the same attempt.
+- Round 4 review changes:
+  - A preview run belongs to a PR only when its run name is exactly
+    `Web preview #<n>`. Branch, commit and `pull_requests` can match two
+    PRs, and GitHub empties `pull_requests` once a PR closes.
+  - Required for the wiring PR: `web-preview.yml` sets `run-name` to
+    `Web preview #<n>` for pull request events and to another name for the
+    schedule. Until then the tool finds no run.
+  - A test report is linked only when its CI run names exactly this PR;
+    otherwise the link is omitted.
+- Required for the wiring PR (04-3b): every job that runs `pr-comment.mjs
+  sync` must share one per-PR concurrency group, for example
+  `group: web-preview-comment-${{ github.event.pull_request.number }}`
+  with `cancel-in-progress: false`. Re-reading the PR before the write is a
+  preflight check, not mutual exclusion. Without the group, two syncs that
+  overlap can write in the wrong order or create two sticky comments.
+
+## PR 04-4a notes (staged rollout)
+
+- 04-4 ships in two PRs so that no PR runs a trusted tool that `main` does
+  not have yet. The deploy job checks out the default branch, so a PR that
+  adds the tool and wires it at once cannot pass its own checks. #127 had
+  both and is superseded.
+  - 04-4a (this PR) adds `tools/web-preview/provenance.mjs` and its tests
+    only. It changes no workflow.
+  - The wiring PR comes after 04-4a and 04-3a merge. It changes
+    `web-preview.yml` and documents the scheme in `provenance.md`, and its
+    own preview run is the live check.
+- Changes since #127, from review:
+  - The export name carries the run attempt:
+    `web-export-<sha>-preview-<attempt>`.
+  - The record stores the real artifact id and its URL, so it names exactly
+    the zip that deploy downloaded.
+  - verify walks and vets the tree before it reads `SHA256SUMS`. A
+    symlinked manifest, a symlinked root and a FIFO manifest are all
+    refused.
+- Round 1 review changes:
+  - Trailing separators are stripped from the export root before it is
+    checked, so `link/` cannot bypass the symlink check.
+  - The record takes the build attempt (`BUILD_RUN_ATTEMPT`) separately
+    from the attempt that writes it. A deploy-only re-run reuses the build
+    artifact and still records correctly.
+  - The verifier applies the writer's path rules: no newline, carriage
+    return or backslash.
+- Rounds 3 and 4 review changes:
+  - The export root is normalized with `path.resolve` before the symlink
+    check, so `link/.` and `link/sub/..` are refused too.
+  - Writer and verifier share one check of the export: every path is plain
+    and relative, every name is valid UTF-8, and `index.html` is a regular
+    file.
+- Round 5 review changes:
+  - A root whose `..` crosses a symlink is refused as ambiguous.
+  - The writer replaces an existing `SHA256SUMS` instead of writing through
+    it, so a hard link cannot change an export file.
+  - Error messages quote names from the export, so a name cannot start a
+    line of its own in the CI log.
+- The branch history is rebuilt so the final tests land red before the
+  tool. The tool and its tests are not on `main` yet.
+
 ## Tests that prove it
 
 Run `./scripts/check.sh` for docs, the relevant local gate commands and workflow
