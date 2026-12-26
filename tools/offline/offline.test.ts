@@ -118,7 +118,8 @@ function start(net: Net, stores: Map<string, FakeCache>) {
   runInNewContext(readFileSync(join(dist, "sw.js"), "utf8"), {
     self,
     caches,
-    fetch: net.fetch,
+    fetch: (input: string | Request, init?: RequestInit) =>
+      net.fetch(input, init),
     Request,
     Response,
     URL,
@@ -144,11 +145,18 @@ function start(net: Net, stores: Map<string, FakeCache>) {
   ) => {
     const url = new URL(path, ORIGIN).href;
     let answer: Promise<Response> | null = null;
+    const after: Promise<unknown>[] = [];
     handlers.get("fetch")!({
       request: { url, mode, method, headers: new Headers(headers) },
       respondWith: (promise: Promise<Response>) => (answer = promise),
+      waitUntil: (promise: Promise<unknown>) => after.push(promise),
     });
-    return answer as Promise<Response> | null;
+    const given = answer as Promise<Response> | null;
+    if (!given) return null;
+    return given.then(async (response) => {
+      await Promise.all(after);
+      return response;
+    });
   };
   return { lifecycle, request, state, registration };
 }
@@ -628,6 +636,29 @@ describe("a photo changed under the same name", () => {
     const next = await update(visit);
     await next.lifecycle("activate");
     visit.net.online = false;
+    expect(await (await next.request(path))!.text()).toBe("second");
+  });
+
+  it("never comes back with a download the older version had begun", async () => {
+    const { net, stores, worker } = await installed();
+    let arrive = (_response: Response) => {};
+    const slow = new Promise<Response>((resolve) => (arrive = resolve));
+    const usual = net.fetch;
+    net.fetch = async (input, init) =>
+      String(input instanceof Request ? input.url : input).endsWith(path)
+        ? slow
+        : usual(input, init);
+    const begun = worker.request(path);
+    await new Promise((resolve) => setImmediate(resolve));
+    write("photos/farol-aa.webp", "second");
+    buildWorker(dist);
+    net.fetch = usual;
+    net.answers.set(path, () => new Response("second"));
+    const next = start(net, stores);
+    await next.lifecycle("install");
+    arrive(new Response("first"));
+    await begun;
+    await next.lifecycle("activate");
     expect(await (await next.request(path))!.text()).toBe("second");
   });
 
