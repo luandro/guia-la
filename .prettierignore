@@ -48,3 +48,6 @@ apps/app/.rnstorybook/storybook.requires.ts
 apps/app/src/generated/
 apps/app/app.config.generated.js
 apps/app/src/app/\[locale\]/(widgets)/widgets/
+
+# MapLibre's worker, copied unchanged by tools/map-assets (git-ignored)
+apps/app/public/map/

@@ -49,6 +49,7 @@ export function useVisibleWidgets(destination: DestinationKey) {
  */
 export const CONNECTED_WIDGETS: readonly string[] = [
   "local-services",
+  "places",
   "tides",
   "transport",
 ];

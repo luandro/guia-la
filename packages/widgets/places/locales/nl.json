@@ -5,7 +5,14 @@
       "empty": "Geen plaatsen beschikbaar",
       "error": "Plaatsen konden niet worden geladen",
       "offline": "Plaatsen zijn offline niet beschikbaar",
-      "title": "Plaatsen"
+      "title": "Plaatsen",
+      "mapTitle": "Kaart van plekken",
+      "mapHint": "Tik op een punt om de plek te zien.",
+      "mapOffline": "De kaart kan nu niet laden. De punten werken nog wel.",
+      "mapUnavailable": "Dit apparaat kan de kaart niet tonen. Hier zijn de plekken.",
+      "open": "Plek openen",
+      "directions": "Openen in kaarten-app",
+      "mapLabel": "Kaart met {{count}} plekken"
     }
   }
 }

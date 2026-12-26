@@ -127,6 +127,15 @@ function ListContent() {
               {t("places.count", { count: state.data.places.length })}
             </Text>
           </View>
+          <View style={{ paddingHorizontal: tokens.spacing.lg }}>
+            <Link href={`/${locale}/widgets/places`} asChild>
+              <Pressable testID="map-link" style={linkTargetStyle(tokens)}>
+                <Text variant="body" style={{ color: tokens.colors.primary }}>
+                  {t("widgets.places.mapTitle")}
+                </Text>
+              </Pressable>
+            </Link>
+          </View>
           <WidgetLinks
             locale={locale}
             destination={state.data.destination.id}
@@ -165,9 +174,9 @@ function WidgetLinks({
   // rely on the registry already being one destination's.
   const visibleWidgets = useVisibleWidgets(destination);
   // Only connected screens: a placeholder has nothing to show and no way
-  // back. The places widget is this page, and it has no host either.
-  const linked = Object.entries(visibleWidgets).filter(([id]) =>
-    CONNECTED_WIDGETS.includes(id),
+  // back. The map of the places widget has its own link above.
+  const linked = Object.entries(visibleWidgets).filter(
+    ([id]) => id !== "places" && CONNECTED_WIDGETS.includes(id),
   );
   if (linked.length === 0) return null;
   return (

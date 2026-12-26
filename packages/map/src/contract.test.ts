@@ -181,7 +181,7 @@ describe("mapViewPropsSchema", () => {
     expect(parsed.success).toBe(false);
   });
 
-  it.each([
+  it.each<[unknown, string]>([
     [{ ...props, zoom: -1 }, "negative zoom"],
     [{ ...props, zoom: 23 }, "zoom above 22"],
     [{ ...props, mode: "satellite" }, "unknown mode"],

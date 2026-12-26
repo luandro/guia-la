@@ -5,7 +5,14 @@
       "empty": "Aucun lieu disponible",
       "error": "Impossible de charger les lieux",
       "offline": "Lieux indisponibles hors ligne",
-      "title": "Lieux"
+      "title": "Lieux",
+      "mapTitle": "Carte des lieux",
+      "mapHint": "Touchez un point pour voir le lieu.",
+      "mapOffline": "La carte ne peut pas se charger pour le moment. Les points fonctionnent toujours.",
+      "mapUnavailable": "Cet appareil ne peut pas afficher la carte. Voici les lieux.",
+      "open": "Ouvrir le lieu",
+      "directions": "Ouvrir dans l'app de cartes",
+      "mapLabel": "Carte avec {{count}} lieux"
     }
   }
 }

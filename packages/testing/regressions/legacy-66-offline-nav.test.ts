@@ -80,6 +80,8 @@ const places = loadFixture("cotijuba", "places");
 const WIDGET_LINKS = Object.keys(flagshipRegistry)
   .filter((id) => id !== "places" && new Set<string>(cotijuba.widgets).has(id))
   .map((id) => `/en/widgets/${id}`);
+// The map of the places comes first, above the other widgets.
+const MAP_LINK = "/en/widgets/places";
 const placeLinks = places.map((place) => `/en/places/${place.slug}`);
 
 function hrefs(container: HTMLElement): (string | null)[] {
@@ -126,7 +128,11 @@ describe("legacy-66-offline-nav (#66: navigator.onLine blocks navigation)", () =
         t("places.count", { count: places.length }),
       );
 
-      expect(hrefs(handle.container)).toEqual([...WIDGET_LINKS, ...placeLinks]);
+      expect(hrefs(handle.container)).toEqual([
+        MAP_LINK,
+        ...WIDGET_LINKS,
+        ...placeLinks,
+      ]);
 
       expect(handle.container.querySelector('[role="progressbar"]')).toBeNull();
       expect(handle.container.querySelector('[role="alert"]')).toBeNull();
@@ -145,7 +151,11 @@ describe("legacy-66-offline-nav (#66: navigator.onLine blocks navigation)", () =
       const status = handle.container.querySelector('[role="status"]');
       expect(status?.textContent).toBe("");
       expect(handle.container.querySelectorAll("h1")).toHaveLength(1);
-      expect(hrefs(handle.container)).toEqual([...WIDGET_LINKS, ...placeLinks]);
+      expect(hrefs(handle.container)).toEqual([
+        MAP_LINK,
+        ...WIDGET_LINKS,
+        ...placeLinks,
+      ]);
     } finally {
       handle.unmount();
     }

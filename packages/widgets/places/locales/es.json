@@ -5,7 +5,14 @@
       "empty": "No hay lugares disponibles",
       "error": "No se pudieron cargar los lugares",
       "offline": "Lugares no disponibles sin conexión",
-      "title": "Lugares"
+      "title": "Lugares",
+      "mapTitle": "Mapa de lugares",
+      "mapHint": "Toca un punto para ver el lugar.",
+      "mapOffline": "El mapa no se puede cargar ahora. Los puntos siguen funcionando.",
+      "mapUnavailable": "Este dispositivo no puede mostrar el mapa. Aquí están los lugares.",
+      "open": "Abrir lugar",
+      "directions": "Abrir en la app de mapas",
+      "mapLabel": "Mapa con {{count}} lugares"
     }
   }
 }

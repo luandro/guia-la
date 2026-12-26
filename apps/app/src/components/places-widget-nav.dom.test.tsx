@@ -149,16 +149,20 @@ describe("places list widget navigation", () => {
     },
   );
 
-  it("leaves the places widget out of its own navigation block", async () => {
+  it("links the places widget once, as the map", async () => {
     const handle = await renderPlaces("en");
     try {
       const ids = widgetLinks(handle.container).map((link) =>
         link.getAttribute("data-testid"),
       );
       expect(ids).not.toContain("widget-link-places");
-      expect(
-        handle.container.querySelector('a[href="/en/widgets/places"]'),
-      ).toBeNull();
+      const links = handle.container.querySelectorAll(
+        'a[href="/en/widgets/places"]',
+      );
+      expect(links).toHaveLength(1);
+      expect(links[0]?.textContent).toBe(
+        createT("en")("widgets.places.mapTitle"),
+      );
     } finally {
       handle.unmount();
     }
@@ -197,7 +201,7 @@ describe("places list widget navigation", () => {
     }
   });
 
-  it("links no screen of a destination that has none connected", async () => {
+  it("links only the map of a destination that has no other screen connected", async () => {
     // Serra's trails and guides are still placeholders with no way back.
     harness.result = {
       ok: true,
@@ -213,11 +217,12 @@ describe("places list widget navigation", () => {
         [...handle.container.querySelectorAll("a")].map((link) =>
           link.getAttribute("href"),
         ),
-      ).toEqual(
-        loadFixture("serra", "places").map(
+      ).toEqual([
+        "/en/widgets/places",
+        ...loadFixture("serra", "places").map(
           (place) => `/en/places/${place.slug}`,
         ),
-      );
+      ]);
     } finally {
       handle.unmount();
     }

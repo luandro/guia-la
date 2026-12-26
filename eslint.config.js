@@ -207,6 +207,8 @@ export default defineConfig(
     "**/example/",
     ".worktrees/",
     "apps/app/assets/",
+    // MapLibre's worker, copied unchanged by tools/map-assets (git-ignored).
+    "apps/app/public/map/",
     "apps/app/scripts/reset-project.js",
     "apps/app/.rnstorybook/storybook.requires.ts",
   ]),
