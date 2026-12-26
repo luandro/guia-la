@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { copy, placesFor } from "./support";
+import { copy, placesFor, UI_LOCALES } from "./support";
 
 /** JavaScript disabled: the raw HTML alone must carry the journey. */
 
@@ -9,7 +9,7 @@ const en = placesFor("en");
 test("home: title and every locale link in raw HTML", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveTitle(copy.meta.homeTitle);
-  for (const locale of ["en", "pt-BR", "es", "fr", "nl", "de"]) {
+  for (const locale of UI_LOCALES) {
     await expect(page.locator(`a[href="/${locale}/places"]`)).toHaveCount(1);
   }
 });

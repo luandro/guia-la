@@ -1,8 +1,9 @@
 // Contracts of the editor place routes under /v1/admin (07-6a). Looked up by
 // name, so a missing schema fails an assertion here instead of breaking the
 // import. What is valid is never read from the schemas: each test says it.
-import { describe, expect, it } from "vitest";
-import type { z } from "zod";
+import { UI_LOCALES } from "@guia-la/core";
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import * as contracts from "./index";
 import type { Operation } from "./operations";
@@ -523,6 +524,36 @@ describe("the admin place response", () => {
         reviewed: ["pt-BR"],
       }),
     ).toBe(false);
+  });
+
+  // The reviewed list may name every supported locale: its cap is the locale
+  // count, not a number that goes stale when core adds one.
+  it("accepts every supported locale in reviewed", () => {
+    expect(parse({ version: 1, reviewed: [...UI_LOCALES] })).toBe(true);
+  });
+
+  // The cap is the locale count, not a number that goes stale when core adds a
+  // locale: with a seventh supported locale, reviewing all seven is valid.
+  it("accepts a reviewed list as long as the supported locales", async () => {
+    vi.resetModules();
+    vi.doMock("@guia-la/core", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("@guia-la/core")>();
+      return {
+        ...actual,
+        UI_LOCALES: [...actual.UI_LOCALES, "it"],
+        localeSchema: z.enum([...actual.UI_LOCALES, "it"]),
+      };
+    });
+    try {
+      const fresh = await import("./admin-place");
+      const body = { version: 1, reviewed: [...UI_LOCALES, "it"] };
+      expect(fresh.adminPlaceUpdateBodySchema.safeParse(body).success).toBe(
+        true,
+      );
+    } finally {
+      vi.doUnmock("@guia-la/core");
+      vi.resetModules();
+    }
   });
 
   it("refuses a reviewed locale sent machine translated, a duplicate, or an unknown one", () => {

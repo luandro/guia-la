@@ -1,7 +1,10 @@
-import { resolveContent, type Locale } from "@guia-la/core";
+import { resolveContent, UI_LOCALES, type Locale } from "@guia-la/core";
 import { loadFixture } from "@guia-la/testing";
 
 import en from "../src/i18n/locales/en.json";
+
+/** Every UI locale, from the one list that owns it. */
+export { UI_LOCALES };
 
 /** Copy the journeys assert on comes from the catalog, never retyped here. */
 export const copy = en;

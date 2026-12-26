@@ -1,6 +1,6 @@
 import { createInstance, type i18n as I18nInstance } from "i18next";
 
-import type { Locale } from "@guia-la/core";
+import { UI_LOCALES, type Locale } from "@guia-la/core";
 
 import de from "./locales/de.json";
 import en from "./locales/en.json";
@@ -28,7 +28,8 @@ import ptBRWidgets from "../generated/locales/pt-BR.json";
  * inside `generateMetadata` at build time.
  */
 
-export const LOCALES = ["en", "pt-BR", "es", "fr", "nl", "de"] as const;
+// Core's UI_LOCALES is the single source of truth for the shipping locales.
+export const LOCALES = UI_LOCALES;
 
 type WidgetCatalogStrings = Record<string, Record<string, unknown>>;
 

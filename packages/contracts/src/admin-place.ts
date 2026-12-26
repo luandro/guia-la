@@ -7,6 +7,7 @@ import {
   isBlank,
   localeSchema,
   reviewedFieldsSchema,
+  UI_LOCALES,
 } from "@guia-la/core";
 import type { Locale } from "@guia-la/core";
 import { z } from "zod";
@@ -89,7 +90,7 @@ export const adminPlaceUpdateBodySchema = z
     checked_at: checkedAtInputSchema.optional(),
     license: nonBlank.optional(),
     content: adminPlaceContentSchema.optional(),
-    reviewed: z.array(localeSchema).max(6).optional(),
+    reviewed: z.array(localeSchema).max(UI_LOCALES.length).optional(),
     reviewed_fields: reviewedFieldsSchema.optional(),
   })
   .refine(
