@@ -1,12 +1,13 @@
 import { Link } from "expo-router";
 import type { Metadata } from "expo-router/server";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
 import { Heading, Text, ThemeProvider, useTheme } from "@guia-la/ui";
 
 import { Screen } from "@/components/screen";
+import { SiteLinks } from "@/components/site-links";
 import type { DestinationKey } from "@/config/env";
 import { getAppConfig } from "@/config/runtime";
 import { fixtureFlagProvider, type WidgetFlags } from "@/data/flag-fixture";
@@ -146,8 +147,8 @@ function Content({
 
   return (
     <Screen>
-      <View
-        style={{
+      <ScrollView
+        contentContainerStyle={{
           gap: tokens.spacing.sm,
           padding: tokens.spacing.xl,
         }}
@@ -207,7 +208,8 @@ function Content({
             </Link>
           ))}
         </View>
-      </View>
+        <SiteLinks locale="en" />
+      </ScrollView>
     </Screen>
   );
 }

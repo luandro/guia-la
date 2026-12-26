@@ -40,7 +40,8 @@ const phoneConsent = {
   recordedBy: "Associação de mototaxistas",
   scope: "phone number on cotiju.app",
 };
-const file = { destination: "cotijuba", places: [place] };
+const contact = { name: "Associação de exemplo", email: "guia@example.org" };
+const file = { destination: "cotijuba", contact, places: [place] };
 const parse = (raw: unknown) => parseCheckedContent(raw, "pt-BR");
 const problem = (raw: unknown) => {
   const result = parse(raw);
@@ -81,6 +82,15 @@ describe("parseCheckedContent", () => {
     const madeUp = { ...place, source: "Synthetic sample" };
     expect(problem({ ...file, places: [madeUp] })).toContain("sample: true");
     expect(parse({ ...file, sample: true, places: [madeUp] }).ok).toBe(true);
+  });
+
+  it("needs someone to write to, unless the content is a sample", () => {
+    const without = { ...file, contact: undefined };
+    expect(problem(without)).toContain("contact");
+    expect(parse({ ...without, sample: true }).ok).toBe(true);
+    expect(
+      problem({ ...file, contact: { ...contact, email: "guia" } }),
+    ).toContain("contact.email");
   });
 
   it("refuses a phone number without the full record of its owner's consent", () => {

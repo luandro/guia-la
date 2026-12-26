@@ -28,6 +28,10 @@ The live site takes one JSON file with everything a visitor reads. Keep it outsi
 ```json
 {
   "destination": "cotijuba",
+  "contact": {
+    "name": "Associação de exemplo",
+    "email": "guia@example.org"
+  },
   "places": [
     {
       "slug": "praia-de-exemplo",
@@ -63,6 +67,7 @@ The live site takes one JSON file with everything a visitor reads. Keep it outsi
 }
 ```
 
+- `contact` is who answers for the site and gets the mistakes visitors report. The name and address are public, on the privacy page and in the report link of each place. The live site needs one.
 - `category` is `beach`, `restaurant`, `stay`, `waterfall` or `trail`.
 - `content` needs `pt-BR`. A missing language shows the Portuguese text with a label.
 - Visitors see `source`, `license`, `checkedAt` and each photo's `credit`. They don't see `permissionOn`, the day the photo's author agreed in writing.
@@ -81,6 +86,8 @@ Look at the site with your content on your own computer first, at `http://127.0.
     pnpm launch:live --content tools/launch/content/launch.json
 
 It ends with an address like `https://guia-la-live.<your name>.workers.dev`. It refuses made-up content and a clone with uncommitted changes. To change a place or add a photo, edit the file and run the command again.
+
+Read `/pt-BR/privacy` there before you connect the domain. It is your promise to visitors: what the site collects, who delivers it, and that reports are answered and deleted within 6 months. Its words are in the six files under `apps/app/src/i18n/locales/`.
 
 ## 4. cotiju.app
 

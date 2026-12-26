@@ -16,6 +16,7 @@ import {
 import { NotFoundView } from "@/components/not-found-view";
 import { PlaceSource } from "@/components/place-source";
 import { Screen } from "@/components/screen";
+import { SiteLinks } from "@/components/site-links";
 import { getJourneyDataset } from "@/data/destination";
 import { useDestination } from "@/hooks/use-destination";
 import { createT, isLocale, LOCALES } from "@/i18n";
@@ -196,6 +197,11 @@ function DetailContent({ slug }: { slug: string }) {
             </Text>
           </Pressable>
         </Link>
+        <SiteLinks
+          locale={locale}
+          placeName={content.name}
+          contact={destination.contact}
+        />
       </ScrollView>
     </Screen>
   );

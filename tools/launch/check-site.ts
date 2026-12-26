@@ -3,7 +3,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { CheckedContent } from "../../packages/contracts/src/checked-content.ts";
-import { destinations } from "../../packages/core/src/index.ts";
+import { destinations, UI_LOCALES } from "../../packages/core/src/index.ts";
 
 /** A new version reaches every Cloudflare location within about a minute. */
 const APPEAR_MS = 90_000;
@@ -49,6 +49,7 @@ export async function checkSite(
     "/",
     // Phones with the old cotiju.app depend on it (old-app-sw.js).
     "/sw.js",
+    ...UI_LOCALES.map((l) => `/${l}/privacy`),
     `/${locale}/places`,
     ...content.places.map(({ slug }) => `/${locale}/places/${slug}`),
     ...photos.map((photo) => `/photos/${photo.file}`),

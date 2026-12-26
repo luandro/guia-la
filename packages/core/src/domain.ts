@@ -22,6 +22,13 @@ export const localeSchema = z.enum(UI_LOCALES);
 export type Result<T> =
   { ok: true; value: T } | { ok: false; error: { message: string } };
 
+/** Who answers for a destination's guide: a role or organization. */
+export const siteContactSchema = z.strictObject({
+  name: z.string().trim().min(1),
+  email: z.email(),
+});
+export type SiteContact = z.infer<typeof siteContactSchema>;
+
 export const destinationSchema = z.object({
   id: destinationIdSchema,
   name: z.string().min(1),
@@ -40,6 +47,8 @@ export const destinationSchema = z.object({
   locales: z.array(localeSchema).min(1),
   /** "synthetic" for the fixtures; every place must then be one too. */
   source: z.string().min(1),
+  /** Absent for the fixtures. */
+  contact: siteContactSchema.optional(),
 });
 
 export type Destination = z.infer<typeof destinationSchema>;

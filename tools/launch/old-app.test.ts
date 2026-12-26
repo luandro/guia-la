@@ -28,7 +28,9 @@ describe("redirectsFile", () => {
     for (const path of routes) {
       const rule = OLD_LINKS.find(([from]) => covers(from, path));
       expect(rule, path).toBeDefined();
-      expect(rule?.[1]).toMatch(/^\/(pt-BR|en)\/(places|widgets\/[a-z-]+)$/);
+      expect(rule?.[1]).toMatch(
+        /^\/(pt-BR|en)\/(places|privacy|widgets\/[a-z-]+)$/,
+      );
     }
   });
 

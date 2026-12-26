@@ -34,6 +34,7 @@ export {
   contentEntrySchema,
   MAX_PLACE_PHOTOS,
   placePhotoSchema,
+  siteContactSchema,
   destinationSchema,
   localeSchema,
   machineTranslatedFieldsSchema,
@@ -50,6 +51,7 @@ export type {
   Place,
   Result,
   ReviewedFields,
+  SiteContact,
 } from "./domain";
 export { resolveContent } from "./content";
 export type { ResolvedContent } from "./content";

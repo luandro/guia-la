@@ -33,7 +33,7 @@ export const OLD_LINKS: readonly (readonly [from: string, to: string])[] = [
   ["/login", places],
   ["/menu", places],
   ["/configuracoes", places],
-  ["/sobre", places],
+  ["/sobre", "/pt-BR/privacy"],
   ["/desconectado", places],
 
   ["/locations", "/en/places"],
@@ -49,7 +49,7 @@ export const OLD_LINKS: readonly (readonly [from: string, to: string])[] = [
   ["/edit-place/*", "/en/places"],
   ["/profile", "/en/places"],
   ["/settings", "/en/places"],
-  ["/about", "/en/places"],
+  ["/about", "/en/privacy"],
   ["/offline", "/en/places"],
 ];
 

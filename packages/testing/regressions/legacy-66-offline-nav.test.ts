@@ -108,7 +108,8 @@ describe("legacy-66-offline-nav (#66: navigator.onLine blocks navigation)", () =
 
       const links = [...handle.container.querySelectorAll("a")];
       expect(links.map((link) => link.getAttribute("href"))).toEqual(
-        places.map((place) => `/en/places/${place.slug}`),
+        // One for each place, then the page's own closing link.
+        [...places.map((place) => `/en/places/${place.slug}`), "/en/privacy"],
       );
 
       expect(handle.container.querySelector('[role="progressbar"]')).toBeNull();
@@ -129,7 +130,7 @@ describe("legacy-66-offline-nav (#66: navigator.onLine blocks navigation)", () =
       expect(status?.textContent).toBe("");
       expect(handle.container.querySelectorAll("h1")).toHaveLength(1);
       expect(handle.container.querySelectorAll("a")).toHaveLength(
-        places.length,
+        places.length + 1,
       );
     } finally {
       handle.unmount();
