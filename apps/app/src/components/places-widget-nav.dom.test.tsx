@@ -197,6 +197,32 @@ describe("places list widget navigation", () => {
     }
   });
 
+  it("links no screen of a destination that has none connected", async () => {
+    // Serra's trails and guides are still placeholders with no way back.
+    harness.result = {
+      ok: true,
+      value: {
+        destination: loadFixture("serra", "destination"),
+        categories: loadFixture("serra", "categories"),
+        places: loadFixture("serra", "places"),
+      },
+    };
+    const handle = await renderPlaces("en");
+    try {
+      expect(
+        [...handle.container.querySelectorAll("a")].map((link) =>
+          link.getAttribute("href"),
+        ),
+      ).toEqual(
+        loadFixture("serra", "places").map(
+          (place) => `/en/places/${place.slug}`,
+        ),
+      );
+    } finally {
+      handle.unmount();
+    }
+  });
+
   it("does not render widget links in the empty state", async () => {
     harness.result = emptyResult;
     const handle = await renderPlaces("en");
