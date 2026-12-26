@@ -74,3 +74,13 @@ it("asks for nothing in a build without the API, and survives a failure", async 
   await keep("pt-BR");
   expect(read.listLocalServices).toHaveBeenCalledWith("pt-BR");
 });
+
+it("asks again on a later screen when the signal failed the first time", async () => {
+  worker.controller = {};
+  read.readBoatSchedules.mockRejectedValueOnce(new Error("no signal"));
+  await keep("en");
+  await keep("en");
+  expect(read.readBoatSchedules).toHaveBeenCalledTimes(2);
+  await keep("en");
+  expect(read.readBoatSchedules).toHaveBeenCalledTimes(2);
+});
