@@ -425,6 +425,26 @@ describe("offline worker", () => {
     });
   });
 
+  it("keeps the code a page needs when the site changed since", async () => {
+    const { net, worker } = await installed();
+    net.answers.set(
+      "/fr/places/farol",
+      () =>
+        new Response(
+          '<link href="/_expo/static/css/b.css"><script src="/_expo/static/js/web/b.js"></script>',
+        ),
+    );
+    net.answers.set("/_expo/static/js/web/b.js", () => new Response("b"));
+    net.answers.set("/_expo/static/css/b.css", () => new Response("css b"));
+    await worker.lifecycle("message", {
+      data: { type: "save-pages", locale: "fr" },
+      ports: [],
+    });
+    net.online = false;
+    for (const path of ["/_expo/static/js/web/b.js", "/_expo/static/css/b.css"])
+      expect((await worker.request(path))?.status, path).toBe(200);
+  });
+
   it("keeps the older map code while an older page still needs it", async () => {
     const { net, stores, worker } = await installed();
     const OLD = "/_expo/static/js/web/map-2.js";
