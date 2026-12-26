@@ -291,6 +291,48 @@ The owner decided these in a governance PR that edits `.github/workflows/`:
   check that the URL serves the export, updates on push, and is gone on
   close ([provenance.md](../../pipeline/provenance.md)).
 
+## PR 04-4a notes (staged rollout)
+
+- 04-4 ships in two PRs so that no PR runs a trusted tool that `main` does
+  not have yet. The deploy job checks out the default branch, so a PR that
+  adds the tool and wires it at once cannot pass its own checks. #127 had
+  both and is superseded.
+  - 04-4a (this PR) adds `tools/web-preview/provenance.mjs` and its tests
+    only. It changes no workflow.
+  - The wiring PR comes after 04-4a and 04-3a merge. It changes
+    `web-preview.yml` and documents the scheme in `provenance.md`, and its
+    own preview run is the live check.
+- Changes since #127, from review:
+  - The export name carries the run attempt:
+    `web-export-<sha>-preview-<attempt>`.
+  - The record stores the real artifact id and its URL, so it names exactly
+    the zip that deploy downloaded.
+  - verify walks and vets the tree before it reads `SHA256SUMS`. A
+    symlinked manifest, a symlinked root and a FIFO manifest are all
+    refused.
+- Round 1 review changes:
+  - Trailing separators are stripped from the export root before it is
+    checked, so `link/` cannot bypass the symlink check.
+  - The record takes the build attempt (`BUILD_RUN_ATTEMPT`) separately
+    from the attempt that writes it. A deploy-only re-run reuses the build
+    artifact and still records correctly.
+  - The verifier applies the writer's path rules: no newline, carriage
+    return or backslash.
+- Rounds 3 and 4 review changes:
+  - The export root is normalized with `path.resolve` before the symlink
+    check, so `link/.` and `link/sub/..` are refused too.
+  - Writer and verifier share one check of the export: every path is plain
+    and relative, every name is valid UTF-8, and `index.html` is a regular
+    file.
+- Round 5 review changes:
+  - A root whose `..` crosses a symlink is refused as ambiguous.
+  - The writer replaces an existing `SHA256SUMS` instead of writing through
+    it, so a hard link cannot change an export file.
+  - Error messages quote names from the export, so a name cannot start a
+    line of its own in the CI log.
+- The branch history is rebuilt so the final tests land red before the
+  tool. The tool and its tests are not on `main` yet.
+
 ## Tests that prove it
 
 Run `./scripts/check.sh` for docs, the relevant local gate commands and workflow
