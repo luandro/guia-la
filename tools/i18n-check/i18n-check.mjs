@@ -11,7 +11,7 @@
 // a raw object rendered into the UI), and placeholder drift (a translation
 // dropping {{destination}} renders without the data it was promised).
 
-import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -172,6 +172,47 @@ function main() {
     );
     const { [REFERENCE_LOCALE]: reference, ...candidates } = catalogs;
     problems.push(...compareCatalogs(reference, candidates));
+  }
+
+  const widgetsDir = join(scriptDir, "..", "..", "packages", "widgets");
+  if (existsSync(widgetsDir)) {
+    for (const entry of readdirSync(widgetsDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const widgetDir = join(widgetsDir, entry.name, "locales");
+      const presentLocales = existsSync(widgetDir)
+        ? new Set(
+            readdirSync(widgetDir)
+              .filter((file) => file.endsWith(".json"))
+              .map((file) => file.slice(0, -5)),
+          )
+        : new Set();
+      for (const locale of REQUIRED_LOCALES) {
+        if (!presentLocales.has(locale))
+          problems.push(`${entry.name}: ${locale}: missing catalog file`);
+      }
+      for (const locale of presentLocales) {
+        if (!REQUIRED_LOCALES.includes(locale))
+          problems.push(`${entry.name}: ${locale}: unexpected catalog file`);
+      }
+      if (!presentLocales.has(REFERENCE_LOCALE)) continue;
+      const reference = readCatalog(widgetDir, REFERENCE_LOCALE);
+      const candidates = Object.fromEntries(
+        REQUIRED_LOCALES.filter(
+          (locale) => locale !== REFERENCE_LOCALE && presentLocales.has(locale),
+        ).map((locale) => [locale, readCatalog(widgetDir, locale)]),
+      );
+      problems.push(
+        ...compareCatalogs(reference, candidates).map(
+          (problem) => `${entry.name}: ${problem}`,
+        ),
+      );
+      for (const key of flattenKeys(reference)) {
+        if (!key.startsWith(`widgets.${entry.name}.`))
+          problems.push(
+            `${entry.name}: en: key outside widget namespace ${key}`,
+          );
+      }
+    }
   }
 
   if (problems.length > 0) {

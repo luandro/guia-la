@@ -5,9 +5,15 @@
     "offlineHint": "Vous semblez être hors ligne. Affichage des informations enregistrées.",
     "showingOriginal": "Affichage de l'original ($t(locales.{{locale}}))",
     "machineTranslated": "Traduit automatiquement",
-    "backToList": "Retour à tous les lieux"
+    "backToList": "Retour à tous les lieux",
+    "back": "Retour"
   },
   "index": {
+    "destinationPicker": "Destination",
+    "destinations": {
+      "cotijuba": "Cotijuba",
+      "serra": "Serra"
+    },
     "title": "Choisissez votre langue",
     "subtitle": "guia.la — des guides locaux, dans votre langue"
   },
@@ -17,11 +23,54 @@
     "count_other": "{{count}} lieux",
     "loading": "Chargement des lieux…",
     "verifiedAt": "Vérifié le {{date}}",
+    "source": "Source : {{source}} ({{license}})",
     "timeout": "Cela prend plus de temps que prévu.",
     "errorTitle": "Une erreur est survenue",
     "errorDetail": "Impossible de charger les lieux.",
     "empty": "Aucun lieu pour le moment.",
     "emptyDetail": "Cette destination n'a pas encore de lieux publiés."
+  },
+  "privacy": {
+    "title": "Confidentialité et corrections",
+    "description": "Ce que ce site sait de vous, qui le fournit et comment signaler une erreur.",
+    "changed": "Dernière modification le {{date}}",
+    "reportPage": "Signaler une erreur sur cette page",
+    "reportSubject": "Correction : {{name}}",
+    "write": "Écrire à {{email}}",
+    "sections": {
+      "corrections": {
+        "title": "Signaler une erreur",
+        "body": "Une information est fausse ou dépassée ? Écrivez-nous en précisant le lieu ou la page."
+      },
+      "notDone": {
+        "title": "Ce que ce site ne fait pas",
+        "body": "Il n'a ni comptes, ni publicité, ni statistiques de visite. Il ne dépose aucun cookie et ne demande jamais où vous êtes."
+      },
+      "host": {
+        "title": "Qui fournit le site",
+        "body": "Cloudflare fournit les pages. Pour cela, il voit votre adresse internet (IP), la page ouverte et votre type de navigateur, comme tout hébergeur. Nous ne gardons aucune trace de vos visites."
+      },
+      "map": {
+        "title": "La carte",
+        "body": "La carte vient d'OpenFreeMap. Quand vous l'ouvrez, OpenFreeMap voit votre adresse IP et la partie de la carte que vous chargez."
+      },
+      "phone": {
+        "title": "Ce qui reste sur votre téléphone",
+        "body": "Le site peut garder sur votre téléphone une copie de ses pages, de ses photos et de la carte, pour fonctionner sans réseau. Cette copie ne contient rien sur vous. Effacer les données du site dans votre navigateur la supprime."
+      },
+      "email": {
+        "title": "Si vous nous écrivez",
+        "body": "Nous voyons votre adresse e-mail et votre message. Nous ne les utilisons que pour vous répondre et corriger le guide, et nous supprimons votre message dans les 6 mois."
+      },
+      "people": {
+        "title": "Personnes et commerces du guide",
+        "body": "Nous ne publions le numéro de téléphone d'une personne que si elle a donné son accord. Si vous êtes dans le guide et voulez changer ou retirer quelque chose, écrivez-nous et nous le ferons."
+      },
+      "rights": {
+        "title": "Vos droits",
+        "body": "{{name}} est responsable de ce site. Vous pouvez nous demander ce que nous avons sur vous, et le faire corriger ou supprimer. La loi brésilienne sur la protection des données (LGPD) vous donne ces droits, et vous pouvez aussi saisir l'autorité, l'ANPD."
+      }
+    }
   },
   "notFound": {
     "title": "Page introuvable",

@@ -156,10 +156,12 @@ export function tideRoutes() {
             valid_from: answer.series.validFrom.toISOString(),
             valid_until: answer.series.validUntil.toISOString(),
           },
+          ...(answer.table === null ? {} : { table: answer.table }),
           points: answer.points.map((p) => ({
             at: new Date(p.at).toISOString(),
             local_time: localParts(new Date(p.at), zone).time,
             height_m: p.heightM,
+            ...(p.turn === undefined ? {} : { turn: p.turn }),
           })),
         };
       } else {

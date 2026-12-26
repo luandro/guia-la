@@ -25,7 +25,7 @@ export const placeSlugSchema = slugSchema;
 export const latitudeSchema = z.number().min(-90).max(90);
 export const longitudeSchema = z.number().min(-180).max(180);
 
-/** Non-empty once every Unicode whitespace is trimmed (the API's rule, stricter than the column CHECK's). */
+/** Text that isBlank does not call blank (the API's rule, stricter than the column CHECK's). */
 const nonBlank = z.string().refine((value) => !isBlank(value), "not blank");
 
 /** What an editor may register as a source: an absolute https URL with a host. */

@@ -32,7 +32,7 @@ These rules **override `auto-merge`** and unconditionally require `needs-human-r
 
 1. Confirm work lives in `.worktrees/<task-slug>` (not directly on `main`) and run local lint/typecheck/tests.
 2. Follow `AGENTS.md`:
-   - **Hard PR** (production code paths, security, money, concurrency, data handling, or wide/risky diffs): run local `codex review`, then conditional `ohmybug` (`lite`) if triggered, and fix confirmed findings before opening the PR.
+   - **Hard PR** (production code paths, security, money, concurrency, data handling, or wide/risky diffs): run local `codex review`, then the read-only Sakana review (D-29(a)) if triggered, and fix or answer its Important findings before opening the PR.
    - **Setup/docs/config/scaffolding PR**: self-review the diff and record the skip with `goal log`.
 3. Push the branch and open the PR (`gh pr create`) if one does not exist yet.
 
@@ -185,7 +185,6 @@ Only allowed when **explicitly authorized** for the PR/task or under D-24 (every
 2. Merge only once every check is green and `mergeStateStatus` is CLEAN at the reviewed head; never queue `--auto` with checks pending. Pin the head:
    ```bash
    gh pr merge "$PR" --merge --delete-branch --match-head-commit "$HEAD_SHA"
-   # Under D-24, once the hard-PR cycle has run, prefix SKIP_BUGHUNT=1 for the OhMyBug hook.
    ```
    Under D-24, then post the merge record per REVIEW.md.
 3. While the PR is open, keep status and log lines current (`goal now set`, `goal log`), but do not remove its `now` item or count it in `goal progress`. Confirm the merge with `gh pr view "$PR" --json state` showing `MERGED`; if it is still `OPEN`, keep the item in `review` and check again later. Once `MERGED`: sync local `main`, remove `.worktrees/<task-slug>`, update the goal tracker (`goal now rm`, `goal log`, `goal progress`), and set the corresponding `tsk` task to `review` (only the user sets `done`). This applies to an immediate merge too.

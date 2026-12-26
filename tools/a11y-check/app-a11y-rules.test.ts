@@ -35,7 +35,7 @@ describe("app accessibility rules", () => {
   it("pins expected locales to the app", () => {
     expect(EXPECTED_LOCALES).toEqual([...LOCALES]);
   });
-  it("plans the root, every locale's list and one detail page per locale", () => {
+  it("plans the root, then the list, one detail page and the privacy page per locale", () => {
     const { pages, withoutDetail } = planAppPages(["en", "fr"], (locale) =>
       locale === "en" ? ["beach", "forest"] : ["praia"],
     );
@@ -55,6 +55,12 @@ describe("app accessibility rules", () => {
         file: "en/places/beach.html",
       },
       {
+        locale: "en",
+        kind: "privacy",
+        path: "/en/privacy",
+        file: "en/privacy.html",
+      },
+      {
         locale: "fr",
         kind: "list",
         path: "/fr/places/",
@@ -65,6 +71,12 @@ describe("app accessibility rules", () => {
         kind: "detail",
         path: "/fr/places/praia",
         file: "fr/places/praia.html",
+      },
+      {
+        locale: "fr",
+        kind: "privacy",
+        path: "/fr/privacy",
+        file: "fr/privacy.html",
       },
     ]);
   });
@@ -81,6 +93,7 @@ describe("app accessibility rules", () => {
       "/",
       "/en/places/",
       "/en/places/beach",
+      "/en/privacy",
       "/fr/places/",
     ]);
   });

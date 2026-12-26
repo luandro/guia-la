@@ -8,7 +8,7 @@ spec, non-goals and vocabulary in [SPEC.md](SPEC.md).
 ## Prerequisites
 
 - **Node 24** (exact range in `.nvmrc` / `package.json` engines)
-- **pnpm 12.8.1** (`corepack enable` picks it up from `packageManager`)
+- **pnpm 12.10.1** (`corepack enable` picks it up from `packageManager`)
 - **pre-commit** (runs the checks + trufflehog on commit)
 - **trufflehog** and **jq** (used by the pre-commit hooks)
 
@@ -18,7 +18,7 @@ the first time a `pnpm` command runs) while `npm` itself can reach the
 registry, install the pinned version into its own prefix instead:
 
 ```bash
-npm install --prefix "$HOME/.local/pnpm" -g pnpm@12.8.1
+npm install --prefix "$HOME/.local/pnpm" -g pnpm@12.10.1
 export PATH="$HOME/.local/pnpm/bin:$PATH"   # ahead of any Corepack shim
 command -v pnpm                             # must be $HOME/.local/pnpm/bin/pnpm
 pnpm -v                                     # must print the packageManager version
@@ -57,6 +57,12 @@ that changes a primitive's accessibility:
 pnpm storybook:build
 pnpm a11y
 ```
+
+All CI checks locally (issue #147): `pnpm check:ci` runs every step of
+`.github/workflows/ci.yml` that can run on your machine and ends with a
+PASS/FAIL/SKIPPED summary; skipped steps name the missing prerequisite
+(Chromium, Docker, dependencies). `pnpm check:ci --list` shows the steps and
+the CI-only checks (native builds, credential-dependent deploys).
 
 ## Local Android build
 

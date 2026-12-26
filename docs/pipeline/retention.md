@@ -11,6 +11,10 @@ never contain. Facts checked on 2026-12-01.
 | Native build evidence (`native-build-evidence-<platform>-<sha>-<attempt>`) | Actions artifact from `native-builds.yml` | 30 days | `retention-days: 30` |
 | Visual diff images (`visual-diffs-<sha>-<attempt>`, on failure only) | Actions artifact from `ci.yml` | 14 days | `retention-days: 14` |
 | Test report (`test-report-<sha>-<attempt>`: Vitest page and Playwright HTML report; linked from the job summary and the PR template) | Actions artifact from `ci.yml` (`e2e` job), uploaded even when a test failed, fork PRs included (D-22) | 7 days | `retention-days: 7` |
+| Native E2E APK (`native-e2e-apk-<sha>-<attempt>`) | Actions artifact from `native-e2e.yml` (`build-android` job) | 7 days | `retention-days: 7` |
+| Native E2E results (`native-e2e-android-<sha>-<attempt>`: screenshots, logs and JUnit files; uploaded even when the flow fails) | Actions artifact from `native-e2e.yml` (`e2e-android` job) | 14 days | `retention-days: 14` |
+| iOS simulator app (`native-e2e-ios-app-<sha>-<attempt>`) | Actions artifact from `native-e2e-ios.yml` | 7 days | `retention-days: 7` |
+| iOS E2E results (`native-e2e-ios-<sha>-<attempt>`: videos, screenshots, logs and JUnit files; uploaded even when the flow fails) | Actions artifact from `native-e2e-ios.yml` | 14 days | `retention-days: 14` |
 | Web preview export (`web-preview-dist`, the stamped static export handed from the build job to the deploy job) | Actions artifact from `web-preview.yml` | 1 day; the deployed preview is deleted when its pull request closes, best effort, with a daily sweep of the last 14 days as backstop (see provenance.md) | `retention-days: 1`; preview delete in `web-preview.yml` |
 | RevEngine review output (`rev-engine-prime-pr-<n>`) | Actions artifact from `review.yml` | 90 days (default) | not set |
 | Job summaries | The run page | Presumably as long as the run (inferred, not documented) | GitHub; each step's summary is limited to 1 MiB |

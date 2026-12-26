@@ -5,9 +5,15 @@
     "offlineHint": "Parece que no tienes conexión. Se muestra información guardada.",
     "showingOriginal": "Mostrando original ($t(locales.{{locale}}))",
     "machineTranslated": "Traducido automáticamente",
-    "backToList": "Volver a todos los lugares"
+    "backToList": "Volver a todos los lugares",
+    "back": "Atrás"
   },
   "index": {
+    "destinationPicker": "Destino",
+    "destinations": {
+      "cotijuba": "Cotijuba",
+      "serra": "Serra"
+    },
     "title": "Elige tu idioma",
     "subtitle": "guia.la — guías locales, en tu idioma"
   },
@@ -17,11 +23,54 @@
     "count_other": "{{count}} lugares",
     "loading": "Cargando lugares…",
     "verifiedAt": "Verificado el {{date}}",
+    "source": "Fuente: {{source}} ({{license}})",
     "timeout": "Esto está tardando más de lo esperado.",
     "errorTitle": "Algo salió mal",
     "errorDetail": "No se pudieron cargar los lugares.",
     "empty": "Todavía no hay lugares aquí.",
     "emptyDetail": "Este destino aún no tiene lugares publicados."
+  },
+  "privacy": {
+    "title": "Privacidad y correcciones",
+    "description": "Qué sabe este sitio de ti, quién lo entrega y cómo avisar de un error.",
+    "changed": "Último cambio el {{date}}",
+    "reportPage": "Avisar de un error en esta página",
+    "reportSubject": "Corrección: {{name}}",
+    "write": "Escribir a {{email}}",
+    "sections": {
+      "corrections": {
+        "title": "Avisa de un error",
+        "body": "¿Algo está mal o desactualizado? Escríbenos y dinos de qué lugar o página se trata."
+      },
+      "notDone": {
+        "title": "Lo que este sitio no hace",
+        "body": "No tiene cuentas, anuncios ni estadísticas de visitantes. No usa cookies y nunca pregunta dónde estás."
+      },
+      "host": {
+        "title": "Quién entrega el sitio",
+        "body": "Cloudflare entrega las páginas. Para ello ve tu dirección de internet (IP), la página que abres y tu tipo de navegador, como cualquier alojamiento web. No guardamos registro de tus visitas."
+      },
+      "map": {
+        "title": "El mapa",
+        "body": "El mapa viene de OpenFreeMap. Cuando lo abres, OpenFreeMap ve tu dirección IP y qué parte del mapa cargas."
+      },
+      "phone": {
+        "title": "Lo que queda en tu teléfono",
+        "body": "El sitio puede guardar en tu teléfono una copia de sus páginas, fotos y mapa, para funcionar sin señal. La copia no contiene nada sobre ti. Al borrar los datos del sitio en el navegador, se elimina."
+      },
+      "email": {
+        "title": "Si nos escribes",
+        "body": "Vemos tu dirección de correo y lo que escribiste. Lo usamos solo para responderte y corregir la guía, y borramos tu mensaje en un plazo de 6 meses."
+      },
+      "people": {
+        "title": "Personas y negocios en la guía",
+        "body": "Solo publicamos el teléfono de una persona si estuvo de acuerdo. Si estás en la guía y quieres cambiar o retirar algo, escríbenos y lo haremos."
+      },
+      "rights": {
+        "title": "Tus derechos",
+        "body": "{{name}} es responsable de este sitio. Puedes preguntarnos qué tenemos sobre ti y pedir que se corrija o se borre. La ley brasileña de protección de datos (LGPD) te da estos derechos, y también puedes reclamar ante la autoridad, la ANPD."
+      }
+    }
   },
   "notFound": {
     "title": "Página no encontrada",

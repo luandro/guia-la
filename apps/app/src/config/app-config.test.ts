@@ -1,8 +1,8 @@
-import { execFileSync } from "child_process";
+import { execFileSync, spawnSync } from "child_process";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   appEnvSchema,
@@ -158,6 +158,138 @@ describe("app.config.ts", () => {
       };
       expect(config.web?.output).toBe("static");
       expect(config.extra?.destinationId).toBe("cotijuba");
+    },
+  );
+});
+
+/**
+ * The API address (spec mvp-cotijuba 3): APP_API_URL is optional, is
+ * published as extra.apiUrl, and anything but an http(s) URL without
+ * credentials fails the build naming the variable. env.test.ts runs the same
+ * address list through the runtime twin of the rule.
+ */
+describe("APP_API_URL", () => {
+  const appDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  /** Addresses no build may publish: another scheme, no authority of their own, or credentials. */
+  const rejected = [
+    "ftp://api.guia.la",
+    "api.guia.la",
+    "//api.guia.la",
+    "https:api.guia.la",
+    "/v1",
+    "javascript:alert(1)",
+    "http://",
+    "https://user@api.guia.la",
+    "https://user:pw@api.guia.la",
+    " https://api.guia.la",
+    "https://api.guia.la/v1 ",
+    "https://api.example.com?k=1",
+    "https://api.example.com#x",
+    "https://api.example.com?",
+    "https://api.example.com#",
+  ];
+  const accepted = [
+    "https://api.guia.la",
+    "http://localhost:8787",
+    "https://api.example.com/prefix",
+  ];
+
+  function setEnv(apiUrl: string | undefined) {
+    process.env.APP_ENV = "development";
+    process.env.APP_VARIANT = "cotijuba-web";
+    if (apiUrl === undefined) delete process.env.APP_API_URL;
+    else process.env.APP_API_URL = apiUrl;
+  }
+
+  afterEach(() => {
+    delete process.env.APP_ENV;
+    delete process.env.APP_VARIANT;
+    delete process.env.APP_API_URL;
+  });
+
+  it.each(accepted)("publishes %s as extra.apiUrl", async (apiUrl) => {
+    setEnv(apiUrl);
+    const config = await loadConfig();
+    expect(config.extra).toEqual({
+      appEnv: "development",
+      appVariant: "cotijuba-web",
+      destinationId: "cotijuba",
+      apiUrl,
+      eas: { projectId: "be2cdd2d-9351-4e30-bc81-001c43e425f0" },
+    });
+  });
+
+  it("publishes no apiUrl while APP_API_URL is unset or empty", async () => {
+    const published = async () =>
+      (await loadConfig()).extra as { apiUrl?: string } | undefined;
+    setEnv(undefined);
+    expect((await published())?.apiUrl).toBeUndefined();
+    setEnv("");
+    expect((await published())?.apiUrl).toBeUndefined();
+  });
+
+  it.each(rejected)(
+    "fails the build naming APP_API_URL for %j",
+    async (apiUrl) => {
+      setEnv(apiUrl);
+      await expect(loadConfig()).rejects.toThrow(/APP_API_URL/);
+    },
+  );
+
+  it("fails without echoing a rejected address: it may hold credentials", async () => {
+    setEnv(["https://owner:", "s3cret@api.guia.la"].join(""));
+    const failure = await loadConfig().then(
+      () => "no failure",
+      (error: unknown) => (error as Error).message,
+    );
+    expect(failure).toMatch(/APP_API_URL/);
+    expect(failure).not.toMatch(/owner|s3cret/);
+  });
+
+  // The same two outcomes through Expo's own loader, which is what a build
+  // and `expo config` run (see the loader test above). One load per test, so
+  // each has the whole timeout for its own process.
+  const readThroughExpo = (apiUrl: string) =>
+    spawnSync(
+      join(appDir, "node_modules", ".bin", "expo"),
+      ["config", "--type", "public", "--json"],
+      {
+        cwd: appDir,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          APP_ENV: "development",
+          APP_VARIANT: "cotijuba-web",
+          APP_API_URL: apiUrl,
+          CI: "1",
+        },
+      },
+    );
+
+  it(
+    "publishes a valid APP_API_URL through the real Expo config loader",
+    { timeout: 90_000 },
+    () => {
+      const valid = readThroughExpo("https://api.guia.la");
+      expect(valid.status, valid.stderr).toBe(0);
+      expect(
+        (JSON.parse(valid.stdout) as { extra?: { apiUrl?: string } }).extra
+          ?.apiUrl,
+      ).toBe("https://api.guia.la");
+    },
+  );
+
+  it(
+    "fails the real Expo config load naming APP_API_URL, without echoing the address",
+    { timeout: 90_000 },
+    () => {
+      const invalid = readThroughExpo(
+        ["https://owner:", "s3cret@api.guia.la"].join(""),
+      );
+      const output = invalid.stdout + invalid.stderr;
+      expect(invalid.status).not.toBe(0);
+      expect(output).toContain("APP_API_URL");
+      expect(output).not.toMatch(/owner|s3cret/);
     },
   );
 });

@@ -1,6 +1,7 @@
 # Phase 08-1e — Upstream provider comparison
 
 **Disposition.** Cotijuba tides and weather stay unavailable until a source is cleared.
+Since 2026-12-26 tides have one: [the Navy's 2027 table](#update-2026-12-26-the-navys-table).
 Serra has no tides or weather widget in this phase. No provider was activated.
 Primary sources below were accessed on **2026-12-13**. Prices are public reference prices
 in the listed currencies. No accounts, credentials, API probes or paid calls were used.
@@ -94,6 +95,22 @@ comparison.
   boundary. An extrema-only table can support a separately approved table display.
   The daily curve requires actual sampled predictions. Until the evidence exists,
   keep explicit unavailability and preserve previous valid-source provenance.
+
+### Update 2026-12-26: the Navy's table
+
+The owner chose the manual path with the Navy's 2027 table for Ilha do Mosqueiro.
+What this worksheet asks to be recorded for it:
+
+| Asked for | Recorded |
+| --- | --- |
+| Issuer, source, edition | Marinha do Brasil, Centro de Hidrografia da Marinha (DHN/CHM); [2027 index][chm27]; 64th edition, pages 28 to 30 |
+| Permission evidence | The footer of that index page: "Todo o conteúdo deste site está publicado sob a licença Creative Commons Atribuição-SemDerivações 3.0 Não Adaptada" ([CC BY-ND 3.0](https://creativecommons.org/licenses/by-nd/3.0/deed.pt_BR)), read on 2026-12-26 |
+| What stays open | The Navy's [terms for nautical data](https://www.marinha.mil.br/chm/dados-do-segnav-termo-de-uso/termo-publico-de-cessao-de-direito-de-uso) ask for its express authorization to publish on another site and don't say whether tide tables count. No written confirmation was asked for |
+| Decision | The owner, knowing both texts, decided on 2026-12-26 to publish it as public data without writing to the Navy |
+| Conditions kept | Credit and both links on the screen; figures unchanged and shown as the list they are, with no curve; the copy leaves the site when `COTIJUBA_TIDES` leaves `tools/launch/content-sql.ts` |
+| Station, level, zone | 01° 09'.9 S, 48° 28'.4 W; heights in metres, mean level 1.95 m, 45 components, chart 304; UTC-3 |
+| Fit for Cotijuba | About 12 km away; the differences are in [the table's notes](../../tools/launch/tides/README.md), and the screen says that the tide differs |
+| Validity and check | 2027-01-01 to 2027-12-31; every figure read twice on 2026-12-26 |
 
 ## Worksheet audit and handoff
 

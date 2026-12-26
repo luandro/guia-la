@@ -33,6 +33,7 @@ claims that the owner reviewed or approved the PR.
 Auto-merged under D-24 (standing policy). This is not an owner review of this PR.
 Head <40-char sha>; base main@<sha>; merge commit <sha>
 Senior A <model id> VERDICT: MERGE @<head sha>: <link> | Senior B <model id> VERDICT: MERGE @<head sha>: <link>
+Senior C sakana VERDICT: MERGE @<head sha>: <link> (D-29 deadlock rule only; write the dissenting senior's real verdict, NEEDS-CHANGES, in its own entry above); dissent filed as <links>
 CI <run id and url> success against current main @<head sha> | Threads: 0 unresolved
 Stop list: none touched
 ```

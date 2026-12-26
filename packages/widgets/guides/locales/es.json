@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "guides": {
+      "loading": "Cargando guías",
+      "empty": "No hay guías disponibles",
+      "error": "No se pudieron cargar los guías",
+      "offline": "Guías no disponibles sin conexión",
+      "title": "Guías"
+    }
+  }
+}

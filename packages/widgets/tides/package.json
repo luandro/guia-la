@@ -1,0 +1,34 @@
+{
+  "name": "@guia-la/widgets-tides",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@guia-la/api-client": "workspace:*",
+    "@guia-la/contracts": "workspace:*",
+    "@guia-la/ui": "workspace:*",
+    "@guia-la/widget-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@guia-la/testing": "workspace:*",
+    "@types/node": "^26.6.6",
+    "@types/react": "~19.3.0",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-web": "0.21.4",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.1"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "peerDependencies": {
+    "react": "19.3.0",
+    "react-native": "0.88.2"
+  }
+}

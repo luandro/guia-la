@@ -98,6 +98,24 @@ describe("media registration", () => {
         license: "\t".repeat(501),
       }),
     ).toBe(true);
+    // Invisible characters are blank too, by the same rule as isBlank.
+    for (const invisible of ["\u200b", "\u0085", "\u00ad", "\u2800"]) {
+      expect(
+        accepts(body, {
+          ...MEDIA,
+          attribution: invisible.repeat(501),
+          license: invisible.repeat(501),
+        }),
+        JSON.stringify(invisible),
+      ).toBe(true);
+    }
+    // One visible character among them is text, and over the limit.
+    expect(
+      accepts(body, {
+        ...MEDIA,
+        license: "\u200b".repeat(500) + "a",
+      }),
+    ).toBe(false);
     // A non-blank value keeps the 500-character cap.
     expect(accepts(body, { ...MEDIA, attribution: "a".repeat(501) })).toBe(
       false,

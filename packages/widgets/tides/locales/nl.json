@@ -1,0 +1,40 @@
+{
+  "widgets": {
+    "tides": {
+      "loading": "Getijden laden",
+      "empty": "Geen getijden beschikbaar",
+      "error": "Getijden konden niet worden geladen",
+      "offline": "Getijden zijn offline niet beschikbaar",
+      "title": "Getijden",
+      "retry": "Opnieuw proberen",
+      "curveHeading": "Getijden op {{date}}",
+      "chartLabel": "Waterhoogte door de dag",
+      "point": "{{time}}: {{height}} m",
+      "high": "Hoogwater",
+      "low": "Laagwater",
+      "height": "{{height}} m",
+      "tableStation": "Tijden voor {{station}}",
+      "tableDiffers": "Dit is de dichtstbijzijnde plaats met een officiële tabel. Hier kan het tij eerder of later komen, soms met meer dan een uur verschil.",
+      "notForNavigation": "Niet voor navigatie.",
+      "tableSource": "Bron: {{publisher}}",
+      "tableLicense": "Licentie: {{license}}",
+      "provenance": "Bron: {{source}} · station {{station}}",
+      "checked": "Gecontroleerd op {{date}}",
+      "validUntil": "Geldig tot {{date}}",
+      "lastGood": "Laatste geslaagde update: {{date}}",
+      "noFallback": "Een oudere curve wordt nooit getoond in plaats van die van vandaag.",
+      "unavailable": {
+        "expired": "Getijvoorspellingen zijn niet beschikbaar na {{date}}",
+        "stale": "De getijvoorspellingen zijn verouderd",
+        "provider_failed": "De getijbron was niet bereikbaar",
+        "no_series": "Nog geen getijvoorspellingen voor deze dag",
+        "series_invalid": "De getijgegevens konden niet worden gelezen"
+      },
+      "weather": {
+        "title": "Weer",
+        "unavailable": "Het weer is nog niet beschikbaar",
+        "noSource": "Er is geen goedgekeurde weerbron gekoppeld, dus er worden geen omstandigheden getoond."
+      }
+    }
+  }
+}

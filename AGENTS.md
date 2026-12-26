@@ -28,7 +28,7 @@ Index a repo with `xerj autoindex <folder>`. Cite file:line for anything you rel
 
 Run the check command before you report done, and paste its output.
 
-Prerequisites: Node 24 and pnpm 12.8.1 (see [README.md](README.md)), then
+Prerequisites: Node 24 and pnpm 12.10.1 (see [README.md](README.md)), then
 once per clone:
 
     pnpm install --frozen-lockfile
@@ -54,17 +54,31 @@ a code change: install and run again. On a fresh clone pnpm 12 can also
 install the lockfile by itself the first time the hook tests call
 `pnpm exec`, so expect a long first run.
 
-Not covered by `./scripts/check.sh`; CI runs these in
-`.github/workflows/ci.yml`:
+The rest of `.github/workflows/ci.yml` runs locally with one command:
 
-- Web export, raw-HTML SEO assertions and bundle scan: `pnpm s1`, then
-  `pnpm bundle:scan` and `pnpm credentials:check`.
-- D1 parity on workerd: `pnpm test:parity` and `pnpm test:workerd`.
-- Browser tests, after `pnpm exec playwright install chromium`:
-  E2E with `pnpm export:web && pnpm e2e`; accessibility with
-  `pnpm storybook:build && pnpm a11y`, then `pnpm export:web && pnpm a11y:app`.
-- Visual baselines: `pnpm visual` (needs Docker). Never run
-  `pnpm visual:update` without an approved baseline change.
+    pnpm check:ci                # every mirrored CI step it can run here
+    pnpm check:ci --list         # steps, prerequisites, CI-only checks
+    pnpm check:ci --only e2e,s1  # a subset; --skip works the same way
+
+It covers the docs checks (no dependencies needed), the hook tests and
+`pnpm check`, the S1 export and bundle scan, the credential check, the
+widget compose, export, exclusion and browser smokes for each profile, D1
+parity and the workerd smoke, the Expo pin check and the dependency audit,
+the Storybook and app a11y gates, E2E, the Vitest results page and visual
+(compare only). `--only` also runs any earlier step a selected step needs
+(a browser smoke needs its export). It runs every
+step even after one fails and ends with a summary. A step whose
+prerequisite is missing is listed as SKIPPED with the reason, and the last
+line then reads `check:ci: OK with skipped steps (...)`; only a run where
+every step ran ends with a bare `check:ci: OK`. `--strict` makes a skip
+fail. Prerequisites: `pnpm install --frozen-lockfile`; Chromium for the
+browser steps (`pnpm exec playwright install --with-deps chromium`); a
+running Docker daemon for visual; network access for the pin check and
+audit. It never installs browsers or updates baselines; never run
+`pnpm visual:update` without an approved baseline change. Native builds and
+credential-dependent deploys stay CI-only (`pnpm check:ci --list` names
+them). `scripts/check-ci.test.ts` fails when ci.yml gains a step the
+command does not mirror.
 
 Pre-commit runs the docs checks plus trufflehog: `pre-commit install` once
 per clone.
@@ -115,8 +129,8 @@ once, record it, and proceed.
   handling, auth, tenancy, secrets, deploy, billing, CI workflow files, or a
   wide/risky diff. Full review cycle (run by the orchestrator, see CLAUDE.md).
 - **Non-hard PR**: docs, setup, config, scaffolding. Self-review; merge with
-  `SKIP_BUGHUNT=1 gh pr merge <n> --merge --delete-branch` (the OhMyBug pre-PR
-  hook's escape hatch). Never on a hard PR, except under D-24 (auto-merge).
+  `gh pr merge <n> --merge --delete-branch --match-head-commit <sha>`.
+  Never on a hard PR, except under D-24 (auto-merge).
 - **Governance files** (`AGENTS.md`, `CLAUDE.md`, `SPEC.md`, `REVIEW.md`,
   `docs/security/`, `planning/decisions.md`, `docs/adr/`, `.github/workflows/`,
   `.claude/`): a recorded owner approval before merge, except under D-24; stop-list files still need it.
@@ -131,8 +145,8 @@ once, record it, and proceed.
     and there are zero unresolved review threads.
   - A behaviour change has a test committed red first, with red and green runs
     quoted, per TDD above.
-  - A hard PR runs the PR review cycle first: codex review and OhMyBug lite
-    when its triggers fire. `SKIP_BUGHUNT=1` is allowed for the merge after it.
+  - A hard PR runs the PR review cycle first: codex review, and the D-29
+    Sakana review when its triggers fire.
   - Post the merge record as a PR comment per REVIEW.md. Never post an approval
     or an “Owner approval” comment on the owner's behalf.
   - **Stop list:** approval-list actions 1-6, 8, 10, 11 and 13; removing,
@@ -149,6 +163,7 @@ once, record it, and proceed.
     concern, an unresolved architecture decision, a `Won't fix:`/`Deferred:`
     trade-off, 5 rounds without converging, a failed or skipped RevEngine run,
     or a human `CHANGES_REQUESTED`).
+  - **Deadlock (D-29):** see D-29(c); the merge record names the third senior.
   - **Precedence:** D-24 overrides any older or narrower merge rule in
     feature intents, specs and plans, READMEs, guides and skills. Where they
     conflict, D-24 and this section win. Approvals that are not merge gates

@@ -1,0 +1,40 @@
+{
+  "widgets": {
+    "tides": {
+      "loading": "Loading tides",
+      "empty": "No tides available",
+      "error": "Could not load tides",
+      "offline": "Tides are unavailable offline",
+      "title": "Tides",
+      "retry": "Try again",
+      "curveHeading": "Tides for {{date}}",
+      "chartLabel": "Tide height through the day",
+      "point": "{{time}}: {{height}} m",
+      "high": "High tide",
+      "low": "Low tide",
+      "height": "{{height}} m",
+      "tableStation": "Times for {{station}}",
+      "tableDiffers": "This is the nearest place with an official table. Here the tide can come earlier or later, sometimes by more than an hour.",
+      "notForNavigation": "Not for navigation.",
+      "tableSource": "Source: {{publisher}}",
+      "tableLicense": "License: {{license}}",
+      "provenance": "Source: {{source}} · station {{station}}",
+      "checked": "Checked {{date}}",
+      "validUntil": "Valid until {{date}}",
+      "lastGood": "Last good update {{date}}",
+      "noFallback": "An older curve is never shown in place of today's.",
+      "unavailable": {
+        "expired": "Tide predictions are unavailable after {{date}}",
+        "stale": "Tide predictions are out of date",
+        "provider_failed": "The tide source could not be reached",
+        "no_series": "No tide predictions for this day yet",
+        "series_invalid": "The tide data could not be read"
+      },
+      "weather": {
+        "title": "Weather",
+        "unavailable": "Weather is not available yet",
+        "noSource": "No approved weather source is connected, so no conditions are shown."
+      }
+    }
+  }
+}

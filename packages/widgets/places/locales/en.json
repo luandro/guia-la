@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "places": {
+      "loading": "Loading places",
+      "empty": "No places available",
+      "error": "Could not load places",
+      "offline": "Places are unavailable offline",
+      "title": "Places"
+    }
+  }
+}

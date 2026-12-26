@@ -156,7 +156,8 @@ describe("places journey state matrix", () => {
 
       const links = [...handle.container.querySelectorAll("a")];
       expect(links.map((link) => link.getAttribute("href"))).toEqual(
-        places.map((place) => `/en/places/${place.slug}`),
+        // One for each place, then the page's own closing link.
+        [...places.map((place) => `/en/places/${place.slug}`), "/en/privacy"],
       );
       // Content renders the localized name, not the fixture id or raw JSON.
       for (const place of places) {
@@ -293,7 +294,7 @@ describe("places journey state matrix", () => {
       // Offline is a hint, never a gate (legacy #66): the list still renders.
       expect(h1s(handle.container)).toHaveLength(1);
       expect(handle.container.querySelectorAll("a")).toHaveLength(
-        places.length,
+        places.length + 1,
       );
     } finally {
       handle.unmount();

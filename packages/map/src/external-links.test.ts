@@ -17,6 +17,19 @@ describe("externalMapLinks", () => {
     });
   });
 
+  it("encodes the parentheses of a label in the geo and apple links", () => {
+    const links = externalMapLinks({
+      position: { lat: -1.2, lng: -48.5 },
+      label: "Praia Funda (norte)",
+    });
+    expect(links.geo).toBe(
+      "geo:-1.2,-48.5?q=-1.2%2C-48.5(Praia%20Funda%20%28norte%29)",
+    );
+    expect(links.apple).toBe(
+      "https://maps.apple.com/?ll=-1.2%2C-48.5&q=Praia%20Funda%20%28norte%29",
+    );
+  });
+
   it("omits the label when none is given", () => {
     const links = externalMapLinks({ position: { lat: 0, lng: 0 } });
     expect(links.geo).toBe("geo:0,0?q=0%2C0");

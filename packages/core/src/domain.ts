@@ -22,6 +22,13 @@ export const localeSchema = z.enum(UI_LOCALES);
 export type Result<T> =
   { ok: true; value: T } | { ok: false; error: { message: string } };
 
+/** Who answers for a destination's guide: a role or organization. */
+export const siteContactSchema = z.strictObject({
+  name: z.string().trim().min(1),
+  email: z.email(),
+});
+export type SiteContact = z.infer<typeof siteContactSchema>;
+
 export const destinationSchema = z.object({
   id: destinationIdSchema,
   name: z.string().min(1),
@@ -38,7 +45,10 @@ export const destinationSchema = z.object({
     }
   }, "IANA time zone"),
   locales: z.array(localeSchema).min(1),
-  source: z.literal("synthetic"),
+  /** "synthetic" for the fixtures; every place must then be one too. */
+  source: z.string().min(1),
+  /** Absent for the fixtures. */
+  contact: siteContactSchema.optional(),
 });
 
 export type Destination = z.infer<typeof destinationSchema>;
@@ -108,24 +118,54 @@ export const contentEntrySchema = z
 
 export type ContentEntry = z.infer<typeof contentEntrySchema>;
 
+const calendarDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD")
+  .refine(isCalendarDate, "real calendar date");
+
+/** A photo of a place, served by the site at /photos/<file> (D-30 d). */
+export const placePhotoSchema = z.strictObject({
+  file: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9_-]*\.(jpg|jpeg|png|webp)$/, "a plain file name"),
+  width: z.int().positive(),
+  height: z.int().positive(),
+  /** What the photo shows, for someone who can't see it. */
+  alt: z
+    .partialRecord(localeSchema, z.string().trim().min(1))
+    .refine((alt) => Object.keys(alt).length > 0, "at least one locale"),
+  /** The author, as they want to be named. */
+  credit: z.string().trim().min(1),
+  license: z.string().trim().min(1),
+  sourceUrl: z.url({ protocol: /^https?$/ }).optional(),
+  checkedAt: calendarDateSchema,
+});
+export type PlacePhoto = z.infer<typeof placePhotoSchema>;
+
+/** The most photos one place shows. */
+export const MAX_PLACE_PHOTOS = 2;
+
+const FIXTURE_ID = /^fx-[a-z]+-\d{3}$/;
+
 /** Per-place localized content; the default locale entry is always present. */
-export const placeSchema = z.object({
-  id: z.string().regex(/^fx-[a-z]+-\d{3}$/, "fixture id fx-<dest>-NNN"),
+const placeFields = z.object({
+  id: z.string().min(1),
   slug: z.string().refine(isSlug, "kebab-case ascii slug"),
   category: z.enum(CATEGORY_IDS),
   location: z.object({
     lat: z.number().min(-90).max(90),
     lng: z.number().min(-180).max(180),
   }),
-  source: z.literal("synthetic"),
+  /** "synthetic" for a fixture, otherwise who the information comes from. */
+  source: z.string().trim().min(1),
+  sourceUrl: z.url({ protocol: /^https?$/ }).optional(),
+  license: z.string().trim().min(1).optional(),
+  photos: z.array(placePhotoSchema).max(MAX_PLACE_PHOTOS).optional(),
   // Regex shape plus a calendar round-trip: "2026-02-31" matches the regex
   // but is not a real date, and the detail page renders new Date(y, m-1, d),
   // which rolls it forward silently. UTC so the round-trip cannot drift by
   // a timezone offset.
-  verifiedAt: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD")
-    .refine(isCalendarDate, "real calendar date"),
+  verifiedAt: calendarDateSchema,
   // zod 4 note: z.record with an enum key requires every key; locales are
   // optional per place (fixture contract), so this is a partial record.
   content: z
@@ -134,6 +174,33 @@ export const placeSchema = z.object({
       (content) => Object.keys(content).length > 0,
       "at least one locale entry",
     ),
+});
+
+/**
+ * A fixture carries a fixture id; a checked place carries where it came from
+ * and on what terms, so neither can pass for the other.
+ */
+export const placeSchema = placeFields.superRefine((place, ctx) => {
+  const synthetic = place.source === "synthetic";
+  if (synthetic !== FIXTURE_ID.test(place.id)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["id"],
+      message: synthetic
+        ? "fixture id fx-<dest>-NNN"
+        : "a checked place can't have a fixture id",
+    });
+  }
+  if (synthetic) return;
+  for (const field of ["sourceUrl", "license"] as const) {
+    if (place[field] === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: [field],
+        message: `a checked place needs its ${field}`,
+      });
+    }
+  }
 });
 
 export type Place = z.infer<typeof placeSchema>;

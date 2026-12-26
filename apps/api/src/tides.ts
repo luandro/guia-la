@@ -3,6 +3,7 @@
 // calendar day in that zone, [local midnight, next local midnight), never the
 // UTC date. Nothing is invented: when no series honestly covers the day the
 // answer says why and carries no points.
+import { tideTableOf, type TideTable } from "@guia-la/contracts";
 import { z } from "zod";
 
 import {
@@ -16,6 +17,10 @@ export interface TidePoint {
   /** UTC epoch ms. */
   at: number;
   heightM: number;
+}
+/** A point of a published table: a high or a low, unless nothing tells which. */
+export interface TurnPoint extends TidePoint {
+  turn?: "high" | "low";
 }
 export interface Series {
   id: string;
@@ -38,8 +43,10 @@ export type TideDay =
       available: true;
       localDate: string;
       series: Series;
+      /** The published table the series was copied from, if it was. */
+      table: TideTable | null;
       /** Only the points inside the local day, ascending. */
-      points: TidePoint[];
+      points: TurnPoint[];
       /** The answer stops being true at this instant. */
       validUntil: Date;
     }
@@ -56,7 +63,8 @@ const DAY_MARGIN_MS = 3 * 3_600_000;
 export const MAX_POINTS = 5000;
 /**
  * A series fetched longer ago than this is stale even if its window still
- * covers the day and the fetch status says ok.
+ * covers the day and the fetch status says ok. A published table is no feed
+ * and holds until its window ends (packages/contracts tide-tables.ts).
  */
 export const MAX_SERIES_AGE_MS = 7 * 86_400_000;
 
@@ -130,6 +138,22 @@ const latest = (dates: (Date | null | undefined)[]): Date | null => {
 };
 
 /**
+ * Whether a table's point is a high or a low: the side of the tide nearest in
+ * time it is on. Not of both its neighbours, because a table can leave a tide
+ * out, and its two highs then stand side by side.
+ */
+function turnOf(points: TidePoint[], point: TidePoint): TurnPoint["turn"] {
+  const i = points.indexOf(point);
+  const [nearest] = [points[i - 1], points[i + 1]]
+    .filter((p) => p !== undefined)
+    .sort((a, b) => Math.abs(a.at - point.at) - Math.abs(b.at - point.at));
+  if (nearest === undefined || nearest.heightM === point.heightM) {
+    return undefined;
+  }
+  return point.heightM > nearest.heightM ? "high" : "low";
+}
+
+/**
  * What can honestly be said about the destination's local day at an instant.
  *
  * - Rows fetched after the instant are ignored (a clock-skewed or future row
@@ -140,8 +164,8 @@ const latest = (dates: (Date | null | undefined)[]): Date | null => {
  *   replaced by an older one.
  * - The newest covering series answers only if its fetch status (looked up
  *   by its own source) is not 'failed' (provider_failed), not 'stale', it is
- *   not older than MAX_SERIES_AGE_MS (stale), and it has points on the local
- *   DATE (stale otherwise).
+ *   not older than MAX_SERIES_AGE_MS (stale; a published table has no such
+ *   limit), and it has points on the local DATE (stale otherwise).
  * - With nothing covering: a failed status of an involved source is
  *   provider_failed; malformed rows only is series_invalid; a series that
  *   started before the day ended but does not cover it (ended before, ended
@@ -211,7 +235,11 @@ export function resolveTideDay(input: {
     if (status?.status === "failed") {
       return unavailable("provider_failed", status.lastSuccessAt);
     }
-    const horizon = newest.fetchedAt.getTime() + MAX_SERIES_AGE_MS;
+    const table = tideTableOf(newest);
+    const horizon =
+      table === null
+        ? newest.fetchedAt.getTime() + MAX_SERIES_AGE_MS
+        : Number.POSITIVE_INFINITY;
     const lastGood = status?.lastSuccessAt ?? newest.fetchedAt;
     if (status?.status === "stale" || at.getTime() > horizon) {
       return unavailable("stale", lastGood);
@@ -228,7 +256,11 @@ export function resolveTideDay(input: {
       available: true,
       localDate,
       series: newest,
-      points,
+      table,
+      points:
+        table === null
+          ? points
+          : points.map((p) => ({ ...p, turn: turnOf(newest.points, p) })),
       validUntil: new Date(
         Math.min(
           nextLocalDateChange(at, zone).getTime(),

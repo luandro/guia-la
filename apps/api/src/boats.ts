@@ -2,6 +2,7 @@
 // caller passes the instant and the destination's IANA zone. Every day-level
 // decision (validity window, weekday mask, exceptions, "today") is made on the
 // LOCAL calendar date in that zone, never on the UTC date.
+import { destinationDefinitions } from "@guia-la/core";
 import { z } from "zod";
 
 export interface ScheduleException {
@@ -156,6 +157,13 @@ function formatter(zone: string): Intl.DateTimeFormat {
     formatters.set(zone, f);
   }
   return f;
+}
+
+// The first formatter of an isolate loads the runtime's time zone data, about
+// 15 ms of processing. Start-up time is not charged to a request, and the free
+// plan allows a request 10 ms, so load every destination's zone here.
+for (const { timeZone } of destinationDefinitions) {
+  formatter(timeZone).formatToParts(0);
 }
 
 /** The local calendar date and wall time (minute) of an instant in a zone. */

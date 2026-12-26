@@ -1,0 +1,19 @@
+{
+  "widgets": {
+    "local-services": {
+      "loading": "Cargando servicios locales",
+      "empty": "No hay servicios locales disponibles",
+      "error": "No se pudieron cargar los servicios locales",
+      "offline": "Servicios locales no disponibles sin conexión",
+      "title": "Servicios locales",
+      "call": "Llamar",
+      "source": "Fuente",
+      "checked": "verificado el",
+      "noContact": "Sin contacto publicado",
+      "machineTranslated": "Traducción automática",
+      "showingOriginal": "Mostrando el texto original",
+      "retry": "Reintentar",
+      "emptyHint": "Los servicios aparecen aquí cuando un editor los ha verificado."
+    }
+  }
+}

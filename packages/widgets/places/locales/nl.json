@@ -1,0 +1,11 @@
+{
+  "widgets": {
+    "places": {
+      "loading": "Plaatsen laden",
+      "empty": "Geen plaatsen beschikbaar",
+      "error": "Plaatsen konden niet worden geladen",
+      "offline": "Plaatsen zijn offline niet beschikbaar",
+      "title": "Plaatsen"
+    }
+  }
+}
