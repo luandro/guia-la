@@ -3,7 +3,7 @@
 | Unit | Files | Tests that prove it |
 |---|---|---|
 | L1 site and API together | `tools/launch/`, `packages/contracts/src/checked-content.ts`, `apps/api/src/boats.ts` (time zones at start-up) | Content rules; load into the real schema; the site and the API over HTTP under `wrangler dev` |
-| L2 the owner's commands | `tools/launch/`, `docs/runbooks/launch.md` | Every command against a stand-in for Wrangler; a full local rehearsal |
+| L2 the owner's commands | `tools/launch/`, `docs/runbooks/launch.md` | Every command with the real Wrangler against a stand-in for Cloudflare; the closing check against the local site |
 | L3 real places in the app | `packages/core`, the app's Metro resolver, `tools/launch/` | An export built from a content file shows its places and none of the fixtures |
 | L4 old links and the old app's saved copy | `tools/launch/site.ts`, a web E2E spec | Every old address answers; a browser holding the old app gets the new site |
 | L5 privacy page and corrections | `apps/app/src/app/[locale]/privacy.tsx`, six catalogs | Page per locale; links from every screen |

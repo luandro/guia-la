@@ -25,6 +25,7 @@ import {
   type CheckedContent,
 } from "../../packages/contracts/src/checked-content";
 import { CATEGORY_IDS } from "../../packages/core/src/index";
+import { checkSite } from "./check-site";
 import { contentSql, editedSql, literal } from "./content-sql";
 import { startLocalSite, type LocalSite } from "./local-site";
 import { sampleContent } from "./sample-content";
@@ -50,6 +51,13 @@ function exportDir(): string {
   page("index.html", "home");
   page("en/places/index.html", "places");
   page("en/places/beach.html", "beach");
+  page("pt-BR/places/index.html", "lugares");
+  const script = (name: string) =>
+    `<script src="/_expo/static/js/web/${name}.js" defer></script>`;
+  for (const { slug } of sample().places) {
+    page(`pt-BR/places/${slug}.html`, `lugar${script("[slug]-abc123")}`);
+  }
+  page("pt-BR/places/sem-codigo.html", `lugar${script("[slug]-gone")}`);
   page("+not-found.html", "not found");
   page("_sitemap.html", "route list");
   page("[locale]/places.html", "template");
@@ -334,6 +342,39 @@ describe("the site and the API in one Worker", () => {
   it("names the build it runs", async () => {
     const res = await get("/v1/meta/build");
     expect(await res.json()).toMatchObject({ data: { commit: "local" } });
+  });
+
+  it("passes the check a launch ends with", async () => {
+    await checkSite(site.origin, { commit: "local", content });
+  });
+
+  it("fails that check when the version, a page or an entry is missing", async () => {
+    await expect(
+      checkSite(site.origin, { commit: "other", content }, 50),
+    ).rejects.toThrow("doesn't show version other yet (it shows: local)");
+    const [first] = content.places;
+    if (!first) throw new Error("the sample has places");
+    const places = [...content.places, { ...first, slug: "nova-praia" }];
+    await expect(
+      checkSite(site.origin, {
+        commit: "local",
+        content: { ...content, places },
+      }),
+    ).rejects.toThrow(
+      /\/pt-BR\/places\/nova-praia answered 404\n.*doesn't show nova-praia/,
+    );
+  });
+
+  it("fails that check when a page names a script that isn't there", async () => {
+    const [first] = content.places;
+    if (!first) throw new Error("the sample has places");
+    const places = [...content.places, { ...first, slug: "sem-codigo" }];
+    await expect(
+      checkSite(site.origin, {
+        commit: "local",
+        content: { ...content, places },
+      }),
+    ).rejects.toThrow("/_expo/static/js/web/[slug]-gone.js answered 404");
   });
 
   it("lets browsers keep hashed files and re-check pages", async () => {

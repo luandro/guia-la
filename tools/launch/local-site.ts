@@ -53,8 +53,25 @@ export async function startLocalSite(options: {
   const state = ["--local", "--persist-to", join(root, "state")];
   const sql = join(root, "content.sql");
   writeFileSync(sql, contentSql(content, "local"));
-  runWrangler(["d1", "migrations", "apply", "DB", "-c", config, ...state]);
-  runWrangler(["d1", "execute", "DB", "-c", config, ...state, "--file", sql]);
+  await runWrangler([
+    "d1",
+    "migrations",
+    "apply",
+    "DB",
+    "-c",
+    config,
+    ...state,
+  ]);
+  await runWrangler([
+    "d1",
+    "execute",
+    "DB",
+    "-c",
+    config,
+    ...state,
+    "--file",
+    sql,
+  ]);
 
   const port = options.port ?? (await freePort());
   const child = startWrangler([
