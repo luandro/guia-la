@@ -10,11 +10,12 @@
 //
 // A killed command cannot clean up, so its temporary files go to a directory
 // made here (its TMPDIR), which is removed once it has exited, however it did.
+// The runtime it started (workerd) would live on, so it is killed with it.
 //
 // The command is TypeScript over repository sources: it is run with the
 // repository's resolve hook (as `pnpm compose` is), from the repository root.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -29,6 +30,39 @@ export const READY_LINE = /^local-api: listening on (http:\/\/\S+)$/m;
 
 /** How long the command gets after SIGTERM before it is killed. */
 export const STOP_GRACE_MS = 20_000;
+
+/** Every process below `pid`, from ps: /proc exists only on Linux. */
+function descendants(pid) {
+  const list = spawnSync("ps", ["-A", "-o", "pid=,ppid="], {
+    encoding: "utf8",
+  });
+  if (list.status !== 0) return [];
+  const pairs = list.stdout
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/).map(Number));
+  const found = [];
+  let parents = [pid];
+  while (parents.length > 0) {
+    parents = pairs
+      .filter(([, parent]) => parents.includes(parent))
+      .map(([child]) => child);
+    found.push(...parents);
+  }
+  return found;
+}
+
+/** Kill `command` and everything it started. */
+function killTree(command) {
+  const below = descendants(command.pid);
+  command.kill("SIGKILL");
+  for (const pid of below) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // It ended by itself.
+    }
+  }
+}
 
 /**
  * Start the local API command and wait for its ready line.
@@ -137,7 +171,7 @@ export async function startLocalApi(options = {}) {
       if (command.exitCode === null && command.signalCode === null) {
         command.kill("SIGTERM");
       }
-      const timer = setTimeout(() => command.kill("SIGKILL"), graceMs);
+      const timer = setTimeout(() => killTree(command), graceMs);
       const exit = await exited;
       clearTimeout(timer);
       return exit;
