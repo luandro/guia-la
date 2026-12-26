@@ -124,6 +124,55 @@ describe("forwardRequest", () => {
       api.close();
     }
   });
+
+  it("cancels the API's work when the browser goes away before the answer", async () => {
+    // An API that takes the request and never answers it.
+    let reached = () => {};
+    let dropped = () => {};
+    const received = new Promise<void>((resolve) => (reached = resolve));
+    const cancelled = new Promise<void>((resolve) => (dropped = resolve));
+    const api = createServer((req) => {
+      req.socket.once("close", dropped);
+      reached();
+    });
+    const target = await listen(api);
+    const front = createServer((req, res) => forwardRequest(target, req, res));
+    const url = await listen(front);
+    const browser = request(new URL("/v1/x", url));
+    browser.on("error", () => {});
+    try {
+      browser.end();
+      await received;
+      browser.destroy();
+      const outcome = await Promise.race([
+        cancelled.then(() => "cancelled"),
+        sleep(3_000).then(() => "still working"),
+      ]);
+      expect(outcome).toBe("cancelled");
+    } finally {
+      browser.destroy();
+      front.closeAllConnections();
+      front.close();
+      api.closeAllConnections();
+      api.close();
+    }
+  });
+});
+
+describe("startStoryServer cancelled before it listens", () => {
+  it("rejects instead of leaving the caller waiting", async () => {
+    const cancel = new AbortController();
+    const started = startStoryServer({ root, signal: cancel.signal }).then(
+      () => "started",
+      (error: Error) => error.message,
+    );
+    cancel.abort();
+    const outcome = await Promise.race([
+      started,
+      sleep(3_000).then(() => "still waiting"),
+    ]);
+    expect(outcome).toMatch(/cancelled/);
+  });
 });
 
 describe("startStoryServer with localApi on another address", () => {
@@ -360,6 +409,22 @@ describe("startStoryServer with localApi", () => {
       expect(other.localApi.state()).toBe("stopped");
     } finally {
       await other.localApi.stop();
+    }
+  });
+
+  it("close() waits for a stop that is still under way", async () => {
+    const other = await start({ root, localApi: true });
+    const address = other.localApi.url();
+    let stopped = false;
+    const stopping = other.localApi.stop().then(() => {
+      stopped = true;
+    });
+    try {
+      expect(address).not.toBeNull();
+      await other.close();
+      expect(stopped).toBe(true);
+    } finally {
+      await stopping;
     }
   });
 
