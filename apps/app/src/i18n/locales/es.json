@@ -5,7 +5,8 @@
     "offlineHint": "Parece que no tienes conexión. Se muestra información guardada.",
     "showingOriginal": "Mostrando original ($t(locales.{{locale}}))",
     "machineTranslated": "Traducido automáticamente",
-    "backToList": "Volver a todos los lugares"
+    "backToList": "Volver a todos los lugares",
+    "back": "Atrás"
   },
   "index": {
     "destinationPicker": "Destino",
