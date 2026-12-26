@@ -112,7 +112,8 @@ export function forwardRequest(target, req, res) {
   upstream.on("error", (error) => {
     if (res.destroyed) return;
     console.error(
-      `story-server: the local API did not answer ${req.url} —`,
+      "story-server: the local API did not answer %s — %s",
+      req.url,
       error.code ?? error.message,
     );
     if (res.headersSent) res.destroy();
