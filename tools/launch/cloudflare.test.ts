@@ -37,6 +37,8 @@ beforeEach(() => {
   cloudflare.unknown.length = 0;
   cloudflare.accounts.length = 1;
   cloudflare.refuseVersions = false;
+  cloudflare.refuseRestores = false;
+  cloudflare.refuseRollbacks = false;
   said = [];
   answers = [];
   checked = [];
@@ -146,6 +148,10 @@ describe("putting a version online and going back", () => {
     expect(places(test)).toBe(fewer.places.length);
     answers = [false];
     await expect(goBack(tools, "test")).rejects.toThrow("Nothing changed");
+    // The owner has to see which account and which site this changes.
+    expect(said.at(-1)).toContain(
+      'the test site back in the Cloudflare account "Rehearsal"',
+    );
     expect(online()).toBe(second);
 
     // A launch that Cloudflare refuses halfway leaves the site as it was.
@@ -180,5 +186,55 @@ describe("putting a version online and going back", () => {
     expect(online()).toBe(first);
     expect(places(test)).toBe(all.places.length);
     expect(cloudflare.unknown).toEqual([]);
+  }, 180_000);
+
+  // Cloudflare can fail between the two halves of going back.
+  it("finishes going back on a second try, whichever half failed", async () => {
+    const test = "guia-la-test";
+    const all = sample();
+    const fewer = sample({ places: all.places.slice(2) });
+    const online = () =>
+      cloudflare.scripts.get(test)?.deployments.at(-1)?.versions[0]?.version_id;
+    await launch("a", all);
+    const first = online();
+    await launch("b", fewer);
+    const second = online();
+
+    // A passing fault: the owner says no to bringing back only the version.
+    cloudflare.refuseRestores = true;
+    answers = [true, false];
+    await expect(goBack(tools, "test")).rejects.toThrow("Nothing changed");
+    cloudflare.refuseRestores = false;
+    // Nothing moved, so the same command still knows what to bring back.
+    expect(online()).toBe(second);
+    expect(places(test)).toBe(fewer.places.length);
+
+    cloudflare.refuseRollbacks = true;
+    await expect(goBack(tools, "test")).rejects.toThrow("Refused for a test");
+    cloudflare.refuseRollbacks = false;
+    expect(said.at(-1)).toContain("Run the same command again");
+
+    await goBack(tools, "test");
+    expect(online()).toBe(first);
+    expect(places(test)).toBe(all.places.length);
+    expect(cloudflare.unknown).toEqual([]);
+  }, 180_000);
+
+  it("brings back the version alone when its data is too old", async () => {
+    const test = "guia-la-test";
+    const all = sample();
+    const fewer = sample({ places: all.places.slice(2) });
+    const online = () =>
+      cloudflare.scripts.get(test)?.deployments.at(-1)?.versions[0]?.version_id;
+    await launch("a", all);
+    const first = online();
+    await launch("b", fewer);
+
+    // Cloudflare keeps the data for 7 days.
+    cloudflare.refuseRestores = true;
+    await goBack(tools, "test");
+    expect(online()).toBe(first);
+    expect(places(test)).toBe(fewer.places.length);
+    expect(said.at(-1)).toContain("with today's data");
   }, 180_000);
 });

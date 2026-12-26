@@ -229,7 +229,7 @@ export async function putOnline(tools: Tools, launch: Launch): Promise<string> {
 /** Bring back the version, and the data, that were online before this one. */
 export async function goBack(tools: Tools, env: OnlineEnv): Promise<void> {
   const name = nameFor(env);
-  await account(tools);
+  const accountName = await account(tools);
   const of = ["--name", name];
   const deployments = await json<Deployment[]>(tools, [
     "deployments",
@@ -262,24 +262,53 @@ export async function goBack(tools: Tools, env: OnlineEnv): Promise<void> {
   )?.[1];
   tools.say(
     [
+      `This takes the ${env} site back in the Cloudflare account "${accountName}".`,
       `Online now:  the version of ${when(current)} UTC`,
       `Going back:  to the version of ${when(previous)} UTC`,
       bookmark === undefined
         ? "The data stays as it is: this version doesn't say what it replaced."
-        : "The places, boats and moto-taxi stands go back to what they were too.",
+        : `The places, boats and moto-taxi stands in the database ${name} go back to what they were too.`,
     ].join("\n"),
   );
   if (!(await tools.confirm("Go back?"))) {
     throw new Stopped("Stopped. Nothing changed on Cloudflare.");
   }
-  await tools.wrangler([
-    "rollback",
-    previous,
-    ...of,
-    "--yes",
-    "--message",
-    "launch:back",
-  ]);
-  if (bookmark !== undefined) await restore(tools, name, bookmark);
-  tools.say("The earlier version is back online.");
+  // The data goes first, because this step can be repeated: if either half
+  // fails, the version online stays the one that says what to bring back.
+  let dataIsBack = false;
+  if (bookmark !== undefined) {
+    try {
+      await restore(tools, name, bookmark);
+      dataIsBack = true;
+    } catch (error) {
+      tools.say(
+        `The data didn't go back: ${error instanceof Error ? error.message : String(error)}\nCloudflare keeps it for 7 days on the free plan. If this version is newer than that, say no and run the same command again.`,
+      );
+      if (!(await tools.confirm("Bring back only the version?"))) {
+        throw new Stopped("Stopped. Nothing changed on Cloudflare.");
+      }
+    }
+  }
+  try {
+    await tools.wrangler([
+      "rollback",
+      previous,
+      ...of,
+      "--yes",
+      "--message",
+      "launch:back",
+    ]);
+  } catch (error) {
+    if (dataIsBack) {
+      tools.say(
+        "The data is back, but the version isn't. Run the same command again.",
+      );
+    }
+    throw error;
+  }
+  tools.say(
+    bookmark === undefined || dataIsBack
+      ? "The earlier version is back online."
+      : "The earlier version is back online, with today's data. Launch again to load the content you want.",
+  );
 }

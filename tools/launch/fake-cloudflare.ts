@@ -41,6 +41,10 @@ export interface FakeCloudflare {
   scripts: Map<string, Script>;
   /** While true, a new version is refused, as when Cloudflare is down. */
   refuseVersions: boolean;
+  /** While true, a database can't go back to a bookmark. */
+  refuseRestores: boolean;
+  /** While true, a version that exists can't go back online. */
+  refuseRollbacks: boolean;
   /** Requests this stand-in doesn't know; a test expects none. */
   unknown: string[];
   accounts: { id: string; name: string }[];
@@ -164,6 +168,7 @@ export async function startFakeCloudflare(): Promise<FakeCloudflare> {
           return answer({ bookmark: bookmark(database) });
         }
         if (action === "time_travel/restore") {
+          if (fake.refuseRestores) return missing(7500, "Refused for a test.");
           const target = url.searchParams.get("bookmark") ?? "";
           const state = database.bookmarks.get(target);
           if (state === undefined) return missing(7500, "no such bookmark");
@@ -333,6 +338,9 @@ export async function startFakeCloudflare(): Promise<FakeCloudflare> {
           );
         }
         if (action === "deployments" && method === "POST") {
+          if (fake.refuseRollbacks) {
+            return missing(10021, "Refused for a test.");
+          }
           const sent = body() as {
             versions: { version_id: string }[];
             annotations?: Record<string, string>;
@@ -379,6 +387,8 @@ export async function startFakeCloudflare(): Promise<FakeCloudflare> {
   const fake: FakeCloudflare = {
     url: origin(),
     refuseVersions: false,
+    refuseRestores: false,
+    refuseRollbacks: false,
     databases,
     scripts,
     unknown,
