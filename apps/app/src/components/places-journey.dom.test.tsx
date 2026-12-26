@@ -77,6 +77,11 @@ vi.mock("@/lib/net", () => ({
   subscribeOnline: () => () => {},
 }));
 
+// Every destination's widgets, whatever profile was composed last.
+vi.mock("@/generated/registry", async () => ({
+  registry: (await import("@guia-la/testing/widgets")).flagshipRegistry,
+}));
+
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -111,6 +116,22 @@ const emptyResult: Result<DestinationData> = {
   value: { ...filled, places: [] },
 };
 
+/** Every link of the list, in order: map, other screens, places, privacy. */
+const LINKS = [
+  "/en/widgets/places",
+  "/en/widgets/local-services",
+  "/en/widgets/tides",
+  "/en/widgets/transport",
+  ...places.map((place) => `/en/places/${place.slug}`),
+  "/en/privacy",
+];
+
+function hrefs(container: HTMLElement): (string | null)[] {
+  return [...container.querySelectorAll("a")].map((link) =>
+    link.getAttribute("href"),
+  );
+}
+
 function byRole(container: HTMLElement, role: string): Element | null {
   return container.querySelector(`[role="${role}"]`);
 }
@@ -140,7 +161,7 @@ beforeEach(() => {
 });
 
 describe("places journey state matrix", () => {
-  it("renders loaded content as the page's one h1, the count and one link per place", async () => {
+  it("renders loaded content as the page's one h1, the count and every link by address", async () => {
     const handle = renderWithTheme(<PlacesList />);
     try {
       await settle();
@@ -154,13 +175,7 @@ describe("places journey state matrix", () => {
         t("places.count", { count: places.length }),
       );
 
-      const links = [
-        ...handle.container.querySelectorAll('a:not([href^="/en/widgets/"])'),
-      ];
-      expect(links.map((link) => link.getAttribute("href"))).toEqual(
-        // One for each place, then the page's own closing link.
-        [...places.map((place) => `/en/places/${place.slug}`), "/en/privacy"],
-      );
+      expect(hrefs(handle.container)).toEqual(LINKS);
       // Content renders the localized name, not the fixture id or raw JSON.
       for (const place of places) {
         const content = resolveContent(place, "en", destination.defaultLocale);
@@ -295,9 +310,7 @@ describe("places journey state matrix", () => {
       expect(status?.textContent).toBe(t("common.offlineHint"));
       // Offline is a hint, never a gate (legacy #66): the list still renders.
       expect(h1s(handle.container)).toHaveLength(1);
-      expect(
-        handle.container.querySelectorAll('a:not([href^="/en/widgets/"])'),
-      ).toHaveLength(places.length + 1);
+      expect(hrefs(handle.container)).toEqual(LINKS);
     } finally {
       handle.unmount();
     }
