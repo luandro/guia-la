@@ -13,7 +13,7 @@ const read = vi.hoisted(() => ({
 }));
 vi.mock("@/data/api", () => read);
 
-let worker: EventTarget & Record<string, unknown>;
+let worker: EventTarget & { controller: object | null };
 const postMessage = vi.fn();
 
 beforeEach(() => {
@@ -22,7 +22,7 @@ beforeEach(() => {
   worker = Object.assign(new EventTarget(), {
     register: vi.fn(async () => ({})),
     ready: Promise.resolve({ active: { postMessage } }),
-    controller: null,
+    controller: null as object | null,
   });
   Object.defineProperty(navigator, "serviceWorker", {
     value: worker,

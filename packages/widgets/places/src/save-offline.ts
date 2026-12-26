@@ -51,6 +51,8 @@ async function fetchOk(url: string): Promise<Response> {
 
 /** Ask the worker for the pages; it knows which ones the site has. */
 async function savePages(locale: string): Promise<void> {
+  // Where the site has no worker this fails; waiting for one would never end.
+  await navigator.serviceWorker.register("/sw.js");
   const { active } = await navigator.serviceWorker.ready;
   if (!active) throw new Error("no offline worker");
   await new Promise<void>((resolve, reject) => {
@@ -83,71 +85,81 @@ export async function saveForOffline({
   const { styleUrl } = openFreeMapLiberty;
   const styleResponse = await fetchOk(styleUrl);
   const style = (await styleResponse.clone().json()) as MapStyle;
-  const tileLists = await Promise.all(
-    tileJsonUrls(style).map(
-      async (url) =>
-        [url, (await (await fetchOk(url)).json()) as TileJson] as const,
+  const tileLists = new Map(
+    await Promise.all(
+      tileJsonUrls(style).map(
+        async (url) => [url, await (await fetchOk(url)).text()] as const,
+      ),
     ),
   );
   const plan = planOfflineMap(
     style,
-    Object.fromEntries(tileLists),
+    Object.fromEntries(
+      [...tileLists].map(([url, text]) => [url, JSON.parse(text) as TileJson]),
+    ),
     bounds,
     MAX_ZOOM,
   );
 
   const map = await caches.open(MAP_CACHE);
   const photos = await caches.open(PHOTO_CACHE);
-  // The tile list names the current map version, so a saved one is replaced.
-  // Every other address changes with its content, so a second press picks up
-  // where a lost signal stopped the first.
-  const lists = new Set(tileJsonUrls(style));
+  // An address changes with its content, so a second press picks up where a
+  // lost signal stopped the first. The style and the tile lists are the
+  // exception: they go in at the end.
   const jobs = [
-    ...[...site.map, ...plan.assets, ...plan.tiles].map((url) => ({
-      cache: map,
-      url,
-    })),
+    ...[...site.map, ...plan.assets, ...plan.tiles]
+      .filter((url) => !tileLists.has(url))
+      .map((url) => ({ cache: map, url })),
     ...site.photos.map((url) => ({ cache: photos, url })),
   ];
   const total = jobs.length;
   let bytes = 0;
   let done = 0;
-  const work = async () => {
-    for (let job = jobs.shift(); job; job = jobs.shift()) {
-      const { cache, url } = job;
-      if (lists.has(url) || !(await cache.match(url))) {
-        const response = await fetch(url);
-        // The provider has no file for this font range or empty sea tile;
-        // the map draws without it, online too.
-        const absent = cache === map && response.status === 404;
-        if (!response.ok && !absent) {
-          throw new Error(`${url}: HTTP ${response.status}`);
-        }
-        if (!absent) {
-          const body = await response.blob();
-          if (cache === map) bytes += body.size;
-          if (bytes > OFFLINE_LIMITS.bytes) {
-            throw new Error("the map passes the provider's size limit");
-          }
-          await cache.put(
-            url,
-            new Response(body, { headers: response.headers }),
-          );
-        }
-      }
-      done += 1;
-      onProgress(done / total);
+  let stopped = false;
+  const count = (cache: Cache, size: number) => {
+    if (cache !== map) return;
+    bytes += size;
+    if (bytes > OFFLINE_LIMITS.bytes) {
+      throw new Error("the map passes the provider's size limit");
     }
   };
-  try {
-    await Promise.all(Array.from({ length: OFFLINE_LIMITS.parallel }, work));
-  } finally {
-    // After a failure the other downloads stop too.
-    jobs.length = 0;
-  }
+  const keep = async ({ cache, url }: { cache: Cache; url: string }) => {
+    const saved = await cache.match(url);
+    if (saved) return count(cache, (await saved.blob()).size);
+    const response = await fetch(url);
+    // The provider has no file for this font range or empty sea tile; the
+    // map draws without it, online too.
+    if (cache === map && response.status === 404) return;
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    const body = await response.blob();
+    count(cache, body.size);
+    await cache.put(url, new Response(body, { headers: response.headers }));
+  };
+  const work = async () => {
+    try {
+      for (let job = jobs.shift(); job; job = jobs.shift()) {
+        await keep(job);
+        done += 1;
+        if (!stopped) onProgress(done / total);
+      }
+    } catch (error) {
+      // The other downloads stop too, and say no more about their progress.
+      stopped = true;
+      jobs.length = 0;
+      throw error;
+    }
+  };
+  await Promise.all(Array.from({ length: OFFLINE_LIMITS.parallel }, work));
 
-  // The style goes in after everything it points at, and the mark last: a
-  // save that stops halfway never looks finished.
+  // The style and the tile lists go in after everything they point at, and
+  // the mark last: a save that stops halfway never looks finished, and leaves
+  // an earlier map as it was.
+  for (const [url, text] of tileLists) {
+    await map.put(
+      url,
+      new Response(text, { headers: { "Content-Type": "application/json" } }),
+    );
+  }
   await map.put(styleUrl, styleResponse);
   const current = new Set([styleUrl, ...plan.assets, ...plan.tiles]);
   const host = new URL(styleUrl).origin;
