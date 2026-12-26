@@ -5,7 +5,15 @@
       "empty": "Keine lokalen Dienste verfügbar",
       "error": "Lokale Dienste konnten nicht geladen werden",
       "offline": "Lokale Dienste sind offline nicht verfügbar",
-      "title": "Lokale Dienste"
+      "title": "Lokale Dienste",
+      "call": "Anrufen",
+      "source": "Quelle",
+      "checked": "geprüft am",
+      "noContact": "Kein Kontakt veröffentlicht",
+      "machineTranslated": "Maschinell übersetzt",
+      "showingOriginal": "Originaltext wird angezeigt",
+      "retry": "Erneut versuchen",
+      "emptyHint": "Dienste erscheinen hier, sobald eine Redaktion sie geprüft hat."
     }
   }
 }
