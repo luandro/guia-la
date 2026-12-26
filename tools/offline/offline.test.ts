@@ -72,7 +72,12 @@ function write(file: string, text: string) {
 function start(net: Net, stores: Map<string, FakeCache>) {
   const handlers = new Map<string, (event: unknown) => void>();
   const state = { skipped: false, claimed: false };
+  const registration = {
+    installing: null as object | null,
+    waiting: null as object | null,
+  };
   const self = {
+    registration,
     location: new URL(ORIGIN),
     addEventListener: (name: string, fn: (event: unknown) => void) =>
       handlers.set(name, fn),
@@ -130,7 +135,7 @@ function start(net: Net, stores: Map<string, FakeCache>) {
     });
     return answer as Promise<Response> | null;
   };
-  return { lifecycle, request, state };
+  return { lifecycle, request, state, registration };
 }
 
 beforeEach(() => {
@@ -339,6 +344,20 @@ describe("offline worker", () => {
     expect(left).toHaveLength(1);
     expect(older).toHaveLength(1);
     expect(left).not.toEqual(older);
+  });
+
+  it("leaves the copy of a version that is waiting alone", async () => {
+    const { net, stores, worker } = await installed();
+    write("en/places/farol.html", "corrected");
+    buildWorker(dist);
+    await start(net, stores).lifecycle("install");
+    const before = [...stores.keys()];
+    worker.registration.waiting = {};
+    await worker.lifecycle("message", {
+      data: { type: "save-pages", locale: "fr" },
+      ports: [],
+    });
+    expect([...stores.keys()]).toEqual(expect.arrayContaining(before));
   });
 
   it("takes over without a signal, too", async () => {

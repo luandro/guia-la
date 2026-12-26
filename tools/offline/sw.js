@@ -86,6 +86,23 @@ async function savePages(locale) {
   }
 }
 
+/** Save a language, and let an older copy go once nothing needs it. */
+async function saveLanguage(locale) {
+  await savePages(locale);
+  // While a newer version waits, the other copy is its own, not an older one.
+  const { installing, waiting } = self.registration;
+  if (!installing && !waiting) await dropOlder();
+}
+
+/** Whether every page of a language is in this version's copy. */
+async function isComplete(locale) {
+  const cache = await caches.open(PAGES);
+  for (const path of BUILD.pages[locale]) {
+    if (!(await cache.match(pageKey(path)))) return false;
+  }
+  return true;
+}
+
 /** The languages an earlier version of this worker saved on this phone. */
 async function savedLocales(names) {
   const found = new Set();
@@ -132,17 +149,42 @@ async function addMissing(cache, paths) {
 async function activate() {
   const names = await caches.keys();
   // A language saved while this version waited is only in the older copy.
-  // Pages can't open until this is over, so a weak signal ends the try; the
-  // page in use asks for its own language again.
+  // Pages can't open until this is over, so a weak signal ends the try, and
+  // the older copy stays until the language is here.
   const locales = (await savedLocales(names)).map(savePages);
   await withTimeout(Promise.all(locales), SLOW_MS).catch(() => {});
-  for (const name of names) {
-    if (!KEEP.includes(name)) await caches.delete(name);
-  }
+  await dropOlder();
   // A photo withdrawn from the site also leaves the phones that saved it.
   await dropOthers(PHOTOS, BUILD.photos);
   await dropOthers(MAP, [...BUILD.map, SAVED_MARK]);
   await self.clients.claim();
+}
+
+/** Delete older copies, but not one that still holds a language alone. */
+async function dropOlder() {
+  const names = await caches.keys();
+  const older = names.filter((name) => !KEEP.includes(name));
+  let needed = false;
+  for (const locale of await savedLocales(older)) {
+    if (!(await isComplete(locale))) needed = true;
+  }
+  for (const name of older) {
+    if (needed && /^guia-(?:core|pages)-/.test(name)) continue;
+    await caches.delete(name);
+  }
+}
+
+/** The saved page of this version, else of an older one kept for it. */
+async function savedPage(key) {
+  const own = await (await caches.open(PAGES)).match(key);
+  if (own) return own;
+  if (key === "/") return (await caches.open(CORE)).match(key);
+  for (const name of await caches.keys()) {
+    if (!name.startsWith("guia-pages-")) continue;
+    const page = await (await caches.open(name)).match(key);
+    if (page) return page;
+  }
+  return undefined;
 }
 
 /** Delete this site's files that `paths` does not name; keep other hosts'. */
@@ -179,9 +221,7 @@ async function freshOr(saved, network) {
 
 async function page(request, url) {
   const key = pageKey(url.pathname);
-  const saved =
-    (await (await caches.open(PAGES)).match(key)) ??
-    (key === "/" ? await (await caches.open(CORE)).match("/") : undefined);
+  const saved = await savedPage(key);
   try {
     return await freshOr(saved, fetch(request));
   } catch (error) {
@@ -207,7 +247,10 @@ async function data(url) {
     credentials: "omit",
     headers: { Accept: "application/json" },
   }).then(async (response) => {
-    if (mayStore(response)) await cache.put(url.href, response.clone());
+    if (mayStore(response)) {
+      // A phone without room still gets the answer.
+      await cache.put(url.href, response.clone()).catch(() => {});
+    }
     return response;
   });
   return freshOr(await cache.match(url.href), network);
@@ -252,7 +295,7 @@ self.addEventListener("fetch", (event) => {
 self.addEventListener("message", (event) => {
   if (event.data?.type !== "save-pages") return;
   event.waitUntil(
-    savePages(event.data.locale).then(
+    saveLanguage(event.data.locale).then(
       () => event.ports[0]?.postMessage({ ok: true }),
       () => event.ports[0]?.postMessage({ ok: false }),
     ),
