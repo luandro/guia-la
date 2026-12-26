@@ -85,7 +85,10 @@ export function forwardRequest(target, req, res) {
       port: target.port,
       path: req.url,
       method: req.method,
-      headers: { ...req.headers, host: target.host },
+      headers: { ...req.headers, host: target.host, connection: "close" },
+      // A connection of its own: workerd closes an idle one after 5 s without
+      // a hint, and a request sent on it at that moment would be reset.
+      agent: false,
     },
     (answer) => {
       const headers = Object.fromEntries(
@@ -106,8 +109,12 @@ export function forwardRequest(target, req, res) {
   res.once("close", () => {
     if (!res.writableFinished) upstream.destroy();
   });
-  upstream.on("error", () => {
+  upstream.on("error", (error) => {
     if (res.destroyed) return;
+    console.error(
+      `story-server: the local API did not answer ${req.url} —`,
+      error.code ?? error.message,
+    );
     if (res.headersSent) res.destroy();
     else refuse(res, 502, "local api did not answer");
   });
