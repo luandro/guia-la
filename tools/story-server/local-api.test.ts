@@ -1,0 +1,66 @@
+// startLocalApi(): the child of the web E2E server, and what it leaves behind.
+//
+// Failure class: a command that has to be killed runs none of its own
+// clean-up, so whatever it wrote to its temporary directory stays on disk.
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, expect, it } from "vitest";
+
+import { startLocalApi } from "./local-api.mjs";
+
+let cwd: string;
+let state: string | undefined;
+
+/** A stand-in for the command: writes state, reports it, never gets ready. */
+const STUCK = `
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+process.on("SIGTERM", () => {});
+const dir = mkdtempSync(join(tmpdir(), "local-api-stuck-"));
+writeFileSync(join(dir, "db.sqlite"), "state");
+process.stderr.write("state in " + dir + "\\n");
+setInterval(() => {}, 1000);
+`;
+
+beforeEach(() => {
+  state = undefined;
+  cwd = mkdtempSync(join(tmpdir(), "local-api-root-"));
+  for (const dir of ["local-api", "d1-parity"]) {
+    mkdirSync(join(cwd, "tools", dir), { recursive: true });
+  }
+  writeFileSync(join(cwd, "package.json"), '{"type":"module"}');
+  writeFileSync(join(cwd, "tools", "d1-parity", "ts-resolve.mjs"), "");
+  writeFileSync(join(cwd, "tools", "local-api", "local-api.ts"), STUCK);
+});
+
+afterEach(() => {
+  if (state !== undefined) rmSync(state, { recursive: true, force: true });
+  rmSync(cwd, { recursive: true, force: true });
+});
+
+it("a start that ignores the stop signal is killed and leaves no temp state", async () => {
+  const cancel = new AbortController();
+  let log = "";
+  const start = startLocalApi({
+    cwd,
+    graceMs: 200,
+    signal: cancel.signal,
+    stderr: (text: string) => {
+      log += text;
+      state ??= /^state in (.+)$/m.exec(log)?.[1];
+      if (state !== undefined) cancel.abort();
+    },
+  });
+  await expect(start).rejects.toThrow(/cancelled|exited/);
+  expect(state, `the command never wrote its state: ${log}`).toBeDefined();
+  expect(existsSync(state as string)).toBe(false);
+}, 30_000);

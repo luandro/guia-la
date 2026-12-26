@@ -570,11 +570,7 @@ describe("story-server CLI with localApi", () => {
       );
       process.kill(-(child.pid as number), "SIGTERM");
       await exited;
-      const leftover = () =>
-        readdirSync(tmp).filter(
-          (name) =>
-            name.startsWith("local-api-") || name.startsWith("miniflare-"),
-        );
+      const leftover = () => readdirSync(tmp);
       const waitUntil = Date.now() + 20_000;
       while (leftover().length > 0 && Date.now() < waitUntil) await sleep(100);
       expect(leftover()).toEqual([]);
