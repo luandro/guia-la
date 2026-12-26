@@ -358,6 +358,25 @@ describe("the local API command", () => {
   });
 });
 
+describe("the local API command, signalled twice", () => {
+  it("finishes its clean-up: a stop can signal the whole process group", async () => {
+    const before = stateDirectories();
+    const command = start(["--port", "0"]);
+    try {
+      await ready(command, START_TIMEOUT_MS);
+      expect(stateDirectories().length).toBe(before.length + 1);
+      command.child.kill("SIGTERM");
+      // Apart, or the system delivers the two as one.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      command.child.kill("SIGTERM");
+      expect(await command.exited).toEqual({ code: 0, signal: null });
+      expect(stateDirectories()).toEqual(before);
+    } finally {
+      await stop(command);
+    }
+  });
+});
+
 describe("the local API command with --no-tides", () => {
   it("answers no tide series, as before a table is licensed, and keeps the boats", async () => {
     const command = start(["--port", "0", "--no-tides"]);

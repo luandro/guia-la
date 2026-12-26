@@ -7,10 +7,10 @@ import type { Locale } from "@guia-la/core";
 import type { LocalServiceData } from "@guia-la/contracts";
 import { ThemeProvider } from "@guia-la/ui";
 import { renderWithTheme } from "@guia-la/testing/render";
+import { addWidgetCopy, flagshipRegistry } from "@guia-la/testing/widgets";
 
-import { registry } from "@/generated/registry";
 import { API_READ_DEADLINE_MS } from "@/hooks/use-api-read";
-import { createT } from "@/i18n";
+import { catalogs, createT } from "@/i18n";
 
 import LocalServicesHost, { type LocalServicesWidget } from "./local-services";
 
@@ -46,11 +46,11 @@ vi.hoisted(() => {
  *
  * The API seam (@/data/api) is mocked, never the hook or the widget under
  * it: each test decides what the one read answers. The widget is the real
- * package, read from the generated registry, which holds the namespace the
- * generated route hands the host; an app file may not import a widget
- * package itself (ESLint), which is why transport.dom.test.tsx uses
- * stand-ins. One test uses a stand-in on purpose: it records what the host
- * hands over, which the real screen does not show.
+ * package, the namespace the generated route hands the host. It comes from
+ * @guia-la/testing/widgets: an app file may not import a widget package
+ * itself (ESLint), and the generated registry has no local-services after a
+ * Serra composition. One test uses a stand-in on purpose: it records what
+ * the host hands over, which the real screen does not show.
  */
 
 const api = vi.hoisted(() => ({
@@ -83,7 +83,8 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
-const widget = registry["local-services"];
+const widget = flagshipRegistry["local-services"];
+addWidgetCopy(catalogs);
 const t = createT("en");
 
 const DESK = "Synthetic Fixture Desk";
