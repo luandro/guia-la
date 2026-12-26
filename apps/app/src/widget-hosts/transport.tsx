@@ -10,6 +10,7 @@ import type {
 } from "@guia-la/contracts";
 import { Heading, Text, useTheme, type HeadingLevel } from "@guia-la/ui";
 
+import { BackToPlaces } from "@/components/back-to-places";
 import { ErrorView, LoadingView } from "@/components/journey-ui";
 import { Screen } from "@/components/screen";
 import {
@@ -121,46 +122,49 @@ function HostBody({ locale, t, widget }: TransportHostProps) {
   }
 
   return (
-    <ScrollView
-      contentContainerStyle={{
-        gap: tokens.spacing.md,
-        paddingVertical: tokens.spacing.lg,
-      }}
-    >
-      {/* The page's one h1: the widget's own headings sit under it. */}
-      <Heading level={1} style={{ paddingHorizontal: side }}>
-        {t("widgets.transport.title")}
-      </Heading>
-      {/* Each section is its own read (keyed, so none inherits the state of
+    <>
+      <BackToPlaces locale={locale} t={t} />
+      <ScrollView
+        contentContainerStyle={{
+          gap: tokens.spacing.md,
+          paddingVertical: tokens.spacing.lg,
+        }}
+      >
+        {/* The page's one h1: the widget's own headings sit under it. */}
+        <Heading level={1} style={{ paddingHorizontal: side }}>
+          {t("widgets.transport.title")}
+        </Heading>
+        {/* Each section is its own read (keyed, so none inherits the state of
           the section that held its place on the other view). */}
-      <ReadView
-        key="next"
-        input={locale}
-        read={api ? readNextBoats : null}
-        t={t}
-        headingLevel={2}
-      >
-        {(data) => (
-          <widget.NextDepartureCard data={data} t={t} locale={locale} />
-        )}
-      </ReadView>
-      <ReadView
-        key="schedules"
-        input={locale}
-        read={api ? readBoatSchedules : null}
-        t={t}
-        headingLevel={2}
-      >
-        {(data) => (
-          <widget.ScheduleList
-            data={data}
-            t={t}
-            locale={locale}
-            onOpenRoute={setRouteId}
-          />
-        )}
-      </ReadView>
-    </ScrollView>
+        <ReadView
+          key="next"
+          input={locale}
+          read={api ? readNextBoats : null}
+          t={t}
+          headingLevel={2}
+        >
+          {(data) => (
+            <widget.NextDepartureCard data={data} t={t} locale={locale} />
+          )}
+        </ReadView>
+        <ReadView
+          key="schedules"
+          input={locale}
+          read={api ? readBoatSchedules : null}
+          t={t}
+          headingLevel={2}
+        >
+          {(data) => (
+            <widget.ScheduleList
+              data={data}
+              t={t}
+              locale={locale}
+              onOpenRoute={setRouteId}
+            />
+          )}
+        </ReadView>
+      </ScrollView>
+    </>
   );
 }
 

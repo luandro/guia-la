@@ -40,3 +40,14 @@ Install note: `workerd` is declined in `allowBuilds` (pnpm-workspace.yaml).
 Its install.js can download a binary from the npm registry when the platform
 package is missing; the platform optional dependency already ships the binary
 and the suite passes without the script. No release-age exclusion.
+
+## The same Worker as a local API server
+
+    node --import ./tools/d1-parity/ts-resolve.mjs tools/local-api/local-api.ts
+
+The bundle, the Miniflare start and the migrations live in `local-worker.ts`
+(Miniflare and esbuild resolve from this folder): `tools/local-api` starts the
+same Worker the same way and stays up. It prints one ready line on stdout,
+exits 0 on SIGTERM, and seeds labelled synthetic rows whose dates follow the
+start time. The web E2E reaches it through `tools/story-server --local-api`
+(`PLAYWRIGHT_LOCAL_API=1 pnpm e2e`).
