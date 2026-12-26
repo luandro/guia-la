@@ -127,6 +127,10 @@ describe("putting a version online and going back", () => {
     expect(places(test)).toBe(fewer.places.length);
     answers = [false];
     await expect(goBack(tools, "test")).rejects.toThrow("Nothing changed");
+    // The owner has to see which account and which site this changes.
+    expect(said.at(-1)).toContain(
+      'the test site back in the Cloudflare account "Rehearsal"',
+    );
     expect(online()).toBe(second);
 
     // A launch that Cloudflare refuses halfway leaves the site as it was.
