@@ -31,13 +31,9 @@ export const READY_LINE = /^local-api: listening on (http:\/\/\S+)$/m;
 /** How long the command gets after SIGTERM before it is killed. */
 export const STOP_GRACE_MS = 20_000;
 
-/** Every process below `pid`, from ps: /proc exists only on Linux. */
-function descendants(pid) {
-  const list = spawnSync("ps", ["-A", "-o", "pid=,ppid="], {
-    encoding: "utf8",
-  });
-  if (list.status !== 0) return [];
-  const pairs = list.stdout
+/** Every process below `pid` in a `ps -o pid=,ppid=` listing. */
+export function descendants(pid, listing) {
+  const pairs = listing
     .split("\n")
     .map((line) => line.trim().split(/\s+/).map(Number));
   const found = [];
@@ -51,9 +47,17 @@ function descendants(pid) {
   return found;
 }
 
+/** Every process there is, from ps: /proc exists only on Linux. */
+function processList() {
+  const list = spawnSync("ps", ["-A", "-o", "pid=,ppid="], {
+    encoding: "utf8",
+  });
+  return list.status === 0 ? list.stdout : "";
+}
+
 /** Kill `command` and everything it started. */
 function killTree(command) {
-  const below = descendants(command.pid);
+  const below = descendants(command.pid, processList());
   command.kill("SIGKILL");
   for (const pid of below) {
     try {

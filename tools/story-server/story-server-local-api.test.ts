@@ -26,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   forwardRequest,
   LOCAL_API_CONTROL,
+  originOf,
   startStoryServer,
 } from "./story-server.mjs";
 
@@ -156,6 +157,13 @@ describe("forwardRequest", () => {
       api.closeAllConnections();
       api.close();
     }
+  });
+});
+
+describe("originOf", () => {
+  it("puts an IPv6 address in brackets, so a browser can open it", () => {
+    expect(originOf("::1", 6106)).toBe("http://[::1]:6106");
+    expect(originOf("127.0.0.1", 6106)).toBe("http://127.0.0.1:6106");
   });
 });
 
