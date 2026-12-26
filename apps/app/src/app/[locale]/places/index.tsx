@@ -31,7 +31,11 @@ import {
   ogLocale,
 } from "@/lib/metadata";
 import { placeRowLinkAccessibilityLabel } from "@/lib/place-row-link-accessibility";
-import { useVisibleWidgets, widgetTitleKey } from "@/lib/visible-widgets";
+import {
+  CONNECTED_WIDGETS,
+  useVisibleWidgets,
+  widgetTitleKey,
+} from "@/lib/visible-widgets";
 
 /**
  * Places list (task 02-9): /<locale>/places — one static page per locale.
@@ -182,6 +186,12 @@ function WidgetLinks({
   // builds) holds every destination's widgets together, so native cannot
   // rely on the registry already being one destination's.
   const visibleWidgets = useVisibleWidgets(destination);
+  // Only connected screens: a placeholder has nothing to show and no way
+  // back. The map of the places widget has its own link above.
+  const linked = Object.entries(visibleWidgets).filter(
+    ([id]) => id !== "places" && CONNECTED_WIDGETS.includes(id),
+  );
+  if (linked.length === 0) return null;
   return (
     <View
       style={{
@@ -190,20 +200,18 @@ function WidgetLinks({
         paddingBottom: tokens.spacing.sm,
       }}
     >
-      {Object.entries(visibleWidgets)
-        .filter(([id]) => id !== "places")
-        .map(([id, widget]) => (
-          <Link key={id} href={`/${locale}/widgets/${id}`} asChild>
-            <Pressable
-              testID={`widget-link-${id}`}
-              style={linkTargetStyle(tokens)}
-            >
-              <Text variant="body" style={{ color: tokens.colors.primary }}>
-                {t(widgetTitleKey(id, widget))}
-              </Text>
-            </Pressable>
-          </Link>
-        ))}
+      {linked.map(([id, widget]) => (
+        <Link key={id} href={`/${locale}/widgets/${id}`} asChild>
+          <Pressable
+            testID={`widget-link-${id}`}
+            style={linkTargetStyle(tokens)}
+          >
+            <Text variant="body" style={{ color: tokens.colors.primary }}>
+              {t(widgetTitleKey(id, widget))}
+            </Text>
+          </Pressable>
+        </Link>
+      ))}
     </View>
   );
 }
