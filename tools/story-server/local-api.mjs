@@ -8,10 +8,16 @@
 // resolves once it has exited; a command that ignores the signal is killed
 // after a grace period, so it never outlives this process.
 //
+// A killed command cannot clean up, so its temporary files go to a directory
+// made here (its TMPDIR), which is removed once it has exited, however it did.
+//
 // The command is TypeScript over repository sources: it is run with the
 // repository's resolve hook (as `pnpm compose` is), from the repository root.
 
 import { spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,10 +33,11 @@ export const STOP_GRACE_MS = 20_000;
 /**
  * Start the local API command and wait for its ready line.
  *
- * @param {{ cwd?: string, stderr?: (text: string) => void, signal?: AbortSignal }} [options]
+ * @param {{ cwd?: string, stderr?: (text: string) => void, signal?: AbortSignal, graceMs?: number }} [options]
  *   cwd: the repository root to run from (default: this repository's);
  *   stderr: receives the command's stderr (default: this process's stderr);
- *   signal: cancels a start in flight, stopping the child before rejecting.
+ *   signal: cancels a start in flight, stopping the child before rejecting;
+ *   graceMs: the time between SIGTERM and SIGKILL (default: STOP_GRACE_MS).
  * @returns {Promise<{ url: URL, exited: Promise<{ code: number | null, signal: NodeJS.Signals | null }>, stop(): Promise<{ code: number | null, signal: NodeJS.Signals | null }> }>}
  *   Resolves once the command listens; rejects when it exits, cannot be
  *   spawned or is cancelled before its ready line.
@@ -39,6 +46,18 @@ export async function startLocalApi(options = {}) {
   const cwd = options.cwd ?? repoRoot;
   const stderr = options.stderr ?? ((text) => process.stderr.write(text));
   const signal = options.signal;
+  const graceMs = options.graceMs ?? STOP_GRACE_MS;
+  const temp = mkdtempSync(join(tmpdir(), "story-server-api-"));
+  // The runtime under a killed command can still be letting go of its files.
+  const removeTemp = () =>
+    rm(temp, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 100,
+    }).catch((error) => {
+      stderr(`story-server: could not remove ${temp}: ${error.message}\n`);
+    });
   const command = spawn(
     process.execPath,
     [
@@ -52,7 +71,11 @@ export async function startLocalApi(options = {}) {
       "--port",
       "0",
     ],
-    { cwd, stdio: ["ignore", "pipe", "pipe"] },
+    {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, TMPDIR: temp },
+    },
   );
 
   let settled = false;
@@ -67,18 +90,23 @@ export async function startLocalApi(options = {}) {
   const ready = new Promise((resolvePromise, rejectPromise) => {
     settleReady = { resolvePromise, rejectPromise };
   });
+  // Both answers wait for the clean-up: a caller that has seen the command end
+  // finds nothing left of it.
   const exited = new Promise((resolvePromise) =>
     command.once("exit", (code, signalled) => {
-      if (!settled) {
-        settled = true;
-        detachAbort();
-        settleReady.rejectPromise(
-          new Error(
-            `the local API exited (${code ?? signalled}) before its ready line`,
-          ),
-        );
-      }
-      resolvePromise({ code, signal: signalled });
+      const before = !settled;
+      settled = true;
+      detachAbort();
+      void removeTemp().then(() => {
+        if (before) {
+          settleReady.rejectPromise(
+            new Error(
+              `the local API exited (${code ?? signalled}) before its ready line`,
+            ),
+          );
+        }
+        resolvePromise({ code, signal: signalled });
+      });
     }),
   );
   command.stdout.setEncoding("utf8");
@@ -99,7 +127,7 @@ export async function startLocalApi(options = {}) {
     if (!settled) {
       settled = true;
       detachAbort();
-      settleReady.rejectPromise(error);
+      void removeTemp().then(() => settleReady.rejectPromise(error));
     }
   });
 
@@ -109,15 +137,10 @@ export async function startLocalApi(options = {}) {
       if (command.exitCode === null && command.signalCode === null) {
         command.kill("SIGTERM");
       }
-      let timer;
-      const grace = new Promise((resolvePromise) => {
-        timer = setTimeout(() => {
-          command.kill("SIGKILL");
-          resolvePromise({ code: null, signal: "SIGKILL" });
-        }, STOP_GRACE_MS);
-      });
-      void exited.then(() => clearTimeout(timer));
-      return Promise.race([exited, grace]);
+      const timer = setTimeout(() => command.kill("SIGKILL"), graceMs);
+      const exit = await exited;
+      clearTimeout(timer);
+      return exit;
     })();
     return stopping;
   };
