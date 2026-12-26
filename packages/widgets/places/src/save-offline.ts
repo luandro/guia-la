@@ -21,6 +21,7 @@ import {
 const MAP_CACHE = "guia-map-v1";
 const PHOTO_CACHE = "guia-photos-v1";
 const MARK = "/__saved-for-offline";
+const PHOTO_VERSION = "X-Guia-Photo";
 /** OpenFreeMap has no tile past this zoom; closer views enlarge it. */
 const MAX_ZOOM = 14;
 
@@ -80,6 +81,7 @@ export async function saveForOffline({
   const site = (await (await fetchOk("/offline.json")).json()) as {
     map: string[];
     photos: string[];
+    photoVersions: Record<string, string>;
   };
 
   const { styleUrl } = openFreeMapLiberty;
@@ -127,14 +129,21 @@ export async function saveForOffline({
   const keep = async ({ cache, url }: { cache: Cache; url: string }) => {
     const saved = await cache.match(url);
     if (saved) return count(cache, (await saved.blob()).size);
-    const response = await fetch(url);
+    // A photo's address stays when its picture changes, so that is checked.
+    const response = await fetch(
+      url,
+      cache === photos ? { cache: "no-cache" } : undefined,
+    );
     // The provider has no file for this font range or empty sea tile; the
     // map draws without it, online too. The guide's own map code is needed.
     if (provided.has(url) && response.status === 404) return;
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
     const body = await response.blob();
     count(cache, body.size);
-    await cache.put(url, new Response(body, { headers: response.headers }));
+    const headers = new Headers(response.headers);
+    // The worker replaces a saved photo whose version is no longer this one.
+    if (cache === photos) headers.set(PHOTO_VERSION, site.photoVersions[url]!);
+    await cache.put(url, new Response(body, { headers }));
   };
   const work = async () => {
     try {

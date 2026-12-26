@@ -34,11 +34,13 @@ let tileSize: number;
 let running: number;
 let most: number;
 let asked: string[];
+let checked: string[];
 let register: () => Promise<unknown>;
 const map = () => stores.get("guia-map-v1")!;
 
-async function answer(url: string): Promise<Response> {
+async function answer(url: string, init?: RequestInit): Promise<Response> {
   asked.push(url);
+  if (init?.cache === "no-cache") checked.push(url);
   // A refusal comes back sooner than a tile does.
   if (broken?.test(url)) return new Response("busy", { status: 503 });
   running += 1;
@@ -47,7 +49,11 @@ async function answer(url: string): Promise<Response> {
   running -= 1;
   if (absent?.test(url)) return new Response("none", { status: 404 });
   if (url === "/offline.json") {
-    return Response.json({ map: ["/map/a.mjs"], photos: ["/photos/a.webp"] });
+    return Response.json({
+      map: ["/map/a.mjs"],
+      photos: ["/photos/a.webp"],
+      photoVersions: { "/photos/a.webp": "a1" },
+    });
   }
   if (url === openFreeMapLiberty.styleUrl) {
     return Response.json({
@@ -74,6 +80,7 @@ beforeEach(() => {
   running = 0;
   most = 0;
   asked = [];
+  checked = [];
   register = async () => ({});
   vi.stubGlobal("caches", {
     open: async (name: string) => {
@@ -115,6 +122,8 @@ it("saves the map, its fonts and the photos, and says when", async () => {
   expect([...stores.get("guia-photos-v1")!.entries.keys()]).toEqual([
     "/photos/a.webp",
   ]);
+  const photo = await stores.get("guia-photos-v1")!.match("/photos/a.webp");
+  expect(photo!.headers.get("X-Guia-Photo")).toBe("a1");
 });
 
 it("keeps to four downloads at a time", async () => {
@@ -135,6 +144,11 @@ it("does not call a stopped save finished, and resumes it", async () => {
   expect(await readSavedCopy()).not.toBeNull();
   const tiles = asked.filter((url) => url.endsWith(".pbf"));
   expect(tiles.length).toBeLessThan(map().entries.size - kept + 5);
+});
+
+it("checks that a photo is the current one, and only the photos", async () => {
+  await save();
+  expect(checked).toEqual(["/photos/a.webp"]);
 });
 
 it("carries on without a file the provider does not have", async () => {

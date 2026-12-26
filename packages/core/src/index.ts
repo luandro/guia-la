@@ -49,6 +49,7 @@ export type {
   DestinationData,
   Locale,
   Place,
+  PlacePhoto,
   Result,
   ReviewedFields,
   SiteContact,

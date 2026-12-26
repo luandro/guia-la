@@ -71,7 +71,7 @@ The live site takes one JSON file with everything a visitor reads. Keep it outsi
 - `category` is `beach`, `restaurant`, `stay`, `waterfall` or `trail`.
 - `content` needs `pt-BR`. A missing language shows the Portuguese text with a label.
 - Visitors see `source`, `license`, `checkedAt` and each photo's `credit`. They don't see `permissionOn`, the day the photo's author agreed in writing.
-- Photos go in a folder named `photos` beside the file, at most two for each place. The command refuses a photo that still holds camera data, because that can say where it was taken.
+- Photos go in a folder named `photos` beside the file, at most two for each place. The command refuses a photo that still holds camera data, because that can say where it was taken, and one heavier than 500 KB, because visitors open it on a weak signal.
 - A moto-taxi's `phone` needs `phoneConsent` beside it, with `consentedAt`, `recordedBy` (a role, not a name) and `scope`. If the person changes their mind, remove `phone` and run the command again: the number leaves the site and the API at once.
 - `boats` and `services` (moto-taxi stands) can stay empty. Their fields are in `packages/contracts/src/checked-content.ts`, and the command names any field that is wrong.
 
@@ -104,9 +104,9 @@ Then run the live command again with the domain:
 
 It replaces the DNS record of `cotiju.app` itself. Keep `--domain cotiju.app` in every later run.
 
-Old links keep working: each address of the old app leads to the closest page (`tools/launch/old-app.ts`). A phone that still opens the old app from its saved copy finds the new site's `/sw.js`, which clears that copy and reloads.
+Old links keep working: each address of the old app leads to the closest page (`tools/launch/old-app.ts`). A phone that still opens the old app from its saved copy finds the new site's `/sw.js`, which clears that copy, reloads, and saves the new guide.
 
-**To bring back the old site:** in **Workers & Pages > guia-la-live > Settings > Domains & Routes**, remove `cotiju.app`. Then put its DNS record back as you wrote it down. Phones that visited the new site show the old one again, because nothing of the new site is saved on them.
+**To bring back the old site:** in **Workers & Pages > guia-la-live > Settings > Domains & Routes**, remove `cotiju.app`. Then put its DNS record back as you wrote it down. Phones that visited the new site ask the network first, so with a normal signal they show the old one again. On a very weak signal they can still show the saved guide, until the old app's own `/sw.js` reaches them and takes its place.
 
 **Don't publish the old app over it.** In `luandro/cotiju-app`, a push to `main` still sends the old app to `cotiju.app` on Surge (`.github/workflows/deploy-surge.yml`). Once the domain points at Cloudflare that no longer reaches visitors, but turn the workflow off to keep it clear.
 

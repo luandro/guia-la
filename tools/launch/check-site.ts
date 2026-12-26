@@ -47,7 +47,7 @@ export async function checkSite(
   const scripts = new Set<string>();
   for (const path of [
     "/",
-    // Phones with the old cotiju.app depend on it (old-app-sw.js).
+    // Phones with the old cotiju.app depend on it (tools/offline/sw.js).
     "/sw.js",
     ...UI_LOCALES.map((l) => `/${l}/privacy`),
     `/${locale}/places`,

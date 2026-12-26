@@ -18,6 +18,7 @@ export function keepPagesOffline(locale: Locale): void {
       const { active } = await navigator.serviceWorker.ready;
       active?.postMessage({ type: "save-pages", locale });
       await inCharge();
+      keepShownPhotos();
       await keepAnswers(locale);
     } catch (error) {
       console.warn("The guide is not kept for offline use:", error);
@@ -36,6 +37,24 @@ function inCharge(): Promise<void> {
       once: true,
     }),
   );
+}
+
+/**
+ * On a first visit the page's photos arrive before the worker does. Asking
+ * again takes them from the browser's own store and lets the worker keep them.
+ */
+function keepShownPhotos(): void {
+  for (const image of document.querySelectorAll("img")) {
+    const { src, naturalWidth } = image;
+    if (!src.startsWith(`${location.origin}/photos/`)) continue;
+    const keep = () => {
+      void fetch(src, { cache: "force-cache" }).catch(() => {});
+    };
+    // A width means it has loaded. One that is on its way, or that waits to
+    // be scrolled to, is kept when it arrives.
+    if (naturalWidth > 0) keep();
+    else image.addEventListener("load", keep, { once: true });
+  }
 }
 
 const asked = new Set<Locale>();

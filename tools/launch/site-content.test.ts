@@ -16,6 +16,7 @@ import { parseCheckedContent } from "../../packages/contracts/src/checked-conten
 import { destinations } from "../../packages/core/src";
 import {
   copyPhotos,
+  MAX_PHOTO_BYTES,
   readContentFile,
   refuseMadeUp,
   siteContent,
@@ -136,6 +137,15 @@ describe("copyPhotos", () => {
   it("refuses a file that isn't the kind of image its name says", () => {
     writeFileSync(join(from, photo.file), "\x89PNG\r\n\x1a\n", "latin1");
     expect(() => copyPhotos(content, from, to)).toThrow("isn't a .jpg image");
+  });
+
+  it("refuses a photo that is too heavy for a weak signal", () => {
+    writeFileSync(
+      join(from, photo.file),
+      jpeg.padEnd(MAX_PHOTO_BYTES + 1),
+      "latin1",
+    );
+    expect(() => copyPhotos(content, from, to)).toThrow("500 KB");
   });
 
   it("copies the photos the places name", () => {

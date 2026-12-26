@@ -24,6 +24,7 @@
     "loading": "Loading places…",
     "verifiedAt": "Verified on {{date}}",
     "source": "Source: {{source}} ({{license}})",
+    "photoCredit": "Photo: {{credit}} ({{license}})",
     "timeout": "This is taking longer than expected.",
     "errorTitle": "Something went wrong",
     "errorDetail": "The places could not be loaded.",

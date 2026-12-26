@@ -93,15 +93,32 @@ export function buildWorker(dist) {
     throw new Error(`the export has no pages for: ${empty.join(", ")}`);
   }
   const { core, map, photos, pages, version } = plan;
+  // A photo can be replaced under the same name, so each has a fingerprint.
+  const photoVersions = Object.fromEntries(
+    photos.map((path) => [
+      path,
+      createHash("sha256")
+        .update(readFileSync(join(dist, path)))
+        .digest("hex")
+        .slice(0, 12),
+    ]),
+  );
   const source = readFileSync(join(here, "sw.js"), "utf8");
-  const build = JSON.stringify({ version, core, pages, map, photos });
+  const build = JSON.stringify({
+    version,
+    core,
+    pages,
+    map,
+    photos,
+    photoVersions,
+  });
   writeFileSync(
     join(dist, "sw.js"),
     `self.__GUIA_BUILD__ = ${build};\n${source}`,
   );
   writeFileSync(
     join(dist, "offline.json"),
-    `${JSON.stringify({ version, map, photos })}\n`,
+    `${JSON.stringify({ version, map, photos, photoVersions })}\n`,
   );
   return plan;
 }

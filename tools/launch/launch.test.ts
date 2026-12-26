@@ -51,7 +51,11 @@ function exportDir(): string {
   page("index.html", "home");
   page("en/places/index.html", "places");
   page("en/places/beach.html", "beach");
-  page("pt-BR/places/index.html", "lugares");
+  for (const locale of ["pt-BR", "es", "fr", "nl", "de"]) {
+    page(`${locale}/places/index.html`, "lugares");
+  }
+  page("sw.js", "an older worker");
+  page("photos/beach.jpg", "a photo");
   const script = (name: string) =>
     `<script src="/_expo/static/js/web/${name}.js" defer></script>`;
   for (const { slug } of sample().places) {
@@ -189,6 +193,19 @@ describe("prepareSite", () => {
     );
   });
 
+  it("gives phones the guide and its photos to keep, as the site serves them", () => {
+    const site = join(scratch, "offline");
+    prepareSite(exportDir(), site, "live");
+    const worker = readFileSync(join(site, "sw.js"), "utf8");
+    expect(worker).not.toContain("an older worker");
+    // Photos arrive after the export, so an earlier list would miss them.
+    expect(worker).toContain('"/photos/beach.jpg"');
+    expect(worker).toContain('"/en/places/beach"');
+    // The first page asks for every file named here: one that is gone from
+    // the site would stop the whole copy.
+    expect(worker).not.toMatch(/\/\[locale\]|\(widgets\)|_sitemap/);
+  });
+
   it("keeps every site but the live one out of search results", () => {
     expect(headersFile("test")).toContain("X-Robots-Tag: noindex");
     expect(headersFile("live")).not.toContain("noindex");
@@ -318,22 +335,11 @@ describe("the site and the API in one Worker", () => {
     expect((await get("/")).status).toBe(200);
   });
 
-  it("serves the worker that clears the old app's saved copy", async () => {
+  it("serves the worker that replaces the old app's saved copy", async () => {
     const res = await get("/sw.js");
     expect(res.headers.get("content-type")).toContain("javascript");
     expect(res.headers.get("cache-control")).toContain("must-revalidate");
-    expect(await res.text()).toContain("unregister");
-  });
-
-  it("keeps the export's own worker when the site has an offline copy", () => {
-    const dir = exportDir();
-    writeFileSync(join(dir, "sw.js"), "// offline copy");
-    const siteDir = join(scratch, "offline-site");
-    prepareSite(dir, siteDir, "local");
-    rmSync(join(dir, "sw.js"));
-    expect(readFileSync(join(siteDir, "sw.js"), "utf8")).toBe(
-      "// offline copy",
-    );
+    expect(await res.text()).toContain("__GUIA_BUILD__");
   });
 
   it("answers an unknown page with the site's 404, and an unknown API path with the API's", async () => {

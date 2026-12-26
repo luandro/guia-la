@@ -68,10 +68,22 @@ function write(file: string, text: string) {
   writeFileSync(path, text);
 }
 
+/** A page of the new site beside the old app: a reload loses its place. */
+const mustStay = vi.fn();
+
 /** Start the built worker against fakes and return its handlers. */
 function start(net: Net, stores: Map<string, FakeCache>) {
   const handlers = new Map<string, (event: unknown) => void>();
-  const state = { skipped: false, claimed: false };
+  const state = { skipped: false, claimed: false, reloaded: [] as string[] };
+  const windows = [
+    {
+      url: `${ORIGIN}/mare`,
+      navigate: async (url: string) => void state.reloaded.push(url),
+    },
+    { url: `${ORIGIN}/en/places`, navigate: async () => mustStay() },
+    // A page the browser won't let the worker move.
+    { url: "x", navigate: async () => Promise.reject(new Error("no")) },
+  ];
   const registration = {
     installing: null as object | null,
     waiting: null as object | null,
@@ -82,7 +94,10 @@ function start(net: Net, stores: Map<string, FakeCache>) {
     addEventListener: (name: string, fn: (event: unknown) => void) =>
       handlers.set(name, fn),
     skipWaiting: async () => void (state.skipped = true),
-    clients: { claim: async () => void (state.claimed = true) },
+    clients: {
+      claim: async () => void (state.claimed = true),
+      matchAll: async () => windows,
+    },
   };
   const caches = {
     keys: async () => [...stores.keys()],
@@ -103,8 +118,10 @@ function start(net: Net, stores: Map<string, FakeCache>) {
   runInNewContext(readFileSync(join(dist, "sw.js"), "utf8"), {
     self,
     caches,
-    fetch: net.fetch,
+    fetch: (input: string | Request, init?: RequestInit) =>
+      net.fetch(input, init),
     Request,
+    Headers,
     Response,
     URL,
     setTimeout: (...args: Parameters<typeof setTimeout>) =>
@@ -129,11 +146,18 @@ function start(net: Net, stores: Map<string, FakeCache>) {
   ) => {
     const url = new URL(path, ORIGIN).href;
     let answer: Promise<Response> | null = null;
+    const after: Promise<unknown>[] = [];
     handlers.get("fetch")!({
       request: { url, mode, method, headers: new Headers(headers) },
       respondWith: (promise: Promise<Response>) => (answer = promise),
+      waitUntil: (promise: Promise<unknown>) => after.push(promise),
     });
-    return answer as Promise<Response> | null;
+    const given = answer as Promise<Response> | null;
+    if (!given) return null;
+    return given.then(async (response) => {
+      await Promise.all(after);
+      return response;
+    });
   };
   return { lifecycle, request, state, registration };
 }
@@ -279,6 +303,14 @@ describe("offline worker", () => {
     expect([...stores.keys()].every((name) => name.startsWith("guia-"))).toBe(
       true,
     );
+    // The old app's page is still on the screen: open the new site there.
+    expect(worker.state.reloaded).toEqual([`${ORIGIN}/mare`]);
+    expect(mustStay).not.toHaveBeenCalled();
+  });
+
+  it("never reloads a page of this site under a visitor's hands", async () => {
+    const { worker } = await installed();
+    expect(worker.state.reloaded).toEqual([]);
   });
 
   it("carries saved languages over to a new version, without cutting in", async () => {
@@ -545,15 +577,120 @@ describe("offline worker", () => {
   });
 
   it("drops a withdrawn photo from the phone", async () => {
-    const { net, stores } = await installed();
-    const photos = new FakeCache(net);
-    await photos.put("/photos/farol-aa.webp", new Response("kept"));
+    const { net, stores, worker } = await installed();
+    const photos = stores.get("guia-photos-v1")!;
+    net.answers.set("/photos/farol-aa.webp", () => new Response("kept"));
+    await worker.request("/photos/farol-aa.webp");
     await photos.put("/photos/withdrawn.webp", new Response("old"));
-    stores.set("guia-photos-v1", photos);
     await start(net, stores).lifecycle("activate");
     expect([...photos.entries.keys()]).toEqual([
       `${ORIGIN}/photos/farol-aa.webp`,
     ]);
+  });
+});
+
+it("keeps a photo the visitor has seen, without a second download", async () => {
+  const { net, worker } = await installed();
+  net.answers.set("/photos/farol-aa.webp", () => new Response("photo"));
+  await worker.request("/photos/farol-aa.webp");
+  net.answers.set("/photos/gone.webp", () => new Response("", { status: 404 }));
+  await worker.request("/photos/gone.webp");
+  net.online = false;
+  const saved = await worker.request("/photos/farol-aa.webp");
+  expect(await saved!.text()).toBe("photo");
+  await expect(worker.request("/photos/gone.webp")).rejects.toThrow();
+});
+
+describe("a photo changed under the same name", () => {
+  const path = "/photos/farol-aa.webp";
+  const seen = async () => {
+    const visit = await installed();
+    visit.net.answers.set(path, () => new Response("first"));
+    await visit.worker.request(path);
+    return visit;
+  };
+  const update = async ({ net, stores }: Awaited<ReturnType<typeof seen>>) => {
+    write("photos/farol-aa.webp", "second");
+    net.answers.set(path, () => new Response("second"));
+    buildWorker(dist);
+    const next = start(net, stores);
+    await next.lifecycle("install");
+    return next;
+  };
+
+  it("leaves a phone that saw it before the new version even takes over", async () => {
+    const visit = await seen();
+    await update(visit);
+    const photo = await visit.worker.request(path);
+    expect(await photo!.text()).toBe("second");
+  });
+
+  it("is brought up to date in a saved copy", async () => {
+    const visit = await seen();
+    const map = new FakeCache(visit.net);
+    await map.put("/__saved-for-offline", new Response("{}"));
+    visit.stores.set("guia-map-v1", map);
+    visit.net.answers.set(
+      "/_expo/static/js/web/map-2.js",
+      () => new Response("map"),
+    );
+    const next = await update(visit);
+    await next.lifecycle("activate");
+    visit.net.online = false;
+    expect(await (await next.request(path))!.text()).toBe("second");
+  });
+
+  it("never comes back with a download the older version had begun", async () => {
+    const { net, stores, worker } = await installed();
+    let arrive: (response: Response) => void = () => {};
+    const slow = new Promise<Response>((resolve) => (arrive = resolve));
+    const usual = net.fetch;
+    net.fetch = async (input, init) =>
+      (typeof input === "string" ? input : input.url).endsWith(path)
+        ? slow
+        : usual(input, init);
+    const begun = worker.request(path);
+    await new Promise((resolve) => setImmediate(resolve));
+    write("photos/farol-aa.webp", "second");
+    buildWorker(dist);
+    net.fetch = usual;
+    net.answers.set(path, () => new Response("second"));
+    const next = start(net, stores);
+    await next.lifecycle("install");
+    arrive(new Response("first"));
+    await begun;
+    await next.lifecycle("activate");
+    expect(await (await next.request(path))!.text()).toBe("second");
+  });
+
+  it("is not taken from the browser's own older download", async () => {
+    const visit = await seen();
+    const next = await update(visit);
+    await next.lifecycle("activate");
+    // The browser hands out its first download until it is told to check.
+    const { net } = visit;
+    const usual = net.fetch;
+    net.fetch = async (input, init) => {
+      const { cache } =
+        typeof input === "string"
+          ? (init ?? {})
+          : { cache: input.cache, ...init };
+      return cache === "no-cache" ? usual(input, init) : new Response("first");
+    };
+    await next.request(path);
+    net.online = false;
+    expect(await (await next.request(path))!.text()).toBe("second");
+  });
+
+  it("is not downloaded again while it stays the same", async () => {
+    const visit = await seen();
+    write("en/places/farol.html", "corrected");
+    buildWorker(dist);
+    const next = start(visit.net, visit.stores);
+    await next.lifecycle("install");
+    await next.lifecycle("activate");
+    visit.net.online = false;
+    expect(await (await next.request(path))!.text()).toBe("first");
   });
 });
 

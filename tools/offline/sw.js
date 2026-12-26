@@ -16,6 +16,7 @@ const BUILD = self.__GUIA_BUILD__ ?? {
   pages: {},
   map: [],
   photos: [],
+  photoVersions: {},
 };
 
 const CORE = `guia-core-${BUILD.version}`;
@@ -23,6 +24,7 @@ const PAGES = `guia-pages-${BUILD.version}`;
 const DATA = "guia-data-v1";
 // Written by the page when a visitor presses "Save for offline"; the map
 // library, the island's tiles and the photos are too big to save unasked.
+// A photo that was seen is kept here too.
 const MAP = "guia-map-v1";
 const PHOTOS = "guia-photos-v1";
 const KEEP = [CORE, PAGES, DATA, MAP, PHOTOS];
@@ -35,6 +37,8 @@ const SLOW_MS = 4000;
  * whole save finished.
  */
 const SAVED_MARK = "/__saved-for-offline";
+/** On a stored photo: which picture its address showed (offline.json). */
+const PHOTO_VERSION = "X-Guia-Photo";
 
 // "Next boat" is left out on purpose: the server works it out for the moment
 // it is asked, so a stored answer would name a boat that has already left.
@@ -151,10 +155,47 @@ async function install() {
 
 /** Bring a "Save for offline" copy up to this version of the site. */
 async function renewSaved() {
-  const saved = await caches.open(MAP);
-  if (!(await saved.match(SAVED_MARK))) return;
-  await addMissing(saved, BUILD.map);
-  await addMissing(await caches.open(PHOTOS), BUILD.photos);
+  const map = await caches.open(MAP);
+  const saved = Boolean(await map.match(SAVED_MARK));
+  await renewPhotos(saved);
+  if (!saved) return;
+  await addMissing(map, BUILD.map);
+  const photos = await caches.open(PHOTOS);
+  for (const path of BUILD.photos) {
+    if (await photos.match(path)) continue;
+    await storePhoto(path, await fetch(path, { cache: "no-cache" }));
+  }
+}
+
+/**
+ * A photo that was replaced or withdrawn leaves the phone now, not when this
+ * version takes over: the reason may be a person who can be recognized.
+ */
+async function renewPhotos(saved) {
+  const cache = await caches.open(PHOTOS);
+  for (const request of await cache.keys()) {
+    const path = new URL(request.url).pathname;
+    if (isCurrent(path, await cache.match(request))) continue;
+    if (!saved || !BUILD.photoVersions[path]) await cache.delete(request);
+    else await storePhoto(path, await fetch(path, { cache: "no-cache" }));
+  }
+}
+
+function isCurrent(path, response) {
+  const version = BUILD.photoVersions[path];
+  return Boolean(version) && response.headers.get(PHOTO_VERSION) === version;
+}
+
+/**
+ * Each photo carries its own version, so a slow download of the old picture
+ * can never pass for the new one.
+ */
+async function storePhoto(path, response) {
+  if (response.status !== 200) throw new Error(`${path}: ${response.status}`);
+  const headers = new Headers(response.headers);
+  headers.set(PHOTO_VERSION, BUILD.photoVersions[path] ?? "");
+  const stamped = new Response(await response.blob(), { headers });
+  await (await caches.open(PHOTOS)).put(path, stamped);
 }
 
 async function addMissing(cache, paths) {
@@ -176,6 +217,17 @@ async function activate() {
   // A photo withdrawn from the site also leaves the phones that saved it.
   await dropOthers(PHOTOS, BUILD.photos);
   await self.clients.claim();
+  // The old app is still on the screen, and its files are gone: open the new
+  // site there. A page of this site is never reloaded.
+  if (names.some((name) => !name.startsWith("guia-"))) {
+    const pages = await self.clients.matchAll({ type: "window" });
+    // Not awaited: the page's request waits for this worker to be active, and
+    // it would never be while it waited for the page.
+    for (const page of pages) {
+      const isNew = localeOf(new URL(page.url, self.location).pathname);
+      if (!isNew) page.navigate(page.url).catch(() => {});
+    }
+  }
 }
 
 /**
@@ -287,6 +339,24 @@ async function map(request, url) {
   return freshOr(saved, fetch(request));
 }
 
+/** A photo stays once it was seen: it is already downloaded and paid for. */
+async function photo(event) {
+  const { request } = event;
+  const path = new URL(request.url).pathname;
+  const saved = await (await caches.open(PHOTOS)).match(path);
+  if (saved && isCurrent(path, saved)) return saved;
+  try {
+    // Checked with the site: the browser may still hold an older picture.
+    const response = await fetch(path, { cache: "no-cache" });
+    // The picture shows while it arrives. A phone without room keeps none.
+    event.waitUntil(storePhoto(path, response.clone()).catch(() => {}));
+    return response;
+  } catch (error) {
+    if (saved) return saved;
+    throw error;
+  }
+}
+
 /** The handler for a request, or null to leave it to the browser. */
 function route(request) {
   if (request.method !== "GET") return null;
@@ -303,7 +373,8 @@ function route(request) {
       ? () => page(request, url)
       : null;
   }
-  if (/^\/(?:_expo|assets|photos|map)\//.test(url.pathname)) {
+  if (url.pathname.startsWith("/photos/")) return photo;
+  if (/^\/(?:_expo|assets|map)\//.test(url.pathname)) {
     return () => file(request);
   }
   return null;
@@ -313,7 +384,7 @@ self.addEventListener("install", (event) => event.waitUntil(install()));
 self.addEventListener("activate", (event) => event.waitUntil(activate()));
 self.addEventListener("fetch", (event) => {
   const handler = route(event.request);
-  if (handler) event.respondWith(handler());
+  if (handler) event.respondWith(handler(event));
 });
 self.addEventListener("message", (event) => {
   if (event.data?.type !== "save-pages") return;

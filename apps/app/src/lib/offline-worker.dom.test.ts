@@ -75,6 +75,35 @@ it("asks for nothing in a build without the API, and survives a failure", async 
   expect(read.listLocalServices).toHaveBeenCalledWith("pt-BR");
 });
 
+it("keeps the photos the first page showed before the worker was there", async () => {
+  const fetched = vi.fn(
+    async (_url: string, _init?: RequestInit) => new Response(),
+  );
+  vi.stubGlobal("fetch", fetched);
+  document.body.innerHTML =
+    '<img src="/photos/praia.jpg"><img src="/photos/below.jpg" loading="lazy"><img src="/assets/logo.png">';
+  // The browser has not loaded the lazy one yet: nobody has seen it.
+  for (const image of document.querySelectorAll("img:not([loading])")) {
+    Object.defineProperty(image, "naturalWidth", { value: 1600 });
+  }
+  await keep("en");
+  expect(fetched).not.toHaveBeenCalled();
+  await takeOver();
+  expect(fetched.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    "/photos/praia.jpg",
+  ]);
+  // One that was on its way arrives later, and is kept too, once.
+  const below = document.querySelector('[src="/photos/below.jpg"]')!;
+  below.dispatchEvent(new Event("load"));
+  below.dispatchEvent(new Event("load"));
+  expect(fetched.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    "/photos/praia.jpg",
+    "/photos/below.jpg",
+  ]);
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});
+
 it("asks again on a later screen when the signal failed the first time", async () => {
   worker.controller = {};
   read.readBoatSchedules.mockRejectedValueOnce(new Error("no signal"));

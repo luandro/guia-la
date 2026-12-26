@@ -8,7 +8,7 @@ const widget = (id: string) => `/pt-BR/widgets/${id}`;
 export const OLD_LINKS: readonly (readonly [from: string, to: string])[] = [
   ["/locais", places],
   ["/locais/*", places],
-  ["/mapa", places],
+  ["/mapa", widget("places")],
   ["/hospedagem", places],
   ["/restaurantes", places],
   ["/atividades", places],
