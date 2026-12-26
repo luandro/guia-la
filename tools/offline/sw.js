@@ -95,7 +95,16 @@ async function saveLanguage(locale) {
   await savePages(locale);
   // While a newer version waits, the other copy is its own, not an older one.
   const { installing, waiting } = self.registration;
-  if (!installing && !waiting) await dropOlder();
+  if (installing || waiting) return;
+  await dropOlder();
+  // A weak signal can leave this undone; the next page tries again.
+  await catchUp().catch(() => {});
+}
+
+/** Bring a saved copy up to this version, then let its older files go. */
+async function catchUp() {
+  await renewSaved();
+  await dropOthers(MAP, [...BUILD.map, SAVED_MARK]);
 }
 
 /** Whether every page of a language is in this version's copy. */
@@ -177,15 +186,14 @@ async function addMissing(cache, paths) {
 
 async function activate() {
   const names = await caches.keys();
-  // A language saved while this version waited is only in the older copy.
-  // Pages can't open until this is over, so a weak signal ends the try, and
-  // the older copy stays until the language is here.
-  const locales = (await savedLocales(names)).map(savePages);
-  await withTimeout(Promise.all(locales), SLOW_MS).catch(() => {});
+  // What was saved while this version waited is only in the older copy. Pages
+  // can't open until this is over, so a weak signal ends the try, and the
+  // older files stay until the new ones are here.
+  const work = [...(await savedLocales(names)).map(savePages), catchUp()];
+  await withTimeout(Promise.allSettled(work), SLOW_MS).catch(() => {});
   await dropOlder();
   // A photo withdrawn from the site also leaves the phones that saved it.
   await dropOthers(PHOTOS, [...BUILD.photos, PHOTO_VERSIONS]);
-  await dropOthers(MAP, [...BUILD.map, SAVED_MARK]);
   await self.clients.claim();
   // The old app is still on the screen, and its files are gone: open the new
   // site there. A page of this site is never reloaded.
