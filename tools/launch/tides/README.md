@@ -1,6 +1,6 @@
 # Published tide tables
 
-`ilha-do-mosqueiro-2027.json` copies the table for Ilha do Mosqueiro (Pará), 2027, from [Tábuas de Maré 2027](https://www.marinha.mil.br/chm/tabuas-de-mare-2027) of the Brazilian Navy's Centro de Hidrografia da Marinha (64th edition, pages 28 to 30). Its site publishes under [CC BY-ND 3.0](https://creativecommons.org/licenses/by-nd/3.0/deed.pt_BR): credit the Navy and change nothing. This folder is not under the repository's own license.
+`ilha-do-mosqueiro-2027.json` copies the table for Ilha do Mosqueiro (Pará), 2027, from [Tábuas de Maré 2027](https://www.marinha.mil.br/chm/tabuas-de-mare-2027) of the Brazilian Navy's Centro de Hidrografia da Marinha (64th edition, pages 28 to 30). Its site publishes under [CC BY-ND 3.0](https://creativecommons.org/licenses/by-nd/3.0/deed.pt_BR): credit the Navy and change nothing. What its terms leave open, and who decided to publish, is in [the source review](../../../docs/spikes/08-upstream-providers.md#update-2026-12-26-the-navys-table). This folder is not under the repository's own license.
 
 Each line is one printed day, time then height in metres, in local time (UTC-3).
 
