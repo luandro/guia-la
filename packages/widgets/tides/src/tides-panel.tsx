@@ -2,16 +2,18 @@ import {
   Card,
   ErrorState,
   Heading,
+  MIN_HIT_TARGET,
   Skeleton,
   Text,
   useTheme,
 } from "@guia-la/ui";
-import { View } from "react-native";
+import { Linking, Platform, Pressable, View } from "react-native";
 
 import {
   formatHeight,
   formatInstant,
   formatLocalDate,
+  formatTableHeight,
   type TidesView,
 } from "./view";
 import { WeatherCard } from "./weather-card";
@@ -37,8 +39,9 @@ function chartPoints<T>(points: readonly T[]): T[] {
 
 /**
  * What the tides screen shows for one view: a curve always with its source,
- * station, checked-at and validity; an unavailable state that names why and
- * never carries a value; an error with retry. Strings arrive translated.
+ * station, checked-at and validity; a published table as the list it is, with
+ * its credit and where it holds; an unavailable state that names why and never
+ * carries a value; an error with retry. Strings arrive translated.
  */
 export function TidesPanel({
   view,
@@ -94,11 +97,104 @@ export function TidesPanel({
             {t("widgets.tides.noFallback")}
           </Text>
         </Card>
+      ) : view.kind === "table" ? (
+        <Table view={view} t={t} locale={locale} />
       ) : (
         <Curve view={view} t={t} locale={locale} />
       )}
       <WeatherCard t={t} />
     </View>
+  );
+}
+
+/** A page elsewhere: an anchor on the web, the system's opener in an app. */
+function Credit({ label, url }: { label: string; url: string }) {
+  const { tokens } = useTheme();
+  const target =
+    Platform.OS === "web"
+      ? {
+          href: url,
+          hrefAttrs: { rel: "noopener noreferrer", target: "_blank" },
+        }
+      : { onPress: () => void Linking.openURL(url).catch(() => undefined) };
+  return (
+    <Pressable
+      role="link"
+      {...target}
+      style={{ justifyContent: "center", minHeight: MIN_HIT_TARGET }}
+    >
+      <Text variant="bodySmall" style={{ color: tokens.colors.primary }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function Table({
+  view,
+  t,
+  locale,
+}: {
+  view: Extract<TidesView, { kind: "table" }>;
+  t: Translate;
+  locale?: string;
+}) {
+  const { tokens } = useTheme();
+  const muted = { color: tokens.colors.textMuted };
+  const { station, publisher, url, license, license_url } = view.table;
+  return (
+    <Card style={{ gap: tokens.spacing.sm }}>
+      <Heading level={2} size={3}>
+        {t("widgets.tides.curveHeading", {
+          date: formatLocalDate(view.localDate, locale),
+        })}
+      </Heading>
+      <Text variant="label">
+        {t("widgets.tides.tableStation", { station })}
+      </Text>
+      <View role="list" style={{ gap: tokens.spacing.sm }}>
+        {view.tides.map((tide) => (
+          <View
+            key={tide.localTime}
+            role="listitem"
+            style={{ flexDirection: "row", gap: tokens.spacing.md }}
+          >
+            <Text variant="label">{tide.localTime}</Text>
+            <Text style={{ flex: 1 }}>
+              {tide.turn === null
+                ? ""
+                : t(
+                    tide.turn === "high"
+                      ? "widgets.tides.high"
+                      : "widgets.tides.low",
+                  )}
+            </Text>
+            <Text>
+              {t("widgets.tides.height", {
+                height: formatTableHeight(tide.heightM, locale),
+              })}
+            </Text>
+          </View>
+        ))}
+      </View>
+      <Text variant="bodySmall">{t("widgets.tides.tableDiffers")}</Text>
+      <Text variant="bodySmall">{t("widgets.tides.notForNavigation")}</Text>
+      <Text variant="bodySmall" style={muted}>
+        {t("widgets.tides.checked", {
+          date: formatInstant(view.checkedAt, view.timezone, locale),
+        })}
+      </Text>
+      <Text variant="bodySmall" style={muted}>
+        {t("widgets.tides.validUntil", {
+          date: formatInstant(view.validUntil, view.timezone, locale),
+        })}
+      </Text>
+      <Credit label={t("widgets.tides.tableSource", { publisher })} url={url} />
+      <Credit
+        label={t("widgets.tides.tableLicense", { license })}
+        url={license_url}
+      />
+    </Card>
   );
 }
 

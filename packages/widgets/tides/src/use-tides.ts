@@ -1,6 +1,6 @@
 // Loads the tide answer with a hard deadline (legacy #60: no screen spins
 // forever) and keeps the view honest while it stays open: when the answer's
-// validity ends, the curve is replaced by the unavailable state without a new
+// validity ends, the curve or table is replaced by the unavailable state without a new
 // request. The shared AsyncState of 08-8a replaces the local deadline later.
 import type { ApiClient, ApiResult } from "@guia-la/api-client";
 import type { TideData } from "@guia-la/contracts";
@@ -81,8 +81,11 @@ export function useTides(
         ? { kind: "error" }
         : toTidesView(result, new Date());
 
-  // Re-render when the curve's validity ends, so the expiry check runs again.
-  const expiresAt = view.kind === "curve" ? Date.parse(view.validUntil) : null;
+  // Re-render when the tides' validity ends, so the expiry check runs again.
+  const expiresAt =
+    view.kind === "curve" || view.kind === "table"
+      ? Date.parse(view.validUntil)
+      : null;
   useEffect(() => {
     if (expiresAt === null) return;
     const wait = Math.max(0, expiresAt - Date.now());

@@ -4,10 +4,12 @@
 // instants the answer carries, so a cached curve is never shown past its end.
 // No date arithmetic on the device clock, and never a fallback value.
 import type { ApiResult } from "@guia-la/api-client";
-import type { TideData } from "@guia-la/contracts";
+import type { TideData, TideTable } from "@guia-la/contracts";
 
 export type TidePointView = { localTime: string; heightM: number };
 export type TideExtreme = TidePointView & { type: "high" | "low" };
+/** A tide of a published table; the turn is null when nothing tells it. */
+export type TableTide = TidePointView & { turn: "high" | "low" | null };
 
 /** The server's reasons, plus `expired` for an answer the client holds past its validity. */
 export type TideUnavailableReason =
@@ -28,6 +30,16 @@ export type TidesView =
       validUntil: string;
       points: TidePointView[];
       extremes: TideExtreme[];
+    }
+  | {
+      /** Highs and lows alone: no height between two of them is known. */
+      kind: "table";
+      localDate: string;
+      timezone: string;
+      table: TideTable;
+      checkedAt: string;
+      validUntil: string;
+      tides: TableTide[];
     }
   | {
       kind: "unavailable";
@@ -77,6 +89,21 @@ export function toTidesView(result: ApiResult<TideData>, now: Date): TidesView {
       timezone: data.timezone,
       lastGoodFetchAt: data.series.fetched_at,
       unavailableAfter: end,
+    };
+  }
+  if (data.table !== undefined) {
+    return {
+      kind: "table",
+      localDate: data.local_date,
+      timezone: data.timezone,
+      table: data.table,
+      checkedAt: data.series.fetched_at,
+      validUntil: end ?? data.series.valid_until,
+      tides: data.points.map((p) => ({
+        localTime: p.local_time,
+        heightM: p.height_m,
+        turn: p.turn ?? null,
+      })),
     };
   }
   const points = data.points.map((p) => ({
@@ -142,6 +169,14 @@ export function formatHeight(heightM: number, locale?: string): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(
     heightM,
   );
+}
+
+/** A published height, with the two decimals it is printed with. */
+export function formatTableHeight(heightM: number, locale?: string): string {
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(heightM);
 }
 
 /** The destination's local calendar day (YYYY-MM-DD) as a date, with no zone shift. */

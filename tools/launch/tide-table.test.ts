@@ -131,7 +131,9 @@ describe("parseTideTable", () => {
     expect(() => tideRows(parseTideTable(table))).toThrow(message);
   });
   it("refuses a year with a day missing", () => {
-    const { "2027-02-01": _gone, ...rest } = printed.days;
+    const rest = Object.fromEntries(
+      days.filter(([date]) => date !== "2027-02-01"),
+    );
     expect(() => parseTideTable({ ...printed, days: rest })).toThrow(
       "2027-02-01",
     );

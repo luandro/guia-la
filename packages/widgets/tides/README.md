@@ -10,6 +10,11 @@ Tides and weather for a destination (Phase 08, units 08-4a and 08-4b).
   fetches another URL and never does date arithmetic on the device clock.
 - **Curve:** always shown with source, station, checked-at (`series.fetched_at`)
   and valid-until.
+- **Table:** an answer with `table` holds the highs and lows of a published
+  table and no other height, so they are listed and nothing is drawn between
+  them. The list says which place the times are for, that the tide here
+  differs, and that it is not for navigation; it links the table and its
+  license, and carries checked-at and valid-until like a curve.
 - **Unavailable:** the server's reasons (`no_series`, `stale`,
   `provider_failed`, `series_invalid`) render with no values. A held answer
   whose validity has passed renders `expired` with its end instant, even while
@@ -36,6 +41,6 @@ loader needs the app's API base and a compose change (08-10f / 08-2j).
 
 ## Stories
 
-`src/tides.stories.tsx`: Empty, Loading, Curve, ExpiredAfterMidnight,
+`src/tides.stories.tsx`: Empty, Loading, Curve, Table, ExpiredAfterMidnight,
 SeriesEndedMidMonth, Stale, ProviderFailed, NoSeries, SeriesInvalid,
 ErrorWithRetry, WeatherUnavailable.
