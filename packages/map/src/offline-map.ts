@@ -158,7 +158,7 @@ export function planOfflineMap(
         ? fontStacks(style).flatMap((stack) =>
             GLYPH_RANGES.map((range) =>
               glyphs
-                .replace("{fontstack}", encodeURIComponent(stack))
+                .replace("{fontstack}", encodeURI(stack))
                 .replace("{range}", range),
             ),
           )

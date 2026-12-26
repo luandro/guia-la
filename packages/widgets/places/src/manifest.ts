@@ -9,6 +9,12 @@ export const manifest = defineWidget({
   routes: [{ pattern: "/widgets/places", titleKey: "widgets.places.mapTitle" }],
   cards: [],
   stringKeys: [
+    "widgets.places.save",
+    "widgets.places.saveHint",
+    "widgets.places.saving",
+    "widgets.places.saved",
+    "widgets.places.saveAgain",
+    "widgets.places.saveError",
     "widgets.places.loading",
     "widgets.places.empty",
     "widgets.places.error",

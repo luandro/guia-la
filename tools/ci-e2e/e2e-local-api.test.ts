@@ -33,6 +33,8 @@ const VISIT_SPEC = E2E + "visitor-local-api.spec.ts";
 const API_SPECS = [BOATS_SPEC, VISIT_SPEC];
 /** The specs of the default run, and the project each one runs in. */
 const DEFAULT_SPECS = [
+  { file: "apps/app/e2e/map.spec.ts", project: "chromium" },
+  { file: "apps/app/e2e/offline.spec.ts", project: "chromium-offline" },
   { file: E2E + "journeys.spec.ts", project: "chromium" },
   { file: E2E + "backend-down.spec.ts", project: "chromium" },
   { file: E2E + "no-js.spec.ts", project: "chromium-no-js" },
@@ -104,10 +106,11 @@ afterEach(() => {
 });
 
 describe("the default E2E run (no local API)", () => {
-  it("keeps its two projects, with every existing spec where it ran", async () => {
+  it("keeps its three projects, with every existing spec where it ran", async () => {
     const config = await load("default");
     expect(config.projects.map((p) => p.name)).toEqual([
       "chromium",
+      "chromium-offline",
       "chromium-no-js",
     ]);
     for (const { file, project } of DEFAULT_SPECS) {

@@ -12,7 +12,13 @@
       "mapUnavailable": "Dit apparaat kan de kaart niet tonen. Hier zijn de plekken.",
       "open": "Plek openen",
       "directions": "Openen in kaarten-app",
-      "mapLabel": "Kaart met {{count}} plekken"
+      "mapLabel": "Kaart met {{count}} plekken",
+      "save": "Opslaan voor offline gebruik",
+      "saveHint": "Bewaart de kaart en foto's op deze telefoon, voor als er geen bereik is. Het liefst via wifi.",
+      "saving": "Opslaan… {{percent}}%",
+      "saved": "Opgeslagen voor offline gebruik op {{date}}",
+      "saveAgain": "Opnieuw opslaan",
+      "saveError": "Niet alles is opgeslagen. Controleer je verbinding en probeer het opnieuw."
     }
   }
 }

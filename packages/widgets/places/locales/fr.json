@@ -12,7 +12,13 @@
       "mapUnavailable": "Cet appareil ne peut pas afficher la carte. Voici les lieux.",
       "open": "Ouvrir le lieu",
       "directions": "Ouvrir dans l'app de cartes",
-      "mapLabel": "Carte avec {{count}} lieux"
+      "mapLabel": "Carte avec {{count}} lieux",
+      "save": "Enregistrer pour le hors-ligne",
+      "saveHint": "Garde la carte et les photos sur ce téléphone, pour les moments sans réseau. De préférence en Wi-Fi.",
+      "saving": "Enregistrement… {{percent}} %",
+      "saved": "Enregistré pour le hors-ligne le {{date}}",
+      "saveAgain": "Enregistrer à nouveau",
+      "saveError": "Tout n'a pas été enregistré. Vérifiez votre connexion et réessayez."
     }
   }
 }

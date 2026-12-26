@@ -41,11 +41,12 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 
 // The ids the flagship profile composes, whatever profile was composed last.
-// Navigation reads only the id and the manifest routes of a widget.
+// Navigation reads only the id and the manifest routes of a widget; the list
+// also shows the places widget's own save button, which phone apps leave out.
 vi.mock("@/generated/registry", () => ({
   registry: Object.fromEntries(
     ["guides", "local-services", "places", "tides", "trails", "transport"].map(
-      (id) => [id, { manifest: { routes: [] } }],
+      (id) => [id, { manifest: { routes: [] }, SaveOffline: () => null }],
     ),
   ),
 }));
