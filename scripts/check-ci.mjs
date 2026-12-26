@@ -119,7 +119,7 @@ export function resolveSelection(args, steps = STEPS) {
 
 /**
  * Variables that narrow or redirect a gate when inherited: a docs-only
- * check.sh, or E2E pointed at another export or a single widget suite. The
+ * check.sh, or E2E pointed at another export or at one of its parts. The
  * steps that need them set them in their own command.
  */
 const DROPPED_ENV = [
@@ -128,6 +128,7 @@ const DROPPED_ENV = [
   "PLAYWRIGHT_WIDGET_EXPORT_ROOT",
   "PLAYWRIGHT_WIDGET_PROFILE",
   "PLAYWRIGHT_NOT_FOUND_FALLBACK",
+  "PLAYWRIGHT_LOCAL_API",
 ];
 
 /** The environment for every step: CI=1 as on GitHub, no inherited narrowing. */

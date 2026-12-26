@@ -51,9 +51,11 @@ async function keepAnswers(locale: Locale): Promise<void> {
   // Loaded here, so that the places pages don't start with the API's code.
   const api = await import("@/data/api");
   if (!api.hasApi()) return;
-  await Promise.allSettled([
+  const answers = await Promise.allSettled([
     api.readBoatSchedules(),
     api.readTides(),
     api.listLocalServices(locale),
   ]);
+  // Without a signal just now: the next screen tries again.
+  if (answers.some(({ status }) => status === "rejected")) asked.delete(locale);
 }
