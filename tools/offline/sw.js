@@ -73,7 +73,19 @@ async function storePage(cache, pathname) {
     credentials: "omit",
   });
   if (!response.ok) throw new Error(`${pathname}: HTTP ${response.status}`);
+  await storeCode(await response.clone().text());
   await cache.put(pageKey(pathname), await plain(response));
+}
+
+/**
+ * The code a page links. The site can change while this version is in charge;
+ * a page that is newer than BUILD would otherwise be kept without its code.
+ */
+async function storeCode(html) {
+  for (const [, path] of html.matchAll(/ (?:src|href)="(\/_expo\/[^"]+)"/g)) {
+    if (await caches.match(path)) continue;
+    await (await caches.open(CORE)).add(path);
+  }
 }
 
 async function savePages(locale) {
