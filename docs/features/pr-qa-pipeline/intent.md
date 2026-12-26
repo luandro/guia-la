@@ -13,7 +13,7 @@
      and a separate model fixer that fixes credible findings, at most 3 rounds;
   3. the owner, asked once per head commit through one sticky PR comment with
      Storybook deep links, app preview links and a short checklist, who answers
-     `/qa pass` or `/qa fail <notes>`.
+     `/qa pass <sha>` or `/qa fail <notes>`.
   UI-only PRs get Storybook and the app preview. UI and API PRs also get e2e
   with a real API and seeded database (first in CI with the launch's local
   site, later a hosted
@@ -56,8 +56,9 @@
   5. An owner `/qa fail` starts a fresh count of three rounds.
 - **Launch first (refreshed 2026-12-26):** the launch on cotiju.app comes
   before this pipeline. The first build round is plan steps 1 to 3 only: they
-  cost nothing, start no Expo build and give the owner a Storybook link on UI
-  PRs during launch work. Steps 4 to 8 wait until after the launch.
+  cost nothing, start no Expo build and serve each UI PR's Storybook at
+  `/storybook/` on its preview host during launch work. The PR comment that
+  posts that link comes with step 4. Steps 4 to 8 wait until after the launch.
 - **Open questions:**
   - How many D1 databases the Workers Free plan allows, and whether a Worker
     preview version can bind its own D1 database (decides the hosted API

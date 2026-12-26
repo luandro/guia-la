@@ -10,8 +10,10 @@ in parallel; every later step needs the one before it merged.
 
 **First round (refreshed 2026-12-26): steps 1 to 3 only.** The cotiju.app
 launch comes first. Steps 1 to 3 cost nothing, touch no native build path
-(`NATIVE_PATH_PATTERNS` in `tools/native-trigger/decide.mjs`), and give the
-owner a Storybook link per UI PR. Steps 4 to 8 start after the launch, at the
+(`NATIVE_PATH_PATTERNS` in `tools/native-trigger/decide.mjs`), and serve each UI
+PR's Storybook at `/storybook/` on its preview host
+(`pr-<n>-guia-la-preview.mangadl.workers.dev/storybook/`); the PR comment
+that posts the link comes with step 4. Steps 4 to 8 start after the launch, at the
 owner's word.
 
 | Step | PR | Requirements | Files that change | Needs from the owner |
@@ -53,12 +55,14 @@ the PR before step 7 turns on fixing.
   token.
 - **Step 6:** command parsing (`/qa pass`, `/qa pass <sha>`,
   `/qa fail notes`, other text, second line ignored), non-admin ignored, a
-  pass whose SHA is no longer the head is refused with a reply, push resets
-  to pending.
+  bare pass is refused with a reply, a pass whose SHA is no longer the head
+  is refused with a reply, push resets to pending.
 - **Step 7:** patch validator rejects each forbidden path, an edited test
   assertion and an oversized patch, and accepts an added test; round counter
   from the pipeline's own round and reset statuses, ignoring a hand-written
-  `QA-Fix-Round` trailer; a reset during a push aborts it; each stop rule.
+  `QA-Fix-Round` trailer; a pushed SHA with a missing round status is
+  recovered before the next push, and an unreadable record blocks the push;
+  the command and push jobs share one concurrency group; each stop rule.
 - **Step 8:** API e2e red against an API missing a route the journey calls;
   seeding is deterministic (same rows twice).
 - Every step: `./scripts/check.sh` ends with `check: OK`, quoted in the PR.

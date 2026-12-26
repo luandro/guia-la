@@ -81,8 +81,18 @@ Numbered so PRs and tests can cite them (`QA-R3`).
   owner `/qa fail` sets a `QA round reset` status on the head it named. The
   count is the number of fixer-push records after the newest reset (or since
   the PR opened). The `QA-Fix-Round` trailer is for people reading history
-  only. A push job computes the round number again right before pushing and
-  aborts if a reset landed while it ran.
+  only. Every push job lists the SHAs it pushed in a run artifact,
+  `qa-fixer-pushes.json`.
+  - **Recovery:** before any new fixer push, the push job reconciles: every
+    PR commit whose SHA appears in a `qa-fixer-pushes.json` from this
+    workflow but has no `QA fix round` status gets that status written
+    first. If the reconcile cannot read or write a record, nothing is pushed
+    and the comment says the loop is waiting for the owner.
+  - **Serialization:** the owner-command job and the fixer push job share
+    one concurrency group per PR (`qa-loop-<pr>`, never cancelled in
+    progress), so a reset and a push never run at the same time. The push
+    job computes the round number after it gets that group and before it
+    pushes.
   The loop stops, and hands over to the owner with the open findings, when:
   3 rounds are used; a finding with the same `target` and `kind` comes back
   after a round that claimed to fix it; the credible count does not go down
@@ -96,13 +106,14 @@ Numbered so PRs and tests can cite them (`QA-R3`).
   (`/storybook/?path=/story/<id>`); app preview deep links per destination;
   the checklist; advice findings; the served commit. It never holds a secret,
   a token or free model text outside a fenced, length-capped block.
-- **QA-R11 Owner commands.** A comment whose first line is `/qa pass [sha]` or
+- **QA-R11 Owner commands.** A comment whose first line is `/qa pass <sha>` or
   `/qa fail <notes>` from a user with `admin` permission on a same-repo PR:
   - `pass <sha>` names the short commit SHA the QA comment showed as served.
     It sets commit status `Human QA` = success only when that SHA is still the
     PR head; otherwise the job replies that the head moved and asks the owner
-    to look again. A bare `pass` is treated the same way, using the served
-    commit in the QA comment at the time of the command;
+    to look again. A bare `pass` with no SHA is refused with a reply asking
+    for the SHA from the QA comment, so a pass always names the reviewed
+    commit;
   - `fail` sets it to failure, records the notes as credible findings with
     kind `owner`, resets the round count to zero so up to three new rounds
     may run (intent.md, default 5), and starts the fixer when enabled.
