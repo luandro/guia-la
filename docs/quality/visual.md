@@ -56,7 +56,7 @@ shell pins `html`/`body`/`#root` to the viewport and page content scrolls
 inside a react-native-web `ScrollView`, so the capture helper
 (`growViewportToContent`) grows the *viewport* until no vertical scroller
 overflows (bounded to 5 growths), then the page is captured. The root page
-has no scroller and is captured untouched at 390×844. The helper fails
+fits the viewport and is captured untouched at 390×844. The helper fails
 loudly, rather than healing, when a scroller that overflows does not reach
 the bottom of the viewport (a clipped box), when a scroller still overflows
 after growth, or when the document overflows horizontally. Horizontal

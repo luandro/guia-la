@@ -1,0 +1,38 @@
+# A warning when cotiju.app is down. The owner copies this file to
+# .github/workflows/ once the site is live (docs/runbooks/launch.md).
+#
+# Free: this repository is public, so its runs on GitHub's own machines cost
+# nothing. GitHub emails whoever last changed the schedule below when a run
+# fails. It needs no secret and changes nothing.
+
+name: Site check
+
+on:
+  schedule:
+    # Twice an hour, off the hour, when GitHub's queue is short.
+    - cron: "13,43 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: site-check
+  cancel-in-progress: true
+
+jobs:
+  site:
+    name: The guide answers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # With the files at the top of the repository, such as .nvmrc.
+          sparse-checkout: tools/site-check
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: node tools/site-check/site-check.mjs https://cotiju.app
