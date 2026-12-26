@@ -5,7 +5,15 @@
       "empty": "Nenhum serviço local disponível",
       "error": "Não foi possível carregar os serviços locais",
       "offline": "Serviços locais indisponíveis sem conexão",
-      "title": "Serviços locais"
+      "title": "Serviços locais",
+      "call": "Ligar",
+      "source": "Fonte",
+      "checked": "verificado em",
+      "noContact": "Sem contato publicado",
+      "machineTranslated": "Tradução automática",
+      "showingOriginal": "Mostrando o texto original",
+      "retry": "Tentar de novo",
+      "emptyHint": "Os serviços aparecem aqui depois que um editor os verifica."
     }
   }
 }

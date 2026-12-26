@@ -292,6 +292,154 @@ describe("compose fixture inputs", () => {
   });
 });
 
+/**
+ * Widget hosts (spec mvp-cotijuba 1): a widget with
+ * `apps/app/src/widget-hosts/<id>.tsx` gets a route that renders the host's
+ * default export; a widget without one keeps the placeholder screen. The
+ * new exports are loaded per test so a missing one fails that test alone.
+ */
+const hostsDir = "apps/app/src/widget-hosts";
+
+describe("compose widget hosts", () => {
+  const hosted = (hosts: string[]) => ({ ...fixtureInputs(), hosts });
+
+  it("finds a host only at apps/app/src/widget-hosts/<widget id>.tsx", async () => {
+    const { scanWidgetHosts } = await import("./compose.mjs");
+    expect(scanWidgetHosts(outputRoot)).toEqual([]);
+
+    const directory = join(outputRoot, hostsDir);
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(
+      join(directory, "transport.tsx"),
+      "export default function Host() {}\n",
+    );
+    // A test beside the host and a file that is not a widget id are no host.
+    writeFileSync(join(directory, "transport.test.tsx"), "");
+    writeFileSync(join(directory, "not-a-widget.tsx"), "");
+    expect(scanWidgetHosts(outputRoot)).toEqual(["transport"]);
+  });
+
+  it("carries the hosts found on disk into the inputs compose receives", async () => {
+    const { loadInputs, scanWidgetHosts } = await import("./compose.mjs");
+    const inputs = await loadInputs("serra-web");
+    expect(inputs.hosts).toEqual(scanWidgetHosts());
+  });
+
+  it("renders the host default export with locale, t and the widget when the host file exists", () => {
+    compose({ inputs: hosted(["places"]), outputRoot });
+
+    // Every route of the widget renders the same host.
+    for (const file of ["places/index.tsx", "places/details.tsx"]) {
+      const stub = read(`${routes}/${file}`);
+      // Only a generated file may import a widget package, types included.
+      // So the route imports the widget as a namespace and hands it to the
+      // host as a value; the host file itself imports none of it.
+      expect(staticWidgetImports(stub)).toEqual(["@guia-la/widgets-places"]);
+      expect(stub).toMatch(
+        /^import \* as widget from "@guia-la\/widgets-places";$/m,
+      );
+      expect(stub).not.toMatch(/import \{[^}]*\} from "@guia-la\/widgets-/);
+      expect(stub).toMatch(/^import Host from "@\/widget-hosts\/places";$/m);
+      expect(stub).toMatch(
+        /return <Host locale=\{locale\} t=\{t\} widget=\{widget\} \/>;/,
+      );
+      expect(stub).not.toMatch(/state="empty"/);
+      // The route keeps its locale guard and one static page per locale (D-14).
+      expect(stub).toMatch(/useLocalSearchParams/);
+      expect(stub).toMatch(/isLocale\(locale\)/);
+      expect(stub).toMatch(/createT\(locale\)/);
+      expect(stub).toMatch(/export function generateStaticParams/);
+      for (const locale of ["en", "pt-BR", "es", "fr", "nl", "de"])
+        expect(stub).toContain(JSON.stringify(locale));
+    }
+  });
+
+  it("keeps the placeholder screen for a widget that has no host file", () => {
+    compose({ inputs: fixtureInputs(), outputRoot });
+    const placeholder = read(`${routes}/trails/index.tsx`);
+
+    compose({ inputs: hosted(["places"]), outputRoot });
+    // A host for one widget leaves another widget's route byte for byte.
+    expect(read(`${routes}/trails/index.tsx`)).toBe(placeholder);
+    expect(placeholder).not.toContain("widget-hosts");
+    expect(placeholder).toMatch(
+      /import\s*\{\s*TrailsScreen\s*\}\s*from\s*["']@guia-la\/widgets-trails["']/,
+    );
+    expect(placeholder).toMatch(/<TrailsScreen state="empty" t=\{t\} \/>/);
+  });
+
+  it("changes only the hosted widget's route files", () => {
+    const inputs = fixtureInputs();
+    compose({ inputs, outputRoot });
+    const without = snapshot();
+
+    compose({ inputs: { ...inputs, hosts: ["places"] }, outputRoot });
+    const withHost = snapshot();
+    expect(Object.keys(withHost)).toEqual(Object.keys(without));
+    const changed = Object.keys(withHost).filter(
+      (file) => withHost[file] !== without[file],
+    );
+    expect(changed).toEqual(
+      [`${routes}/places/details.tsx`, `${routes}/places/index.tsx`].sort(),
+    );
+    // In particular no registry or manifest imports a host.
+    expect(withHost[registry]).toBe(without[registry]);
+  });
+
+  it("composes the same output whether hosts are absent or an empty list", () => {
+    const inputs = fixtureInputs();
+    compose({ inputs, outputRoot });
+    const absent = snapshot();
+
+    compose({ inputs: { ...inputs, hosts: [] }, outputRoot });
+    expect(snapshot()).toEqual(absent);
+  });
+
+  it("renders each widget of the real Cotijuba profile through its host when the tree has one, and the placeholder otherwise", () => {
+    expect(cli("--profile", "cotijuba-web").status).toBe(0);
+
+    const ids = filesUnder(join(outputRoot, routes)).map(
+      (file) => file.split(/[\\/]/)[0],
+    );
+    expect(ids).toEqual(["local-services", "places", "tides", "transport"]);
+
+    // Which widgets have a host is read from the tree, so a host added
+    // later (tides, local services) needs no edit here.
+    for (const id of ids) {
+      const route = read(`${routes}/${id}/index.tsx`);
+      if (existsSync(join(repo, hostsDir, `${id}.tsx`))) {
+        // The one widget import is the namespace the host is handed.
+        expect(staticWidgetImports(route)).toEqual([`@guia-la/widgets-${id}`]);
+        expect(
+          [...route.matchAll(/^import .*@guia-la\/widgets-.*$/gm)].map(
+            ([line]) => line,
+          ),
+        ).toEqual([`import * as widget from "@guia-la/widgets-${id}";`]);
+        expect(route).toMatch(
+          new RegExp(`^import Host from "@/widget-hosts/${id}";$`, "m"),
+        );
+        expect(route).toMatch(
+          /return <Host locale=\{locale\} t=\{t\} widget=\{widget\} \/>;/,
+        );
+        expect(route).not.toContain("state=");
+      } else {
+        expect(route).not.toContain("widget-hosts");
+        expect(route).toMatch(
+          new RegExp(
+            `^import \\{ \\w+Screen \\} from "@guia-la/widgets-${id}";$`,
+            "m",
+          ),
+        );
+        expect(route).toMatch(/state="empty" t=\{t\}/);
+      }
+    }
+
+    // This branch's host: the transport widget has one, so its route above
+    // was checked as a hosted route.
+    expect(existsSync(join(repo, hostsDir, "transport.tsx"))).toBe(true);
+  });
+});
+
 describe("compose CLI with authored manifests", () => {
   it.each(Object.entries(profiles))(
     "writes the %s registry and profile manifest",

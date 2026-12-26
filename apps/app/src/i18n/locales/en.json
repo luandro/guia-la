@@ -5,7 +5,8 @@
     "offlineHint": "You appear to be offline. Showing saved information.",
     "showingOriginal": "Showing original ($t(locales.{{locale}}))",
     "machineTranslated": "Machine translated",
-    "backToList": "Back to all places"
+    "backToList": "Back to all places",
+    "back": "Back"
   },
   "index": {
     "destinationPicker": "Destination",

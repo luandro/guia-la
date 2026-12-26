@@ -5,7 +5,30 @@
       "empty": "Nenhuma maré disponível",
       "error": "Não foi possível carregar as marés",
       "offline": "Marés indisponíveis sem conexão",
-      "title": "Marés"
+      "title": "Marés",
+      "retry": "Tentar novamente",
+      "curveHeading": "Marés de {{date}}",
+      "chartLabel": "Altura da maré ao longo do dia",
+      "point": "{{time}}: {{height}} m",
+      "high": "Maré alta",
+      "low": "Maré baixa",
+      "provenance": "Fonte: {{source}} · estação {{station}}",
+      "checked": "Verificado em {{date}}",
+      "validUntil": "Válido até {{date}}",
+      "lastGood": "Última atualização bem-sucedida em {{date}}",
+      "noFallback": "Nunca mostramos uma curva antiga no lugar da de hoje.",
+      "unavailable": {
+        "expired": "Previsões de maré indisponíveis após {{date}}",
+        "stale": "As previsões de maré estão desatualizadas",
+        "provider_failed": "Não foi possível acessar a fonte das marés",
+        "no_series": "Ainda não há previsões de maré para este dia",
+        "series_invalid": "Não foi possível ler os dados de maré"
+      },
+      "weather": {
+        "title": "Tempo",
+        "unavailable": "A previsão do tempo ainda não está disponível",
+        "noSource": "Nenhuma fonte de tempo aprovada está conectada, por isso nenhuma condição é exibida."
+      }
     }
   }
 }
