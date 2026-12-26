@@ -213,11 +213,12 @@ describe("places list widget navigation", () => {
         [...handle.container.querySelectorAll("a")].map((link) =>
           link.getAttribute("href"),
         ),
-      ).toEqual(
-        loadFixture("serra", "places").map(
+      ).toEqual([
+        ...loadFixture("serra", "places").map(
           (place) => `/en/places/${place.slug}`,
         ),
-      );
+        "/en/privacy",
+      ]);
     } finally {
       handle.unmount();
     }

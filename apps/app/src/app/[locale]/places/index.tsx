@@ -16,6 +16,7 @@ import {
 } from "@/components/journey-ui";
 import { NotFoundView } from "@/components/not-found-view";
 import { Screen } from "@/components/screen";
+import { SiteLinks } from "@/components/site-links";
 import type { DestinationKey } from "@/config/env";
 import { getJourneyDataset } from "@/data/destination";
 import { useDestination } from "@/hooks/use-destination";
@@ -144,6 +145,9 @@ function ListContent() {
               )}
             />
           ))}
+          <View style={{ padding: tokens.spacing.lg }}>
+            <SiteLinks locale={locale} />
+          </View>
         </ScrollView>
       )}
     </Screen>

@@ -116,12 +116,13 @@ const emptyResult: Result<DestinationData> = {
   value: { ...filled, places: [] },
 };
 
-/** Every link of the loaded list, in order: the other screens, the places. */
+/** Every link of the loaded list, in order: the other screens, the places, the page's own closing link. */
 const LINKS = [
   "/en/widgets/local-services",
   "/en/widgets/tides",
   "/en/widgets/transport",
   ...places.map((place) => `/en/places/${place.slug}`),
+  "/en/privacy",
 ];
 
 function hrefs(container: HTMLElement): (string | null)[] {

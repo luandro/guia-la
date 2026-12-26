@@ -81,6 +81,8 @@ const WIDGET_LINKS = Object.keys(flagshipRegistry)
   .filter((id) => id !== "places" && new Set<string>(cotijuba.widgets).has(id))
   .map((id) => `/en/widgets/${id}`);
 const placeLinks = places.map((place) => `/en/places/${place.slug}`);
+/** Every link of the list, in order; the page's own closing link is last. */
+const LINKS = [...WIDGET_LINKS, ...placeLinks, "/en/privacy"];
 
 function hrefs(container: HTMLElement): (string | null)[] {
   return [...container.querySelectorAll("a")].map((a) =>
@@ -126,7 +128,7 @@ describe("legacy-66-offline-nav (#66: navigator.onLine blocks navigation)", () =
         t("places.count", { count: places.length }),
       );
 
-      expect(hrefs(handle.container)).toEqual([...WIDGET_LINKS, ...placeLinks]);
+      expect(hrefs(handle.container)).toEqual(LINKS);
 
       expect(handle.container.querySelector('[role="progressbar"]')).toBeNull();
       expect(handle.container.querySelector('[role="alert"]')).toBeNull();
@@ -145,7 +147,7 @@ describe("legacy-66-offline-nav (#66: navigator.onLine blocks navigation)", () =
       const status = handle.container.querySelector('[role="status"]');
       expect(status?.textContent).toBe("");
       expect(handle.container.querySelectorAll("h1")).toHaveLength(1);
-      expect(hrefs(handle.container)).toEqual([...WIDGET_LINKS, ...placeLinks]);
+      expect(hrefs(handle.container)).toEqual(LINKS);
     } finally {
       handle.unmount();
     }
