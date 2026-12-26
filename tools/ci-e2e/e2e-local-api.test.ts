@@ -269,6 +269,13 @@ describe("pnpm e2e", () => {
     expect(e2eRuns(["a.spec.ts"], {})[0]?.args.at(-1)).toBe("a.spec.ts");
   });
 
+  it("runs both parts for a PLAYWRIGHT_LOCAL_API the config reads as off", () => {
+    // The config turns the mode on for "1" alone: any other value is the
+    // default run, so it must not count as having asked for one part.
+    expect(runs([], { PLAYWRIGHT_LOCAL_API: "0" })).toEqual(["0", "1"]);
+    expect(runs([], { PLAYWRIGHT_LOCAL_API: "" })).toEqual(["", "1"]);
+  });
+
   it("is the command package.json runs", () => {
     const { scripts } = JSON.parse(
       readFileSync(join(root, "package.json"), "utf8"),
