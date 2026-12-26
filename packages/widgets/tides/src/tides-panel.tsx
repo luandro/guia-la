@@ -7,7 +7,13 @@ import {
   Text,
   useTheme,
 } from "@guia-la/ui";
-import { Linking, Platform, Pressable, View } from "react-native";
+import {
+  Linking,
+  Platform,
+  Pressable,
+  type TextStyle,
+  View,
+} from "react-native";
 
 import {
   formatHeight,
@@ -130,6 +136,9 @@ function Credit({ label, url }: { label: string; url: string }) {
   );
 }
 
+/** Digits of one width, so the times and heights line up. */
+const figures: TextStyle = { fontVariant: ["tabular-nums"] };
+
 function Table({
   view,
   t,
@@ -159,7 +168,7 @@ function Table({
             role="listitem"
             style={{ flexDirection: "row", gap: tokens.spacing.md }}
           >
-            <Text variant="label">{tide.localTime}</Text>
+            <Text style={figures}>{tide.localTime}</Text>
             <Text style={{ flex: 1 }}>
               {tide.turn === null
                 ? ""
@@ -169,7 +178,7 @@ function Table({
                       : "widgets.tides.low",
                   )}
             </Text>
-            <Text>
+            <Text style={figures}>
               {t("widgets.tides.height", {
                 height: formatTableHeight(tide.heightM, locale),
               })}
