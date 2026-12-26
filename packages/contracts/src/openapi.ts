@@ -77,6 +77,7 @@ import {
 } from "./local-service";
 import { OPERATIONS } from "./operations";
 import type { Operation } from "./operations";
+import { tideTableSchema } from "./tide-tables";
 import { tideDataSchema, tidePointSchema, tideResponseSchema } from "./tides";
 import { whoamiDataSchema, whoamiResponseSchema } from "./whoami";
 
@@ -122,6 +123,7 @@ const COMPONENTS: { id: string; schema: z.ZodType }[] = [
   { id: "BoatRouteData", schema: boatRouteDataSchema },
   { id: "BoatRouteResponse", schema: boatRouteResponseSchema },
   { id: "TidePoint", schema: tidePointSchema },
+  { id: "TideTable", schema: tideTableSchema },
   { id: "TideData", schema: tideDataSchema },
   { id: "TideResponse", schema: tideResponseSchema },
   // 08-5: the local services directory.

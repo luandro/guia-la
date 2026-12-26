@@ -1,6 +1,6 @@
 // A checked content file as the SQL that loads it into D1. The file is the
 // whole truth at launch: loading replaces every place, boat and moto-taxi
-// stand of the destination. Once editors work in the system that would undo
+// stand of the destination, and its tides with the published table. Once editors work in the system that would undo
 // their edits, so `EDITED_SQL` lets the caller refuse first.
 import {
   destinations,
@@ -11,6 +11,7 @@ import {
 import { standSlug } from "../../packages/contracts/src/checked-content.ts";
 import type { CheckedContent } from "../../packages/contracts/src/checked-content.ts";
 import { CATEGORIES } from "./categories.ts";
+import { COTIJUBA_TIDES } from "./tide-table.ts";
 import type { LaunchEnv } from "./worker-config.ts";
 
 /** Moto-taxi stands are places to the database, not to the app. */
@@ -105,6 +106,7 @@ export function contentSql(content: CheckedContent, env: LaunchEnv): string {
     `DELETE FROM media ${owned}`,
     `DELETE FROM places ${owned}`,
     `DELETE FROM boat_schedules ${owned}`,
+    `DELETE FROM tide_observations ${owned}`,
     `DELETE FROM categories ${owned}`,
     insert("destinations", {
       id,
@@ -142,6 +144,18 @@ export function contentSql(content: CheckedContent, env: LaunchEnv): string {
         valid_from: row.validFrom,
         valid_until: row.validUntil,
         ...provenance(row),
+      }),
+    ),
+    ...(id === "cotijuba" ? COTIJUBA_TIDES : []).map((row) =>
+      insert("tide_observations", {
+        id: `${id}-${row.stationId}-${row.month}`,
+        destination_id: id,
+        station_id: row.stationId,
+        source: row.source,
+        fetched_at: row.fetchedAt,
+        valid_from: row.validFrom,
+        valid_until: row.validUntil,
+        points: JSON.stringify(row.points),
       }),
     ),
     ...content.services.flatMap((row) => {

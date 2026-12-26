@@ -234,7 +234,7 @@ describe("workerConfig", () => {
 
   it("starts no scheduled work: the API's own would load made-up tides", () => {
     // apps/api/src/scheduled.ts runs on a cron trigger only, and its one
-    // provider is the synthetic fixture (D-30 keeps tides unavailable).
+    // provider is the synthetic fixture.
     for (const env of ["local", "test", "live"] as const) {
       expect(workerConfig({ ...settings, env })).not.toHaveProperty("triggers");
     }
@@ -362,9 +362,20 @@ describe("the site and the API in one Worker", () => {
     });
   });
 
-  it("says tides are unavailable instead of showing made-up ones", async () => {
+  it("shows the Navy's tides in the year they cover, and none outside it", async () => {
     const res = await get("/v1/destinations/cotijuba/tides");
-    expect(await res.json()).toMatchObject({ data: { data_available: false } });
+    const { data } = (await res.json()) as {
+      data: { local_date: string; source?: string };
+    };
+    expect(data).toMatchObject(
+      data.local_date.startsWith("2027-")
+        ? {
+            data_available: true,
+            source: "marinha-chm-2027",
+            table: { station: "Ilha do Mosqueiro" },
+          }
+        : { data_available: false },
+    );
   });
 
   it("answers no editor route, because no editor sign-in is set up", async () => {

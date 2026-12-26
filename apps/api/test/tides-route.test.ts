@@ -655,3 +655,46 @@ describe("tides: request shape", () => {
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
 });
+
+describe("tides: a published table", () => {
+  it("answers with the table's highs and lows, its credit, and no age limit", async () => {
+    const w = await world({
+      now: () => new Date("2027-10-01T15:00:00Z"),
+      tides: false,
+    });
+    await seedRows(w.stand, w.a, "tideObservations", [
+      {
+        id: "t",
+        stationId: "ilha-do-mosqueiro",
+        source: "marinha-chm-2027",
+        fetchedAt: new Date("2026-12-26T12:00:00Z"),
+        validFrom: new Date("2027-10-01T03:00:00Z"),
+        validUntil: new Date("2027-11-01T02:59:59Z"),
+        points: [
+          { at: Date.parse("2027-10-01T05:46:00-03:00"), height_m: 0.15 },
+          { at: Date.parse("2027-10-01T11:19:00-03:00"), height_m: 3.85 },
+        ],
+      },
+    ]);
+    const res = await w.get(BASE);
+    const { data } = tideResponseSchema.parse(await res.json());
+    if (!data.data_available) throw new Error("expected available");
+    expect(data.points.map((p) => [p.local_time, p.height_m, p.turn])).toEqual([
+      ["05:46", 0.15, "low"],
+      ["11:19", 3.85, "high"],
+    ]);
+    expect(data.table).toEqual({
+      station: "Ilha do Mosqueiro",
+      publisher: "Marinha do Brasil, Centro de Hidrografia da Marinha",
+      url: "https://www.marinha.mil.br/chm/tabuas-de-mare-2027",
+      license: "CC BY-ND 3.0",
+      license_url: "https://creativecommons.org/licenses/by-nd/3.0/deed.pt_BR",
+    });
+  });
+
+  it("adds nothing to the answer of any other source", async () => {
+    const body = (await (await (await world()).get(BASE)).json()) as Body;
+    expect(body.data).not.toHaveProperty("table");
+    expect(body.data.points[0]).not.toHaveProperty("turn");
+  });
+});

@@ -9,7 +9,7 @@
 3. **Content file.** Places, boat times and moto-taxi stands come from one private JSON file (`packages/contracts/src/checked-content.ts`). Each entry carries its source, a link, the check date and its terms. A phone number also needs the record of its owner's consent: when, noted by which role, and for what. The file is that record, and the database holds only that there is one. The file never enters git.
 4. **Made-up content stays labelled.** A sample file says `sample: true`, and no row is written for the live site from one. Every site but the live one is kept out of search results.
 5. **Loading replaces.** The file is the whole truth at launch. A load refuses to run once editors have worked in the database.
-6. **Tides** load nothing until a source permits it, so the API says they are unavailable. The Worker gets no cron trigger until then, because the scheduled import still reads a made-up source (`apps/api/src/scheduled.ts`).
+6. **Tides** come from one published table, the Brazilian Navy's for Ilha do Mosqueiro, 2027 (`tools/launch/tides/`). The owner chose it on 2026-12-26, because no 2027 table exists for Cotijuba. The site shows its highs and lows as printed, with nothing drawn between them, says that they hold for Mosqueiro and that the tide on the island differs, and links the table and its license. Outside 2027 the API says that tides are unavailable. The Worker gets no cron trigger, because the scheduled import still reads a made-up source (`apps/api/src/scheduled.ts`).
 7. **No request logs.** They would hold visitor IP addresses.
 8. **The owner's commands ask first.** Each names the account and what it will change, and going back also names what is online now. Nothing changes before a typed `yes`. Each launch ends by checking the site from outside.
 9. **Going back restores code and data together.** Every launch writes the database's Time Travel bookmark from just before its load into the version's message, so `pnpm launch:back` can return both. Migrations are part of the database, so they go back too.
@@ -44,6 +44,8 @@ Source: [Workers limits](https://developers.cloudflare.com/workers/platform/limi
 | Places list | 5.3 ms | 36 ms |
 | One place | 5.0 ms | 29 ms |
 | Tides, none loaded | 10.4 ms | 44 ms |
+
+A day from the tide table costs what the empty answer costs: 11.4 ms beside 11.9 ms, measured together on 2026-12-26 on a slower computer (2.10 GHz), where next boats took 7 ms.
 
 Usual requests fit, except tides, which sit at the limit. The first request of a fresh Worker does not fit on this computer. How often Cloudflare starts a fresh one for a small site, and whether its room for overruns covers that, was not measured: the test site has to show it.
 

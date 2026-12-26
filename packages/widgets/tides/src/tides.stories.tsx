@@ -7,6 +7,7 @@ import {
   noSeries,
   providerFailed,
   seriesInvalid,
+  tableDay,
 } from "./fixtures";
 import { TidesScreen } from "./screen";
 import { TidesPanel } from "./tides-panel";
@@ -45,6 +46,10 @@ export const Empty = {
 export const Loading = panel({ kind: "loading" });
 export const Curve = panel(
   toTidesView(availableDay, new Date("2027-01-14T15:00:00Z")),
+);
+/** A published table: its highs and lows, where they hold, and its credit. */
+export const Table = panel(
+  toTidesView(tableDay, new Date("2027-01-14T15:00:00Z")),
 );
 /** A cached answer held past local midnight: no curve, the end instant named. */
 export const ExpiredAfterMidnight = panel(

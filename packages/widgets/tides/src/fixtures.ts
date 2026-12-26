@@ -84,6 +84,38 @@ export const lastSeriesDay: ApiResult<TideData> = {
   meta: meta("2027-01-15T12:00:00.000Z", SERIES.valid_until),
 };
 
+/** A published table's day: highs and lows alone, with the table's credit. */
+export const tableDay: ApiResult<TideData> = {
+  ok: true,
+  data: {
+    data_available: true,
+    timezone: FIXTURE_ZONE,
+    local_date: "2027-01-14",
+    source: "fixture-table",
+    station_id: "fixture-table-station",
+    series: { ...SERIES },
+    table: {
+      station: "Fixture Point",
+      publisher: "Synthetic tide office (not real data)",
+      url: "https://example.invalid/tide-tables",
+      license: "CC0-1.0",
+      license_url: "https://example.invalid/license",
+    },
+    points: [
+      ["02:10", 3.4, "high"],
+      ["08:20", 0.55, "low"],
+      ["14:35", 3.2, "high"],
+      ["20:50", 0.6, "low"],
+    ].map(([time, height, turn]) => ({
+      at: new Date(`2027-01-14T${time}:00-03:00`).toISOString(),
+      local_time: time as string,
+      height_m: height as number,
+      turn: turn as "high" | "low",
+    })),
+  },
+  meta: meta("2027-01-14T12:00:00.000Z", "2027-01-15T03:00:00.000Z"),
+};
+
 function unavailable(
   reason: "no_series" | "stale" | "provider_failed" | "series_invalid",
   lastGood: string | null,
