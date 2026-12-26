@@ -229,7 +229,7 @@ export async function putOnline(tools: Tools, launch: Launch): Promise<string> {
 /** Bring back the version, and the data, that were online before this one. */
 export async function goBack(tools: Tools, env: OnlineEnv): Promise<void> {
   const name = nameFor(env);
-  await account(tools);
+  const accountName = await account(tools);
   const of = ["--name", name];
   const deployments = await json<Deployment[]>(tools, [
     "deployments",
@@ -262,11 +262,12 @@ export async function goBack(tools: Tools, env: OnlineEnv): Promise<void> {
   )?.[1];
   tools.say(
     [
+      `This takes the ${env} site back in the Cloudflare account "${accountName}".`,
       `Online now:  the version of ${when(current)} UTC`,
       `Going back:  to the version of ${when(previous)} UTC`,
       bookmark === undefined
         ? "The data stays as it is: this version doesn't say what it replaced."
-        : "The places, boats and moto-taxi stands go back to what they were too.",
+        : `The places, boats and moto-taxi stands in the database ${name} go back to what they were too.`,
     ].join("\n"),
   );
   if (!(await tools.confirm("Go back?"))) {
