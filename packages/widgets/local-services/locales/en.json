@@ -5,7 +5,15 @@
       "empty": "No local services available",
       "error": "Could not load local services",
       "offline": "Local services are unavailable offline",
-      "title": "Local services"
+      "title": "Local services",
+      "call": "Call",
+      "source": "Source",
+      "checked": "checked",
+      "noContact": "No published contact",
+      "machineTranslated": "Machine translated",
+      "showingOriginal": "Showing original text",
+      "retry": "Try again",
+      "emptyHint": "Services appear here once an editor has verified them."
     }
   }
 }
