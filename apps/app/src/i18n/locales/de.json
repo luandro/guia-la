@@ -5,7 +5,8 @@
     "offlineHint": "Du scheinst offline zu sein. Gespeicherte Informationen werden angezeigt.",
     "showingOriginal": "Original wird angezeigt ($t(locales.{{locale}}))",
     "machineTranslated": "Maschinell übersetzt",
-    "backToList": "Zurück zu allen Orten"
+    "backToList": "Zurück zu allen Orten",
+    "back": "Zurück"
   },
   "index": {
     "destinationPicker": "Reiseziel",

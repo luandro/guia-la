@@ -5,7 +5,8 @@
     "offlineHint": "Você parece estar offline. Mostrando informações salvas.",
     "showingOriginal": "Mostrando original ($t(locales.{{locale}}))",
     "machineTranslated": "Traduzido automaticamente",
-    "backToList": "Voltar para todos os lugares"
+    "backToList": "Voltar para todos os lugares",
+    "back": "Voltar"
   },
   "index": {
     "destinationPicker": "Destino",

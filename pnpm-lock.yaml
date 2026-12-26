@@ -248,6 +248,12 @@ importers:
       '@expo/ui':
         specifier: ~58.2.1
         version: 58.2.1(@babel/core@7.29.13(supports-color@8.1.1))(expo@58.1.5)(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.13.3(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
+      '@guia-la/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
+      '@guia-la/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@guia-la/core':
         specifier: workspace:*
         version: link:../../packages/core

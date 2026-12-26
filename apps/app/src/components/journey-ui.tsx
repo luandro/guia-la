@@ -9,9 +9,9 @@ import {
   OfflineBanner,
   Skeleton,
   useTheme,
+  type HeadingLevel,
 } from "@guia-la/ui";
 
-import type { JourneyError } from "@/state/journey";
 import { stateHeadingLevel } from "@/lib/state-heading-level";
 
 /**
@@ -22,7 +22,11 @@ import { stateHeadingLevel } from "@/lib/state-heading-level";
  * catalogs (D-14); these components must render under LocaleProvider.
  */
 
-export function LoadingView() {
+/**
+ * Loading state. `label` names what is loading for assistive technology; a
+ * screen that is not the places list passes its own.
+ */
+export function LoadingView({ label }: { label?: string }) {
   const { t } = useTranslation();
   const { tokens } = useTheme();
   return (
@@ -33,7 +37,7 @@ export function LoadingView() {
     // and never announce the loading state (PR #19 review).
     <View
       accessible
-      accessibilityLabel={t("places.loading")}
+      accessibilityLabel={label ?? t("places.loading")}
       accessibilityRole="progressbar"
       style={{ gap: tokens.spacing.sm, padding: tokens.spacing.lg }}
     >
@@ -59,23 +63,39 @@ export function EmptyView() {
   );
 }
 
+/** What failed: `kind` picks the copy; `message` is for the logs, never shown. */
+export type ViewError = { kind: string; message?: string };
+
+/**
+ * Error state with retry. `error.kind` picks the copy: "timeout" names the
+ * wait, any other kind shows the detail (`description`, or the places list's
+ * own). `retry` is left out when trying again cannot change the outcome, so
+ * no control is shown that would only look live. The title is the page's h1
+ * (see stateHeadingLevel); a state under a page's own h1 passes level 2.
+ */
 export function ErrorView({
   error,
   retry,
+  description,
+  headingLevel = stateHeadingLevel("error"),
 }: {
-  error: JourneyError;
-  retry: () => void;
+  error: ViewError;
+  retry?: () => void;
+  description?: string;
+  headingLevel?: HeadingLevel;
 }) {
   const { t } = useTranslation();
   return (
     <ErrorState
       title={t("places.errorTitle")}
       description={
-        error.kind === "timeout" ? t("places.timeout") : t("places.errorDetail")
+        error.kind === "timeout"
+          ? t("places.timeout")
+          : (description ?? t("places.errorDetail"))
       }
-      retryLabel={t("common.retry")}
+      retryLabel={retry === undefined ? undefined : t("common.retry")}
       onRetry={retry}
-      headingLevel={stateHeadingLevel("error")}
+      headingLevel={headingLevel}
     />
   );
 }
