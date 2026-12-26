@@ -74,3 +74,20 @@ it("asks for nothing in a build without the API, and survives a failure", async 
   await keep("pt-BR");
   expect(read.listLocalServices).toHaveBeenCalledWith("pt-BR");
 });
+
+it("keeps the photos the first page showed before the worker was there", async () => {
+  const fetched = vi.fn(
+    async (_url: string, _init?: RequestInit) => new Response(),
+  );
+  vi.stubGlobal("fetch", fetched);
+  document.body.innerHTML =
+    '<img src="/photos/praia.jpg"><img src="/assets/logo.png">';
+  await keep("en");
+  expect(fetched).not.toHaveBeenCalled();
+  await takeOver();
+  expect(fetched.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    "/photos/praia.jpg",
+  ]);
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});

@@ -68,6 +68,9 @@ function write(file: string, text: string) {
   writeFileSync(path, text);
 }
 
+/** A page of the new site beside the old app: a reload loses its place. */
+const mustStay = vi.fn();
+
 /** Start the built worker against fakes and return its handlers. */
 function start(net: Net, stores: Map<string, FakeCache>) {
   const handlers = new Map<string, (event: unknown) => void>();
@@ -77,6 +80,7 @@ function start(net: Net, stores: Map<string, FakeCache>) {
       url: `${ORIGIN}/mare`,
       navigate: async (url: string) => void state.reloaded.push(url),
     },
+    { url: `${ORIGIN}/en/places`, navigate: async () => mustStay() },
     // A page the browser won't let the worker move.
     { url: "x", navigate: async () => Promise.reject(new Error("no")) },
   ];
@@ -287,6 +291,7 @@ describe("offline worker", () => {
     );
     // The old app's page is still on the screen: open the new site there.
     expect(worker.state.reloaded).toEqual([`${ORIGIN}/mare`]);
+    expect(mustStay).not.toHaveBeenCalled();
   });
 
   it("never reloads a page of this site under a visitor's hands", async () => {
@@ -449,6 +454,57 @@ it("keeps a photo the visitor has seen, without a second download", async () => 
   const saved = await worker.request("/photos/farol-aa.webp");
   expect(await saved!.text()).toBe("photo");
   await expect(worker.request("/photos/gone.webp")).rejects.toThrow();
+});
+
+describe("a photo changed under the same name", () => {
+  const path = "/photos/farol-aa.webp";
+  const seen = async () => {
+    const visit = await installed();
+    visit.net.answers.set(path, () => new Response("first"));
+    await visit.worker.request(path);
+    return visit;
+  };
+  const update = async ({ net, stores }: Awaited<ReturnType<typeof seen>>) => {
+    write("photos/farol-aa.webp", "second");
+    net.answers.set(path, () => new Response("second"));
+    buildWorker(dist);
+    const next = start(net, stores);
+    await next.lifecycle("install");
+    return next;
+  };
+
+  it("leaves a phone that saw it before the new version even takes over", async () => {
+    const visit = await seen();
+    await update(visit);
+    const photo = await visit.worker.request(path);
+    expect(await photo!.text()).toBe("second");
+  });
+
+  it("is brought up to date in a saved copy", async () => {
+    const visit = await seen();
+    const map = new FakeCache(visit.net);
+    await map.put("/__saved-for-offline", new Response("{}"));
+    visit.stores.set("guia-map-v1", map);
+    visit.net.answers.set(
+      "/_expo/static/js/web/map-2.js",
+      () => new Response("map"),
+    );
+    const next = await update(visit);
+    await next.lifecycle("activate");
+    visit.net.online = false;
+    expect(await (await next.request(path))!.text()).toBe("second");
+  });
+
+  it("is not downloaded again while it stays the same", async () => {
+    const visit = await seen();
+    write("en/places/farol.html", "corrected");
+    buildWorker(dist);
+    const next = start(visit.net, visit.stores);
+    await next.lifecycle("install");
+    await next.lifecycle("activate");
+    visit.net.online = false;
+    expect(await (await next.request(path))!.text()).toBe("first");
+  });
 });
 
 describe("what may be stored (legacy #65)", () => {

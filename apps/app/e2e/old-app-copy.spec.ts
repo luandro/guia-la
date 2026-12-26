@@ -22,20 +22,21 @@ const OLD_WORKER = `
   });`;
 const OLD_PAGE = `<!doctype html><h1>Old app</h1>
   <script>navigator.serviceWorker.register("/sw.js");</script>`;
-const NEW_WORKER = readFileSync(join(__dirname, "../dist/sw.js"), "utf8");
 
 let server: Server;
 let origin: string;
 let launched = false;
 
 test.beforeAll(async () => {
+  // Read here, because listing the tests needs no export.
+  const newWorker = readFileSync(join(__dirname, "../dist/sw.js"), "utf8");
   server = createServer((request, response) => {
     const worker = request.url === "/sw.js";
     response.writeHead(200, {
       "content-type": worker ? "text/javascript" : "text/html",
       "cache-control": "no-cache",
     });
-    if (worker) response.end(launched ? NEW_WORKER : OLD_WORKER);
+    if (worker) response.end(launched ? newWorker : OLD_WORKER);
     else response.end(launched ? "<!doctype html><h1>New site</h1>" : OLD_PAGE);
   }).listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
