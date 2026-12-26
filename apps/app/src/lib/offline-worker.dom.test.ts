@@ -92,6 +92,14 @@ it("keeps the photos the first page showed before the worker was there", async (
   expect(fetched.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
     "/photos/praia.jpg",
   ]);
+  // One that was on its way arrives later, and is kept too, once.
+  const below = document.querySelector('[src="/photos/below.jpg"]')!;
+  below.dispatchEvent(new Event("load"));
+  below.dispatchEvent(new Event("load"));
+  expect(fetched.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    "/photos/praia.jpg",
+    "/photos/below.jpg",
+  ]);
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
 });
