@@ -100,7 +100,9 @@ describe("PlacesMap", () => {
   });
 
   it("hands a place to the maps app only when asked", async () => {
-    const openURL = vi.spyOn(Linking, "openURL").mockResolvedValue(undefined as never);
+    const openURL = vi
+      .spyOn(Linking, "openURL")
+      .mockResolvedValue(undefined as never);
     await open();
     act(() => map().onMarkerPress?.("casa-do-cais"));
     expect(openURL).not.toHaveBeenCalled();
