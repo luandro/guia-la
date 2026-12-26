@@ -118,7 +118,7 @@ export function buildWorker(dist) {
   );
   writeFileSync(
     join(dist, "offline.json"),
-    `${JSON.stringify({ version, map, photos })}\n`,
+    `${JSON.stringify({ version, map, photos, photoVersions })}\n`,
   );
   return plan;
 }

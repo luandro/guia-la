@@ -121,6 +121,7 @@ function start(net: Net, stores: Map<string, FakeCache>) {
     fetch: (input: string | Request, init?: RequestInit) =>
       net.fetch(input, init),
     Request,
+    Headers,
     Response,
     URL,
     setTimeout: (...args: Parameters<typeof setTimeout>) =>
@@ -576,15 +577,15 @@ describe("offline worker", () => {
   });
 
   it("drops a withdrawn photo from the phone", async () => {
-    const { net, stores } = await installed();
-    // Beside the worker's own record of which picture each address shows.
+    const { net, stores, worker } = await installed();
     const photos = stores.get("guia-photos-v1")!;
-    await photos.put("/photos/farol-aa.webp", new Response("kept"));
+    net.answers.set("/photos/farol-aa.webp", () => new Response("kept"));
+    await worker.request("/photos/farol-aa.webp");
     await photos.put("/photos/withdrawn.webp", new Response("old"));
     await start(net, stores).lifecycle("activate");
-    expect(
-      [...photos.entries.keys()].filter((url) => url.includes("/photos/")),
-    ).toEqual([`${ORIGIN}/photos/farol-aa.webp`]);
+    expect([...photos.entries.keys()]).toEqual([
+      `${ORIGIN}/photos/farol-aa.webp`,
+    ]);
   });
 });
 
@@ -641,11 +642,11 @@ describe("a photo changed under the same name", () => {
 
   it("never comes back with a download the older version had begun", async () => {
     const { net, stores, worker } = await installed();
-    let arrive = (_response: Response) => {};
+    let arrive: (response: Response) => void = () => {};
     const slow = new Promise<Response>((resolve) => (arrive = resolve));
     const usual = net.fetch;
     net.fetch = async (input, init) =>
-      String(input instanceof Request ? input.url : input).endsWith(path)
+      (typeof input === "string" ? input : input.url).endsWith(path)
         ? slow
         : usual(input, init);
     const begun = worker.request(path);

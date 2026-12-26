@@ -37,8 +37,8 @@ const SLOW_MS = 4000;
  * whole save finished.
  */
 const SAVED_MARK = "/__saved-for-offline";
-/** Which picture each photo's address showed when it was stored. */
-const PHOTO_VERSIONS = "/__photo-versions";
+/** On a stored photo: which picture its address showed (offline.json). */
+const PHOTO_VERSION = "X-Guia-Photo";
 
 // "Next boat" is left out on purpose: the server works it out for the moment
 // it is asked, so a stored answer would name a boat that has already left.
@@ -160,7 +160,10 @@ async function renewSaved() {
   await renewPhotos(saved);
   if (!saved) return;
   await addMissing(map, BUILD.map);
-  await addMissing(await caches.open(PHOTOS), BUILD.photos);
+  const photos = await caches.open(PHOTOS);
+  for (const path of BUILD.photos) {
+    if (!(await photos.match(path))) await storePhoto(path, await fetch(path));
+  }
 }
 
 /**
@@ -169,21 +172,29 @@ async function renewSaved() {
  */
 async function renewPhotos(saved) {
   const cache = await caches.open(PHOTOS);
-  const record = await cache.match(PHOTO_VERSIONS);
-  const before = record ? await record.json() : {};
   for (const request of await cache.keys()) {
     const path = new URL(request.url).pathname;
-    const version = BUILD.photoVersions[path];
-    if (path === PHOTO_VERSIONS || version === before[path]) continue;
-    const fresh =
-      saved && version ? await fetch(path, { cache: "no-cache" }) : null;
-    if (fresh?.ok) await cache.put(path, fresh);
-    else await cache.delete(request);
+    if (isCurrent(path, await cache.match(request))) continue;
+    if (!saved || !BUILD.photoVersions[path]) await cache.delete(request);
+    else await storePhoto(path, await fetch(path, { cache: "no-cache" }));
   }
-  await cache.put(
-    PHOTO_VERSIONS,
-    new Response(JSON.stringify(BUILD.photoVersions)),
-  );
+}
+
+function isCurrent(path, response) {
+  const version = BUILD.photoVersions[path];
+  return Boolean(version) && response.headers.get(PHOTO_VERSION) === version;
+}
+
+/**
+ * Each photo carries its own version, so a slow download of the old picture
+ * can never pass for the new one.
+ */
+async function storePhoto(path, response) {
+  if (response.status !== 200) throw new Error(`${path}: ${response.status}`);
+  const headers = new Headers(response.headers);
+  headers.set(PHOTO_VERSION, BUILD.photoVersions[path] ?? "");
+  const stamped = new Response(await response.blob(), { headers });
+  await (await caches.open(PHOTOS)).put(path, stamped);
 }
 
 async function addMissing(cache, paths) {
@@ -203,7 +214,7 @@ async function activate() {
   );
   await dropOlder(renewed?.status === "fulfilled");
   // A photo withdrawn from the site also leaves the phones that saved it.
-  await dropOthers(PHOTOS, [...BUILD.photos, PHOTO_VERSIONS]);
+  await dropOthers(PHOTOS, BUILD.photos);
   await self.clients.claim();
   // The old app is still on the screen, and its files are gone: open the new
   // site there. A page of this site is never reloaded.
@@ -328,17 +339,20 @@ async function map(request, url) {
 }
 
 /** A photo stays once it was seen: it is already downloaded and paid for. */
-async function photo(request) {
-  const saved = await caches.match(request);
-  if (saved) return saved;
-  const response = await fetch(request);
-  if (response.status === 200) {
-    const copy = response.clone();
-    const cache = await caches.open(PHOTOS);
-    // A phone without room still shows the photo.
-    await cache.put(request.url, copy).catch(() => {});
+async function photo(event) {
+  const { request } = event;
+  const path = new URL(request.url).pathname;
+  const saved = await (await caches.open(PHOTOS)).match(path);
+  if (saved && isCurrent(path, saved)) return saved;
+  try {
+    const response = await fetch(request);
+    // The picture shows while it arrives. A phone without room keeps none.
+    event.waitUntil(storePhoto(path, response.clone()).catch(() => {}));
+    return response;
+  } catch (error) {
+    if (saved) return saved;
+    throw error;
   }
-  return response;
 }
 
 /** The handler for a request, or null to leave it to the browser. */
@@ -357,7 +371,7 @@ function route(request) {
       ? () => page(request, url)
       : null;
   }
-  if (url.pathname.startsWith("/photos/")) return () => photo(request);
+  if (url.pathname.startsWith("/photos/")) return photo;
   if (/^\/(?:_expo|assets|map)\//.test(url.pathname)) {
     return () => file(request);
   }
@@ -368,7 +382,7 @@ self.addEventListener("install", (event) => event.waitUntil(install()));
 self.addEventListener("activate", (event) => event.waitUntil(activate()));
 self.addEventListener("fetch", (event) => {
   const handler = route(event.request);
-  if (handler) event.respondWith(handler());
+  if (handler) event.respondWith(handler(event));
 });
 self.addEventListener("message", (event) => {
   if (event.data?.type !== "save-pages") return;

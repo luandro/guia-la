@@ -21,6 +21,7 @@ import {
 const MAP_CACHE = "guia-map-v1";
 const PHOTO_CACHE = "guia-photos-v1";
 const MARK = "/__saved-for-offline";
+const PHOTO_VERSION = "X-Guia-Photo";
 /** OpenFreeMap has no tile past this zoom; closer views enlarge it. */
 const MAX_ZOOM = 14;
 
@@ -80,6 +81,7 @@ export async function saveForOffline({
   const site = (await (await fetchOk("/offline.json")).json()) as {
     map: string[];
     photos: string[];
+    photoVersions: Record<string, string>;
   };
 
   const { styleUrl } = openFreeMapLiberty;
@@ -133,7 +135,10 @@ export async function saveForOffline({
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
     const body = await response.blob();
     count(cache, body.size);
-    await cache.put(url, new Response(body, { headers: response.headers }));
+    const headers = new Headers(response.headers);
+    // The worker replaces a saved photo whose version is no longer this one.
+    if (cache === photos) headers.set(PHOTO_VERSION, site.photoVersions[url]!);
+    await cache.put(url, new Response(body, { headers }));
   };
   const work = async () => {
     try {

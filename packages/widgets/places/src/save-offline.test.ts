@@ -47,7 +47,11 @@ async function answer(url: string): Promise<Response> {
   running -= 1;
   if (absent?.test(url)) return new Response("none", { status: 404 });
   if (url === "/offline.json") {
-    return Response.json({ map: ["/map/a.mjs"], photos: ["/photos/a.webp"] });
+    return Response.json({
+      map: ["/map/a.mjs"],
+      photos: ["/photos/a.webp"],
+      photoVersions: { "/photos/a.webp": "a1" },
+    });
   }
   if (url === openFreeMapLiberty.styleUrl) {
     return Response.json({
@@ -115,6 +119,8 @@ it("saves the map, its fonts and the photos, and says when", async () => {
   expect([...stores.get("guia-photos-v1")!.entries.keys()]).toEqual([
     "/photos/a.webp",
   ]);
+  const photo = await stores.get("guia-photos-v1")!.match("/photos/a.webp");
+  expect(photo!.headers.get("X-Guia-Photo")).toBe("a1");
 });
 
 it("keeps to four downloads at a time", async () => {
