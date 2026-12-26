@@ -26,7 +26,7 @@ Open the address on your phone. Then look at **Workers & Pages > guia-la-test > 
     pnpm launch:back test
     pnpm launch:back live
 
-It brings back the version that was online before, with the places, boats and moto-taxi stands that it had. To go forward again, launch again. Cloudflare keeps the earlier data for 7 days on the free plan. After that, going back restores the version and then stops at the data; launch again with the content file you want.
+It brings back the version that was online before, with the places, boats and moto-taxi stands that it had. To go forward again, launch again. Cloudflare keeps the earlier data for 7 days on the free plan. After that, the command says that the data didn't go back and asks whether to bring back only the version; launch again with the content file you want. If going back stops for any other reason, run the same command again: it carries on from where it stopped.
 
 ## If something fails
 
