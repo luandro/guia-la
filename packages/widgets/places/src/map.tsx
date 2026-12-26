@@ -3,7 +3,7 @@ import {
   openFreeMapLiberty,
   type BBox,
   type LatLng,
-  type StillMap,
+  type MapViewProps,
 } from "@guia-la/map";
 import { Button, Heading, Text, useTheme } from "@guia-la/ui";
 import { lazy, Suspense, useEffect, useState } from "react";
@@ -11,9 +11,19 @@ import { Linking, Platform, ScrollView, View } from "react-native";
 
 // The map library is about 300 kB compressed. It loads when this screen
 // opens, so the rest of the guide stays quick on a slow connection.
-const MapView = lazy(async () => ({
-  default: (await import("@guia-la/map/src/map")).MapView,
-}));
+const MapView = lazy(async () => {
+  try {
+    return { default: (await import("@guia-la/map/src/map")).MapView };
+  } catch {
+    // The signal dropped on the way: show the list of places instead.
+    return { default: NoMapView };
+  }
+});
+
+function NoMapView({ onMapUnavailable }: MapViewProps) {
+  useEffect(() => onMapUnavailable?.(), [onMapUnavailable]);
+  return null;
+}
 
 export interface MapPlace {
   slug: string;
@@ -27,7 +37,6 @@ export interface PlacesMapProps {
   center: LatLng;
   zoom: number;
   bounds: BBox;
-  still?: StillMap;
   t: (key: string, options?: Record<string, string | number>) => string;
   onOpenPlace: (slug: string) => void;
 }
@@ -56,7 +65,6 @@ export function PlacesMap({
   center,
   zoom,
   bounds,
-  still,
   t,
   onOpenPlace,
 }: PlacesMapProps) {
@@ -146,7 +154,6 @@ export function PlacesMap({
               center={center}
               zoom={zoom}
               bounds={bounds}
-              still={still}
               markers={places.map(({ slug, name, location }) => ({
                 id: slug,
                 position: location,

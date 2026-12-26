@@ -1,0 +1,76 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+/**
+ * Failure class served: a visitor reads one page with signal, and later finds
+ * the boat times missing because that screen was never opened.
+ */
+const read = vi.hoisted(() => ({
+  hasApi: vi.fn(() => true),
+  readBoatSchedules: vi.fn(async () => []),
+  readTides: vi.fn(async () => ({})),
+  listLocalServices: vi.fn(async (_locale: string) => []),
+}));
+vi.mock("@/data/api", () => read);
+
+let worker: EventTarget & { controller: object | null };
+const postMessage = vi.fn();
+
+beforeEach(() => {
+  vi.resetModules();
+  vi.clearAllMocks();
+  worker = Object.assign(new EventTarget(), {
+    register: vi.fn(async () => ({})),
+    ready: Promise.resolve({ active: { postMessage } }),
+    controller: null as object | null,
+  });
+  Object.defineProperty(navigator, "serviceWorker", {
+    value: worker,
+    configurable: true,
+  });
+});
+afterEach(() => {
+  Reflect.deleteProperty(navigator, "serviceWorker");
+});
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+const keep = async (locale: "en" | "pt-BR") => {
+  const { keepPagesOffline } = await import("./offline-worker");
+  keepPagesOffline(locale);
+  await settle();
+};
+const takeOver = async () => {
+  worker.controller = {};
+  worker.dispatchEvent(new Event("controllerchange"));
+  await settle();
+};
+
+it("asks for the boats, tides and services once the worker can keep them", async () => {
+  await keep("pt-BR");
+  expect(postMessage).toHaveBeenCalledWith({
+    type: "save-pages",
+    locale: "pt-BR",
+  });
+  expect(read.readBoatSchedules).not.toHaveBeenCalled();
+  await takeOver();
+  expect(read.readBoatSchedules).toHaveBeenCalledTimes(1);
+  expect(read.readTides).toHaveBeenCalledTimes(1);
+  expect(read.listLocalServices).toHaveBeenCalledWith("pt-BR");
+});
+
+it("asks once for each language, however many screens are opened", async () => {
+  worker.controller = {};
+  await keep("en");
+  await keep("en");
+  expect(read.listLocalServices).toHaveBeenCalledTimes(1);
+});
+
+it("asks for nothing in a build without the API, and survives a failure", async () => {
+  worker.controller = {};
+  read.hasApi.mockReturnValueOnce(false);
+  await keep("en");
+  expect(read.readTides).not.toHaveBeenCalled();
+  read.readTides.mockRejectedValueOnce(new Error("busy"));
+  await keep("pt-BR");
+  expect(read.listLocalServices).toHaveBeenCalledWith("pt-BR");
+});

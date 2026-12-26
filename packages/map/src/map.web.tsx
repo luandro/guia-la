@@ -12,38 +12,15 @@ import { createElement, Fragment, useEffect, useRef } from "react";
 
 import type { StyleSpecification } from "maplibre-gl";
 
-import {
-  type MapViewProps,
-  type StillMap,
-  mapViewPropsSchema,
-} from "./contract";
+import { type MapViewProps, mapViewPropsSchema } from "./contract";
 import { MAP_WORKER_URL } from "./worker-url";
 
 // MapLibre looks for its worker file beside its own module, which a bundle
 // does not have. tools/map-assets copies that file into the site.
 setWorkerUrl(MAP_WORKER_URL);
 
-/** What is drawn without the tile source: the still picture, or nothing. */
-function localStyle(still: StillMap | undefined): StyleSpecification {
-  if (!still) return { version: 8, sources: {}, layers: [] };
-  const { west, south, east, north } = still.bounds;
-  return {
-    version: 8,
-    sources: {
-      still: {
-        type: "image",
-        url: still.url,
-        coordinates: [
-          [west, north],
-          [east, north],
-          [east, south],
-          [west, south],
-        ],
-      },
-    },
-    layers: [{ id: "still", type: "raster", source: "still" }],
-  };
-}
+/** What is drawn without the tile source: nothing under the pins. */
+const LOCAL_STYLE: StyleSpecification = { version: 8, sources: {}, layers: [] };
 
 const PIN = "guia-la-pin";
 // 44px touch area around a drawn pin whose tip is the place itself. Colors
@@ -103,15 +80,15 @@ export function MapView(props: MapViewProps) {
     }
 
     // If the remote style never loads (offline, host down), switch to a
-    // local style: the still picture where the site has one, and in any case
-    // the locally supplied trail lines (phase 08 spec).
+    // local empty style so the pins and the locally supplied trail lines
+    // still draw (phase 08 spec).
     let styleLoaded = false;
     let fellBack = false;
     let reported = false;
     map.on("error", () => {
       if (!styleLoaded && !fellBack) {
         fellBack = true;
-        map.setStyle(localStyle(parsed.still));
+        map.setStyle(LOCAL_STYLE);
       }
       if (reported) return;
       reported = true;

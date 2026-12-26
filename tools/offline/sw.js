@@ -132,6 +132,11 @@ async function addMissing(cache, paths) {
 
 async function activate() {
   const names = await caches.keys();
+  // A language saved while this version waited is only in the older copy.
+  // Pages can't open until this is over, so a weak signal ends the try; the
+  // page in use asks for its own language again.
+  const locales = (await savedLocales(names)).map(savePages);
+  await withTimeout(Promise.all(locales), SLOW_MS).catch(() => {});
   for (const name of names) {
     if (!KEEP.includes(name)) await caches.delete(name);
   }
