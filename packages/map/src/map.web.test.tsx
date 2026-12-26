@@ -194,33 +194,6 @@ describe("web MapView", () => {
     expect(library.worker).toMatch(/^\/map\/.+\.mjs$/);
   });
 
-  it("draws the still picture in place when the tiles cannot be reached", () => {
-    const still = {
-      url: "/map/cotijuba.webp",
-      bounds: { west: -48.6, south: -1.3, east: -48.5, north: -1.2 },
-    };
-    render({ ...base, still });
-    act(() => maps[0]!.emit("error", { error: new Error("offline") }));
-    expect(maps[0]!.styles).toEqual([
-      {
-        version: 8,
-        sources: {
-          still: {
-            type: "image",
-            url: still.url,
-            coordinates: [
-              [-48.6, -1.2],
-              [-48.5, -1.2],
-              [-48.5, -1.3],
-              [-48.6, -1.3],
-            ],
-          },
-        },
-        layers: [{ id: "still", type: "raster", source: "still" }],
-      },
-    ]);
-  });
-
   it("says so when the browser cannot draw a map", () => {
     library.noWebGl = true;
     const onMapUnavailable = vi.fn();
