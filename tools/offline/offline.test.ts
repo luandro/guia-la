@@ -294,6 +294,46 @@ describe("offline worker", () => {
     expect(await page!.text()).toBe("fr farol 2");
   });
 
+  it("keeps a language saved while a new version was waiting", async () => {
+    const { net, stores, worker } = await installed();
+    write("fr/places/farol.html", "fr farol 2");
+    net.answers.set("/fr/places/farol", () => new Response("fr farol 2"));
+    buildWorker(dist);
+    const next = start(net, stores);
+    await next.lifecycle("install");
+    // The older version is still in charge, so it answers this save.
+    await worker.lifecycle("message", {
+      data: { type: "save-pages", locale: "fr" },
+      ports: [],
+    });
+    await next.lifecycle("activate");
+    net.online = false;
+    const page = await next.request("/fr/places/farol", { mode: "navigate" });
+    expect(page?.status).toBe(200);
+  });
+
+  it("takes over without a signal, too", async () => {
+    const { net, stores, worker } = await installed();
+    write("fr/places/farol.html", "fr farol 2");
+    buildWorker(dist);
+    const next = start(net, stores);
+    await next.lifecycle("install");
+    await worker.lifecycle("message", {
+      data: { type: "save-pages", locale: "fr" },
+      ports: [],
+    });
+    net.stuck = true;
+    vi.useFakeTimers();
+    try {
+      const done = next.lifecycle("activate");
+      await vi.advanceTimersByTimeAsync(4000);
+      await done;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(next.state.claimed).toBe(true);
+  });
+
   it("shows the saved page when the signal is too weak to load one", async () => {
     const { net, worker } = await installed();
     await worker.lifecycle("message", {

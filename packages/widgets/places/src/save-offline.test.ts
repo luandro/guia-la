@@ -34,15 +34,17 @@ let tileSize: number;
 let running: number;
 let most: number;
 let asked: string[];
+let register: () => Promise<unknown>;
 const map = () => stores.get("guia-map-v1")!;
 
 async function answer(url: string): Promise<Response> {
   asked.push(url);
+  // A refusal comes back sooner than a tile does.
+  if (broken?.test(url)) return new Response("busy", { status: 503 });
   running += 1;
   most = Math.max(most, running);
   await new Promise((resolve) => setImmediate(resolve));
   running -= 1;
-  if (broken?.test(url)) return new Response("busy", { status: 503 });
   if (absent?.test(url)) return new Response("none", { status: 404 });
   if (url === "/offline.json") {
     return Response.json({ map: ["/map/a.mjs"], photos: ["/photos/a.webp"] });
@@ -72,6 +74,7 @@ beforeEach(() => {
   running = 0;
   most = 0;
   asked = [];
+  register = async () => ({});
   vi.stubGlobal("caches", {
     open: async (name: string) => {
       const store = stores.get(name) ?? new FakeCache();
@@ -82,6 +85,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", answer);
   vi.stubGlobal("navigator", {
     serviceWorker: {
+      register: () => register(),
       ready: Promise.resolve({
         active: {
           postMessage: (_message: unknown, [port]: MessagePort[]) =>
@@ -154,3 +158,43 @@ it("stops at the provider's size limit", async () => {
   await expect(save()).rejects.toThrow(/size limit/);
   expect(await readSavedCopy()).toBeNull();
 });
+
+it("counts what an earlier try left toward the size limit", async () => {
+  tileSize = 2 * 1024 * 1024;
+  await expect(save()).rejects.toThrow(/size limit/);
+  // Each new try starts with more on the phone, so none may ever finish.
+  for (let tries = 0; tries < 8; tries += 1) {
+    await expect(save()).rejects.toThrow(/size limit/);
+  }
+  expect(await readSavedCopy()).toBeNull();
+});
+
+it("keeps the saved map working when a newer one stops halfway", async () => {
+  await save();
+  version = "v2";
+  broken = /\/14\/5985\//;
+  await expect(save()).rejects.toThrow(/503/);
+  const list = await map().match(`${HOST}/planet`);
+  expect(JSON.stringify(await list!.json())).toContain("/planet/v1/");
+  expect([...map().entries.keys()].join()).toContain("/planet/v1/14/");
+});
+
+it("says nothing more about progress once it has failed", async () => {
+  broken = /\/14\/5985\//;
+  let failed = false;
+  const late: number[] = [];
+  await save((done) => {
+    if (failed) late.push(done);
+  }).catch(() => (failed = true));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(failed).toBe(true);
+  expect(late).toEqual([]);
+});
+
+it("fails at once on a site without the offline worker", async () => {
+  register = async () => Promise.reject(new Error("no /sw.js"));
+  vi.stubGlobal("navigator", {
+    serviceWorker: { register: () => register(), ready: new Promise(() => {}) },
+  });
+  await expect(save()).rejects.toThrow("no /sw.js");
+}, 1000);

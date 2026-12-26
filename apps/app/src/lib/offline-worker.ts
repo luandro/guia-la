@@ -17,10 +17,43 @@ export function keepPagesOffline(locale: Locale): void {
       await navigator.serviceWorker.register("/sw.js");
       const { active } = await navigator.serviceWorker.ready;
       active?.postMessage({ type: "save-pages", locale });
+      await inCharge();
+      await keepAnswers(locale);
     } catch (error) {
       console.warn("The guide is not kept for offline use:", error);
     }
   };
   if (document.readyState === "complete") void start();
   else window.addEventListener("load", () => void start(), { once: true });
+}
+
+/** On a first visit the worker takes charge of the page a little later. */
+function inCharge(): Promise<void> {
+  const { serviceWorker } = navigator;
+  if (serviceWorker.controller) return Promise.resolve();
+  return new Promise((resolve) =>
+    serviceWorker.addEventListener("controllerchange", () => resolve(), {
+      once: true,
+    }),
+  );
+}
+
+const asked = new Set<Locale>();
+
+/**
+ * Boats, tides and services come from the API, not with the pages. Asking for
+ * them once lets the worker keep the answers for a screen that the visitor
+ * first opens without signal.
+ */
+async function keepAnswers(locale: Locale): Promise<void> {
+  if (asked.has(locale)) return;
+  asked.add(locale);
+  // Loaded here, so that the places pages don't start with the API's code.
+  const api = await import("@/data/api");
+  if (!api.hasApi()) return;
+  await Promise.allSettled([
+    api.readBoatSchedules(),
+    api.readTides(),
+    api.listLocalServices(locale),
+  ]);
 }
