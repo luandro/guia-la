@@ -51,8 +51,9 @@ export const LOCAL_API_CONTROL = "/__e2e/local-api";
 /** The only addresses --local-api may listen on: its control route stops and starts a process. */
 const LOOPBACK = ["127.0.0.1", "localhost", "::1"];
 
-/** The origin of a server on `host`. */
-export const originOf = (host, port) => `http://${host}:${port}`;
+/** The origin of a server on `host`: an IPv6 address goes in brackets. */
+export const originOf = (host, port) =>
+  `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
 
 /** Hop-by-hop headers of an upstream answer: never passed on as they are. */
 const HOP_BY_HOP = [

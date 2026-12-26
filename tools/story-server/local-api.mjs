@@ -33,9 +33,14 @@ export const STOP_GRACE_MS = 20_000;
 
 /** Every process below `pid` in a `ps -o pid=,ppid=` listing. */
 export function descendants(pid, listing) {
+  // No pid, no process: undefined would match a line without a parent, and
+  // with it everything on the machine.
+  if (!Number.isInteger(pid)) return [];
   const pairs = listing
     .split("\n")
-    .map((line) => line.trim().split(/\s+/).map(Number));
+    .map((line) => /^\s*(\d+)\s+(\d+)\s*$/.exec(line))
+    .filter((match) => match !== null)
+    .map(([, child, parent]) => [Number(child), Number(parent)]);
   const found = [];
   let parents = [pid];
   while (parents.length > 0) {
