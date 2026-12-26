@@ -81,7 +81,11 @@ it("keeps the photos the first page showed before the worker was there", async (
   );
   vi.stubGlobal("fetch", fetched);
   document.body.innerHTML =
-    '<img src="/photos/praia.jpg"><img src="/assets/logo.png">';
+    '<img src="/photos/praia.jpg"><img src="/photos/below.jpg" loading="lazy"><img src="/assets/logo.png">';
+  // The browser has not loaded the lazy one yet: nobody has seen it.
+  for (const image of document.querySelectorAll("img:not([loading])")) {
+    Object.defineProperty(image, "naturalWidth", { value: 1600 });
+  }
   await keep("en");
   expect(fetched).not.toHaveBeenCalled();
   await takeOver();
