@@ -16,6 +16,7 @@ import {
 } from "react-native";
 
 import {
+  formatDay,
   formatHeight,
   formatInstant,
   formatLocalDate,
@@ -190,7 +191,7 @@ function Table({
       <Text variant="bodySmall">{t("widgets.tides.notForNavigation")}</Text>
       <Text variant="bodySmall" style={muted}>
         {t("widgets.tides.checked", {
-          date: formatInstant(view.checkedAt, view.timezone, locale),
+          date: formatDay(view.checkedAt, view.timezone, locale),
         })}
       </Text>
       <Text variant="bodySmall" style={muted}>

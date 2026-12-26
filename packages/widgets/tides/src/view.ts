@@ -164,6 +164,18 @@ export function formatInstant(
   }).format(new Date(iso));
 }
 
+/** The day an instant falls on in the destination's zone (display only). */
+export function formatDay(
+  iso: string,
+  timeZone: string,
+  locale?: string,
+): string {
+  return new Intl.DateTimeFormat(locale, {
+    timeZone,
+    dateStyle: "medium",
+  }).format(new Date(iso));
+}
+
 /** A height in metres with at most two decimals, in the reader's number format. */
 export function formatHeight(heightM: number, locale?: string): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(

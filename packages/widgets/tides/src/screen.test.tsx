@@ -191,7 +191,8 @@ describe("tides screen with data", () => {
         "widgets.tides.tableStation(station=Fixture Point)",
         "widgets.tides.tableDiffers",
         "widgets.tides.notForNavigation",
-        "widgets.tides.checked(date=Jan 10, 2027",
+        // The day it was checked: no hour is known.
+        "widgets.tides.checked(date=Jan 10, 2027)",
         "widgets.tides.validUntil(date=Jan 15, 2027",
       ]) {
         expect(text).toContain(part);
