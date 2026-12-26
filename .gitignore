@@ -28,3 +28,7 @@ playwright-report/
 # Python bytecode (planning/tools is run by scripts/check.sh)
 __pycache__/
 *.pyc
+
+# The checked content a launch loads (tools/launch) stays private until the
+# owner publishes it.
+tools/launch/content/
