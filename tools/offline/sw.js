@@ -16,6 +16,7 @@ const BUILD = self.__GUIA_BUILD__ ?? {
   pages: {},
   map: [],
   photos: [],
+  photoVersions: {},
 };
 
 const CORE = `guia-core-${BUILD.version}`;
@@ -36,6 +37,8 @@ const SLOW_MS = 4000;
  * whole save finished.
  */
 const SAVED_MARK = "/__saved-for-offline";
+/** Which picture each photo's address showed when it was stored. */
+const PHOTO_VERSIONS = "/__photo-versions";
 
 // "Next boat" is left out on purpose: the server works it out for the moment
 // it is asked, so a stored answer would name a boat that has already left.
@@ -118,10 +121,35 @@ async function install() {
 
 /** Bring a "Save for offline" copy up to this version of the site. */
 async function renewSaved() {
-  const saved = await caches.open(MAP);
-  if (!(await saved.match(SAVED_MARK))) return;
-  await addMissing(saved, BUILD.map);
+  const map = await caches.open(MAP);
+  const saved = Boolean(await map.match(SAVED_MARK));
+  await renewPhotos(saved);
+  if (!saved) return;
+  await addMissing(map, BUILD.map);
   await addMissing(await caches.open(PHOTOS), BUILD.photos);
+}
+
+/**
+ * A photo that was replaced or withdrawn leaves the phone now, not when this
+ * version takes over: the reason may be a person who can be recognized.
+ */
+async function renewPhotos(saved) {
+  const cache = await caches.open(PHOTOS);
+  const record = await cache.match(PHOTO_VERSIONS);
+  const before = record ? await record.json() : {};
+  for (const request of await cache.keys()) {
+    const path = new URL(request.url).pathname;
+    const version = BUILD.photoVersions[path];
+    if (path === PHOTO_VERSIONS || version === before[path]) continue;
+    const fresh =
+      saved && version ? await fetch(path, { cache: "no-cache" }) : null;
+    if (fresh?.ok) await cache.put(path, fresh);
+    else await cache.delete(request);
+  }
+  await cache.put(
+    PHOTO_VERSIONS,
+    new Response(JSON.stringify(BUILD.photoVersions)),
+  );
 }
 
 async function addMissing(cache, paths) {
@@ -141,7 +169,7 @@ async function activate() {
     if (!KEEP.includes(name)) await caches.delete(name);
   }
   // A photo withdrawn from the site also leaves the phones that saved it.
-  await dropOthers(PHOTOS, BUILD.photos);
+  await dropOthers(PHOTOS, [...BUILD.photos, PHOTO_VERSIONS]);
   await dropOthers(MAP, [...BUILD.map, SAVED_MARK]);
   await self.clients.claim();
   // The old app is still on the screen, and its files are gone: open the new
@@ -150,7 +178,10 @@ async function activate() {
     const pages = await self.clients.matchAll({ type: "window" });
     // Not awaited: the page's request waits for this worker to be active, and
     // it would never be while it waited for the page.
-    for (const page of pages) page.navigate(page.url).catch(() => {});
+    for (const page of pages) {
+      const isNew = localeOf(new URL(page.url, self.location).pathname);
+      if (!isNew) page.navigate(page.url).catch(() => {});
+    }
   }
 }
 
