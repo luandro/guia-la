@@ -110,6 +110,26 @@ Old links keep working: each address of the old app leads to the closest page (`
 
 **Don't publish the old app over it.** In `luandro/cotiju-app`, a push to `main` still sends the old app to `cotiju.app` on Surge (`.github/workflows/deploy-surge.yml`). Once the domain points at Cloudflare that no longer reaches visitors, but turn the workflow off to keep it clear.
 
+## 5. A warning when the site is down
+
+GitHub can check the site twice an hour and email you when it fails. It costs nothing, because this repository is public. Agents can't add workflow files here, so once `cotiju.app` shows the new site, add it yourself from a clone of `main`:
+
+    git switch -c site-check
+    cp tools/site-check/site-check.yml .github/workflows/
+    git add .github/workflows/site-check.yml
+    git commit -m "Check that cotiju.app is up"
+    git push -u origin site-check
+
+Open a pull request from that branch and merge it. Then start it once by hand, under **Actions > Site check > Run workflow**, and see that it passes.
+
+- Each check opens the list of places, one place and the API. It fails when one of them still fails after three tries in a minute. The email names your workflow, and its log says what is wrong.
+- GitHub emails the person who last changed the schedule in that file, so merge it with your own account. In your GitHub **Settings > Notifications**, under **Actions**, email has to be on. A lasting outage sends an email for each check.
+- GitHub can run a check late or skip one when it is busy, and it turns the schedule off after 60 days without any change in the repository. It then has to be turned on again under **Actions**.
+
+You can run the same check any time:
+
+    node tools/site-check/site-check.mjs https://cotiju.app
+
 ## Going back
 
     pnpm launch:back test
