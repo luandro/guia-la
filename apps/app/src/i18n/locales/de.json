@@ -23,11 +23,54 @@
     "count_other": "{{count}} Orte",
     "loading": "Orte werden geladen…",
     "verifiedAt": "Geprüft am {{date}}",
+    "source": "Quelle: {{source}} ({{license}})",
     "timeout": "Das dauert länger als erwartet.",
     "errorTitle": "Etwas ist schiefgelaufen",
     "errorDetail": "Die Orte konnten nicht geladen werden.",
     "empty": "Noch keine Orte hier.",
     "emptyDetail": "Für dieses Reiseziel gibt es noch keine veröffentlichten Orte."
+  },
+  "privacy": {
+    "title": "Datenschutz und Korrekturen",
+    "description": "Was diese Website über dich weiß, wer sie ausliefert und wie du einen Fehler meldest.",
+    "changed": "Zuletzt geändert am {{date}}",
+    "reportPage": "Fehler auf dieser Seite melden",
+    "reportSubject": "Korrektur: {{name}}",
+    "write": "An {{email}} schreiben",
+    "sections": {
+      "corrections": {
+        "title": "Fehler melden",
+        "body": "Stimmt etwas nicht oder ist es veraltet? Schreib uns und nenne den Ort oder die Seite."
+      },
+      "notDone": {
+        "title": "Was diese Website nicht tut",
+        "body": "Es gibt keine Konten, keine Werbung und keine Besucherstatistik. Sie setzt keine Cookies und fragt nie, wo du bist."
+      },
+      "host": {
+        "title": "Wer die Website ausliefert",
+        "body": "Cloudflare liefert die Seiten aus. Dafür sieht es deine Internetadresse (IP), die geöffnete Seite und deinen Browsertyp, wie jeder Webhoster. Wir speichern nichts über deine Besuche."
+      },
+      "map": {
+        "title": "Die Karte",
+        "body": "Die Karte kommt von OpenFreeMap. Wenn du sie öffnest, sieht OpenFreeMap deine IP-Adresse und welchen Teil der Karte du lädst."
+      },
+      "phone": {
+        "title": "Was auf deinem Handy bleibt",
+        "body": "Die Website kann eine Kopie ihrer Seiten, Fotos und der Karte auf deinem Handy speichern, damit sie ohne Empfang funktioniert. Die Kopie enthält nichts über dich. Wenn du die Websitedaten im Browser löschst, ist sie weg."
+      },
+      "email": {
+        "title": "Wenn du uns schreibst",
+        "body": "Wir sehen deine E-Mail-Adresse und was du geschrieben hast. Wir nutzen das nur, um dir zu antworten und den Guide zu korrigieren, und löschen deine Nachricht innerhalb von 6 Monaten."
+      },
+      "people": {
+        "title": "Menschen und Betriebe im Guide",
+        "body": "Wir veröffentlichen die Telefonnummer einer Person nur, wenn sie zugestimmt hat. Wenn du im Guide stehst und etwas ändern oder entfernen lassen willst, schreib uns, und wir tun es."
+      },
+      "rights": {
+        "title": "Deine Rechte",
+        "body": "{{name}} ist für diese Website verantwortlich. Du kannst fragen, was wir über dich haben, und es berichtigen oder löschen lassen. Das brasilianische Datenschutzgesetz (LGPD) gibt dir diese Rechte, und du kannst dich auch bei der Behörde ANPD beschweren."
+      }
+    }
   },
   "notFound": {
     "title": "Seite nicht gefunden",

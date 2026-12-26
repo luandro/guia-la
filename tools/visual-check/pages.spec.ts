@@ -81,7 +81,7 @@ for (const { id, path, readySelector, heading } of PAGE_TARGETS) {
     // RN-web ScrollView, so `fullPage` alone would stop at the first
     // viewport. Grow the viewport (no app CSS is touched) until no vertical
     // scroller clips content; it throws if a scroller is clipped by the
-    // app's own layout. A page with no scroller (root) is left as is.
+    // app's own layout. A page that fits (root) is left as is.
     await growViewportToContent(page);
 
     // Final settling (fonts, images, scrollbars, mouse), then re-check that

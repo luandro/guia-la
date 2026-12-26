@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { join } from "node:path";
 
 import {
   appVariantSchema,
@@ -24,7 +25,10 @@ type FixtureProfileResolver = (
 const require = createRequire(import.meta.url);
 const { createFixtureProfileResolver } =
   require("../../fixture-profile-resolver.cjs") as {
-    createFixtureProfileResolver: (variant: unknown) => FixtureProfileResolver;
+    createFixtureProfileResolver: (
+      variant: unknown,
+      contentDir?: string,
+    ) => FixtureProfileResolver;
   };
 
 const context: ResolveContext = {
@@ -56,6 +60,28 @@ describe("fixture profile Metro resolver", () => {
       moduleName: "react-native",
       platform: null,
     });
+  });
+
+  it("reads the launch's content in place of every fixture file, and nothing else", () => {
+    const fixtures = join(import.meta.dirname, "../../../../packages/fixtures");
+    const found = (filePath: string) =>
+      createFixtureProfileResolver("cotijuba-web", "/launch/content")(
+        {
+          resolveRequest: () => ({ type: "sourceFile", filePath }),
+        } as unknown as ResolveContext,
+        "any",
+        "web",
+      );
+    expect(found(join(fixtures, "cotijuba/places.json"))).toEqual({
+      type: "sourceFile",
+      filePath: "/launch/content/cotijuba/places.json",
+    });
+    for (const other of [
+      join(fixtures, "src/profiles/cotijuba.ts"),
+      join(fixtures, "../core/package.json"),
+    ]) {
+      expect(found(other)).toHaveProperty("filePath", other);
+    }
   });
 
   it("fails fast for an invalid APP_VARIANT", () => {

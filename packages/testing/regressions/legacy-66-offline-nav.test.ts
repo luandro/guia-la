@@ -126,6 +126,8 @@ describe("legacy-66-offline-nav (#66: navigator.onLine blocks navigation)", () =
         MAP_LINK,
         ...WIDGET_LINKS,
         ...placeLinks,
+        // The page's own closing link.
+        "/en/privacy",
       ]);
 
       expect(handle.container.querySelector('[role="progressbar"]')).toBeNull();
@@ -149,6 +151,8 @@ describe("legacy-66-offline-nav (#66: navigator.onLine blocks navigation)", () =
         MAP_LINK,
         ...WIDGET_LINKS,
         ...placeLinks,
+        // The page's own closing link.
+        "/en/privacy",
       ]);
     } finally {
       handle.unmount();
