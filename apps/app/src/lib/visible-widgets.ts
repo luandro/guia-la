@@ -42,6 +42,17 @@ export function useVisibleWidgets(destination: DestinationKey) {
     : destinationWidgets;
 }
 
+/**
+ * The widgets whose screen has a host (src/widget-hosts), so it reads real
+ * data and has a way back. The others' routes are still placeholders.
+ * visible-widgets.test.ts fails when this list and that folder disagree.
+ */
+export const CONNECTED_WIDGETS: readonly string[] = [
+  "local-services",
+  "tides",
+  "transport",
+];
+
 /** The route's own catalog key, as the root page picks its link label. */
 export function widgetTitleKey(
   id: string,
