@@ -9,7 +9,13 @@
 // with a cached or fake body instead of an error the app can retry; (4) the
 // API child outlives the server.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -541,5 +547,64 @@ describe("story-server CLI with localApi", () => {
 
   it("SIGINT while the API child is still starting stops it and exits", async () => {
     await signalWhileStarting("SIGINT");
+  });
+
+  it("a process-group SIGTERM followed by the stop signal leaves no temp state", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "story-server-group-tmp-"));
+    const child = spawn(
+      process.execPath,
+      [serverScript, "--root", root, "--port", "0", "--local-api"],
+      {
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: true,
+        env: { ...process.env, TMPDIR: tmp },
+      },
+    );
+    let out = "";
+    let err = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      out += chunk;
+    });
+    child.stderr.on("data", (chunk: string) => {
+      err += chunk;
+    });
+    const exited = new Promise<{
+      code: number | null;
+      signal: NodeJS.Signals | null;
+    }>((resolve) =>
+      child.once("exit", (code, sig) => resolve({ code, signal: sig })),
+    );
+    try {
+      const deadline = Date.now() + 180_000;
+      while (
+        !out.includes("story-server: listening on ") &&
+        Date.now() < deadline
+      ) {
+        if (child.exitCode !== null || child.signalCode !== null) break;
+        await sleep(50);
+      }
+      expect(out, `no ready line; stderr: ${err}`).toContain(
+        "story-server: listening on ",
+      );
+      process.kill(-(child.pid as number), "SIGTERM");
+      await exited;
+      const leftover = () =>
+        readdirSync(tmp).filter(
+          (name) =>
+            name.startsWith("local-api-") || name.startsWith("miniflare-"),
+        );
+      const waitUntil = Date.now() + 20_000;
+      while (leftover().length > 0 && Date.now() < waitUntil) await sleep(100);
+      expect(leftover()).toEqual([]);
+    } finally {
+      try {
+        process.kill(-(child.pid as number), "SIGKILL");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
