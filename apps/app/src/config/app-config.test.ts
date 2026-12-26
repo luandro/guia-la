@@ -9,13 +9,8 @@ import {
   appVariantSchema,
   destinationForVariant,
 } from "./env.js";
-// Deep import, not the @guia-la/ui barrel: this file is exercised by the
-// pure-logic app tests (node environment), and the barrel transitively
-// imports react-native, whose Flow sources vite cannot parse there (same
-// constraint as place-row-accessibility.ts). The presets module itself is
-// pure data, so the splash test can compare against the real tokens.
 import { DESTINATION_IDS } from "@guia-la/core/identity";
-import { themePresets } from "@guia-la/ui/src/theme/presets";
+import { themePresets } from "@guia-la/ui";
 
 /**
  * app.config.ts and src/config/env.ts share core destination identity while

@@ -1,9 +1,4 @@
-// Deep import, not the @guia-la/ui barrel: this file is exercised by the
-// pure-logic app tests (node environment), and the barrel transitively
-// imports react-native, whose Flow sources vite cannot parse there. The
-// module itself is pure; move back to the barrel import when Phase 05's
-// component-test environment lands.
-import { listRowAccessibilityLabel } from "@guia-la/ui/src/components/listRowAccessibility";
+import { listRowAccessibilityLabel } from "@guia-la/ui";
 
 /**
  * The places-list row's accessible name (PR #19 review round 4). The
