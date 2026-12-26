@@ -663,6 +663,25 @@ describe("a photo changed under the same name", () => {
     expect(await (await next.request(path))!.text()).toBe("second");
   });
 
+  it("is not taken from the browser's own older download", async () => {
+    const visit = await seen();
+    const next = await update(visit);
+    await next.lifecycle("activate");
+    // The browser hands out its first download until it is told to check.
+    const { net } = visit;
+    const usual = net.fetch;
+    net.fetch = async (input, init) => {
+      const { cache } =
+        typeof input === "string"
+          ? (init ?? {})
+          : { cache: input.cache, ...init };
+      return cache === "no-cache" ? usual(input, init) : new Response("first");
+    };
+    await next.request(path);
+    net.online = false;
+    expect(await (await next.request(path))!.text()).toBe("second");
+  });
+
   it("is not downloaded again while it stays the same", async () => {
     const visit = await seen();
     write("en/places/farol.html", "corrected");

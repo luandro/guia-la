@@ -34,11 +34,13 @@ let tileSize: number;
 let running: number;
 let most: number;
 let asked: string[];
+let checked: string[];
 let register: () => Promise<unknown>;
 const map = () => stores.get("guia-map-v1")!;
 
-async function answer(url: string): Promise<Response> {
+async function answer(url: string, init?: RequestInit): Promise<Response> {
   asked.push(url);
+  if (init?.cache === "no-cache") checked.push(url);
   // A refusal comes back sooner than a tile does.
   if (broken?.test(url)) return new Response("busy", { status: 503 });
   running += 1;
@@ -78,6 +80,7 @@ beforeEach(() => {
   running = 0;
   most = 0;
   asked = [];
+  checked = [];
   register = async () => ({});
   vi.stubGlobal("caches", {
     open: async (name: string) => {
@@ -141,6 +144,11 @@ it("does not call a stopped save finished, and resumes it", async () => {
   expect(await readSavedCopy()).not.toBeNull();
   const tiles = asked.filter((url) => url.endsWith(".pbf"));
   expect(tiles.length).toBeLessThan(map().entries.size - kept + 5);
+});
+
+it("checks that a photo is the current one, and only the photos", async () => {
+  await save();
+  expect(checked).toEqual(["/photos/a.webp"]);
 });
 
 it("carries on without a file the provider does not have", async () => {
