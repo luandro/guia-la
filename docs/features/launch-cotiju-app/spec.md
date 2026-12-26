@@ -11,7 +11,7 @@
 5. **Loading replaces.** The file is the whole truth at launch. A load refuses to run once editors have worked in the database.
 6. **Tides** load nothing until a source permits it, so the API says they are unavailable. The Worker gets no cron trigger until then, because the scheduled import still reads a made-up source (`apps/api/src/scheduled.ts`).
 7. **No request logs.** They would hold visitor IP addresses.
-8. **The owner's commands ask first.** Each names the account, what it will change and what is online now, and changes nothing before a typed `yes`. Each launch ends by checking the site from outside.
+8. **The owner's commands ask first.** Each names the account and what it will change, and going back also names what is online now. Nothing changes before a typed `yes`. Each launch ends by checking the site from outside.
 9. **Going back restores code and data together.** Every launch writes the database's Time Travel bookmark from just before its load into the version's message, so `pnpm launch:back` can return both. Migrations are part of the database, so they go back too.
 10. **One file, both sides.** The build turns the content file into files in the shape of the app's fixtures, and Metro takes them in the fixtures' place, so the pages and the API show the same places. A site built from content is refused if a fixture id is anywhere in it.
 11. **Checked and made-up never mix.** A fixture carries a fixture id; a checked place carries its source, link and terms, which its page shows. The app's loader refuses a destination that holds both.
