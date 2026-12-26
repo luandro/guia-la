@@ -471,7 +471,8 @@ describe("compose CLI with authored manifests", () => {
         destinations: expected.destinations,
         includedWidgets: ids.map((id) => ({ id, version: "0.0.0" })),
         excludedWidgets: excluded,
-        capabilities: [],
+        // Every profile includes places, whose screen is a map.
+        capabilities: ["maps"],
         nativeDeps: [],
         routes: ids.map((id) => `/widgets/${id}`),
       });

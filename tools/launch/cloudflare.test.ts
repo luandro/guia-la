@@ -24,8 +24,10 @@ let checked: string[] = [];
 beforeAll(async () => {
   cloudflare = await startFakeCloudflare();
   const site = join(scratch, "export");
-  mkdirSync(site);
-  writeFileSync(join(site, "index.html"), "<!doctype html><p>home</p>");
+  for (const path of ["", "en", "pt-BR", "es", "fr", "nl", "de"]) {
+    mkdirSync(join(site, path), { recursive: true });
+    writeFileSync(join(site, path, "index.html"), "<!doctype html><p>home</p>");
+  }
 });
 afterAll(async () => {
   await cloudflare.close();

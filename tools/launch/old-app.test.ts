@@ -1,13 +1,9 @@
-// What a visitor of the old cotiju.app meets: old links, and a phone that
-// still opens the old app from its saved copy.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { runInNewContext } from "node:vm";
-
-import { describe, expect, it, vi } from "vitest";
+// What a visitor of the old cotiju.app meets when they follow an old link. A
+// phone that still opens the old app from its saved copy is in
+// tools/offline/offline.test.ts and apps/app/e2e/old-app-copy.spec.ts.
+import { describe, expect, it } from "vitest";
 
 import { OLD_LINKS, redirectsFile } from "./old-app";
-import { repoRoot } from "./worker-config";
 
 describe("redirectsFile", () => {
   it("sends every address of the old app to a page of the new one", () => {
@@ -34,6 +30,10 @@ describe("redirectsFile", () => {
     }
   });
 
+  it("leads the old map to the new one", () => {
+    expect(OLD_LINKS).toContainEqual(["/mapa", "/pt-BR/widgets/places"]);
+  });
+
   it("leads weather links to the screen that says weather isn't there yet", () => {
     // Its weather card and those words: packages/widgets/tides.
     const to = Object.fromEntries(OLD_LINKS);
@@ -53,54 +53,5 @@ describe("redirectsFile", () => {
     const lines = redirectsFile().trim().split("\n");
     expect(lines).toHaveLength(OLD_LINKS.length);
     for (const line of lines) expect(line).toMatch(/^\S+ \S+ 302$/);
-  });
-});
-
-describe("old-app-sw.js", () => {
-  it("clears what the old app saved, lets go of the phone and reloads it", async () => {
-    const saved = new Set([
-      "workbox-precache-v2-https://cotiju.app/",
-      "supabase-rest",
-      "osm-tiles",
-      "guia-pages-1",
-    ]);
-    const handlers: Record<string, (event: object) => void> = {};
-    const navigate = vi.fn(async () => null);
-    const self = {
-      addEventListener: (type: string, handler: () => void) => {
-        handlers[type] = handler;
-      },
-      skipWaiting: vi.fn(async () => {}),
-      registration: { unregister: vi.fn(async () => true) },
-      clients: {
-        matchAll: async () => [
-          { url: "https://cotiju.app/mare", navigate },
-          // A page the browser won't let the worker move.
-          { url: "x", navigate: async () => Promise.reject(new Error("no")) },
-        ],
-      },
-    };
-    const caches = {
-      keys: async () => [...saved],
-      delete: async (name: string) => saved.delete(name),
-    };
-    runInNewContext(
-      readFileSync(join(repoRoot, "tools/launch/old-app-sw.js"), "utf8"),
-      { self, caches },
-    );
-    const fire = async (type: string) => {
-      const pending: Promise<unknown>[] = [];
-      handlers[type]?.({ waitUntil: (p: Promise<unknown>) => pending.push(p) });
-      await Promise.all(pending);
-    };
-    await fire("install");
-    expect(self.skipWaiting).toHaveBeenCalled();
-    await fire("activate");
-    // The new site's own copies start with "guia-" and stay.
-    expect([...saved]).toEqual(["guia-pages-1"]);
-    expect(self.registration.unregister).toHaveBeenCalled();
-    expect(navigate).toHaveBeenCalledWith("https://cotiju.app/mare");
-    // Every request goes to the network.
-    expect(handlers).not.toHaveProperty("fetch");
   });
 });

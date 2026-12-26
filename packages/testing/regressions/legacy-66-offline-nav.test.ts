@@ -80,9 +80,11 @@ const places = loadFixture("cotijuba", "places");
 const WIDGET_LINKS = Object.keys(flagshipRegistry)
   .filter((id) => id !== "places" && new Set<string>(cotijuba.widgets).has(id))
   .map((id) => `/en/widgets/${id}`);
+// The map of the places comes first, above the other widgets.
+const MAP_LINK = "/en/widgets/places";
 const placeLinks = places.map((place) => `/en/places/${place.slug}`);
 /** Every link of the list, in order; the page's own closing link is last. */
-const LINKS = [...WIDGET_LINKS, ...placeLinks, "/en/privacy"];
+const LINKS = [MAP_LINK, ...WIDGET_LINKS, ...placeLinks, "/en/privacy"];
 
 function hrefs(container: HTMLElement): (string | null)[] {
   return [...container.querySelectorAll("a")].map((a) =>

@@ -12,6 +12,7 @@ export default defineConfig(
     "**/.expo/",
     ".worktrees/",
     "apps/app/assets/",
+    "apps/app/public/map/",
     "apps/app/.rnstorybook/storybook.requires.ts",
   ]),
   {

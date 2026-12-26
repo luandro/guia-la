@@ -46,6 +46,7 @@ export function exportSite(env: LaunchEnv, file?: ContentFile): string {
     APP_CONTENT_DIR: file ? contentDir : undefined,
   };
   run("pnpm", ["compose", "--profile", "cotijuba-web"], build);
+  run("pnpm", ["map:assets"], build);
   run(
     "pnpm",
     ["--dir", "apps/app", "exec", "expo", "export", "-p", "web", "--clear"],

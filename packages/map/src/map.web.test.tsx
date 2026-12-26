@@ -67,10 +67,14 @@ class FakeMarker {
   remove() {}
 }
 
+const library = vi.hoisted(() => ({ worker: "", noWebGl: false }));
 vi.mock("maplibre-gl", () => ({
-  default: { Map: FakeMap, Marker: FakeMarker },
-  Map: FakeMap,
+  Map: function (options: Record<string, unknown>) {
+    if (library.noWebGl) throw new Error("Failed to initialize WebGL");
+    return new FakeMap(options);
+  },
   Marker: FakeMarker,
+  setWorkerUrl: (url: string) => (library.worker = url),
 }));
 vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
 
@@ -83,6 +87,7 @@ let container: HTMLElement;
 let root: Root;
 
 beforeEach(() => {
+  library.noWebGl = false;
   maps.length = 0;
   markers.length = 0;
   container = document.createElement("div");
@@ -156,6 +161,46 @@ describe("web MapView", () => {
     expect(markers[0]!.element.getAttribute("data-marker-id")).toBe(
       "praia-do-farol",
     );
+  });
+
+  it("names each pin after its place", () => {
+    render({ ...base, markers: [{ ...farol, label: "Praia do Farol" }] });
+    expect(markers[0]!.element.getAttribute("aria-label")).toBe(
+      "Praia do Farol",
+    );
+  });
+
+  it("highlights the chosen pin without drawing the map again", () => {
+    render(base);
+    render({ ...base, selectedId: "vai-quem-quer" });
+    expect(maps).toHaveLength(1);
+    const pressed = () =>
+      markers.map((m) => m.element.getAttribute("aria-pressed"));
+    expect(pressed()).toEqual(["false", "true"]);
+    render({ ...base, selectedId: undefined });
+    expect(pressed()).toEqual(["false", "false"]);
+  });
+
+  it("keeps the visitor inside the area", () => {
+    const bounds = { west: -48.6, south: -1.3, east: -48.5, north: -1.2 };
+    render({ ...base, bounds });
+    expect(maps[0]!.options.maxBounds).toEqual([
+      [-48.6, -1.3],
+      [-48.5, -1.2],
+    ]);
+  });
+
+  it("loads its worker from the site", () => {
+    expect(library.worker).toMatch(/^\/map\/.+\.mjs$/);
+  });
+
+  it("says so when the browser cannot draw a map", () => {
+    library.noWebGl = true;
+    const onMapUnavailable = vi.fn();
+    const onTilesUnavailable = vi.fn();
+    render({ ...base, onMapUnavailable, onTilesUnavailable });
+    expect(onMapUnavailable).toHaveBeenCalledTimes(1);
+    expect(onTilesUnavailable).not.toHaveBeenCalled();
   });
 
   it("adds trail lines as GeoJSON once the style loads", () => {

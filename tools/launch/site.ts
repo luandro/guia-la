@@ -8,8 +8,9 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import { buildWorker } from "../offline/build-sw.mjs";
 import { redirectsFile } from "./old-app.ts";
-import { repoRoot, type LaunchEnv } from "./worker-config.ts";
+import type { LaunchEnv } from "./worker-config.ts";
 
 /**
  * Response headers for site files. The Worker sets its own on /v1/*. File
@@ -34,7 +35,7 @@ export function headersFile(env: LaunchEnv): string {
  * Copy the export to `siteDir`, without the pages Expo writes for its own
  * router (the literal "[locale]" templates, the "(widgets)" copies and the
  * route list), and add what Cloudflare looks for (the 404 page, headers and
- * redirects) and the worker that ends the old app's saved copy.
+ * redirects) and the worker that keeps the guide on phones.
  */
 export function prepareSite(
   exportDir: string,
@@ -71,8 +72,7 @@ export function prepareSite(
   }
   writeFileSync(join(siteDir, "_headers"), headersFile(env));
   writeFileSync(join(siteDir, "_redirects"), redirectsFile());
-  const worker = join(siteDir, "sw.js");
-  if (!existsSync(worker)) {
-    cpSync(join(repoRoot, "tools/launch/old-app-sw.js"), worker);
-  }
+  // Last: the offline worker lists the files that visitors can really get,
+  // with the photos and without the pages removed above.
+  buildWorker(siteDir);
 }

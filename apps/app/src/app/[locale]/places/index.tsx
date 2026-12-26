@@ -15,10 +15,13 @@ import {
   ShowingOriginalBadge,
 } from "@/components/journey-ui";
 import { NotFoundView } from "@/components/not-found-view";
+import { PlaceCover } from "@/components/place-photos";
 import { Screen } from "@/components/screen";
 import { SiteLinks } from "@/components/site-links";
 import type { DestinationKey } from "@/config/env";
 import { getJourneyDataset } from "@/data/destination";
+import { MAP_AREAS } from "@/data/map-area";
+import { registry } from "@/generated/registry";
 import { useDestination } from "@/hooks/use-destination";
 import { createT, isLocale, LOCALES } from "@/i18n";
 import { LocaleProvider } from "@/i18n/provider";
@@ -128,6 +131,26 @@ function ListContent() {
               {t("places.count", { count: state.data.places.length })}
             </Text>
           </View>
+          <View
+            style={{
+              gap: tokens.spacing.sm,
+              paddingHorizontal: tokens.spacing.lg,
+              paddingBottom: tokens.spacing.sm,
+            }}
+          >
+            <Link href={`/${locale}/widgets/places`} asChild>
+              <Pressable testID="map-link" style={linkTargetStyle(tokens)}>
+                <Text variant="body" style={{ color: tokens.colors.primary }}>
+                  {t("widgets.places.mapTitle")}
+                </Text>
+              </Pressable>
+            </Link>
+            <registry.places.SaveOffline
+              locale={locale}
+              bounds={MAP_AREAS[state.data.destination.id].bounds}
+              t={createT(locale)}
+            />
+          </View>
           <WidgetLinks
             locale={locale}
             destination={state.data.destination.id}
@@ -169,9 +192,9 @@ function WidgetLinks({
   // rely on the registry already being one destination's.
   const visibleWidgets = useVisibleWidgets(destination);
   // Only connected screens: a placeholder has nothing to show and no way
-  // back. The places widget is this page, and it has no host either.
-  const linked = Object.entries(visibleWidgets).filter(([id]) =>
-    CONNECTED_WIDGETS.includes(id),
+  // back. The map of the places widget has its own link above.
+  const linked = Object.entries(visibleWidgets).filter(
+    ([id]) => id !== "places" && CONNECTED_WIDGETS.includes(id),
   );
   if (linked.length === 0) return null;
   return (
@@ -252,6 +275,7 @@ function PlaceRow({
         markers,
       })}
     >
+      <PlaceCover place={place} />
       <ListRow
         title={content.name}
         description={label}
