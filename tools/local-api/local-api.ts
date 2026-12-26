@@ -126,9 +126,11 @@ async function main(argv: string[]): Promise<number> {
   });
   // The signals are caught in the same turn as the start begins, before any
   // of its work has run: a signal that arrives meanwhile still stops the
-  // server as soon as it is up, state directory included.
-  process.once("SIGTERM", onSignal);
-  process.once("SIGINT", onSignal);
+  // server as soon as it is up, state directory included. A stop can signal
+  // the whole process group, so the same signal can arrive twice; shutdown()
+  // runs once.
+  process.on("SIGTERM", onSignal);
+  process.on("SIGINT", onSignal);
 
   let api: LocalApi;
   try {

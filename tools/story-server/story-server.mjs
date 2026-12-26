@@ -98,7 +98,12 @@ export function forwardRequest(target, req, res) {
       answer.pipe(res);
     },
   );
+  // A browser that goes away ends the API's work on its request too.
+  res.once("close", () => {
+    if (!res.writableFinished) upstream.destroy();
+  });
   upstream.on("error", () => {
+    if (res.destroyed) return;
     if (res.headersSent) res.destroy();
     else refuse(res, 502, "local api did not answer");
   });
@@ -130,6 +135,8 @@ export function startStoryServer({
   let running = null;
   let starting = null;
   let startAbort = null;
+  // The stops under way: close() waits for one that it did not start.
+  let stopping = Promise.resolve();
   let closing;
   const startApi = async ({ tides = true } = {}) => {
     // A child started now would outlive the server that stops it.
@@ -164,7 +171,8 @@ export function startStoryServer({
     }
     const api = running;
     running = null;
-    if (api !== null) await api.stop();
+    if (api !== null) stopping = Promise.all([stopping, api.stop()]);
+    await stopping;
   };
   const apiState = () =>
     running !== null ? "running" : starting !== null ? "starting" : "stopped";
@@ -362,15 +370,21 @@ export function startStoryServer({
     return closing;
   };
 
-  if (signal !== undefined) {
-    const onAbort = () => {
-      void close().catch(() => {});
-    };
-    if (signal.aborted) onAbort();
-    else signal.addEventListener("abort", onAbort, { once: true });
-  }
-
   return new Promise((resolvePromise, rejectPromise) => {
+    // Cancelled before it listens, the server never calls back: the start is
+    // rejected here, once everything is closed. After the start this only
+    // closes, because the promise is settled.
+    signal?.addEventListener(
+      "abort",
+      () => {
+        void close()
+          .catch(() => {})
+          .then(() =>
+            rejectPromise(new Error("story server start was cancelled")),
+          );
+      },
+      { once: true },
+    );
     server.once("error", rejectPromise);
     server.listen(port, host, () => {
       server.off("error", rejectPromise);
