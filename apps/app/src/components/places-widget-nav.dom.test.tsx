@@ -5,9 +5,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DestinationData, Locale, Result } from "@guia-la/core";
 import { loadFixture } from "@guia-la/testing/fixtures";
 import { renderWithTheme } from "@guia-la/testing/render";
+import { addWidgetCopy, flagshipRegistry } from "@guia-la/testing/widgets";
 
-import { registry } from "@/generated/registry";
-import { createT, LOCALES } from "@/i18n";
+import { catalogs, createT, LOCALES } from "@/i18n";
+import { selectDestinationWidgets } from "@/lib/destination-switcher";
 
 /**
  * Places list widget navigation (M3b): the list links every other visible
@@ -37,6 +38,11 @@ vi.mock("@/data/flag-fixture", () => ({
   fixtureFlagProvider: {
     getFlags: (...args: unknown[]) => harness.getFlags(...args),
   },
+}));
+
+// Every destination's widgets, whatever profile was composed last.
+vi.mock("@/generated/registry", async () => ({
+  registry: (await import("@guia-la/testing/widgets")).flagshipRegistry,
 }));
 
 vi.mock("react-native-safe-area-context", () => ({
@@ -73,6 +79,8 @@ vi.mock("expo-router", async () => {
 
 const { default: PlacesList } = await import("@/app/[locale]/places/index");
 
+addWidgetCopy(catalogs);
+
 const destination = loadFixture("cotijuba", "destination");
 const categories = loadFixture("cotijuba", "categories");
 const places = loadFixture("cotijuba", "places");
@@ -103,9 +111,9 @@ function widgetLinks(container: HTMLElement): Element[] {
 }
 
 function visibleWidgetIds(hidden: string[] = []): string[] {
-  return Object.keys(registry).filter(
-    (id) => id !== "places" && !hidden.includes(id),
-  );
+  return Object.keys(
+    selectDestinationWidgets("cotijuba", flagshipRegistry),
+  ).filter((id) => id !== "places" && !hidden.includes(id));
 }
 
 beforeEach(() => {
