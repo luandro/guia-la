@@ -411,10 +411,12 @@ test.describe("while the API is stopped", () => {
     expect((await refused).status()).toBe(503);
     const retry = page.getByRole("button", { name: copy.common.retry });
     // One error for each read: the next boat and the timetables.
-    await expect(retry).toHaveCount(2);
-    await expect(
-      page.getByRole("alert").filter({ hasText: words.en.error }),
-    ).toHaveCount(2);
+    const alerts = page.getByRole("alert").filter({ hasText: words.en.error });
+    for (const each of [alerts, retry]) {
+      await expect(each).toHaveCount(2);
+      await expect(each.first()).toBeVisible();
+      await expect(each.last()).toBeVisible();
+    }
     // Nothing from before the stop is shown as current.
     await expect(page.getByText(/·\s*\d\d:\d\d/)).toHaveCount(0);
 

@@ -126,6 +126,35 @@ describe("forwardRequest", () => {
     }
   });
 
+  it("never sends a request on a connection the API may be closing", async () => {
+    // workerd closes a connection that was idle for 5 s, without a hint. A
+    // request sent on it at that moment is reset, and the visitor's read
+    // fails. This API resets every second request of a connection.
+    const seen = new WeakSet();
+    const api = createServer((req, res) => {
+      if (seen.has(req.socket)) return req.socket.destroy();
+      seen.add(req.socket);
+      res.end("answer");
+    });
+    const target = await listen(api);
+    const front = createServer((req, res) => forwardRequest(target, req, res));
+    const url = await listen(front);
+    try {
+      for (let read = 1; read <= 3; read++) {
+        const answer = await fetch(new URL("/v1/x", url));
+        expect([answer.status, await answer.text()], `read ${read}`).toEqual([
+          200,
+          "answer",
+        ]);
+      }
+    } finally {
+      front.closeAllConnections();
+      front.close();
+      api.closeAllConnections();
+      api.close();
+    }
+  });
+
   it("cancels the API's work when the browser goes away before the answer", async () => {
     // An API that takes the request and never answers it.
     let reached = () => {};
