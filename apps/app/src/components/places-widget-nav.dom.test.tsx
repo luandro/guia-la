@@ -201,7 +201,7 @@ describe("places list widget navigation", () => {
     }
   });
 
-  it("links no screen of a destination that has none connected", async () => {
+  it("links only the map of a destination that has no other screen connected", async () => {
     // Serra's trails and guides are still placeholders with no way back.
     harness.result = {
       ok: true,
@@ -217,11 +217,12 @@ describe("places list widget navigation", () => {
         [...handle.container.querySelectorAll("a")].map((link) =>
           link.getAttribute("href"),
         ),
-      ).toEqual(
-        loadFixture("serra", "places").map(
+      ).toEqual([
+        "/en/widgets/places",
+        ...loadFixture("serra", "places").map(
           (place) => `/en/places/${place.slug}`,
         ),
-      );
+      ]);
     } finally {
       handle.unmount();
     }
