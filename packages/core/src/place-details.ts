@@ -63,3 +63,71 @@ export const placeDetailsSchema = z.strictObject({
 });
 
 export type PlaceDetails = z.infer<typeof placeDetailsSchema>;
+
+const KNOWN_DETAIL_KEYS = new Set(["offers", "howToGetThere", "tips"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Lenient reader for `places.details` rows already stored in D1. Keeps
+ * `placeDetailsSchema` strict for content-file validation, while allowing an
+ * older build after `launch:back` to keep serving places whose details hold
+ * future offer IDs, keys, or locales (just omitting the unknown entries).
+ */
+export function parseStoredPlaceDetails(raw: unknown): {
+  details: PlaceDetails;
+  stripped: boolean;
+} {
+  if (!isRecord(raw)) return { details: {}, stripped: true };
+
+  let stripped = Object.keys(raw).some((key) => !KNOWN_DETAIL_KEYS.has(key));
+  const details: PlaceDetails = {};
+
+  if (raw.offers !== undefined) {
+    if (!Array.isArray(raw.offers)) {
+      stripped = true;
+    } else {
+      const seen = new Set<PlaceOffer>();
+      const validOffers: PlaceOffer[] = [];
+      for (const item of raw.offers) {
+        const parsed = placeOfferSchema.safeParse(item);
+        if (!parsed.success || seen.has(parsed.data)) {
+          stripped = true;
+          continue;
+        }
+        seen.add(parsed.data);
+        validOffers.push(parsed.data);
+      }
+      if (validOffers.length > 0) details.offers = validOffers;
+    }
+  }
+
+  for (const field of ["howToGetThere", "tips"] as const) {
+    const value = raw[field];
+    if (value === undefined) continue;
+    if (!isRecord(value)) {
+      stripped = true;
+      continue;
+    }
+    const valid: LocalizedNote = {};
+    for (const [locale, text] of Object.entries(value)) {
+      const parsedLocale = noteLocaleSchema.safeParse(locale);
+      if (!parsedLocale.success || typeof text !== "string") {
+        stripped = true;
+        continue;
+      }
+      const trimmed = text.trim();
+      if (isBlank(trimmed)) {
+        stripped = true;
+        continue;
+      }
+      valid[parsedLocale.data] = trimmed;
+    }
+    if (Object.keys(valid).length > 0) details[field] = valid;
+    else stripped = true;
+  }
+
+  return { details, stripped };
+}

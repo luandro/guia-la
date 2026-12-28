@@ -1,6 +1,10 @@
 import { OPERATIONS, placeDataSchema } from "@guia-la/contracts";
 import type { PlaceData } from "@guia-la/contracts";
-import { placeDetailsSchema, resolveNote, type Locale } from "@guia-la/core";
+import {
+  parseStoredPlaceDetails,
+  resolveNote,
+  type Locale,
+} from "@guia-la/core";
 import type { Context } from "hono";
 import { Hono } from "hono";
 
@@ -56,23 +60,24 @@ function present(
     };
   } = {};
   if (row.details !== null && row.details !== undefined) {
-    const parsedDetails = placeDetailsSchema.safeParse(row.details);
-    if (!parsedDetails.success) {
-      console.error("response row dropped", {
+    const { details: storedDetails, stripped } = parseStoredPlaceDetails(
+      row.details,
+    );
+    if (stripped) {
+      console.error("place details sanitized", {
         category: "contract_violation",
-        kind: "place",
+        kind: "place_details",
       });
-      return null;
     }
     const howTo = resolveNote(
-      parsedDetails.data.howToGetThere,
+      storedDetails.howToGetThere,
       locale,
       defaultLocale,
     );
-    const tips = resolveNote(parsedDetails.data.tips, locale, defaultLocale);
+    const tips = resolveNote(storedDetails.tips, locale, defaultLocale);
     details = {
-      ...(parsedDetails.data.offers && parsedDetails.data.offers.length > 0
-        ? { offers: parsedDetails.data.offers }
+      ...(storedDetails.offers && storedDetails.offers.length > 0
+        ? { offers: storedDetails.offers }
         : {}),
       ...(howTo
         ? {

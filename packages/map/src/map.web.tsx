@@ -31,15 +31,15 @@ const PIN_CSS = `
 .${PIN}{appearance:none;background:none;border:0;padding:0;width:44px;height:44px;cursor:pointer;color:var(--guia-pin,#0b6b5b)}
 .${PIN} svg{display:block;width:32px;height:44px;margin:0 auto;filter:drop-shadow(0 1px 2px rgb(0 0 0/.4))}
 .${PIN}[aria-pressed="true"]{color:var(--guia-pin-selected,#b3401a);z-index:1}
-.${PIN}[aria-pressed="true"] svg{transform:scale(1.2);transform-origin:50% 100%}
+.${PIN}[aria-pressed="true"] svg{transform:scale(1.22);transform-origin:50% 100%;filter:drop-shadow(0 3px 6px rgb(0 0 0/.55))}
+.${PIN}[aria-pressed="true"] .${PIN}-body{stroke:var(--guia-pin-selected-ring,#111);stroke-width:3.2}
 .${PIN}:focus-visible{outline:3px solid currentColor;outline-offset:2px;border-radius:8px}
 `;
-const DEFAULT_PIN_SVG =
-  '<svg viewBox="0 0 32 44" aria-hidden="true"><path fill="currentColor" stroke="#fff" stroke-width="2" d="M16 43C16 43 30 26 30 15A14 14 0 0 0 2 15C2 26 16 43 16 43Z"/><circle cx="16" cy="15" r="5" fill="#fff"/></svg>';
+const DEFAULT_PIN_SVG = `<svg viewBox="0 0 32 44" aria-hidden="true"><path class="${PIN}-body" fill="currentColor" stroke="#fff" stroke-width="2" d="M16 43C16 43 30 26 30 15A14 14 0 0 0 2 15C2 26 16 43 16 43Z"/><circle cx="16" cy="15" r="5" fill="#fff"/></svg>`;
 
 function pinSvg(icon?: CategoryId): string {
   if (!icon) return DEFAULT_PIN_SVG;
-  return `<svg viewBox="0 0 32 44" aria-hidden="true"><path fill="currentColor" stroke="#fff" stroke-width="2" d="M16 43C16 43 30 26 30 15A14 14 0 0 0 2 15C2 26 16 43 16 43Z"/><g transform="translate(8,7) scale(0.6667)" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${KIND_ICON_PATHS[icon]}</g></svg>`;
+  return `<svg viewBox="0 0 32 44" aria-hidden="true"><path class="${PIN}-body" fill="currentColor" stroke="#fff" stroke-width="2" d="M16 43C16 43 30 26 30 15A14 14 0 0 0 2 15C2 26 16 43 16 43Z"/><g transform="translate(8,7) scale(0.6667)" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${KIND_ICON_PATHS[icon]}</g></svg>`;
 }
 
 export function MapView(props: MapViewProps) {

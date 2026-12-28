@@ -60,6 +60,7 @@ export { KIND_ICON_PATHS } from "./kind-icons";
 export {
   PLACE_OFFERS,
   localizedNoteSchema,
+  parseStoredPlaceDetails,
   placeDetailsSchema,
   placeOfferSchema,
   placeOffersSchema,
