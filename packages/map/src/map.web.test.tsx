@@ -191,6 +191,29 @@ describe("web MapView", () => {
     expect(el.innerHTML).toContain("M3 9l9-5 9 5H3z");
   });
 
+  it("gives a selected kind-colored marker a visual ring cue beyond scale", () => {
+    render({
+      ...base,
+      selectedId: farol.id,
+      markers: [
+        {
+          ...farol,
+          label: "Casa de Cultura",
+          color: "#7B2D6E",
+          icon: "culture",
+        },
+      ],
+    });
+    const el = markers[0]!.element;
+    expect(el.getAttribute("aria-pressed")).toBe("true");
+    expect(el.style.getPropertyValue("--guia-pin")).toBe("#7B2D6E");
+    expect(el.querySelector("path.guia-la-pin-body")).not.toBeNull();
+    const css = container.querySelector("style")?.textContent ?? "";
+    expect(css).toMatch(
+      /\[aria-pressed="true"\]\s+\.guia-la-pin-body\{[^}]*stroke:[^;}]+;[^}]*stroke-width:[^;}]+/,
+    );
+  });
+
   it("highlights the chosen pin without drawing the map again", () => {
     render(base);
     render({ ...base, selectedId: "vai-quem-quer" });

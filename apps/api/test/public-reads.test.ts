@@ -337,6 +337,66 @@ describe("GET /v1/destinations/:slug/places/:placeSlug", () => {
     expect(plainBody.data).not.toHaveProperty("tips");
   });
 
+  it("keeps serving a place whose stored details hold future offers, keys or locales", async () => {
+    await w.stand
+      .prepare("UPDATE places SET details = ? WHERE id = ?")
+      .bind(
+        JSON.stringify({
+          offers: ["toilets", "future_offer", "pix"],
+          futureKey: { v: 1 },
+          howToGetThere: { en: "Walk from the pier.", ja: "未来" },
+          tips: { en: "Bring water." },
+        }),
+        IDS.a.place,
+      )
+      .run();
+
+    const detailRes = await w.get(
+      "/v1/destinations/cotijuba/places/praia?locale=en",
+    );
+    expect(detailRes.status).toBe(200);
+    const detailBody = placeResponseSchema.parse(await detailRes.json());
+    expect(detailBody.data).toMatchObject({
+      offers: ["toilets", "pix"],
+      how_to_get_there: {
+        value: "Walk from the pier.",
+        locale: "en",
+        fallback: false,
+        machineTranslated: false,
+      },
+      tips: {
+        value: "Bring water.",
+        locale: "en",
+        fallback: false,
+        machineTranslated: false,
+      },
+    });
+
+    const listRes = await w.get(
+      "/v1/destinations/cotijuba/places?locale=en&limit=100",
+    );
+    expect(listRes.status).toBe(200);
+    const listBody = placeListResponseSchema.parse(await listRes.json());
+    expect(listBody.data.map((p) => p.id)).toContain(IDS.a.place);
+  });
+
+  it("keeps serving a place whose stored details are malformed", async () => {
+    await w.stand
+      .prepare("UPDATE places SET details = ? WHERE id = ?")
+      .bind(
+        JSON.stringify({ offers: "not-an-array", howToGetThere: 42 }),
+        IDS.a.place,
+      )
+      .run();
+
+    const res = await w.get("/v1/destinations/cotijuba/places/praia?locale=en");
+    expect(res.status).toBe(200);
+    const body = placeResponseSchema.parse(await res.json());
+    expect(body.data.offers).toBeUndefined();
+    expect(body.data.how_to_get_there).toBeUndefined();
+    expect(body.data.name.value).toBe("SEED-A praia en");
+  });
+
   it("a draft is 404 by slug and by id; so is an unservable place", async () => {
     await expectError(
       await w.get("/v1/destinations/cotijuba/places/rascunho"),
