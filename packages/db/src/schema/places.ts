@@ -11,7 +11,7 @@ import {
   unique,
 } from "drizzle-orm/sqlite-core";
 
-import type { ContentEntry, Locale } from "@guia-la/core";
+import type { ContentEntry, Locale, PlaceDetails } from "@guia-la/core";
 
 import { isJsonObject, provenance, provenanceChecks } from "./columns";
 import { destinationId } from "./destinations";
@@ -62,6 +62,8 @@ export const places = sqliteTable(
      * that advanced the version without auditing cannot make it fire.
      */
     writeToken: text("write_token"),
+    /** Optional place details (offers, howToGetThere, tips) kept outside content for rollback compatibility. */
+    details: text("details", { mode: "json" }).$type<PlaceDetails>(),
   },
   (t) => [
     unique("places_destination_id_id").on(t.destinationId, t.id),
@@ -81,5 +83,7 @@ export const places = sqliteTable(
     // 0002 adds this as a constraint of the version column itself: SQLite
     // cannot add a table-level constraint without rebuilding the table.
     check("places_version", sql`${t.version} >= 1`),
+    // 0005 adds this one the same way.
+    check("places_details_json", isJsonObject(t.details)),
   ],
 );

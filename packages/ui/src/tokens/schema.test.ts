@@ -63,6 +63,16 @@ function baselinePreset(): ThemePreset {
       light: { ...baselineColors },
       dark: { ...baselineColors, background: "#0C1F1B", text: "#F2EDE0" },
     },
+    kinds: {
+      beach: { background: "#0B6B78", foreground: "#FFFFFF" },
+      restaurant: { background: "#A84414", foreground: "#FFFFFF" },
+      stay: { background: "#3B4D8C", foreground: "#FFFFFF" },
+      waterfall: { background: "#155E9E", foreground: "#FFFFFF" },
+      trail: { background: "#216B3E", foreground: "#FFFFFF" },
+      culture: { background: "#7B2D6E", foreground: "#FFFFFF" },
+      attraction: { background: "#8C5200", foreground: "#FFFFFF" },
+      service: { background: "#455A64", foreground: "#FFFFFF" },
+    },
     ...baselineScales,
   };
 }

@@ -86,8 +86,10 @@ describe("resolveNote", () => {
   });
 
   it("falls back to the default locale and marks it", () => {
-    expect(
-      resolveNote({ "pt-BR": "Leve água." }, "en", "pt-BR"),
-    ).toEqual({ text: "Leve água.", locale: "pt-BR", isFallback: true });
+    expect(resolveNote({ "pt-BR": "Leve água." }, "en", "pt-BR")).toEqual({
+      text: "Leve água.",
+      locale: "pt-BR",
+      isFallback: true,
+    });
   });
 });

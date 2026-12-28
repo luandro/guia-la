@@ -42,12 +42,17 @@ export function sampleContent(now: Date): unknown {
   return {
     destination: "cotijuba",
     sample: true,
-    places: places.map(({ slug, category, location, verifiedAt, content }) => ({
-      slug,
-      category,
-      location,
-      content,
-      checkedAt: verifiedAt,
+    places: places.map((place) => ({
+      slug: place.slug,
+      category: place.category,
+      location: place.location,
+      content: place.content,
+      ...("offers" in place && place.offers ? { offers: place.offers } : {}),
+      ...("howToGetThere" in place && place.howToGetThere
+        ? { howToGetThere: place.howToGetThere }
+        : {}),
+      ...("tips" in place && place.tips ? { tips: place.tips } : {}),
+      checkedAt: place.verifiedAt,
       ...SOURCE,
     })),
     boats: [

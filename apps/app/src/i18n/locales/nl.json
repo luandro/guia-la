@@ -48,6 +48,7 @@
     "tideNote": "Getijden van {{station}}. Niet voor navigatie.",
     "seeTides": "Getijden bekijken",
     "start": "Om te beginnen",
+    "exploreKinds": "Verken per type",
     "allPlaces": "Alle plekken bekijken"
   },
   "places": {
@@ -86,7 +87,23 @@
     "favoriteSave": "Opslaan",
     "favoriteSaved": "Opgeslagen",
     "saveFavoriteLabel": "Opslaan: {{name}} bij favorieten",
-    "removeFavoriteLabel": "Opgeslagen: {{name}} uit favorieten verwijderen"
+    "removeFavoriteLabel": "Opgeslagen: {{name}} uit favorieten verwijderen",
+    "about": "Over",
+    "howToGetThere": "Hoe kom je er",
+    "offers": "Wat er te vinden is",
+    "tips": "Tips"
+  },
+  "offers": {
+    "food": "Eten",
+    "drinks": "Drinken",
+    "toilets": "Toiletten",
+    "shower": "Douche",
+    "shade": "Schaduw",
+    "parking": "Parkeren",
+    "stay": "Verblijf",
+    "wheelchair": "Rolstoeltoegankelijk",
+    "card": "Kaartbetaling",
+    "pix": "Pix"
   },
   "privacy": {
     "title": "Privacy en correcties",

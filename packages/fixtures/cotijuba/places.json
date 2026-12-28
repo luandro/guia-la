@@ -37,6 +37,15 @@
         "summary": "Ruhiger Strand an der Nordspitze der Insel; bei Ebbe tauchen Sandbänke auf.",
         "machineTranslated": true
       }
+    },
+    "offers": ["food", "drinks", "shade", "toilets", "pix"],
+    "howToGetThere": {
+      "pt-BR": "Caminhada de exemplo a partir do ponto de chegada, seguindo pela estrada principal.",
+      "en": "Synthetic walk from the arrival point along the main road."
+    },
+    "tips": {
+      "pt-BR": "Exemplo: leve água e protetor solar.",
+      "en": "Synthetic tip: bring water and sunscreen."
     }
   },
   {
@@ -167,6 +176,106 @@
         "summary": "Kort aarden pad naar de ruïnes van de oude vuurtoren, met uitkijkpunt aan het eind.",
         "machineTranslated": true
       }
+    }
+  },
+  {
+    "id": "fx-cotijuba-008",
+    "slug": "casa-de-cultura-do-porto",
+    "category": "culture",
+    "location": { "lat": -1.263, "lng": -48.553 },
+    "source": "synthetic",
+    "verifiedAt": "2026-11-22",
+    "content": {
+      "pt-BR": {
+        "name": "Casa de Cultura do Porto",
+        "summary": "Espaço cultural fictício perto do porto, com exposições e oficinas locais.",
+        "machineTranslated": false
+      },
+      "en": {
+        "name": "Port Culture House",
+        "summary": "Synthetic cultural space near the port with local exhibitions and workshops.",
+        "machineTranslated": true
+      },
+      "es": {
+        "name": "Casa de Cultura del Puerto",
+        "summary": "Espacio cultural ficticio cerca del puerto con exposiciones y talleres locales.",
+        "machineTranslated": true
+      },
+      "fr": {
+        "name": "Maison de la Culture du Port",
+        "summary": "Espace culturel fictif près du port avec expositions et ateliers locaux.",
+        "machineTranslated": true
+      },
+      "nl": {
+        "name": "Cultuurhuis bij de haven",
+        "summary": "Fictieve culturele plek bij de haven met lokale tentoonstellingen en workshops.",
+        "machineTranslated": true
+      },
+      "de": {
+        "name": "Kulturhaus am Hafen",
+        "summary": "Fiktiver Kulturort nahe dem Hafen mit lokalen Ausstellungen und Workshops.",
+        "machineTranslated": true
+      }
+    },
+    "offers": ["toilets", "wheelchair"],
+    "howToGetThere": {
+      "pt-BR": "Caminhada fictícia de 5 minutos saindo da vila.",
+      "en": "Synthetic 5-minute walk from the village."
+    },
+    "tips": {
+      "pt-BR": "Dica de exemplo em português: confira o horário antes de ir."
+    }
+  },
+  {
+    "id": "fx-cotijuba-009",
+    "slug": "mirante-da-enseada",
+    "category": "attraction",
+    "location": { "lat": -1.258, "lng": -48.536 },
+    "source": "synthetic",
+    "verifiedAt": "2026-11-22",
+    "content": {
+      "pt-BR": {
+        "name": "Mirante da Enseada",
+        "summary": "Mirante fictício com vista aberta para o rio e o pôr do sol.",
+        "machineTranslated": false
+      },
+      "en": {
+        "name": "Cove Overlook",
+        "summary": "Synthetic overlook with wide views of the river and sunset.",
+        "machineTranslated": true
+      }
+    },
+    "howToGetThere": {
+      "pt-BR": "Acesso de exemplo pela estrada leste, a pé ou de mototáxi."
+    }
+  },
+  {
+    "id": "fx-cotijuba-010",
+    "slug": "posto-de-apoio-do-cais",
+    "category": "service",
+    "location": { "lat": -1.27, "lng": -48.554 },
+    "source": "synthetic",
+    "verifiedAt": "2026-11-22",
+    "content": {
+      "pt-BR": {
+        "name": "Posto de Apoio do Cais",
+        "summary": "Ponto fictício de apoio ao visitante com sombra e informações.",
+        "machineTranslated": false
+      },
+      "en": {
+        "name": "Pier Support Point",
+        "summary": "Synthetic visitor support point with shade and basic information.",
+        "machineTranslated": true
+      }
+    },
+    "offers": ["toilets", "wheelchair", "shade"],
+    "howToGetThere": {
+      "pt-BR": "Local de exemplo logo ao lado da chegada dos barcos.",
+      "en": "Synthetic location right beside the boat arrival area."
+    },
+    "tips": {
+      "pt-BR": "Exemplo: ponto coberto para esperar o barco.",
+      "en": "Synthetic tip: covered spot while waiting for the boat."
     }
   }
 ]

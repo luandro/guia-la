@@ -166,7 +166,9 @@ describe("places host", () => {
 
   it("passes categoryId to the map for consistent kind icon and color", () => {
     open("en");
-    const ids = new Set(props?.places.map((p) => (p as { categoryId?: string }).categoryId));
+    const ids = new Set(
+      props?.places.map((p) => (p as { categoryId?: string }).categoryId),
+    );
     expect(ids.has("culture")).toBe(true);
     expect(ids.has("attraction")).toBe(true);
     expect(ids.has("service")).toBe(true);

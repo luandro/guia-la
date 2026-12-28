@@ -158,7 +158,7 @@ describe("legacy-60-spinner (#60: async view has no deadline, error or retry)", 
     try {
       await vi.advanceTimersByTimeAsync(0);
       expect(driver.state.status).toBe("loaded");
-      expect(driver.state.data?.places).toHaveLength(7);
+      expect(driver.state.data?.places).toHaveLength(10);
     } finally {
       cancelLoaded();
     }

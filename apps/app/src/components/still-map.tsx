@@ -79,10 +79,14 @@ export function StillMap({
                     borderRadius: radius.full,
                     borderWidth: 2,
                     borderColor: colors.onBar,
-                    backgroundColor: colors.bar,
+                    backgroundColor: tokens.kinds[place.category].background,
                   }}
                 >
-                  <Icon name={place.category} color={colors.onBar} size={18} />
+                  <Icon
+                    name={place.category}
+                    color={tokens.kinds[place.category].foreground}
+                    size={18}
+                  />
                 </View>
               </Pressable>
             </Link>
@@ -156,10 +160,14 @@ export function PlaceOnMap({
             borderRadius: radius.full,
             borderWidth: 2,
             borderColor: colors.onBar,
-            backgroundColor: colors.bar,
+            backgroundColor: tokens.kinds[place.category].background,
           }}
         >
-          <Icon name={place.category} color={colors.onBar} size={18} />
+          <Icon
+            name={place.category}
+            color={tokens.kinds[place.category].foreground}
+            size={18}
+          />
         </View>
       </View>
     </View>

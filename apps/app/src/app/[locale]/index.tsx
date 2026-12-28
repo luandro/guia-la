@@ -5,13 +5,15 @@ import { Pressable, ScrollView, View } from "react-native";
 
 import {
   resolveContent,
+  type Category,
   type DestinationData,
   type Locale,
   type Place,
 } from "@guia-la/core";
-import { Band, Heading, Text, useTheme } from "@guia-la/ui";
+import { Band, Heading, MIN_HIT_TARGET, Text, useTheme } from "@guia-la/ui";
 
 import { DrawnMap } from "@/components/drawn-map";
+import { Icon } from "@/components/icon";
 import {
   EmptyView,
   ErrorView,
@@ -25,6 +27,7 @@ import { NextBoats } from "@/components/next-boats";
 import { NotFoundView } from "@/components/not-found-view";
 import { Picture } from "@/components/picture";
 import { coverUri } from "@/components/place-photos";
+import { kindsOf } from "@/components/places-top";
 import { RiverStrip } from "@/components/river-strip";
 import { Screen } from "@/components/screen";
 import { SiteLinks } from "@/components/site-links";
@@ -116,7 +119,11 @@ function HomeContent() {
   );
 }
 
-function Guide({ data: { destination, places } }: { data: DestinationData }) {
+function Guide({
+  data: { destination, categories, places },
+}: {
+  data: DestinationData;
+}) {
   const { t, i18n } = useTranslation();
   const { tokens } = useTheme();
   const locale = i18n.language as Locale;
@@ -156,6 +163,7 @@ function Guide({ data: { destination, places } }: { data: DestinationData }) {
             tides={"tides" in widgets}
           />
         ) : null}
+        <ExploreKinds categories={categories} places={places} />
         <Starters places={places} defaultLocale={destination.defaultLocale} />
         <View style={{ gap: spacing.sm, padding: spacing.lg }}>
           {"places" in widgets ? (
@@ -315,6 +323,99 @@ function TextLink({
         </Text>
       </Pressable>
     </Link>
+  );
+}
+
+/** A tile for each kind that has at least one place, opening the filtered list. */
+function ExploreKinds({
+  categories,
+  places,
+}: {
+  categories: readonly Category[];
+  places: readonly Place[];
+}) {
+  const { t, i18n } = useTranslation();
+  const { tokens } = useTheme();
+  const locale = i18n.language as Locale;
+  const { colors, radius, spacing } = tokens;
+  const used = kindsOf({
+    categories: [...categories],
+    places: [...places],
+  });
+  if (used.length === 0) return null;
+  const rows: Category[][] = [];
+  for (let i = 0; i < used.length; i += 2) {
+    rows.push(used.slice(i, i + 2));
+  }
+  return (
+    <View
+      testID="explore-kinds"
+      style={{
+        gap: spacing.md,
+        paddingHorizontal: spacing.lg,
+        paddingTop: spacing.xl,
+      }}
+    >
+      <Heading level={2}>{t("home.exploreKinds")}</Heading>
+      <View style={{ gap: spacing.sm }}>
+        {rows.map((row, rowIndex) => (
+          <View
+            key={rowIndex}
+            style={{ flexDirection: "row", gap: spacing.sm }}
+          >
+            {row.map(({ id, label }) => {
+              const kindColor = tokens.kinds[id];
+              return (
+                <Link
+                  key={id}
+                  href={
+                    `/${locale}/places?kind=${encodeURIComponent(id)}` as Href
+                  }
+                  asChild
+                >
+                  <Pressable
+                    testID={`kind-tile-${id}`}
+                    style={{
+                      flex: 1,
+                      minHeight: MIN_HIT_TARGET,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: spacing.sm,
+                      padding: spacing.sm,
+                      borderRadius: radius.lg,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      backgroundColor: colors.surface,
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 36,
+                        height: 36,
+                        borderRadius: radius.full,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: kindColor.background,
+                      }}
+                    >
+                      <Icon name={id} color={kindColor.foreground} size={20} />
+                    </View>
+                    <Text
+                      variant="label"
+                      numberOfLines={2}
+                      style={{ flex: 1, color: colors.text }}
+                    >
+                      {label[locale]}
+                    </Text>
+                  </Pressable>
+                </Link>
+              );
+            })}
+            {row.length === 1 ? <View style={{ flex: 1 }} /> : null}
+          </View>
+        ))}
+      </View>
+    </View>
   );
 }
 

@@ -53,6 +53,9 @@ export function siteContent(content: CheckedContent): Record<string, unknown> {
     license: row.license,
     verifiedAt: row.checkedAt,
     content: row.content,
+    ...(row.offers && row.offers.length > 0 ? { offers: row.offers } : {}),
+    ...(row.howToGetThere ? { howToGetThere: row.howToGetThere } : {}),
+    ...(row.tips ? { tips: row.tips } : {}),
     // The permission's date is the owner's record, not the visitor's.
     photos: row.photos?.map((photo) => placePhotoSchema.strip().parse(photo)),
   }));

@@ -191,9 +191,13 @@ describe("contentSql", () => {
   it("stores place details separately so an older version of the site still runs on the new database", () => {
     const db = database();
     const content = sample();
-    const oldPlace = { ...content.places[0]!, slug: "old-place" };
+    const basePlace = { ...content.places[0]! };
+    delete basePlace.offers;
+    delete basePlace.howToGetThere;
+    delete basePlace.tips;
+    const oldPlace = { ...basePlace, slug: "old-place" };
     const detailedPlace = {
-      ...content.places[0]!,
+      ...basePlace,
       slug: "detailed-place",
       category: "culture" as const,
       offers: ["toilets", "wheelchair"] as const,

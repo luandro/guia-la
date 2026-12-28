@@ -1,6 +1,6 @@
 import { OPERATIONS, placeDataSchema } from "@guia-la/contracts";
 import type { PlaceData } from "@guia-la/contracts";
-import type { Locale } from "@guia-la/core";
+import { placeDetailsSchema, resolveNote, type Locale } from "@guia-la/core";
 import type { Context } from "hono";
 import { Hono } from "hono";
 
@@ -40,6 +40,62 @@ function present(
     });
     return null;
   }
+  let details: {
+    offers?: string[];
+    how_to_get_there?: {
+      value: string;
+      locale: Locale;
+      fallback: boolean;
+      machineTranslated: boolean;
+    };
+    tips?: {
+      value: string;
+      locale: Locale;
+      fallback: boolean;
+      machineTranslated: boolean;
+    };
+  } = {};
+  if (row.details !== null && row.details !== undefined) {
+    const parsedDetails = placeDetailsSchema.safeParse(row.details);
+    if (!parsedDetails.success) {
+      console.error("response row dropped", {
+        category: "contract_violation",
+        kind: "place",
+      });
+      return null;
+    }
+    const howTo = resolveNote(
+      parsedDetails.data.howToGetThere,
+      locale,
+      defaultLocale,
+    );
+    const tips = resolveNote(parsedDetails.data.tips, locale, defaultLocale);
+    details = {
+      ...(parsedDetails.data.offers && parsedDetails.data.offers.length > 0
+        ? { offers: parsedDetails.data.offers }
+        : {}),
+      ...(howTo
+        ? {
+            how_to_get_there: {
+              value: howTo.text,
+              locale: howTo.locale,
+              fallback: howTo.isFallback,
+              machineTranslated: false,
+            },
+          }
+        : {}),
+      ...(tips
+        ? {
+            tips: {
+              value: tips.text,
+              locale: tips.locale,
+              fallback: tips.isFallback,
+              machineTranslated: false,
+            },
+          }
+        : {}),
+    };
+  }
   const item = {
     id: row.id,
     slug: row.slug,
@@ -47,6 +103,7 @@ function present(
     location: { lat: row.lat, lng: row.lng },
     name,
     summary,
+    ...details,
     source: row.source,
     source_url: row.sourceUrl,
     checked_at: row.checkedAt.toISOString(),
@@ -87,7 +144,11 @@ function resolveLocale(
   };
 }
 
-const anyFallback = (p: PlaceData) => p.name.fallback || p.summary.fallback;
+const anyFallback = (p: PlaceData) =>
+  p.name.fallback ||
+  p.summary.fallback ||
+  Boolean(p.how_to_get_there?.fallback) ||
+  Boolean(p.tips?.fallback);
 
 /**
  * Eligibility is applied before the limit. Rows are read in pages of the

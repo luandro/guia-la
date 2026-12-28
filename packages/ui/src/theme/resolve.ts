@@ -61,6 +61,7 @@ export function selectTokens(
 ): ThemeTokens {
   return {
     colors: { ...preset.colors[mode] },
+    kinds: { ...preset.kinds },
     typography: preset.typography,
     spacing: preset.spacing,
     radius: preset.radius,

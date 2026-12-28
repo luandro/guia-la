@@ -129,9 +129,21 @@ const manrope = 'Manrope, system-ui, -apple-system, "Segoe UI", sans-serif';
  * The two backgrounds are the ones from before: the phone apps' splash screen
  * repeats them (app.config.ts), and changing that file spends store builds.
  */
+const kindColors = {
+  beach: { background: "#0B6B78", foreground: "#FFFFFF" },
+  restaurant: { background: "#A84414", foreground: "#FFFFFF" },
+  stay: { background: "#3B4D8C", foreground: "#FFFFFF" },
+  waterfall: { background: "#155E9E", foreground: "#FFFFFF" },
+  trail: { background: "#216B3E", foreground: "#FFFFFF" },
+  culture: { background: "#7B2D6E", foreground: "#FFFFFF" },
+  attraction: { background: "#8C5200", foreground: "#FFFFFF" },
+  service: { background: "#455A64", foreground: "#FFFFFF" },
+} as const;
+
 export const cotijubaPreset: ThemePreset = {
   id: "cotijuba",
   defaultMode: "light",
+  kinds: kindColors,
   colors: {
     light: {
       background: "#F7F3E8",
@@ -186,6 +198,7 @@ export const cotijubaPreset: ThemePreset = {
 export const serraPreset: ThemePreset = {
   id: "serra",
   defaultMode: "light",
+  kinds: kindColors,
   colors: {
     light: {
       background: "#F4F2ED",

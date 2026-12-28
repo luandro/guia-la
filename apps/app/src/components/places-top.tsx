@@ -2,10 +2,10 @@ import { Link, type Href } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 
-import type { DestinationData, Locale } from "@guia-la/core";
+import type { CategoryId, DestinationData, Locale } from "@guia-la/core";
 import { Heading, MIN_HIT_TARGET, Text, useTheme } from "@guia-la/ui";
 
-import { Icon, type IconName } from "@/components/icon";
+import { Icon } from "@/components/icon";
 import { LanguageLink } from "@/components/language-link";
 
 /**
@@ -125,7 +125,7 @@ export function KindChips({
   const used = kindsOf({ categories, places });
   const showKinds = used.length >= 2;
   if (!showKinds && !onToggleSaved) return null;
-  const chips: { id: string | null; label: string; icon?: IconName }[] = [
+  const chips: { id: string | null; label: string; icon?: CategoryId }[] = [
     { id: null, label: t("places.allKinds") },
     ...used.map(({ id, label }) => ({ id, label: label[locale], icon: id })),
   ];
@@ -176,7 +176,13 @@ export function KindChips({
         >
           {chips.map(({ id, label, icon }) => {
             const on = id === kind;
-            const color = on ? colors.onHighlight : colors.text;
+            const kindColor = icon ? tokens.kinds[icon] : null;
+            const chipBackground = on
+              ? (kindColor?.background ?? colors.highlight)
+              : colors.soft;
+            const textColor = on
+              ? (kindColor?.foreground ?? colors.onHighlight)
+              : colors.text;
             return (
               <Pressable
                 key={id ?? "all"}
@@ -191,11 +197,32 @@ export function KindChips({
                   gap: spacing.xs,
                   paddingHorizontal: spacing.lg,
                   borderRadius: radius.full,
-                  backgroundColor: on ? colors.highlight : colors.soft,
+                  backgroundColor: chipBackground,
                 }}
               >
-                {icon ? <Icon name={icon} color={color} size={20} /> : null}
-                <Text variant="label" style={{ color }}>
+                {icon && kindColor ? (
+                  on ? (
+                    <Icon name={icon} color={kindColor.foreground} size={18} />
+                  ) : (
+                    <View
+                      style={{
+                        width: 24,
+                        height: 24,
+                        borderRadius: radius.full,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: kindColor.background,
+                      }}
+                    >
+                      <Icon
+                        name={icon}
+                        color={kindColor.foreground}
+                        size={14}
+                      />
+                    </View>
+                  )
+                ) : null}
+                <Text variant="label" style={{ color: textColor }}>
                   {label}
                 </Text>
               </Pressable>

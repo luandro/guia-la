@@ -291,12 +291,15 @@ describe("parseCheckedContent", () => {
   it.each(["howToGetThere", "tips"])(
     "refuses blank, empty, unknown-locale, or default-locale-missing %s",
     (field) => {
-      expect(problem({ ...file, places: [{ ...place, [field]: {} }] })).toContain(
-        `places.0.${field}`,
-      );
+      expect(
+        problem({ ...file, places: [{ ...place, [field]: {} }] }),
+      ).toContain(`places.0.${field}`);
       for (const blank of ["", " ", "\u200B"]) {
         expect(
-          problem({ ...file, places: [{ ...place, [field]: { "pt-BR": blank } }] }),
+          problem({
+            ...file,
+            places: [{ ...place, [field]: { "pt-BR": blank } }],
+          }),
         ).toContain(`places.0.${field}`);
       }
       expect(

@@ -60,7 +60,7 @@ describe("loadDestination", () => {
     if (!result.ok) return;
     expect(result.value.destination.id).toBe("cotijuba");
     expect(result.value.destination.defaultLocale).toBe("pt-BR");
-    expect(result.value.places).toHaveLength(7);
+    expect(result.value.places).toHaveLength(10);
     expect(result.value.categories.length).toBeGreaterThan(0);
   });
 

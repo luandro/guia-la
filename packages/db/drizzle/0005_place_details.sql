@@ -1,0 +1,1 @@
+ALTER TABLE `places` ADD `details` text CHECK (json_valid(`places`.`details`) AND json_type(`places`.`details`) = 'object');

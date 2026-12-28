@@ -1,4 +1,4 @@
-import { localeSchema } from "@guia-la/core";
+import { localeSchema, placeOffersSchema } from "@guia-la/core";
 import { z } from "zod";
 
 import { slugSchema } from "./destination";
@@ -27,6 +27,9 @@ export const placeDataSchema = z.strictObject({
   }),
   name: localizedValueSchema,
   summary: localizedValueSchema,
+  offers: placeOffersSchema.optional(),
+  how_to_get_there: localizedValueSchema.optional(),
+  tips: localizedValueSchema.optional(),
   source: z.string().min(1),
   source_url: z.url(),
   checked_at: z.iso.datetime(),

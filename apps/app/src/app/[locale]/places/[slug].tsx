@@ -3,8 +3,13 @@ import type { Metadata } from "expo-router/server";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
-import { resolveContent, type Locale, type Place } from "@guia-la/core";
-import { Heading, Text, useTheme } from "@guia-la/ui";
+import {
+  resolveContent,
+  resolveNote,
+  type Locale,
+  type Place,
+} from "@guia-la/core";
+import { Chip, Heading, Text, useTheme } from "@guia-la/ui";
 
 import { BackButton } from "@/components/back-button";
 import { FavoriteButton } from "@/components/favorite-button";
@@ -16,6 +21,7 @@ import {
   OfflineHint,
   ShowingOriginalBadge,
 } from "@/components/journey-ui";
+import { KindBadge } from "@/components/kind-badge";
 import { LanguageLink } from "@/components/language-link";
 import { NotFoundView } from "@/components/not-found-view";
 import { Picture } from "@/components/picture";
@@ -168,6 +174,13 @@ function DetailContent({ slug }: { slug: string }) {
 
   const map = DRAWN_MAPS[destination.id];
   const { colors, radius, spacing } = tokens;
+  const howTo = resolveNote(
+    place.howToGetThere,
+    locale,
+    destination.defaultLocale,
+  );
+  const tips = resolveNote(place.tips, locale, destination.defaultLocale);
+  const offers = place.offers ?? [];
 
   return (
     <Screen>
@@ -214,41 +227,71 @@ function DetailContent({ slug }: { slug: string }) {
           <View style={{ gap: spacing.xl, padding: spacing.lg }}>
             <View style={{ gap: spacing.sm }}>
               {category ? (
+                <KindBadge
+                  category={place.category}
+                  label={category.label[locale]}
+                />
+              ) : null}
+              <Heading level={1}>{content.name}</Heading>
+            </View>
+            <View testID="section-about" style={{ gap: spacing.sm }}>
+              <Heading level={2}>{t("places.about")}</Heading>
+              <Text variant="body">{content.summary}</Text>
+              {content.isFallback || content.machineTranslated ? (
                 <View
                   style={{
                     flexDirection: "row",
-                    alignItems: "center",
-                    gap: spacing.xs,
+                    // Both badges are visible at once on fallback+translated
+                    // content; without wrapping the second is clipped on narrow
+                    // screens or at large text.
+                    flexWrap: "wrap",
+                    gap: spacing.md,
                   }}
                 >
-                  <Icon
-                    name={place.category}
-                    color={colors.textMuted}
-                    size={22}
-                  />
-                  <Text variant="label" style={{ color: colors.textMuted }}>
-                    {category.label[locale]}
-                  </Text>
+                  {content.isFallback && (
+                    <ShowingOriginalBadge locale={content.locale} />
+                  )}
+                  {content.machineTranslated && <MachineTranslatedBadge />}
                 </View>
               ) : null}
-              <Heading level={1}>{content.name}</Heading>
-              <Text variant="body">{content.summary}</Text>
-              <View
-                style={{
-                  flexDirection: "row",
-                  // Both badges are visible at once on fallback+translated
-                  // content; without wrapping the second is clipped on narrow
-                  // screens or at large text.
-                  flexWrap: "wrap",
-                  gap: spacing.md,
-                }}
-              >
-                {content.isFallback && (
-                  <ShowingOriginalBadge locale={content.locale} />
-                )}
-                {content.machineTranslated && <MachineTranslatedBadge />}
-              </View>
             </View>
+            {howTo ? (
+              <View
+                testID="section-how-to-get-there"
+                style={{ gap: spacing.sm }}
+              >
+                <Heading level={2}>{t("places.howToGetThere")}</Heading>
+                <Text variant="body">{howTo.text}</Text>
+                {howTo.isFallback ? (
+                  <ShowingOriginalBadge locale={howTo.locale} />
+                ) : null}
+              </View>
+            ) : null}
+            {offers.length > 0 ? (
+              <View testID="section-offers" style={{ gap: spacing.sm }}>
+                <Heading level={2}>{t("places.offers")}</Heading>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    flexWrap: "wrap",
+                    gap: spacing.sm,
+                  }}
+                >
+                  {offers.map((offer) => (
+                    <Chip key={offer} label={t(`offers.${offer}`)} />
+                  ))}
+                </View>
+              </View>
+            ) : null}
+            {tips ? (
+              <View testID="section-tips" style={{ gap: spacing.sm }}>
+                <Heading level={2}>{t("places.tips")}</Heading>
+                <Text variant="body">{tips.text}</Text>
+                {tips.isFallback ? (
+                  <ShowingOriginalBadge locale={tips.locale} />
+                ) : null}
+              </View>
+            ) : null}
             <View
               style={{
                 flexDirection: "row",

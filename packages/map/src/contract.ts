@@ -6,7 +6,7 @@
  * Coordinates are {lat, lng} objects; GeoJSON geometry keeps the GeoJSON
  * [lng, lat(, elevation)] position order.
  */
-import { isSlug } from "@guia-la/core";
+import { CATEGORY_IDS, isSlug } from "@guia-la/core";
 import { z } from "zod";
 
 const latitude = z.number().min(-90).max(90);
@@ -46,6 +46,13 @@ export const mapMarkerSchema = z.object({
   position: latLngSchema,
   /** The place's name in the visitor's language: the pin's accessible name. */
   label: z.string().trim().min(1).optional(),
+  /** Optional pin fill color (#RGB or #RRGGBB) from the theme's kind palette. */
+  color: z
+    .string()
+    .regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, "hex color")
+    .optional(),
+  /** Optional place kind id so the pin shows the same icon as the list and home. */
+  icon: z.enum(CATEGORY_IDS).optional(),
 });
 export type MapMarker = z.infer<typeof mapMarkerSchema>;
 

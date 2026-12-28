@@ -1,3 +1,5 @@
+import { KIND_ICON_PATHS } from "@guia-la/core";
+
 import { Picture } from "@/components/picture";
 
 /** Our own line icons, on a 24 by 24 grid. */
@@ -24,15 +26,7 @@ const PATHS = {
   favorite:
     '<path d="M12 20.500s-7.500-4.700-7.500-10.200a4.300 4.300 0 0 1 7.500-2.900 4.300 4.300 0 0 1 7.500 2.900c0 5.500-7.500 10.200-7.500 10.200z"/>',
   // The kinds of place, by their ids.
-  beach:
-    '<path d="M12 21l1.500-12M3.500 11C5 5 11 2.500 16.500 4.500S22 11 21 13.500zM3 21h18"/>',
-  restaurant:
-    '<path d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21v-7M17 14c-3 0-3-11 0-11z"/>',
-  stay: '<path d="M3 19V6M3 16h18v3M21 16v-3a3 3 0 0 0-3-3h-8v6M3 13h7"/><circle cx="6.500" cy="10.500" r="1.500"/>',
-  waterfall:
-    '<path d="M4 4h16M8 4v11M12 4v13M16 4v11M3 19c2 0 2 1.500 4.500 1.500S10 19 12 19s2.500 1.500 4.500 1.500S19 19 21 19"/>',
-  trail:
-    '<path d="M8 21c0-4 8-4 8-8S8 9 8 5"/><path d="M8 5V3M16 13l3-3M8 21H5"/>',
+  ...KIND_ICON_PATHS,
 } as const;
 export type IconName = keyof typeof PATHS;
 

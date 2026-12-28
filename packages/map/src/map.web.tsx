@@ -10,6 +10,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { Map as MapLibreMap, Marker, setWorkerUrl } from "maplibre-gl";
 import { createElement, Fragment, useEffect, useRef } from "react";
 
+import { KIND_ICON_PATHS, type CategoryId } from "@guia-la/core";
 import type { StyleSpecification } from "maplibre-gl";
 
 import { type MapViewProps, mapViewPropsSchema } from "./contract";
@@ -33,8 +34,13 @@ const PIN_CSS = `
 .${PIN}[aria-pressed="true"] svg{transform:scale(1.2);transform-origin:50% 100%}
 .${PIN}:focus-visible{outline:3px solid currentColor;outline-offset:2px;border-radius:8px}
 `;
-const PIN_SVG =
+const DEFAULT_PIN_SVG =
   '<svg viewBox="0 0 32 44" aria-hidden="true"><path fill="currentColor" stroke="#fff" stroke-width="2" d="M16 43C16 43 30 26 30 15A14 14 0 0 0 2 15C2 26 16 43 16 43Z"/><circle cx="16" cy="15" r="5" fill="#fff"/></svg>';
+
+function pinSvg(icon?: CategoryId): string {
+  if (!icon) return DEFAULT_PIN_SVG;
+  return `<svg viewBox="0 0 32 44" aria-hidden="true"><path fill="currentColor" stroke="#fff" stroke-width="2" d="M16 43C16 43 30 26 30 15A14 14 0 0 0 2 15C2 26 16 43 16 43Z"/><g transform="translate(8,7) scale(0.6667)" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${KIND_ICON_PATHS[icon]}</g></svg>`;
+}
 
 export function MapView(props: MapViewProps) {
   const {
@@ -166,7 +172,12 @@ export function MapView(props: MapViewProps) {
       button.type = "button";
       button.className = PIN;
       button.dataset.markerId = marker.id;
-      button.innerHTML = PIN_SVG;
+      if (marker.icon) button.dataset.markerKind = marker.icon;
+      if (marker.color) {
+        button.style.setProperty("--guia-pin", marker.color);
+        button.style.setProperty("--guia-pin-selected", marker.color);
+      }
+      button.innerHTML = pinSvg(marker.icon);
       button.setAttribute("aria-pressed", "false");
       if (marker.label) button.setAttribute("aria-label", marker.label);
       button.addEventListener("click", () =>

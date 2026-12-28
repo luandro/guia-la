@@ -4,10 +4,13 @@ import type { CategoryId, Vehicle } from "@guia-la/core";
 
 import crossing from "../../assets/art/crossing.svg";
 import cotijubaMap from "../../assets/art/cotijuba-map.svg";
+import attraction from "../../assets/art/kind-attraction.svg";
 import beach from "../../assets/art/kind-beach.svg";
+import culture from "../../assets/art/kind-culture.svg";
 import mototaxi from "../../assets/art/mototaxi.svg";
 import pier from "../../assets/art/pier.svg";
 import restaurant from "../../assets/art/kind-restaurant.svg";
+import service from "../../assets/art/kind-service.svg";
 import stay from "../../assets/art/kind-stay.svg";
 import trail from "../../assets/art/kind-trail.svg";
 import moto from "../../assets/art/vehicle-moto.svg";
@@ -77,6 +80,9 @@ export const KIND_DRAWINGS: Record<CategoryId, Drawing> = {
   stay,
   waterfall: trail,
   trail,
+  culture,
+  attraction,
+  service,
 };
 
 /** What a driver drives. */

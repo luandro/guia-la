@@ -157,8 +157,13 @@ export function contentSql(content: CheckedContent, env: LaunchEnv): string {
         ),
       }),
     ),
-    ...content.places.map((row) =>
-      insert("places", {
+    ...content.places.map((row) => {
+      const details = {
+        ...(row.offers && row.offers.length > 0 ? { offers: row.offers } : {}),
+        ...(row.howToGetThere ? { howToGetThere: row.howToGetThere } : {}),
+        ...(row.tips ? { tips: row.tips } : {}),
+      };
+      return insert("places", {
         id: rowId(row.slug),
         destination_id: id,
         slug: row.slug,
@@ -166,9 +171,11 @@ export function contentSql(content: CheckedContent, env: LaunchEnv): string {
         lat: row.location.lat,
         lng: row.location.lng,
         content: JSON.stringify(row.content),
+        details:
+          Object.keys(details).length > 0 ? JSON.stringify(details) : null,
         ...provenance(row),
-      }),
-    ),
+      });
+    }),
     ...content.boats.map((row) =>
       insert("boat_schedules", {
         id: rowId(row.slug),

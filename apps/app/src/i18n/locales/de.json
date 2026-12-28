@@ -48,6 +48,7 @@
     "tideNote": "Gezeiten für {{station}}. Nicht zur Navigation.",
     "seeTides": "Gezeiten ansehen",
     "start": "Gute Orte für den Anfang",
+    "exploreKinds": "Nach Art entdecken",
     "allPlaces": "Alle Orte ansehen"
   },
   "places": {
@@ -86,7 +87,23 @@
     "favoriteSave": "Speichern",
     "favoriteSaved": "Gespeichert",
     "saveFavoriteLabel": "Speichern: {{name}} als Favorit",
-    "removeFavoriteLabel": "Gespeichert: {{name}} aus Favoriten entfernen"
+    "removeFavoriteLabel": "Gespeichert: {{name}} aus Favoriten entfernen",
+    "about": "Über diesen Ort",
+    "howToGetThere": "Anreise",
+    "offers": "Was es dort gibt",
+    "tips": "Tipps"
+  },
+  "offers": {
+    "food": "Essen",
+    "drinks": "Getränke",
+    "toilets": "Toiletten",
+    "shower": "Dusche",
+    "shade": "Schatten",
+    "parking": "Parkplatz",
+    "stay": "Unterkunft",
+    "wheelchair": "Rollstuhlgerecht",
+    "card": "Kartenzahlung",
+    "pix": "Pix"
   },
   "privacy": {
     "title": "Datenschutz und Korrekturen",

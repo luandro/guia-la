@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentType, ReactNode } from "react";
 import { View } from "react-native";
 
-import { resolveContent, type Locale } from "@guia-la/core";
+import { resolveContent, type CategoryId, type Locale } from "@guia-la/core";
 import { Button, Text, useTheme } from "@guia-la/ui";
 
 import {
@@ -40,6 +40,7 @@ export interface PlacesWidget {
         slug: string;
         name: string;
         category?: string;
+        categoryId?: CategoryId;
         summary?: string;
         location: { lat: number; lng: number };
       }[];
@@ -180,6 +181,7 @@ function HostBody({ locale, t, widget }: PlacesHostProps) {
             category: categories.find(({ id }) => id === place.category)?.label[
               locale
             ],
+            categoryId: place.category,
             location: place.location,
           };
         })}

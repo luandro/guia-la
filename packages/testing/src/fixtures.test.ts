@@ -11,8 +11,8 @@ describe("loadFixture", () => {
   });
 
   it("returns the validated category and place arrays", () => {
-    expect(loadFixture("cotijuba", "categories")).toHaveLength(4);
-    expect(loadFixture("cotijuba", "places")).toHaveLength(7);
+    expect(loadFixture("cotijuba", "categories")).toHaveLength(7);
+    expect(loadFixture("cotijuba", "places")).toHaveLength(10);
     expect(loadFixture("serra", "places")).toHaveLength(5);
   });
 

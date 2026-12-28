@@ -19,6 +19,25 @@
   `packages/widgets/local-services`, `apps/app/src/widget-hosts/local-services.tsx`.
   Its risk is a person listed without a yes; the content file refuses that, and
   `checked-content.test.ts`, `launch.test.ts` and `screen.test.tsx` hold it.
+- **Files of place details (#222) and new kinds (#220):**
+  `packages/core/src/{domain,content,place-details,kind-icons,index}.ts`,
+  `packages/ui/src/{tokens/types,tokens/schema,theme/presets,theme/resolve,index}.ts`,
+  `packages/db/src/schema/places.ts`, `packages/db/drizzle/0005_place_details.sql`,
+  `packages/contracts/src/{checked-content,place}.ts`,
+  `apps/api/src/routes/v1/places.ts`,
+  `packages/map/src/{contract,map.web}.tsx`,
+  `packages/widgets/places/src/map.tsx`,
+  `apps/app/assets/art/kind-{culture,attraction,service}.svg`,
+  `apps/app/src/data/destination-art.ts`,
+  `apps/app/src/components/{icon,kind-badge,place-card,places-top,still-map}.tsx`,
+  `apps/app/src/app/[locale]/{index,places/[slug]}.tsx`,
+  `apps/app/src/widget-hosts/places.tsx`,
+  `apps/app/src/i18n/locales/*.json`,
+  `tools/launch/{content-sql,site-content,sample-content}.ts`,
+  `packages/fixtures/cotijuba/{categories,places}.json`.
+  Its risk is breaking an older site during `launch:back`; optional fields live
+  in nullable `places.details`, keeping `places.content` strict and clean, and
+  `schema.test.ts` and `launch.test.ts` prove older reads/inserts/updates work.
 - **Tests that prove the first:** `river-day.test.ts`, `bottom-bar.test.ts`,
   `destination-art.test.ts`, `home.dom.test.tsx`, the raw-HTML checks of
   `s1-cluster-check.mjs`, and the journeys on a 320 px phone.

@@ -121,7 +121,9 @@ describe("place page", () => {
 
   it.each(UI_LOCALES)("%s: every line is in the catalog", async (locale) => {
     const page = await show({ locale });
-    expect(page.innerHTML).not.toMatch(/(?:places|home|common|offers)\.[a-z]|\{\{/i);
+    expect(page.innerHTML).not.toMatch(
+      /(?:places|home|common|offers)\.[a-z]|\{\{/i,
+    );
   });
 
   it("shows sections in order: about, how to get there, what it offers, tips", async () => {

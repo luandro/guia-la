@@ -3,6 +3,7 @@ import {
   openFreeMapLiberty,
   type BBox,
   type LatLng,
+  type MapMarker,
   type MapViewProps,
 } from "@guia-la/map";
 import { Button, Heading, Text, useTheme } from "@guia-la/ui";
@@ -11,10 +12,13 @@ import { Linking, Platform, ScrollView, View } from "react-native";
 
 import { loadMap } from "./load-map";
 
+type PlaceKindId = NonNullable<MapMarker["icon"]>;
+
 export interface MapPlace {
   slug: string;
   name: string;
   category?: string;
+  categoryId?: PlaceKindId;
   summary?: string;
   location: LatLng;
 }
@@ -213,10 +217,16 @@ export function PlacesMap({
               center={focused?.location ?? center}
               zoom={focused ? FOCUS_ZOOM : zoom}
               bounds={bounds}
-              markers={places.map(({ slug, name, location }) => ({
+              markers={places.map(({ slug, name, location, categoryId }) => ({
                 id: slug,
                 position: location,
                 label: name,
+                ...(categoryId
+                  ? {
+                      color: tokens.kinds[categoryId].background,
+                      icon: categoryId,
+                    }
+                  : {}),
               }))}
               selectedId={selected}
               onMarkerPress={setSelected}
@@ -245,12 +255,31 @@ export function PlacesMap({
         >
           <Heading level={2}>{place.name}</Heading>
           {place.category ? (
-            <Text
-              variant="bodySmall"
-              style={{ color: tokens.colors.textMuted }}
-            >
-              {place.category}
-            </Text>
+            place.categoryId ? (
+              <View
+                style={{
+                  alignSelf: "flex-start",
+                  paddingHorizontal: tokens.spacing.sm,
+                  paddingVertical: tokens.spacing.xs,
+                  borderRadius: tokens.radius.full,
+                  backgroundColor: tokens.kinds[place.categoryId].background,
+                }}
+              >
+                <Text
+                  variant="label"
+                  style={{ color: tokens.kinds[place.categoryId].foreground }}
+                >
+                  {place.category}
+                </Text>
+              </View>
+            ) : (
+              <Text
+                variant="bodySmall"
+                style={{ color: tokens.colors.textMuted }}
+              >
+                {place.category}
+              </Text>
+            )
           ) : null}
           {place.summary ? <Text>{place.summary}</Text> : null}
           {actions(place)}

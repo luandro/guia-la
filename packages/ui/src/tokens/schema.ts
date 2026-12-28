@@ -1,3 +1,4 @@
+import { CATEGORY_IDS } from "@guia-la/core";
 import { z } from "zod";
 
 import {
@@ -51,10 +52,20 @@ export const elevationScaleSchema = z.record(
   nonnegativeInt,
 );
 
+export const kindColorSchema = z.strictObject({
+  background: colorHexSchema,
+  foreground: colorHexSchema,
+});
+export const kindColorMapSchema = z.record(
+  z.enum(CATEGORY_IDS),
+  kindColorSchema,
+);
+
 export const themePresetSchema = z.strictObject({
   id: z.string().min(1),
   defaultMode: themeModeSchema,
   colors: z.strictObject({ light: colorSetSchema, dark: colorSetSchema }),
+  kinds: kindColorMapSchema,
   typography: typographyScaleSchema,
   spacing: spacingScaleSchema,
   radius: radiusScaleSchema,

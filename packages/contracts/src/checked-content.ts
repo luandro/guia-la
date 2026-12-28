@@ -6,7 +6,9 @@ import {
   destinationIdSchema,
   isBlank,
   localeSchema,
+  localizedNoteSchema,
   MAX_PLACE_PHOTOS,
+  placeOffersSchema,
   placePhotoSchema,
   siteContactSchema,
   VEHICLES,
@@ -74,6 +76,9 @@ export const checkedPlaceSchema = z.strictObject({
   category: z.enum(CATEGORY_IDS),
   location,
   content,
+  offers: placeOffersSchema.optional(),
+  howToGetThere: localizedNoteSchema.optional(),
+  tips: localizedNoteSchema.optional(),
   photos: z.array(checkedPhotoSchema).max(MAX_PLACE_PHOTOS).optional(),
   ...provenance,
 });
@@ -267,6 +272,14 @@ export function parseCheckedContent(
     ? [
         ...parsed.data.places.flatMap((row, index) => [
           [`places.${index}.content`, row.content] as const,
+          ...(row.howToGetThere !== undefined
+            ? ([
+                [`places.${index}.howToGetThere`, row.howToGetThere] as const,
+              ] as const)
+            : []),
+          ...(row.tips !== undefined
+            ? ([[`places.${index}.tips`, row.tips] as const] as const)
+            : []),
           ...(row.photos ?? []).map(
             (photo, n) =>
               [`places.${index}.photos.${n}.alt`, photo.alt] as const,

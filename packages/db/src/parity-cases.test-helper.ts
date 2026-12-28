@@ -23,6 +23,9 @@ function check(condition: unknown, message: string): asserts condition {
 async function setup(db: D1Like) {
   await applyMigrations(db as never);
   const ab = await seedAB(db);
+  // Wrangler applies migrations outside any Worker invocation; on the Vitest
+  // stand-in, reset before the parity case body runs (workerd ignores this).
+  (db as { resetInvocation?: () => void }).resetInvocation?.();
   return {
     ab,
     a: forDestination(db, ab.a),

@@ -48,6 +48,7 @@
     "tideNote": "Horários da maré em {{station}}. Não use para navegar.",
     "seeTides": "Ver as marés",
     "start": "Para começar",
+    "exploreKinds": "Explorar por tipo",
     "allPlaces": "Ver todos os lugares"
   },
   "places": {
@@ -86,7 +87,23 @@
     "favoriteSave": "Salvar favorito",
     "favoriteSaved": "Salvo",
     "saveFavoriteLabel": "Salvar favorito: {{name}}",
-    "removeFavoriteLabel": "Salvo: remover {{name}} dos favoritos"
+    "removeFavoriteLabel": "Salvo: remover {{name}} dos favoritos",
+    "about": "Sobre",
+    "howToGetThere": "Como chegar",
+    "offers": "O que tem lá",
+    "tips": "Dicas"
+  },
+  "offers": {
+    "food": "Comida",
+    "drinks": "Bebidas",
+    "toilets": "Banheiros",
+    "shower": "Chuveiro",
+    "shade": "Sombra",
+    "parking": "Estacionamento",
+    "stay": "Hospedagem",
+    "wheelchair": "Acesso para cadeirante",
+    "card": "Cartão",
+    "pix": "Pix"
   },
   "privacy": {
     "title": "Privacidade e correções",

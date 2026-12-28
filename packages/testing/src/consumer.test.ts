@@ -56,7 +56,7 @@ describe("@guia-la/testing entry points", () => {
     const render = await import("@guia-la/testing/render");
 
     expect(typeof network.networkFail).toBe("function");
-    expect(fixtures.loadFixture("cotijuba", "places")).toHaveLength(7);
+    expect(fixtures.loadFixture("cotijuba", "places")).toHaveLength(10);
     expect(belem.BELEM_TIME_ZONE).toBe("America/Belem");
     expect(typeof clock.withBelemClock).toBe("function");
     expect(typeof render.renderWithTheme).toBe("function");

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { destinationIdSchema } from "./identity";
+import { localizedNoteSchema, placeOffersSchema } from "./place-details";
 import { isSlug } from "./slug";
 
 /**
@@ -67,6 +68,9 @@ export const CATEGORY_IDS = [
   "stay",
   "waterfall",
   "trail",
+  "culture",
+  "attraction",
+  "service",
 ] as const;
 
 export type CategoryId = (typeof CATEGORY_IDS)[number];
@@ -182,6 +186,9 @@ const placeFields = z.object({
       (content) => Object.keys(content).length > 0,
       "at least one locale entry",
     ),
+  offers: placeOffersSchema.optional(),
+  howToGetThere: localizedNoteSchema.optional(),
+  tips: localizedNoteSchema.optional(),
 });
 
 /**

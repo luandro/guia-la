@@ -10,6 +10,7 @@ import {
   MachineTranslatedBadge,
   ShowingOriginalBadge,
 } from "@/components/journey-ui";
+import { KindBadge } from "@/components/kind-badge";
 import { Picture } from "@/components/picture";
 import { coverUri } from "@/components/place-photos";
 import { KIND_DRAWINGS } from "@/data/destination-art";
@@ -98,11 +99,7 @@ export function PlaceCard({
             <Heading level={large ? 2 : 3} style={{ color: colors.onBar }}>
               {content.name}
             </Heading>
-            {kind ? (
-              <Text variant="label" style={{ color: colors.highlight }}>
-                {kind}
-              </Text>
-            ) : null}
+            {kind ? <KindBadge category={place.category} label={kind} /> : null}
             {large ? (
               <Text variant="body" style={{ color: colors.onBar }}>
                 {content.summary}

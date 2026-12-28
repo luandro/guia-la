@@ -48,6 +48,7 @@
     "tideNote": "Tide times for {{station}}. Not for navigation.",
     "seeTides": "See the tides",
     "start": "Good places to start",
+    "exploreKinds": "Explore by kind",
     "allPlaces": "See all the places"
   },
   "places": {
@@ -86,7 +87,23 @@
     "favoriteSave": "Save favorite",
     "favoriteSaved": "Saved",
     "saveFavoriteLabel": "Save favorite: {{name}}",
-    "removeFavoriteLabel": "Saved: remove {{name}} from favorites"
+    "removeFavoriteLabel": "Saved: remove {{name}} from favorites",
+    "about": "About",
+    "howToGetThere": "How to get there",
+    "offers": "What it offers",
+    "tips": "Tips"
+  },
+  "offers": {
+    "food": "Food",
+    "drinks": "Drinks",
+    "toilets": "Toilets",
+    "shower": "Shower",
+    "shade": "Shade",
+    "parking": "Parking",
+    "stay": "Places to stay",
+    "wheelchair": "Wheelchair access",
+    "card": "Card payment",
+    "pix": "Pix"
   },
   "privacy": {
     "title": "Privacy and corrections",

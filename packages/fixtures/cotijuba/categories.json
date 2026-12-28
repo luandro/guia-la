@@ -42,5 +42,38 @@
       "nl": "Pad",
       "de": "Wanderweg"
     }
+  },
+  {
+    "id": "culture",
+    "label": {
+      "pt-BR": "Cultura",
+      "en": "Culture",
+      "es": "Cultura",
+      "fr": "Culture",
+      "nl": "Cultuur",
+      "de": "Kultur"
+    }
+  },
+  {
+    "id": "attraction",
+    "label": {
+      "pt-BR": "Atração",
+      "en": "Attraction",
+      "es": "Atracción",
+      "fr": "Attraction",
+      "nl": "Attractie",
+      "de": "Attraktion"
+    }
+  },
+  {
+    "id": "service",
+    "label": {
+      "pt-BR": "Serviço útil",
+      "en": "Useful service",
+      "es": "Servicio útil",
+      "fr": "Service utile",
+      "nl": "Nuttige dienst",
+      "de": "Nützlicher Dienst"
+    }
   }
 ]

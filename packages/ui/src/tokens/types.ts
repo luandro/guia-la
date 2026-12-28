@@ -1,3 +1,5 @@
+import type { CategoryId } from "@guia-la/core";
+
 /**
  * Token contract (phase 03, task 3): the design-system vocabulary as data.
  *
@@ -86,9 +88,14 @@ export const ELEVATION_LEVELS = ["none", "low", "mid", "high"] as const;
 export type ElevationLevel = (typeof ELEVATION_LEVELS)[number];
 export type ElevationScale = Record<ElevationLevel, number>;
 
+/** Foreground/background pair for one place kind (always paired with its icon and label). */
+export type KindColor = { background: string; foreground: string };
+export type KindColorMap = Record<CategoryId, KindColor>;
+
 /** The full token set a component consumes, resolved to one mode. */
 export type ThemeTokens = {
   colors: ColorSet;
+  kinds: KindColorMap;
   typography: TypographyScale;
   spacing: SpacingScale;
   radius: RadiusScale;
@@ -106,6 +113,7 @@ export type ThemePreset = {
   id: string;
   defaultMode: ThemeMode;
   colors: { light: ColorSet; dark: ColorSet };
+  kinds: KindColorMap;
   webFontFamily?: string;
   typography: TypographyScale;
   spacing: SpacingScale;

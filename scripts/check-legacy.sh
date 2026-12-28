@@ -64,7 +64,16 @@ import sys
 
 fixtures = sys.argv[1]
 LOCALES = ["pt-BR", "en", "es", "fr", "nl", "de"]
-CATEGORIES = {"beach", "restaurant", "stay", "waterfall", "trail"}
+CATEGORIES = {
+    "beach",
+    "restaurant",
+    "stay",
+    "waterfall",
+    "trail",
+    "culture",
+    "attraction",
+    "service",
+}
 errors = []
 
 dest_dirs = sorted(
