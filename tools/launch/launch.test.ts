@@ -187,6 +187,78 @@ describe("contentSql", () => {
     );
     expect(edited()).toEqual({ edited: 1 });
   });
+
+  it("stores place details separately so an older version of the site still runs on the new database", () => {
+    const db = database();
+    const content = sample();
+    const oldPlace = { ...content.places[0]!, slug: "old-place" };
+    const detailedPlace = {
+      ...content.places[0]!,
+      slug: "detailed-place",
+      category: "culture" as const,
+      offers: ["toilets", "wheelchair"] as const,
+      howToGetThere: { "pt-BR": "Caminhe do trapiche." },
+      tips: { "pt-BR": "Leve água." },
+    };
+    // Cast as checked input before implementation updates the type.
+    db.exec(
+      contentSql(
+        {
+          ...content,
+          places: [oldPlace, detailedPlace as unknown as typeof oldPlace],
+        },
+        "test",
+      ),
+    );
+    // (a) Older pre-0005 SELECT reads content with no extra keys leaked in.
+    const row = db
+      .prepare(
+        "SELECT id, destination_id, slug, category_id, lat, lng, content, status, source, source_url, checked_at, license, version FROM places WHERE slug = 'detailed-place'",
+      )
+      .get() as { content: string; category_id: string };
+    expect(row.category_id).toBe("culture");
+    const parsedContent = JSON.parse(row.content) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    for (const entry of Object.values(parsedContent)) {
+      expect(entry).not.toHaveProperty("offers");
+      expect(entry).not.toHaveProperty("howToGetThere");
+      expect(entry).not.toHaveProperty("tips");
+    }
+    const storedDetails = db
+      .prepare("SELECT details FROM places WHERE slug = 'detailed-place'")
+      .get() as { details: string | null };
+    expect(JSON.parse(storedDetails.details ?? "null")).toEqual({
+      offers: ["toilets", "wheelchair"],
+      howToGetThere: { "pt-BR": "Caminhe do trapiche." },
+      tips: { "pt-BR": "Leve água." },
+    });
+    const oldRow = db
+      .prepare("SELECT details FROM places WHERE slug = 'old-place'")
+      .get() as { details: string | null };
+    expect(oldRow.details).toBeNull();
+    // (b) Older INSERT omitting details succeeds.
+    db.exec(
+      "INSERT INTO places (id, destination_id, slug, category_id, lat, lng, content, status, source, source_url, checked_at, license) VALUES ('old-insert', 'cotijuba', 'old-insert', 'beach', -1.24, -48.55, '{}', 'draft', 'Synthetic', 'https://example.invalid', 1797768000000, 'CC0-1.0')",
+    );
+    expect(
+      db.prepare("SELECT details FROM places WHERE id = 'old-insert'").get(),
+    ).toEqual({ details: null });
+    // (c) Older UPDATE omitting details preserves details.
+    db.exec(
+      "UPDATE places SET slug = 'detailed-place-updated' WHERE slug = 'detailed-place'",
+    );
+    expect(
+      (
+        db
+          .prepare(
+            "SELECT details FROM places WHERE slug = 'detailed-place-updated'",
+          )
+          .get() as { details: string | null }
+      ).details,
+    ).toBe(storedDetails.details);
+  });
 });
 
 describe("prepareSite", () => {

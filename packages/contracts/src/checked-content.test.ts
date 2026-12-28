@@ -231,4 +231,86 @@ describe("parseCheckedContent", () => {
   it("refuses a field it does not know, so a typo is not dropped", () => {
     expect(problem({ ...file, bots: [] })).toContain("bots");
   });
+
+  it.each(["culture", "attraction", "service"])(
+    "accepts the new place kind %s and refuses an unknown kind",
+    (category) => {
+      expect(problem({ ...file, places: [{ ...place, category }] })).toBe("");
+      expect(
+        problem({ ...file, places: [{ ...place, category: "casino" }] }),
+      ).toContain("places.0.category");
+    },
+  );
+
+  it("keeps an existing content file without offers, howToGetThere or tips valid", () => {
+    const result = parse(file);
+    expect(result.ok).toBe(true);
+  });
+
+  it("accepts valid offers, howToGetThere and tips", () => {
+    const detailed = {
+      ...place,
+      offers: [
+        "food",
+        "drinks",
+        "toilets",
+        "shower",
+        "shade",
+        "parking",
+        "stay",
+        "wheelchair",
+        "card",
+        "pix",
+      ],
+      howToGetThere: {
+        "pt-BR": "Caminhe 15 min do trapiche.",
+        en: "Walk 15 min from the pier.",
+      },
+      tips: {
+        "pt-BR": "Leve água.",
+      },
+    };
+    expect(problem({ ...file, places: [detailed] })).toBe("");
+  });
+
+  it("refuses unknown, blank, or repeated offers", () => {
+    for (const bad of [
+      ["unknown"],
+      [""],
+      [" "],
+      ["\u200B"],
+      ["food", "food"],
+    ]) {
+      expect(
+        problem({ ...file, places: [{ ...place, offers: bad }] }),
+        JSON.stringify(bad),
+      ).toContain("places.0.offers");
+    }
+  });
+
+  it.each(["howToGetThere", "tips"])(
+    "refuses blank, empty, unknown-locale, or default-locale-missing %s",
+    (field) => {
+      expect(problem({ ...file, places: [{ ...place, [field]: {} }] })).toContain(
+        `places.0.${field}`,
+      );
+      for (const blank of ["", " ", "\u200B"]) {
+        expect(
+          problem({ ...file, places: [{ ...place, [field]: { "pt-BR": blank } }] }),
+        ).toContain(`places.0.${field}`);
+      }
+      expect(
+        problem({
+          ...file,
+          places: [{ ...place, [field]: { "pt-BR": "Ok.", xx: "No." } }],
+        }),
+      ).toContain(`places.0.${field}`);
+      expect(
+        problem({
+          ...file,
+          places: [{ ...place, [field]: { en: "Missing Portuguese." } }],
+        }),
+      ).toContain(`places.0.${field}: needs text in pt-BR`);
+    },
+  );
 });

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { DRAWN_MAPS, spotOn } from "./destination-art";
+import { CATEGORY_IDS } from "@guia-la/core";
+
+import { DRAWN_MAPS, KIND_DRAWINGS, spotOn } from "./destination-art";
 import { MAP_AREAS } from "./map-area";
 
 vi.mock("expo-image", () => ({}));
@@ -36,5 +38,28 @@ describe("Cotijuba's drawn map", () => {
     const width = map.lng[1] - map.lng[0];
     const height = map.lat[0] - map.lat[1];
     expect(width / height).toBeCloseTo(map.ratio, 2);
+  });
+});
+
+describe("Kind drawings", () => {
+  it("gives every kind a drawing, and distinct drawings to culture, attraction and service", () => {
+    for (const id of CATEGORY_IDS) {
+      expect(KIND_DRAWINGS[id], id).toBeDefined();
+    }
+    const existing = [
+      KIND_DRAWINGS.beach,
+      KIND_DRAWINGS.restaurant,
+      KIND_DRAWINGS.stay,
+      KIND_DRAWINGS.trail,
+    ];
+    const newDrawings = [
+      KIND_DRAWINGS.culture,
+      KIND_DRAWINGS.attraction,
+      KIND_DRAWINGS.service,
+    ];
+    expect(new Set(newDrawings).size).toBe(3);
+    for (const drawing of newDrawings) {
+      expect(existing).not.toContain(drawing);
+    }
   });
 });

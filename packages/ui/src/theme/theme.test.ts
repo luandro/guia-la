@@ -117,6 +117,35 @@ describe("shipped presets", () => {
       ).toBeGreaterThanOrEqual(WCAG_AA_TEXT);
     }
   });
+
+  it.each(PRESETS.map((preset) => [preset.id, preset]))(
+    "%s defines AA-contrast colors for every place kind",
+    (_id, preset) => {
+      const kinds = (
+        preset as unknown as {
+          kinds?: Record<string, { background: string; foreground: string }>;
+        }
+      ).kinds;
+      expect(kinds).toBeDefined();
+      for (const id of [
+        "beach",
+        "restaurant",
+        "stay",
+        "waterfall",
+        "trail",
+        "culture",
+        "attraction",
+        "service",
+      ]) {
+        const pair = kinds?.[id];
+        expect(pair, `${preset.id}.kinds.${id}`).toBeDefined();
+        expect(
+          contrastRatio(pair!.foreground, pair!.background),
+          `${preset.id}.kinds.${id}`,
+        ).toBeGreaterThanOrEqual(WCAG_AA_TEXT);
+      }
+    },
+  );
 });
 
 describe("resolveMode", () => {

@@ -431,4 +431,20 @@ describe("search and kinds", () => {
     );
     page.unmount();
   });
+
+  it.each(["culture", "attraction", "service"])(
+    "filters the list by the new kind %s and carries ?kind= to the map",
+    async (kind) => {
+      const page = await open();
+      expect(page.find(`kind-${kind}`)).not.toBeNull();
+      await page.press(`kind-${kind}`);
+      expect(harness.state.params).toEqual({ kind });
+      expect(page.names()).toEqual(of(kind));
+      expect(page.names().length).toBeGreaterThan(0);
+      expect(page.find("map-link")?.getAttribute("href")).toBe(
+        `/en/widgets/places?kind=${kind}`,
+      );
+      page.unmount();
+    },
+  );
 });

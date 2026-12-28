@@ -453,6 +453,28 @@ describe("home", () => {
     expect(page.textContent).toContain(createT(locale)("home.start"));
     expect(page.innerHTML).not.toMatch(/(?:home|nav)\.[a-z]|\{\{/i);
   });
+
+  it("shows one tile for each kind with a place, opening the filtered list", async () => {
+    const page = await render(<Home />);
+    const categories = loadFixture("cotijuba", "categories") as {
+      id: string;
+    }[];
+    const places = loadFixture("cotijuba", "places") as {
+      category: string;
+    }[];
+    const used = categories
+      .filter(({ id }) => places.some(({ category }) => category === id))
+      .map(({ id }) => id);
+    const tiles = [...page.querySelectorAll('[data-testid^="kind-tile-"]')];
+    expect(tiles.map((el) => el.getAttribute("data-testid"))).toEqual(
+      used.map((id) => `kind-tile-${id}`),
+    );
+    expect(tiles.map((el) => el.getAttribute("href"))).toEqual(
+      used.map((id) => `/en/places?kind=${id}`),
+    );
+    // Kinds with no place on Cotijuba (e.g. waterfall) do not appear.
+    expect(byId(page, "kind-tile-waterfall")).toBeNull();
+  });
 });
 
 describe("bottom bar", () => {

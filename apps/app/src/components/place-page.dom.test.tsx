@@ -121,6 +121,51 @@ describe("place page", () => {
 
   it.each(UI_LOCALES)("%s: every line is in the catalog", async (locale) => {
     const page = await show({ locale });
-    expect(page.innerHTML).not.toMatch(/(?:places|home|common)\.[a-z]|\{\{/i);
+    expect(page.innerHTML).not.toMatch(/(?:places|home|common|offers)\.[a-z]|\{\{/i);
+  });
+
+  it("shows sections in order: about, how to get there, what it offers, tips", async () => {
+    const page = await show({ locale: "en", slug: "praia-da-ponta-norte" });
+    const ids = [
+      ...page.querySelectorAll(
+        '[data-testid="section-about"], [data-testid="section-how-to-get-there"], [data-testid="section-offers"], [data-testid="section-tips"]',
+      ),
+    ].map((el) => el.getAttribute("data-testid"));
+    expect(ids).toEqual([
+      "section-about",
+      "section-how-to-get-there",
+      "section-offers",
+      "section-tips",
+    ]);
+  });
+
+  it("hides empty optional sections", async () => {
+    const page = await show({ locale: "en", slug: "praia-do-vento-leste" });
+    expect(byId(page, "section-about")).not.toBeNull();
+    expect(byId(page, "section-how-to-get-there")).toBeNull();
+    expect(byId(page, "section-offers")).toBeNull();
+    expect(byId(page, "section-tips")).toBeNull();
+  });
+
+  it("marks missing translations on how to get there and tips", async () => {
+    const page = await show({
+      locale: "en",
+      slug: "casa-de-cultura-do-porto",
+    });
+    const howTo = byId(page, "section-how-to-get-there")!;
+    const tips = byId(page, "section-tips")!;
+    expect(howTo.textContent).not.toContain("Showing original");
+    expect(tips.textContent).toContain("Showing original");
+    expect(tips.textContent).toContain("Português");
+  });
+
+  it("renders a kind badge with the place's kind label", async () => {
+    const page = await show({
+      locale: "en",
+      slug: "posto-de-apoio-do-cais",
+    });
+    const badge = byId(page, "kind-badge-service");
+    expect(badge).not.toBeNull();
+    expect(badge?.textContent).toContain("Useful service");
   });
 });

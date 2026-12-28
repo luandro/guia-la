@@ -174,3 +174,56 @@ test("privacy: a small phone scrolls to its link on the home page", async ({
     page.getByRole("heading", { level: 1, name: copy.privacy.title }),
   ).toBeVisible();
 });
+
+test("home kind tiles open the filtered list for each new kind", async ({
+  page,
+}) => {
+  for (const kind of ["culture", "attraction", "service"]) {
+    await page.goto("/en");
+    await page.getByTestId(`kind-tile-${kind}`).click();
+    await expect(page).toHaveURL(new RegExp(`/en/places\\?kind=${kind}$`));
+    const cards = page.locator('[data-testid^="place-"]');
+    expect(await cards.count()).toBeGreaterThan(0);
+  }
+});
+
+test("place page sections and home kind tiles fit a 320 px phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/en");
+  await expect(page.getByTestId("kind-tile-culture")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+
+  await page.goto("/en/places/praia-da-ponta-norte");
+  const ids = await page
+    .locator(
+      '[data-testid="section-about"], [data-testid="section-how-to-get-there"], [data-testid="section-offers"], [data-testid="section-tips"]',
+    )
+    .evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
+  expect(ids).toEqual([
+    "section-about",
+    "section-how-to-get-there",
+    "section-offers",
+    "section-tips",
+  ]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+
+  await page.goto("/en/places/praia-do-vento-leste");
+  await expect(page.getByTestId("section-about")).toBeVisible();
+  await expect(page.getByTestId("section-how-to-get-there")).toHaveCount(0);
+  await expect(page.getByTestId("section-offers")).toHaveCount(0);
+  await expect(page.getByTestId("section-tips")).toHaveCount(0);
+
+  await page.goto("/en/places/casa-de-cultura-do-porto");
+  await expect(page.getByTestId("section-tips")).toContainText(
+    "Showing original",
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+});

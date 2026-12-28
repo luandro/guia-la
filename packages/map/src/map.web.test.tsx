@@ -172,6 +172,25 @@ describe("web MapView", () => {
     );
   });
 
+  it("gives a marker its kind color and icon when supplied", () => {
+    render({
+      ...base,
+      markers: [
+        {
+          ...farol,
+          label: "Casa de Cultura",
+          color: "#7B2D6E",
+          icon: "culture",
+        },
+      ],
+    });
+    const el = markers[0]!.element;
+    expect(el.getAttribute("data-marker-kind")).toBe("culture");
+    expect(el.style.getPropertyValue("--guia-pin")).toBe("#7B2D6E");
+    expect(el.style.getPropertyValue("--guia-pin-selected")).toBe("#7B2D6E");
+    expect(el.innerHTML).toContain("M3 9l9-5 9 5H3z");
+  });
+
   it("highlights the chosen pin without drawing the map again", () => {
     render(base);
     render({ ...base, selectedId: "vai-quem-quer" });

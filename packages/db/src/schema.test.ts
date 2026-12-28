@@ -292,3 +292,31 @@ describe("07-6a: place version and audit actor role", () => {
     );
   });
 });
+
+describe("place details migration (0005)", () => {
+  it("adds a nullable details JSON object column in place without rebuilding places", async () => {
+    const sql = readFileSync(
+      join(MIGRATIONS_DIR, "0005_place_details.sql"),
+      "utf8",
+    );
+    expect(sql).not.toMatch(/__new_|PRAGMA|CREATE TABLE/i);
+    expect(sql.match(/ALTER TABLE/g)).toHaveLength(1);
+
+    await place("d-null", "d1", "d-null");
+    expect(
+      (await db.prepare("SELECT details FROM places WHERE id = 'd-null'").all())
+        .results,
+    ).toEqual([{ details: null }]);
+
+    await run(
+      "UPDATE places SET details = ? WHERE id = 'd-null'",
+      JSON.stringify({ offers: ["shade", "pix"] }),
+    );
+    await expect(
+      run("UPDATE places SET details = 'not-json' WHERE id = 'd-null'"),
+    ).rejects.toThrow(/CHECK/);
+    await expect(
+      run("UPDATE places SET details = '[]' WHERE id = 'd-null'"),
+    ).rejects.toThrow(/CHECK/);
+  });
+});

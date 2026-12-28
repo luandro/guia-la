@@ -269,6 +269,74 @@ describe("GET /v1/destinations/:slug/places/:placeSlug", () => {
     );
   });
 
+  it("serves offers, localized how_to_get_there and tips, marking missing translations as fallback", async () => {
+    await w.stand
+      .prepare("UPDATE places SET details = ? WHERE id = ?")
+      .bind(
+        JSON.stringify({
+          offers: ["toilets", "shade", "pix"],
+          howToGetThere: {
+            en: "Walk 15 min from the pier.",
+            "pt-BR": "Caminhe 15 min do trapiche.",
+          },
+          tips: {
+            en: "Bring water.",
+          },
+        }),
+        IDS.a.place,
+      )
+      .run();
+    const enRes = await w.get(
+      "/v1/destinations/cotijuba/places/praia?locale=en",
+    );
+    const enBody = placeResponseSchema.parse(await enRes.json());
+    expect(enBody.data).toMatchObject({
+      offers: ["toilets", "shade", "pix"],
+      how_to_get_there: {
+        value: "Walk 15 min from the pier.",
+        locale: "en",
+        fallback: false,
+        machineTranslated: false,
+      },
+      tips: {
+        value: "Bring water.",
+        locale: "en",
+        fallback: false,
+        machineTranslated: false,
+      },
+    });
+
+    // pt-BR has howToGetThere, lacks tips (falls back to default locale en).
+    const ptRes = await w.get(
+      "/v1/destinations/cotijuba/places/praia?locale=pt-BR",
+    );
+    const ptBody = placeResponseSchema.parse(await ptRes.json());
+    expect(ptBody.data).toMatchObject({
+      how_to_get_there: {
+        value: "Caminhe 15 min do trapiche.",
+        locale: "pt-BR",
+        fallback: false,
+        machineTranslated: false,
+      },
+      tips: {
+        value: "Bring water.",
+        locale: "en",
+        fallback: true,
+        machineTranslated: false,
+      },
+    });
+    expect(ptBody.meta.fallback).toBe(true);
+
+    // A place with NULL details omits the optional fields.
+    const plainRes = await w.get(
+      "/v1/destinations/cotijuba/places/cafe?locale=en",
+    );
+    const plainBody = placeResponseSchema.parse(await plainRes.json());
+    expect(plainBody.data).not.toHaveProperty("offers");
+    expect(plainBody.data).not.toHaveProperty("how_to_get_there");
+    expect(plainBody.data).not.toHaveProperty("tips");
+  });
+
   it("a draft is 404 by slug and by id; so is an unservable place", async () => {
     await expectError(
       await w.get("/v1/destinations/cotijuba/places/rascunho"),
