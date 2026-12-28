@@ -183,7 +183,7 @@ test("home kind tiles open the filtered list for each new kind", async ({
     await page.getByTestId(`kind-tile-${kind}`).click();
     await expect(page).toHaveURL(new RegExp(`/en/places\\?kind=${kind}$`));
     const cards = page.locator('[data-testid^="place-"]');
-    expect(await cards.count()).toBeGreaterThan(0);
+    await expect(cards).toHaveCount(1);
   }
 });
 
