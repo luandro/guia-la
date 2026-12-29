@@ -130,10 +130,8 @@ esac
       (step) => step.name === "Build RevEngine image with Claude Code",
     )!;
     expect(build.with?.["cache-from"]).toContain("type=gha");
-    const cacheTo = build.with?.["cache-to"];
-    if (cacheTo !== undefined) {
-      expect(cacheTo).toContain("github.event_name == 'workflow_dispatch'");
-      expect(cacheTo).toContain("ignore-error=true");
-    }
+    expect(build.with?.["cache-to"]).toBe(
+      "${{ github.event_name == 'workflow_dispatch' && format('type=gha,mode=max,ignore-error=true,scope=rev-engine-{0}-claude-{1}', env.REV_ENGINE_SHA, env.CLAUDE_CODE_VERSION) || '' }}",
+    );
   });
 });
