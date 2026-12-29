@@ -1,0 +1,84 @@
+# Evidence: RevEngine GHA cache export gating (.github/workflows/review.yml)
+
+## 1. RED run (commit a7071eeb4e38e90c87bb5193a416cf824ee8faca)
+
+Command: `NO_COLOR=1 pnpm exec vitest run tools/ci-security/review-workflow.test.ts`
+
+```text
+ RUN  v5.1.1 /home/antigravity/luandro/guia-la/.worktrees/fix-review-workflow-cache
+
+ ❯ |tools| tools/ci-security/review-workflow.test.ts (8 tests | 1 failed) 276ms
+   ❯ RevEngine workflow (8)
+     ✓ gates review for authorized human author 73ms
+     ✓ gates review for read-only author 57ms
+     ✓ gates review for bot author 43ms
+     ✓ gates review for failed author permission lookup 50ms
+     ✓ gates review for fork PR 35ms
+     ✓ authorizes the PR author separately before releasing the review inputs 1ms
+     ✓ supplies a read-only PR snapshot to the review without an actions checkout 2ms
+     × keeps least-privilege permissions and avoids cache writes on issue_comment 13ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |tools| tools/ci-security/review-workflow.test.ts > RevEngine workflow > keeps least-privilege permissions and avoids cache writes on issue_comment
+AssertionError: expected 'type=gha,mode=max,scope=rev-engine-${…' to contain 'github.event_name == \'workflow_dispa…'
+
+Expected: "github.event_name == 'workflow_dispatch'"
+Received: "type=gha,mode=max,scope=rev-engine-${{ env.REV_ENGINE_SHA }}-claude-${{ env.CLAUDE_CODE_VERSION }}"
+
+ ❯ tools/ci-security/review-workflow.test.ts:135:23
+    133|     const cacheTo = build.with?.["cache-to"];
+    134|     if (cacheTo !== undefined) {
+    135|       expect(cacheTo).toContain("github.event_name == 'workflow_dispat…
+       |                       ^
+    136|       expect(cacheTo).toContain("ignore-error=true");
+    137|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 passed (8)
+   Start at  13:00:07
+   Duration  745ms (tests 53%, import 23%, transform 20%, setup 2%, worker 2%)
+```
+
+## 2. GREEN targeted run
+
+Command: `NO_COLOR=1 pnpm exec vitest run tools/ci-security/review-workflow.test.ts`
+
+```text
+ RUN  v5.1.1 /home/antigravity/luandro/guia-la/.worktrees/fix-review-workflow-cache
+
+ ✓ |tools| tools/ci-security/review-workflow.test.ts (8 tests) 259ms
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  13:00:23
+   Duration  558ms (tests 69%, import 18%, transform 8%, setup 3%, worker 2%)
+```
+
+## 3. Full check run
+
+Command: `NO_COLOR=1 VITEST_MAX_WORKERS=2 ./scripts/check.sh`
+
+```text
+check-docs: OK
+check-legacy: OK
+OK: 12 file(s) validated (11 phase page(s)), no problems.
+test-hooks: OK
+All matched files use Prettier code style!
+i18n:check OK — 6 locales x 104 keys (reference: en)
+brand-colors: OK — no color literals outside token files (114 files scanned)
+migration-guard: OK (5 file(s))
+quarantine-check: OK
+...
+ ✓ |tools| tools/ci-security/review-workflow.test.ts (8 tests) 282ms
+...
+ Test Files  283 passed (283)
+      Tests  4759 passed (4759)
+   Start at  13:02:17
+   Duration  426.32s (tests 80%, import 14%, environment 3%, transform 2%)
+
+check: OK
+```
