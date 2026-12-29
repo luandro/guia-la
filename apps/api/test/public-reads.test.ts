@@ -269,6 +269,45 @@ describe("GET /v1/destinations/:slug/places/:placeSlug", () => {
     );
   });
 
+  it("keeps v1 list and detail responses unchanged unless details are requested", async () => {
+    const path = "/v1/destinations/cotijuba/places";
+    const read = async () =>
+      Promise.all(
+        [path, path + "/praia"].map(async (url) => {
+          const response = await w.get(url + "?locale=pt-BR");
+          expect(response.status).toBe(200);
+          return response.json();
+        }),
+      );
+    const before = await read();
+    await w.stand
+      .prepare("UPDATE places SET details = ? WHERE id = ?")
+      .bind(
+        JSON.stringify({
+          offers: ["food"],
+          tips: { en: "Bring water." },
+          howToGetThere: { en: "Walk." },
+        }),
+        IDS.a.place,
+      )
+      .run();
+    expect(await read()).toEqual(before);
+    for (const url of [
+      path,
+      path + "/praia",
+      "/v1/destinations/cotijuba/services",
+      "/v1/destinations/cotijuba/services/cafe",
+    ]) {
+      await expectError(
+        await w.get(
+          url + (url.includes("/services") ? "?details=1" : "?details=2"),
+        ),
+        400,
+        "bad_request",
+      );
+    }
+  });
+
   it("serves offers, localized how_to_get_there and tips, marking missing translations as fallback", async () => {
     await w.stand
       .prepare("UPDATE places SET details = ? WHERE id = ?")
@@ -287,7 +326,7 @@ describe("GET /v1/destinations/:slug/places/:placeSlug", () => {
       )
       .run();
     const enRes = await w.get(
-      "/v1/destinations/cotijuba/places/praia?locale=en",
+      "/v1/destinations/cotijuba/places/praia?details=1&locale=en",
     );
     const enBody = placeResponseSchema.parse(await enRes.json());
     expect(enBody.data).toMatchObject({
@@ -308,7 +347,7 @@ describe("GET /v1/destinations/:slug/places/:placeSlug", () => {
 
     // pt-BR has howToGetThere, lacks tips (falls back to default locale en).
     const ptRes = await w.get(
-      "/v1/destinations/cotijuba/places/praia?locale=pt-BR",
+      "/v1/destinations/cotijuba/places/praia?details=1&locale=pt-BR",
     );
     const ptBody = placeResponseSchema.parse(await ptRes.json());
     expect(ptBody.data).toMatchObject({
@@ -329,7 +368,7 @@ describe("GET /v1/destinations/:slug/places/:placeSlug", () => {
 
     // A place with NULL details omits the optional fields.
     const plainRes = await w.get(
-      "/v1/destinations/cotijuba/places/cafe?locale=en",
+      "/v1/destinations/cotijuba/places/cafe?details=1&locale=en",
     );
     const plainBody = placeResponseSchema.parse(await plainRes.json());
     expect(plainBody.data).not.toHaveProperty("offers");
@@ -352,7 +391,7 @@ describe("GET /v1/destinations/:slug/places/:placeSlug", () => {
       .run();
 
     const detailRes = await w.get(
-      "/v1/destinations/cotijuba/places/praia?locale=en",
+      "/v1/destinations/cotijuba/places/praia?details=1&locale=en",
     );
     expect(detailRes.status).toBe(200);
     const detailBody = placeResponseSchema.parse(await detailRes.json());
@@ -373,10 +412,14 @@ describe("GET /v1/destinations/:slug/places/:placeSlug", () => {
     });
 
     const listRes = await w.get(
-      "/v1/destinations/cotijuba/places?locale=en&limit=100",
+      "/v1/destinations/cotijuba/places?details=1&locale=en&limit=100",
     );
     expect(listRes.status).toBe(200);
     const listBody = placeListResponseSchema.parse(await listRes.json());
+    expect(listBody.data.find((p) => p.id === IDS.a.place)?.offers).toEqual([
+      "toilets",
+      "pix",
+    ]);
     expect(listBody.data.map((p) => p.id)).toContain(IDS.a.place);
   });
 
@@ -389,7 +432,9 @@ describe("GET /v1/destinations/:slug/places/:placeSlug", () => {
       )
       .run();
 
-    const res = await w.get("/v1/destinations/cotijuba/places/praia?locale=en");
+    const res = await w.get(
+      "/v1/destinations/cotijuba/places/praia?details=1&locale=en",
+    );
     expect(res.status).toBe(200);
     const body = placeResponseSchema.parse(await res.json());
     expect(body.data.offers).toBeUndefined();
