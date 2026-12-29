@@ -30,6 +30,7 @@ function present(
   row: PlaceRow,
   locale: Locale,
   defaultLocale: Locale,
+  includeDetails: boolean,
 ): PlaceData | null {
   if (row.status !== "published") return null;
   if (!hasDefaultEntry(row.content, defaultLocale)) return null;
@@ -59,7 +60,7 @@ function present(
       machineTranslated: boolean;
     };
   } = {};
-  if (row.details !== null && row.details !== undefined) {
+  if (includeDetails && row.details !== null && row.details !== undefined) {
     const { details: storedDetails, stripped } = parseStoredPlaceDetails(
       row.details,
     );
@@ -191,7 +192,7 @@ export function placeRoutes() {
         categoryId: query.data.category,
       });
       for (const row of rows) {
-        const item = present(row, locale, def);
+        const item = present(row, locale, def, query.data.details === "1");
         if (item !== null && places.length < limit) places.push(item);
       }
       if (rows.length < PAGE_SIZE) break;
@@ -218,7 +219,12 @@ export function placeRoutes() {
     const place =
       row === null
         ? null
-        : present(row, locale, scope.destination.defaultLocale);
+        : present(
+            row,
+            locale,
+            scope.destination.defaultLocale,
+            query.data.details === "1",
+          );
     if (place === null) return fail(c, 404, "not_found");
     return ok(c, place, {
       destination: scope.destination.slug,

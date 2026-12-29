@@ -165,14 +165,15 @@ export async function putOnline(tools: Tools, launch: Launch): Promise<string> {
   );
   const db = ["DB", "-c", config, "--remote"];
 
-  // Where the data stands before this version, for going back to it.
+  await tools.wrangler(["d1", "migrations", "apply", ...db]);
+  // Keep additive migrations when restoring the previous content. The current
+  // Worker still reads this schema until its rollback succeeds.
   const { bookmark } = await json<{ bookmark: string }>(tools, [
     "d1",
     "time-travel",
     "info",
     name,
   ]);
-  await tools.wrangler(["d1", "migrations", "apply", ...db]);
   const [result] = await json<{ results: { edited: number }[] }[]>(tools, [
     "d1",
     "execute",

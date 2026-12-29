@@ -23,7 +23,7 @@
   `packages/core/src/{domain,content,place-details,kind-icons,index}.ts`,
   `packages/ui/src/{tokens/types,tokens/schema,theme/presets,theme/resolve,index}.ts`,
   `packages/db/src/schema/places.ts`, `packages/db/drizzle/0005_place_details.sql`,
-  `packages/contracts/src/{checked-content,place}.ts`,
+  `packages/contracts/src/{checked-content,local-service,place}.ts`,
   `apps/api/src/routes/v1/places.ts`,
   `packages/map/src/{contract,map.web}.tsx`,
   `packages/widgets/places/src/map.tsx`,
@@ -33,8 +33,11 @@
   `apps/app/src/app/[locale]/{index,places/[slug]}.tsx`,
   `apps/app/src/widget-hosts/places.tsx`,
   `apps/app/src/i18n/locales/*.json`,
-  `tools/launch/{content-sql,site-content,sample-content}.ts`,
+  `tools/launch/{cloudflare,content-sql,site-content,sample-content}.ts`,
   `packages/fixtures/cotijuba/{categories,places}.json`.
+  Public place reads require `?details=1` for extra fields to keep strict v1
+  clients compatible. The rollback bookmark follows migrations and precedes
+  content replacement so either Worker can read the restored data.
   Its risk is breaking an older site during `launch:back`; optional fields live
   in nullable `places.details`, keeping `places.content` strict and clean, and
   `schema.test.ts` and `launch.test.ts` prove older reads/inserts/updates work.

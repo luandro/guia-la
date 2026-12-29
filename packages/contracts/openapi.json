@@ -4699,6 +4699,16 @@
               "pattern": "^(?:0{0,2}[1-9]|0?[1-9][0-9]|100)$",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "details",
+            "required": false,
+            "schema": {
+              "const": "1",
+              "description": "Set to 1 to include offers, directions and tips when available.",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4766,6 +4776,16 @@
             "schema": {
               "maxLength": 100,
               "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "details",
+            "required": false,
+            "schema": {
+              "const": "1",
+              "description": "Set to 1 to include offers, directions and tips when available.",
               "type": "string"
             }
           },

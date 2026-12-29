@@ -64,13 +64,21 @@ export const localeQuerySchema = z
   .string()
   .regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/);
 
+// Existing v1 clients reject extra response properties.
+const details = z
+  .literal("1")
+  .optional()
+  .describe("Set to 1 to include offers, directions and tips when available.");
+
 /** Query strings: ?locale= a locale tag, ?limit= an integer 1..100 (default 50). */
 export const placeListQuerySchema = z.strictObject({
   locale: localeQuerySchema.optional(),
   category: slugSchema.optional(),
   limit: limitSchema.optional(),
+  details,
 });
 export const placeQuerySchema = z.strictObject({
+  details,
   locale: localeQuerySchema.optional(),
 });
 

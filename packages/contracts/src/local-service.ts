@@ -133,9 +133,11 @@ export const listLocalServicesParamsSchema = localServiceParamsSchema.pick({
   slug: true,
 });
 
-/** The same query as the places list: ?locale=, ?category=, ?limit= 1..100 (default 50). */
-export const localServiceListQuerySchema = placeListQuerySchema;
-export const localServiceQuerySchema = placeQuerySchema;
+/** Service filters: ?locale=, ?category=, ?limit= 1..100 (default 50). */
+export const localServiceListQuerySchema = placeListQuerySchema.omit({
+  details: true,
+});
+export const localServiceQuerySchema = placeQuerySchema.omit({ details: true });
 
 export const localServiceResponseSchema = successEnvelopeSchema(
   localServiceDataSchema,

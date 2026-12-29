@@ -106,6 +106,8 @@ moto-taxi pages in those widgets' own catalogs. The Transport page is now "Boats
 
 ## Known limits
 
+- Public v1 place list and detail requests include the optional fields only
+  with `?details=1`. Older clients reject extra fields in the response.
 - Place details (`offers`, `howToGetThere`, `tips`) change in the content file,
   with a new launch. The admin API doesn't read or write them yet, and an edit
   there leaves them as they are.

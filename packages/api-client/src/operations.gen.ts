@@ -83,7 +83,7 @@ export const operations = {
     method: "GET",
     path: "/v1/destinations/{slug}/places/{placeSlug}",
     params: ["slug", "placeSlug"],
-    query: ["locale"],
+    query: ["details", "locale"],
     body: false,
   },
   getTides: {
@@ -125,7 +125,7 @@ export const operations = {
     method: "GET",
     path: "/v1/destinations/{slug}/places",
     params: ["slug"],
-    query: ["locale", "category", "limit"],
+    query: ["locale", "category", "limit", "details"],
     body: false,
   },
   publishAdminPlace: {
