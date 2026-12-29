@@ -17,6 +17,7 @@ const steps = workflow.jobs.review.steps as {
   run?: string;
   if?: string;
   uses?: string;
+  with?: Record<string, string>;
   env?: Record<string, string>;
 }[];
 
@@ -118,5 +119,21 @@ esac
     expect(review.run).toContain("rev-engine-prime/repo:/work/repo:ro");
     expect(review.run).toContain("rev-engine-prime/pr:/work/pr:ro");
     expect(review.run).not.toContain("GITHUB_TOKEN");
+  });
+
+  it("keeps least-privilege permissions and avoids cache writes on issue_comment", () => {
+    expect(workflow.permissions).toEqual({
+      contents: "read",
+      "pull-requests": "write",
+    });
+    const build = steps.find(
+      (step) => step.name === "Build RevEngine image with Claude Code",
+    )!;
+    expect(build.with?.["cache-from"]).toContain("type=gha");
+    const cacheTo = build.with?.["cache-to"];
+    if (cacheTo !== undefined) {
+      expect(cacheTo).toContain("github.event_name == 'workflow_dispatch'");
+      expect(cacheTo).toContain("ignore-error=true");
+    }
   });
 });
