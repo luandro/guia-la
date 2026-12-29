@@ -14,5 +14,5 @@ All contributors, CI pipelines, and maintainers of `guia-la`.
 
 ## Constraints
 - Dependency/lockfile changes are on the D-24 stop list and require owner approval (or two-senior agreement under D-25(b)).
-- Keep the override minimal: only `node-forge: ^1.5.0`, with no unrelated dependency bumps.
+- Keep the override minimal: only `node-forge: ^1.5.0`, with no unrelated package upgrades (`pnpm install` also dedupes the duplicate `vite@8.3.8` / `rolldown@1.2.19` / `@emnapi/*` graph onto the existing `vite@7.3.8` already in the lockfile).
 - Confirm `pnpm deps:check` (Expo pin check) and full `./scripts/check.sh` remain green.
