@@ -1,0 +1,142 @@
+{
+  "base": "https://pr-288-guia-la-preview.mangadl.workers.dev",
+  "commit": "{\"commit\":\"1f8ac2d00e6b4a1f6dec10cb50c1576414660d19\"}",
+  "results": [
+    {
+      "name": "phone-503",
+      "secondsToNewPrice": 15,
+      "ok": true,
+      "modes": [
+        "live",
+        "503",
+        "live"
+      ],
+      "fromWorker": [
+        true,
+        true,
+        true
+      ],
+      "navigations": 0,
+      "onlineEvents": 0,
+      "answers": [
+        [
+          200,
+          null,
+          true
+        ],
+        [
+          200,
+          "1",
+          false
+        ],
+        [
+          200,
+          null,
+          true
+        ]
+      ]
+    },
+    {
+      "name": "phone-stall",
+      "secondsToNewPrice": 11,
+      "ok": true,
+      "modes": [
+        "live",
+        "stall",
+        "live"
+      ],
+      "fromWorker": [
+        true,
+        true,
+        true
+      ],
+      "navigations": 0,
+      "onlineEvents": 0,
+      "answers": [
+        [
+          200,
+          null,
+          true
+        ],
+        [
+          200,
+          "1",
+          false
+        ],
+        [
+          200,
+          null,
+          true
+        ]
+      ]
+    },
+    {
+      "name": "desktop-503",
+      "secondsToNewPrice": 15,
+      "ok": true,
+      "modes": [
+        "live",
+        "503",
+        "live"
+      ],
+      "fromWorker": [
+        true,
+        true,
+        true
+      ],
+      "navigations": 0,
+      "onlineEvents": 0,
+      "answers": [
+        [
+          200,
+          null,
+          true
+        ],
+        [
+          200,
+          "1",
+          false
+        ],
+        [
+          200,
+          null,
+          true
+        ]
+      ]
+    },
+    {
+      "name": "desktop-stall",
+      "secondsToNewPrice": 11,
+      "ok": true,
+      "modes": [
+        "live",
+        "stall",
+        "live"
+      ],
+      "fromWorker": [
+        true,
+        true,
+        true
+      ],
+      "navigations": 0,
+      "onlineEvents": 0,
+      "answers": [
+        [
+          200,
+          null,
+          true
+        ],
+        [
+          200,
+          "1",
+          false
+        ],
+        [
+          200,
+          null,
+          true
+        ]
+      ]
+    }
+  ]
+}
