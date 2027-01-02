@@ -10,6 +10,7 @@ import type { IngestDeps, TargetOutcome } from "./ingest/job";
 import type { WeatherOutcome } from "./ingest/weather-job";
 import { internalErrorResponse } from "./middleware/error";
 import { readPlan } from "./plan";
+import { rehearse } from "./rehearse";
 import {
   handleScheduled,
   jsonLog,
@@ -35,6 +36,10 @@ interface PlanEnv {
 interface JobsEnv {
   SCHEDULED_JOBS?: unknown;
 }
+
+// The first use of the app is paid while the Worker starts (rehearse.ts). It
+// saves time and decides nothing: a failure must not keep the Worker down.
+await rehearse().catch(() => {});
 
 // The only file that sees env: it builds the repository context and reads the
 // Access configuration, then passes both to createApp (one app per request),
