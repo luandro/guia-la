@@ -65,6 +65,8 @@ const DATES: unknown[] = [
   "2026-12-06 ",
   "2026-12-06T00:00",
   "+002026-12-06",
+  "+010000-01-01",
+  "-000001-12-31",
   "0000-12-06",
   "2026-13-01",
   "2026-00-10",
@@ -123,6 +125,33 @@ describe("readWeatherPayload", () => {
         }
       }
     }
+  });
+
+  it("gives back a copy that holds the checked values and nothing else", () => {
+    const given = payload();
+    // JSON.stringify would ask this, and store 90 for a checked 31.2.
+    Object.defineProperty(given.hours[0], "toJSON", {
+      value: () => ({ ...payload().hours[0], temp_c: 90 }),
+    });
+    const read = readWeatherPayload(given);
+    expect(JSON.parse(JSON.stringify(read))).toEqual(payload());
+    given.hours[1]!.temp_c = -50;
+    given.days[0]!.sunset = 0;
+    expect(read).toEqual(payload());
+  });
+
+  it("refuses a year of five digits, with its sun in place", () => {
+    const far = payload(1, 1);
+    const midnight = Date.parse("+010000-01-01T00:00:00.000Z");
+    far.days = [
+      {
+        date: "+010000-01-01",
+        sunrise: midnight + 9 * H,
+        sunset: midnight + 21 * H,
+      },
+      ...far.days,
+    ];
+    expect(agree(far, "+010000-01-01")).toBe(false);
   });
 
   it("agrees on everything that isn't the shape", () => {

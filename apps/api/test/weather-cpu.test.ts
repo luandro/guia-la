@@ -101,6 +101,8 @@ describe("readAnswer", () => {
     "2026-02-30T16:00",
     "2026-12-28 16:00",
     "2026-12-28T24:00",
+    "+010000-01-01",
+    "+010000-01-01T06:00",
     [],
     [1],
     {},
@@ -108,6 +110,15 @@ describe("readAnswer", () => {
 
   it("takes the recorded answer", () => {
     expect(agree(recorded.answer, "the recorded answer")).toBe(true);
+  });
+
+  it("refuses a day of the year 10000, with its sun in place", () => {
+    const far = edited((a) => {
+      (a.daily!.time as string[]).unshift("+010000-01-01");
+      (a.daily!.sunrise as string[]).unshift("2026-12-27T06:08");
+      (a.daily!.sunset as string[]).unshift("2026-12-27T18:20");
+    });
+    expect(agree(far, "a day of the year 10000")).toBe(false);
   });
 
   it("agrees with the schema on junk at every level", () => {
