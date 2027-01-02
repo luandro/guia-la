@@ -85,6 +85,13 @@ scrollbars and the mouse parked at 0,0. Font loading and image decoding are
 awaited before each capture. A bundled webfont alone would not remove the
 host-level rendering differences.
 
+The stories use the site's own font: Storybook serves `apps/app/public/fonts`
+(`staticDirs` in `apps/storybook/.storybook/main.ts`) and declares it in
+`preview-head.html`, and `storybook-font.test.ts` fails when that declaration
+differs from the app's. Lazy photos are switched to eager before the capture,
+because a photo far below the viewport is never fetched and its `decode()`
+would wait forever.
+
 `scripts/visual.sh` builds Storybook and runs Playwright inside that image.
 `node_modules` lives in named Docker volumes owned by the host uid:gid, so
 the container's native binaries never mix with the host's and written files

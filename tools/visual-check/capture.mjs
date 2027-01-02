@@ -37,9 +37,12 @@ export async function prepareRendering(page) {
   await page.evaluate(async () => {
     await document.fonts.ready;
     await Promise.all(
-      Array.from(document.images).map((image) =>
-        image.decode().catch(() => {}),
-      ),
+      Array.from(document.images).map((image) => {
+        // A lazy photo far below the viewport is never fetched, so decode()
+        // would wait forever. The capture shows the whole page: load them all.
+        image.loading = "eager";
+        return image.decode().catch(() => {});
+      }),
     );
   });
 }
