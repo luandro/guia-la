@@ -24,7 +24,7 @@ const MIN_HOURS = 48;
 // 8 hourly and 2 daily variables: with more than 10, Open-Meteo counts the
 // request as more than one call. Daily high and low come from the hours.
 /** The unit each hourly variable is asked for, and must be answered, in. */
-const HOURLY_UNITS = {
+export const HOURLY_UNITS = {
   temperature_2m: "°C",
   apparent_temperature: "°C",
   relative_humidity_2m: "%",
@@ -108,6 +108,14 @@ const answerSchema = z.object({
     })
     .refine(sameLength, "arrays of one length"),
 });
+
+/** The hours and days of a raw answer, or null when it is not what was asked for. */
+export function readAnswer(raw: unknown) {
+  const parsed = answerSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const { hourly, daily } = parsed.data;
+  return { hourly, daily };
+}
 
 /**
  * The values before the empty tail, or null when a value follows an empty one:

@@ -159,6 +159,12 @@ export const weatherPayloadSchema: z.ZodType<WeatherPayload> = z.strictObject({
     ),
 });
 
+/** The forecast in a stored or a new payload, or null when it is not in the shape above. */
+export function readWeatherPayload(value: unknown): WeatherPayload | null {
+  const parsed = weatherPayloadSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
 /**
  * weather.store refused a forecast that is not in the shape above. A class of
  * its own, so that the weather job can tell it from a failing database.
