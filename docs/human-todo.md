@@ -43,14 +43,13 @@ Quick decisions, each a comment or a click:
       rounds, admin screens checked only in CI, `/qa fail` restarts the count.
       Later steps need your yes for the workflow and a `QA_FIXER_TOKEN` secret.
 - [ ] **5. Look at the visual baselines.** D-25 leaves visual approval to you.
-      - Already on `main` with no owner approval found on the PRs (checked
-        2026-12-22): `pages/root.png` (changed in #141) and the six
-        `widgets-*--empty.png` files (#137, #138), all in
-        `tools/visual-check/__screenshots__/`.
-      - Still missing: images for the new Phase 08 screens (#168, #169, #160,
-        #161). The non-required "Visual baselines" job fails on `main` until
-        they exist. An agent opens the PR with the images; you approve them
-        there.
+      - The redesign left the pictures on `main` out of date, so the
+        non-required "Visual baselines" job fails there on 126 screens. One PR,
+        from the branch `visual-baselines`, replaces 120 pictures and adds the 6
+        missing ones, which covers every picture listed here before.
+      - Look at the old and new pictures side by side in
+        [the sheets](evidence/2027-01/visual-baselines/README.md), then approve
+        them on that PR, or name the ones that are wrong.
 - [ ] **6. Review the red/green evidence of
       [#56](https://github.com/luandro/guia-la/pull/56)**
       (`docs/quality/red-green-demo.md`). Unblocks: the Phase 05 exit gate.
