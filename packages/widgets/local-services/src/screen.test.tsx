@@ -613,7 +613,11 @@ describe("the directory story", () => {
   it("fills in the hours, the area and the price", () => {
     const { container } = renderWithTheme(Directory.render());
 
-    expect(container.textContent).toContain("Goes to: ");
-    expect(container.textContent).not.toContain("{{");
+    const text = container.textContent ?? "";
+    expect(text).toContain("Every day, 06:00 to 20:00");
+    expect(text).toContain("Goes to: Ilha toda");
+    expect(text).toMatch(/From R\$\s?10\b/);
+    expect(text).not.toContain("{{");
+    expect(text).not.toContain("undefined");
   });
 });
