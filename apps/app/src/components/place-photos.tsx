@@ -185,8 +185,14 @@ export function PlacePhotos({
       <ScrollView
         testID="place-photos"
         horizontal
-        pagingEnabled
+        // On the web this wraps each photo in a box of its own, which takes its
+        // width from the photo's file. The styles here snap without that box.
+        pagingEnabled={Platform.OS !== "web"}
         showsHorizontalScrollIndicator={false}
+        // A page is as wide as the strip, however large its photo is.
+        contentContainerStyle={
+          Platform.OS === "web" ? { width: "100%" } : undefined
+        }
         // The arrow keys move a strip that has the focus.
         {...(photos.length > 1 ? { tabIndex: 0 as const } : {})}
         {...(Platform.OS === "web"
@@ -201,6 +207,7 @@ export function PlacePhotos({
           ...(Platform.OS === "web"
             ? ({
                 scrollBehavior: reducedMotion ? "auto" : "smooth",
+                scrollSnapType: "x mandatory",
               } as object)
             : {}),
         }}
@@ -219,7 +226,16 @@ export function PlacePhotos({
             </Text>
           );
           return (
-            <View key={photo.file} style={{ width: "100%", flexShrink: 0 }}>
+            <View
+              key={photo.file}
+              style={{
+                width: "100%",
+                flexShrink: 0,
+                ...(Platform.OS === "web"
+                  ? ({ scrollSnapAlign: "start" } as object)
+                  : {}),
+              }}
+            >
               <View>
                 <Pressable
                   ref={(node) => {
