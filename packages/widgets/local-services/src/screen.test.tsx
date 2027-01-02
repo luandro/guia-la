@@ -13,6 +13,7 @@ import { Linking } from "react-native";
 import { describe, expect, it, vi } from "vitest";
 
 import { SYNTHETIC_SERVICES } from "./fixture";
+import { Directory } from "./local-services.stories";
 
 const LOCALES = ["en", "pt-BR", "es", "fr", "nl", "de"];
 const catalog = (locale: string) =>
@@ -605,4 +606,14 @@ describe("driver contact", () => {
       }
     },
   );
+});
+
+describe("the directory story", () => {
+  // Its picture is a visual baseline: an unfilled text would be approved as is.
+  it("fills in the hours, the area and the price", () => {
+    const { container } = renderWithTheme(Directory.render());
+
+    expect(container.textContent).toContain("Goes to: ");
+    expect(container.textContent).not.toContain("{{");
+  });
 });
