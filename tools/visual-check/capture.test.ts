@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { clippedScrollers } from "./capture.mjs";
+import { clippedScrollers, prepareRendering } from "./capture.mjs";
 
 // A phone-size page, as measureVerticalScrollers reports it: 844px high, with
 // the app's bottom bar in the last 74px.
@@ -39,5 +39,38 @@ describe("clippedScrollers", () => {
     expect(names(page(400, { top: 400, bottom: 474 }))).toEqual([
       "places-list",
     ]);
+  });
+});
+
+describe("prepareRendering", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // Chromium starts no download for a lazy image far below the viewport, and
+  // its decode() then stays pending.
+  it("does not wait forever for a lazy photo below the fold", async () => {
+    const photo = {
+      loading: "lazy",
+      decode() {
+        return this.loading === "lazy"
+          ? new Promise<void>(() => {})
+          : Promise.resolve();
+      },
+    };
+    vi.stubGlobal("document", {
+      getElementById: () => ({}),
+      fonts: { ready: Promise.resolve() },
+      images: [photo],
+    });
+    const fakePage = {
+      evaluate: (run: (argument: unknown) => unknown, argument: unknown) =>
+        Promise.resolve(run(argument)),
+    };
+
+    const outcome = await Promise.race([
+      prepareRendering(fakePage).then(() => "ready"),
+      new Promise((resolve) => setTimeout(() => resolve("still waiting"), 50)),
+    ]);
+
+    expect(outcome).toBe("ready");
   });
 });
