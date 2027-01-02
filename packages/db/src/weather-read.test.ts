@@ -158,6 +158,24 @@ describe("readWeatherPayload", () => {
     }
   });
 
+  it("sees an extra field when one of the hour's own is hidden", () => {
+    const given = payload(1, 1);
+    Object.defineProperty(given.hours[0], "temp_c", { enumerable: false });
+    Object.assign(given.hours[0]!, { extra: 1 });
+    expect(agree(given, "a hidden temp_c")).toBe(false);
+  });
+
+  it("reads every slot of a list, whatever the list says of itself", () => {
+    for (const list of ["hours", "days"] as const) {
+      const given = payload(1, 1) as unknown as Record<string, unknown[]>;
+      given[list] = [{ wrong: true }];
+      Object.defineProperty(given[list], Symbol.iterator, {
+        value: function* () {},
+      });
+      expect(agree(given, `${list}: a list that yields nothing`)).toBe(false);
+    }
+  });
+
   it("refuses a year of five digits, with its sun in place", () => {
     const far = payload(1, 1);
     const midnight = Date.parse("+010000-01-01T00:00:00.000Z");
