@@ -190,7 +190,9 @@ export function PlacePhotos({
         pagingEnabled={Platform.OS !== "web"}
         showsHorizontalScrollIndicator={false}
         // A page is as wide as the strip, however large its photo is.
-        contentContainerStyle={{ width: "100%" }}
+        contentContainerStyle={
+          Platform.OS === "web" ? { width: "100%" } : undefined
+        }
         // The arrow keys move a strip that has the focus.
         {...(photos.length > 1 ? { tabIndex: 0 as const } : {})}
         {...(Platform.OS === "web"

@@ -61,7 +61,9 @@ for (const viewport of [
     const boxes = () =>
       strip.evaluate((element) => {
         const own = element.getBoundingClientRect();
+        const column = element.closest('[data-testid="place-cover"]')!;
         return {
+          column: Math.round(column.getBoundingClientRect().width),
           strip: Math.round(own.width),
           photos: [...element.querySelectorAll("img")].map((image) => {
             const box = image.getBoundingClientRect();
@@ -74,8 +76,9 @@ for (const viewport of [
       });
 
     // Each photo fills the strip, and the next one waits beside it.
-    const { strip: wide, photos: drawn } = await boxes();
-    expect(wide).toBeLessThanOrEqual(viewport.width);
+    const { column, strip: wide, photos: drawn } = await boxes();
+    expect(column).toBeLessThanOrEqual(viewport.width);
+    expect(wide).toBe(column);
     expect(drawn).toEqual([
       { left: 0, width: wide },
       { left: wide, width: wide },
@@ -85,7 +88,7 @@ for (const viewport of [
       page.getByRole("heading", { level: 1, name: place.content.name }),
     ).toBeInViewport();
 
-    // A short push settles on the second photo.
+    // A scroll that stops short of the second photo still settles on it.
     await strip.evaluate((element) => {
       element.style.scrollBehavior = "auto";
       element.scrollLeft = element.clientWidth * 0.8;
