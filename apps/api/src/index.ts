@@ -38,8 +38,9 @@ interface JobsEnv {
 }
 
 // The first use of the app is paid while the Worker starts (rehearse.ts). It
-// saves time and decides nothing: a failure must not keep the Worker down.
-await rehearse().catch(() => {});
+// saves time and decides nothing, so nothing waits for it: if it failed or
+// never ended, the Worker would start all the same.
+rehearse().catch(() => {});
 
 // The only file that sees env: it builds the repository context and reads the
 // Access configuration, then passes both to createApp (one app per request),

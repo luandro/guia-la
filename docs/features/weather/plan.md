@@ -208,13 +208,17 @@
     rules in plain code, and `weather-cpu.test.ts` and `weather-read.test.ts`
     hold them to the schemas' verdicts. The route no longer checks its own
     answer against the contract; the tests do.
-  - `rehearse.ts` runs one made-up request up to its second database read while
-    the Worker starts. Start-up is not charged: the first request after three
-    quiet hours, one without the database, used 5 ms. It helps every route.
-    In workerd on one computer (i5-7260U, `pnpm launch:measure`), both cuts
-    together took the first use of the weather request from 46 to 28 ms, the
-    hourly run from 43 to 29, the places list from 36 to 28 and the tides from
-    49 to 40, with the local database engine in every figure.
+  - Both figures of the plain checks are still over 10 ms. `rehearse.ts` is the
+    second cut: it runs one made-up request up to its second database read while
+    the Worker starts. Cloudflare gives start-up a limit of its own, 1 second,
+    and its docs don't say whether a request is charged for it too. One reading
+    suggests not: the first request after three quiet hours, one without the
+    database, used 5 ms. Its effect on Cloudflare is read after the launch of
+    the head that holds it, and noted on pull request #307.
+  - In workerd on one computer (i5-7260U, `pnpm launch:measure`), first use in
+    a fresh start, before and after both cuts: weather request 46 and 28 ms,
+    hourly run 43 and 29, places list 36 and 28, tides 49 and 40. The local
+    database engine is in every figure. A busy computer adds up to half.
   - Not done: **Workers Cache** would answer repeated requests without running
     the Worker, but with it on, Cloudflare also counts every static file as a
     request, and the free plan has 100,000 a day. `/v1/meta/build` would have to

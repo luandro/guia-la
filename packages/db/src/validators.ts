@@ -173,11 +173,30 @@ const isInstantMs = (value: unknown): value is number =>
   wholeWithin(value, 1, 8.64e15);
 
 const HOUR_MS = 3_600_000;
-const HOUR_FIELDS = 9;
-const DAY_FIELDS = 3;
+const HOUR_FIELDS = [
+  "at",
+  "temp_c",
+  "feels_c",
+  "humidity",
+  "wind_kmh",
+  "wind_deg",
+  "code",
+  "rain_chance",
+  "uv",
+];
+const DAY_FIELDS = ["date", "sunrise", "sunset"];
+
+/** An object that holds these fields itself, and no other. */
+const hasOnly = (
+  value: unknown,
+  fields: readonly string[],
+): value is Record<string, unknown> =>
+  isRecord(value) &&
+  Object.keys(value).length === fields.length &&
+  fields.every((field) => Object.hasOwn(value, field));
 
 function readHour(h: unknown): WeatherPayload["hours"][number] | null {
-  if (!isRecord(h) || Object.keys(h).length !== HOUR_FIELDS) return null;
+  if (!hasOnly(h, HOUR_FIELDS)) return null;
   const { at, temp_c, feels_c, humidity, wind_kmh, wind_deg } = h;
   const { code, rain_chance, uv } = h;
   return isInstantMs(at) &&
@@ -208,7 +227,7 @@ function readHour(h: unknown): WeatherPayload["hours"][number] | null {
 const DATE_LENGTH = 10;
 
 function readDay(d: unknown): WeatherPayload["days"][number] | null {
-  if (!isRecord(d) || Object.keys(d).length !== DAY_FIELDS) return null;
+  if (!hasOnly(d, DAY_FIELDS)) return null;
   const { date, sunrise, sunset } = d;
   if (typeof date !== "string" || date.length !== DATE_LENGTH) return null;
   const midnight = Date.parse(`${date}T00:00:00.000Z`);
@@ -226,13 +245,14 @@ function readDay(d: unknown): WeatherPayload["days"][number] | null {
 
 /**
  * A copy of the forecast in a stored or a new payload, made of the checked
- * values alone, or null when it is not in the shape of weatherPayloadSchema. The same rules as the schema, written out:
- * the free plan allows a run or a request 10 ms, and the schema's first use in
- * a fresh Worker alone takes that long (issue #305). The schema stays the
+ * values alone, or null when it is not in the shape of weatherPayloadSchema.
+ * The same rules as the schema, written out: the free plan allows a run or a
+ * request 10 ms, and the schema's first use in a fresh Worker takes much of
+ * that (issue #305). The schema stays the
  * definition; weather-read.test.ts holds the two together, so change both.
  */
 export function readWeatherPayload(value: unknown): WeatherPayload | null {
-  if (!isRecord(value) || Object.keys(value).length !== 2) return null;
+  if (!hasOnly(value, ["hours", "days"])) return null;
   const { hours, days } = value;
   if (!Array.isArray(hours) || !wholeWithin(hours.length, 1, 192)) return null;
   if (!Array.isArray(days) || !wholeWithin(days.length, 1, 8)) return null;
