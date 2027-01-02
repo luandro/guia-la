@@ -3,7 +3,7 @@
 // for 3 hours after its fetch; after that, or when it cannot be trusted, the
 // answer says why and carries no number.
 import type { WeatherData } from "@guia-la/contracts";
-import { weatherPayloadSchema } from "@guia-la/db";
+import { readWeatherPayload } from "@guia-la/db";
 import type { WeatherPayload } from "@guia-la/db";
 
 import { addDays, localInstant, localParts } from "./boats";
@@ -225,11 +225,10 @@ export function resolveWeather(input: {
   }
 
   const source = CREDITS.get(row.source);
-  const parsed = weatherPayloadSchema.safeParse(row.payload);
-  if (source === undefined || !parsed.success) {
+  const payload = readWeatherPayload(row.payload);
+  if (source === undefined || payload === null) {
     return unavailable("invalid", fetchedAt);
   }
-  const payload = parsed.data;
   const suns = new Map(payload.days.map((d) => [d.date, d]));
   const current = nextHour.getTime() - HOUR_MS;
   const hours = hoursFrom(current, payload, suns, zone);

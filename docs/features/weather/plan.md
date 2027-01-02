@@ -193,6 +193,37 @@
     several runs can hide one that went over; hold the live launch until each of
     several hourly runs read this way is within budget.
 
+- **CPU on Cloudflare, and the cut (#305).** Read with `wrangler tail` on the
+  test site, 2027-01-01 and 02:
+
+  | Invocation | Before | Plain checks (bd21a4a8) |
+  |---|---|---|
+  | Hourly run, one reading each | 56 ms | 11 ms |
+  | Request for the forecast, median (range) | 17 ms of 9 (6 to 49) | 14.5 ms of 14 (7 to 46) |
+
+  - A profile of a fresh start showed what costs: the first use of the Zod
+    schemas, then Drizzle's query building, then (requests only) Hono's app and
+    router. So the forecast passes no schema any more. `readAnswer`
+    (`open-meteo.ts`) and `readWeatherPayload` (`packages/db`) check the same
+    rules in plain code, and `weather-cpu.test.ts` and `weather-read.test.ts`
+    hold them to the schemas' verdicts. The route no longer checks its own
+    answer against the contract; the tests do.
+  - Both figures of the plain checks are still over 10 ms. `rehearse.ts` is the
+    second cut: it runs one made-up request up to its second database read while
+    the Worker starts. Cloudflare gives start-up a limit of its own, 1 second,
+    and its docs don't say whether a request is charged for it too. One reading
+    suggests not: the first request after three quiet hours, one without the
+    database, used 5 ms. Its effect on Cloudflare is read after the launch of
+    the head that holds it, and noted on pull request #307.
+  - In workerd on one computer (i5-7260U, `pnpm launch:measure`), first use in
+    a fresh start, before and after both cuts: weather request 46 and 28 ms,
+    hourly run 43 and 29, places list 36 and 28, tides 49 and 40. The local
+    database engine is in every figure. A busy computer adds up to half.
+  - Not done: **Workers Cache** would answer repeated requests without running
+    the Worker, but with it on, Cloudflare also counts every static file as a
+    request, and the free plan has 100,000 a day. `/v1/meta/build` would have to
+    stay out of any cache, because the app reads the present time from it.
+
 - **Four next days just after midnight:** the page lists today and the next 5
   days, but between 00:00 in Belem and the run at 00:17 it has only 4 next
   days. The stored forecast is from 23:17 the day before, and 7 days from then

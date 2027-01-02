@@ -159,6 +159,122 @@ export const weatherPayloadSchema: z.ZodType<WeatherPayload> = z.strictObject({
     ),
 });
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+/** A number in a range; the comparison refuses NaN by itself. */
+const within = (value: unknown, min: number, max: number): value is number =>
+  typeof value === "number" && value >= min && value <= max;
+const wholeWithin = (
+  value: unknown,
+  min: number,
+  max: number,
+): value is number => Number.isSafeInteger(value) && within(value, min, max);
+const isInstantMs = (value: unknown): value is number =>
+  wholeWithin(value, 1, 8.64e15);
+
+const HOUR_MS = 3_600_000;
+const HOUR_FIELDS = [
+  "at",
+  "temp_c",
+  "feels_c",
+  "humidity",
+  "wind_kmh",
+  "wind_deg",
+  "code",
+  "rain_chance",
+  "uv",
+];
+const DAY_FIELDS = ["date", "sunrise", "sunset"];
+
+/** An object whose own fields are exactly these. */
+const hasOnly = (
+  value: unknown,
+  fields: readonly string[],
+): value is Record<string, unknown> =>
+  isRecord(value) &&
+  Object.keys(value).length === fields.length &&
+  Object.keys(value).every((key) => fields.includes(key));
+
+function readHour(h: unknown): WeatherPayload["hours"][number] | null {
+  if (!hasOnly(h, HOUR_FIELDS)) return null;
+  const { at, temp_c, feels_c, humidity, wind_kmh, wind_deg } = h;
+  const { code, rain_chance, uv } = h;
+  return isInstantMs(at) &&
+    at % HOUR_MS === 0 &&
+    within(temp_c, -90, 90) &&
+    within(feels_c, -90, 90) &&
+    wholeWithin(humidity, 0, 100) &&
+    within(wind_kmh, 0, 500) &&
+    wholeWithin(wind_deg, 0, 360) &&
+    wholeWithin(code, 0, 99) &&
+    wholeWithin(rain_chance, 0, 100) &&
+    within(uv, 0, 50)
+    ? {
+        at,
+        temp_c,
+        feels_c,
+        humidity,
+        wind_kmh,
+        wind_deg,
+        code,
+        rain_chance,
+        uv,
+      }
+    : null;
+}
+
+/** "2026-12-06", no more: a Date also reads years of more than four digits. */
+const DATE_LENGTH = 10;
+
+function readDay(d: unknown): WeatherPayload["days"][number] | null {
+  if (!hasOnly(d, DAY_FIELDS)) return null;
+  const { date, sunrise, sunset } = d;
+  if (typeof date !== "string" || date.length !== DATE_LENGTH) return null;
+  const midnight = Date.parse(`${date}T00:00:00.000Z`);
+  // The round trip refuses other notations and dates that do not exist.
+  return !Number.isNaN(midnight) &&
+    new Date(midnight).toISOString() === `${date}T00:00:00.000Z` &&
+    isInstantMs(sunrise) &&
+    isInstantMs(sunset) &&
+    sunrise < sunset &&
+    Math.abs(sunrise - midnight) <= 36 * HOUR_MS &&
+    Math.abs(sunset - midnight) <= 36 * HOUR_MS
+    ? { date, sunrise, sunset }
+    : null;
+}
+
+/**
+ * A copy of the forecast in a stored or a new payload, made of the checked
+ * values alone, or null when it is not in the shape of weatherPayloadSchema.
+ * The same rules as the schema, written out: the free plan allows a run or a
+ * request 10 ms, and the schema's first use in a fresh Worker takes much of
+ * that (issue #305). The schema stays the definition; weather-read.test.ts
+ * holds the two together, so change both.
+ */
+export function readWeatherPayload(value: unknown): WeatherPayload | null {
+  if (!hasOnly(value, ["hours", "days"])) return null;
+  const { hours, days } = value;
+  if (!Array.isArray(hours) || !wholeWithin(hours.length, 1, 192)) return null;
+  if (!Array.isArray(days) || !wholeWithin(days.length, 1, 8)) return null;
+  const read: WeatherPayload = { hours: [], days: [] };
+  let hourBefore = 0;
+  // By index: a list's own iterator could leave slots out.
+  for (let i = 0; i < hours.length; i++) {
+    const hour = readHour(hours[i]);
+    if (hour === null || hour.at <= hourBefore) return null;
+    hourBefore = hour.at;
+    read.hours.push(hour);
+  }
+  let dateBefore = "";
+  for (let i = 0; i < days.length; i++) {
+    const day = readDay(days[i]);
+    if (day === null || day.date <= dateBefore) return null;
+    dateBefore = day.date;
+    read.days.push(day);
+  }
+  return read;
+}
+
 /**
  * weather.store refused a forecast that is not in the shape above. A class of
  * its own, so that the weather job can tell it from a failing database.

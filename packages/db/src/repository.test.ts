@@ -501,6 +501,7 @@ describe("DestinationId cannot be forged", () => {
       "createCostLedger",
       "createRepositoryContext",
       "forDestination",
+      "readWeatherPayload",
       "resolveDestination",
       "resolveEditorRole",
       "resolveEditorRoleFor",

@@ -5,7 +5,11 @@ export type { CostDay, CostRange, CostTotals, RequestMeter } from "./cost";
 export { resolveDestination } from "./destination-id";
 export { visibleContactValid } from "./service-writes";
 export type { DestinationId } from "./destination-id";
-export { InvalidForecastError, weatherPayloadSchema } from "./validators";
+export {
+  InvalidForecastError,
+  readWeatherPayload,
+  weatherPayloadSchema,
+} from "./validators";
 export type { WeatherPayload } from "./validators";
 export {
   forDestination,

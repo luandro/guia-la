@@ -43,7 +43,7 @@
   6. **Server-only ingestion.** Fetch on the server only, about once an hour,
      behind a small weather adapter interface so the source can be replaced
      without touching pages. Phones never call Open-Meteo and send no visitor
-     data to it. Validate every answer with a schema before storing it. Store
+     data to it. Check every answer, value by value, before storing it. Store
      the last good forecast per destination in D1 with its source and fetch
      time, through a new migration. On a timeout, a 429 or a bad answer, keep
      the last good forecast and log it. Only a timeout, a network error or a

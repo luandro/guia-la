@@ -1,4 +1,4 @@
-import { OPERATIONS, weatherDataSchema } from "@guia-la/contracts";
+import { OPERATIONS } from "@guia-la/contracts";
 import { Hono } from "hono";
 
 import type { ApiEnv } from "../../app";
@@ -49,15 +49,10 @@ export function weatherRoutes() {
           kind: "weather_forecast",
         });
       }
-      const checked = weatherDataSchema.safeParse(data);
-      if (!checked.success) {
-        console.error("response dropped", {
-          category: "contract_violation",
-          kind: "weather",
-        });
-        return fail(c, 500, "internal_error");
-      }
-
+      // No check of the answer against weatherDataSchema here, unlike in the
+      // other routes: it is built from a payload that was just checked value
+      // by value, and the schema's first use costs more than the free plan
+      // allows a request. weather-cpu.test.ts holds the answers to it.
       const fin = instantOf(c);
       // An answer holds AT its forecast's last instant, but not at the next
       // full hour, which has another current hour.
@@ -74,7 +69,7 @@ export function weatherRoutes() {
           ? remaining
           : Math.min(remaining, UNAVAILABLE_MAX_AGE),
       );
-      return ok(c, checked.data, {
+      return ok(c, data, {
         destination: scope.destination.slug,
         locale: scope.destination.defaultLocale,
         source: "d1",
