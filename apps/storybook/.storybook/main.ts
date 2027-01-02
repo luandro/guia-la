@@ -17,6 +17,9 @@ const config: StorybookConfig = {
     "../../../packages/widgets/*/src/*.stories.tsx",
   ],
   framework: "@storybook/react-native-web-vite",
+  // The site's own font file, declared in preview-head.html as in the app's
+  // +html.tsx. Without it every story is drawn in a font of the machine.
+  staticDirs: [{ from: "../../app/public/fonts", to: "/fonts" }],
   // Accessibility (phase 03, task 8): the addon surfaces axe findings in
   // the panel. `pnpm a11y` runs its own axe pass over the built Storybook;
   // react-native-web renders real DOM for axe to inspect.
