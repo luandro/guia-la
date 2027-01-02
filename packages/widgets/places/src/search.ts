@@ -9,7 +9,11 @@ export interface SearchablePlace {
 
 /** Small letters without accents, so "agua" and "Água" are the same. */
 const plain = (text: string) =>
-  text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[‘’]/gu, "'")
+    .toLowerCase();
 
 /**
  * The places that hold every word of the query in their name, summary

@@ -26,6 +26,15 @@ describe("filterPlaces", () => {
     },
   );
 
+  it.each([
+    ["d’agua", "Olho d'Água"],
+    ["d'agua", "Olho d’Água"],
+    ["d'agua", "Olho d‘Água"],
+  ])("finds %j written with the other apostrophe", (query, name) => {
+    const written = [{ name, summary: "Cachoeira", category: "nature" }];
+    expect(filterPlaces(written, { query })).toEqual(written);
+  });
+
   it("wants every word, in the name or the summary", () => {
     expect(names({ query: "praia sombra" })).toEqual(["Praia do Farol"]);
   });
