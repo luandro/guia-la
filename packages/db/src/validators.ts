@@ -186,14 +186,14 @@ const HOUR_FIELDS = [
 ];
 const DAY_FIELDS = ["date", "sunrise", "sunset"];
 
-/** An object that holds these fields itself, and no other. */
+/** An object whose own fields are exactly these. */
 const hasOnly = (
   value: unknown,
   fields: readonly string[],
 ): value is Record<string, unknown> =>
   isRecord(value) &&
   Object.keys(value).length === fields.length &&
-  fields.every((field) => Object.hasOwn(value, field));
+  Object.keys(value).every((key) => fields.includes(key));
 
 function readHour(h: unknown): WeatherPayload["hours"][number] | null {
   if (!hasOnly(h, HOUR_FIELDS)) return null;
@@ -248,8 +248,8 @@ function readDay(d: unknown): WeatherPayload["days"][number] | null {
  * values alone, or null when it is not in the shape of weatherPayloadSchema.
  * The same rules as the schema, written out: the free plan allows a run or a
  * request 10 ms, and the schema's first use in a fresh Worker takes much of
- * that (issue #305). The schema stays the
- * definition; weather-read.test.ts holds the two together, so change both.
+ * that (issue #305). The schema stays the definition; weather-read.test.ts
+ * holds the two together, so change both.
  */
 export function readWeatherPayload(value: unknown): WeatherPayload | null {
   if (!hasOnly(value, ["hours", "days"])) return null;
@@ -258,15 +258,16 @@ export function readWeatherPayload(value: unknown): WeatherPayload | null {
   if (!Array.isArray(days) || !wholeWithin(days.length, 1, 8)) return null;
   const read: WeatherPayload = { hours: [], days: [] };
   let hourBefore = 0;
-  for (const raw of hours as unknown[]) {
-    const hour = readHour(raw);
+  // By index: a list's own iterator could leave slots out.
+  for (let i = 0; i < hours.length; i++) {
+    const hour = readHour(hours[i]);
     if (hour === null || hour.at <= hourBefore) return null;
     hourBefore = hour.at;
     read.hours.push(hour);
   }
   let dateBefore = "";
-  for (const raw of days as unknown[]) {
-    const day = readDay(raw);
+  for (let i = 0; i < days.length; i++) {
+    const day = readDay(days[i]);
     if (day === null || day.date <= dateBefore) return null;
     dateBefore = day.date;
     read.days.push(day);
