@@ -3,8 +3,12 @@ import { SYNTHETIC_SERVICES } from "./fixture";
 import { LocalServicesScreen } from "./screen";
 
 const strings = en.widgets["local-services"];
-const t = (key: string) =>
-  strings[key.split(".").at(-1) as keyof typeof strings] ?? key;
+/** The English text of a key, with i18next's {{name}} values filled in. */
+const t = (key: string, values: Record<string, unknown> = {}) =>
+  (strings[key.split(".").at(-1) as keyof typeof strings] ?? key).replace(
+    /\{\{(\w+)\}\}/g,
+    (_match, name: string) => String(values[name]),
+  );
 const noCall = () => undefined;
 
 export default {
