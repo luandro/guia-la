@@ -164,8 +164,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 /** A number in a range; the comparison refuses NaN by itself. */
 const within = (value: unknown, min: number, max: number): value is number =>
   typeof value === "number" && value >= min && value <= max;
-const wholeWithin = (value: unknown, min: number, max: number) =>
-  Number.isSafeInteger(value) && within(value, min, max);
+const wholeWithin = (
+  value: unknown,
+  min: number,
+  max: number,
+): value is number => Number.isSafeInteger(value) && within(value, min, max);
 const isInstantMs = (value: unknown): value is number =>
   wholeWithin(value, 1, 8.64e15);
 
@@ -173,40 +176,57 @@ const HOUR_MS = 3_600_000;
 const HOUR_FIELDS = 9;
 const DAY_FIELDS = 3;
 
-const isForecastHour = (h: unknown): h is WeatherPayload["hours"][number] =>
-  isRecord(h) &&
-  Object.keys(h).length === HOUR_FIELDS &&
-  isInstantMs(h.at) &&
-  h.at % HOUR_MS === 0 &&
-  within(h.temp_c, -90, 90) &&
-  within(h.feels_c, -90, 90) &&
-  wholeWithin(h.humidity, 0, 100) &&
-  within(h.wind_kmh, 0, 500) &&
-  wholeWithin(h.wind_deg, 0, 360) &&
-  wholeWithin(h.code, 0, 99) &&
-  wholeWithin(h.rain_chance, 0, 100) &&
-  within(h.uv, 0, 50);
+function readHour(h: unknown): WeatherPayload["hours"][number] | null {
+  if (!isRecord(h) || Object.keys(h).length !== HOUR_FIELDS) return null;
+  const { at, temp_c, feels_c, humidity, wind_kmh, wind_deg } = h;
+  const { code, rain_chance, uv } = h;
+  return isInstantMs(at) &&
+    at % HOUR_MS === 0 &&
+    within(temp_c, -90, 90) &&
+    within(feels_c, -90, 90) &&
+    wholeWithin(humidity, 0, 100) &&
+    within(wind_kmh, 0, 500) &&
+    wholeWithin(wind_deg, 0, 360) &&
+    wholeWithin(code, 0, 99) &&
+    wholeWithin(rain_chance, 0, 100) &&
+    within(uv, 0, 50)
+    ? {
+        at,
+        temp_c,
+        feels_c,
+        humidity,
+        wind_kmh,
+        wind_deg,
+        code,
+        rain_chance,
+        uv,
+      }
+    : null;
+}
 
-function isForecastDay(d: unknown): d is WeatherPayload["days"][number] {
-  if (!isRecord(d) || Object.keys(d).length !== DAY_FIELDS) return false;
+/** "2026-12-06", no more: a Date also reads years of more than four digits. */
+const DATE_LENGTH = 10;
+
+function readDay(d: unknown): WeatherPayload["days"][number] | null {
+  if (!isRecord(d) || Object.keys(d).length !== DAY_FIELDS) return null;
   const { date, sunrise, sunset } = d;
-  if (typeof date !== "string") return false;
+  if (typeof date !== "string" || date.length !== DATE_LENGTH) return null;
   const midnight = Date.parse(`${date}T00:00:00.000Z`);
-  return (
-    // The round trip refuses other notations and dates that do not exist.
-    !Number.isNaN(midnight) &&
+  // The round trip refuses other notations and dates that do not exist.
+  return !Number.isNaN(midnight) &&
     new Date(midnight).toISOString() === `${date}T00:00:00.000Z` &&
     isInstantMs(sunrise) &&
     isInstantMs(sunset) &&
     sunrise < sunset &&
     Math.abs(sunrise - midnight) <= 36 * HOUR_MS &&
     Math.abs(sunset - midnight) <= 36 * HOUR_MS
-  );
+    ? { date, sunrise, sunset }
+    : null;
 }
 
 /**
- * The forecast in a stored or a new payload, or null when it is not in the
- * shape of weatherPayloadSchema. The same rules as the schema, written out:
+ * A copy of the forecast in a stored or a new payload, made of the checked
+ * values alone, or null when it is not in the shape of weatherPayloadSchema. The same rules as the schema, written out:
  * the free plan allows a run or a request 10 ms, and the schema's first use in
  * a fresh Worker alone takes that long (issue #305). The schema stays the
  * definition; weather-read.test.ts holds the two together, so change both.
@@ -216,17 +236,22 @@ export function readWeatherPayload(value: unknown): WeatherPayload | null {
   const { hours, days } = value;
   if (!Array.isArray(hours) || !wholeWithin(hours.length, 1, 192)) return null;
   if (!Array.isArray(days) || !wholeWithin(days.length, 1, 8)) return null;
+  const read: WeatherPayload = { hours: [], days: [] };
   let hourBefore = 0;
-  for (const h of hours as unknown[]) {
-    if (!isForecastHour(h) || h.at <= hourBefore) return null;
-    hourBefore = h.at;
+  for (const raw of hours as unknown[]) {
+    const hour = readHour(raw);
+    if (hour === null || hour.at <= hourBefore) return null;
+    hourBefore = hour.at;
+    read.hours.push(hour);
   }
   let dateBefore = "";
-  for (const d of days as unknown[]) {
-    if (!isForecastDay(d) || d.date <= dateBefore) return null;
-    dateBefore = d.date;
+  for (const raw of days as unknown[]) {
+    const day = readDay(raw);
+    if (day === null || day.date <= dateBefore) return null;
+    dateBefore = day.date;
+    read.days.push(day);
   }
-  return value as WeatherPayload;
+  return read;
 }
 
 /**

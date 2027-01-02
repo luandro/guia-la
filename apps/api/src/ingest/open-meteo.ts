@@ -76,12 +76,16 @@ const isValues = (list: unknown, length: number): list is Values =>
   list.length === length &&
   list.every((value) => value === null || Number.isFinite(value));
 
+/** "2026-12-28", no more: a Date also reads years of more than four digits. */
+const DATE_LENGTH = 10;
+
 const isDates = (list: unknown, length: number): list is string[] =>
   Array.isArray(list) &&
   list.length === length &&
   list.every(
     (date) =>
       typeof date === "string" &&
+      date.length === DATE_LENGTH &&
       !Number.isNaN(exactUtc(`${date}T00:00:00.000Z`)),
   );
 
