@@ -53,12 +53,11 @@ describe("the Worker entry", () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  it("starts and answers even when the rehearsal fails", async () => {
-    vi.doMock("../src/rehearse", () => ({
-      rehearse: async () => {
-        throw new Error("no rehearsal");
-      },
-    }));
+  it.each([
+    ["fails", () => Promise.reject(new Error("no rehearsal"))],
+    ["never ends", () => new Promise(() => {})],
+  ])("starts and answers even when the rehearsal %s", async (_, rehearsal) => {
+    vi.doMock("../src/rehearse", () => ({ rehearse: rehearsal }));
     const { default: worker } = await import("../src/index");
     const res = await worker.fetch(
       new Request("https://x.test/v1/meta/build"),

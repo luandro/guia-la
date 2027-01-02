@@ -173,13 +173,14 @@ describe("readAnswer", () => {
     }
     expect(taken.yes).toBeGreaterThan(20);
     expect(taken.no).toBeGreaterThan(500);
-  });
+    // About 1 s of work, and several on a busy computer.
+  }, 30_000);
 });
 
 describe("the answer keeps the contract without a check at run time", () => {
   const zones = ["America/Belem", "Asia/Kolkata", "America/New_York", "UTC"];
 
-  it("for every hour of a forecast's life, in zones with other offsets", () => {
+  it("all through a forecast's life, every fifth hour, in zones with other offsets", () => {
     let available = 0;
     for (const zone of zones) {
       for (const hours of [1, 30, 167]) {

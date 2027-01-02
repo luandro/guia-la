@@ -140,6 +140,24 @@ describe("readWeatherPayload", () => {
     expect(read).toEqual(payload());
   });
 
+  it("counts only a field that is the hour's or the day's own", () => {
+    for (const [list, field] of [
+      ["hours", "temp_c"],
+      ["days", "sunset"],
+    ] as const) {
+      const given = payload(1, 1) as unknown as Record<
+        string,
+        Record<string, unknown>[]
+      >;
+      const { [field]: value, ...rest } = given[list]![0]!;
+      const inherited = Object.create(
+        Object.defineProperty({}, field, { value }),
+      ) as Record<string, unknown>;
+      given[list] = [Object.assign(inherited, rest, { extra: 1 })];
+      expect(agree(given, `${list}: an inherited ${field}`)).toBe(false);
+    }
+  });
+
   it("refuses a year of five digits, with its sun in place", () => {
     const far = payload(1, 1);
     const midnight = Date.parse("+010000-01-01T00:00:00.000Z");
