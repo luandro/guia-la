@@ -28,7 +28,7 @@ import * as s from "./schema";
 import {
   InvalidForecastError,
   tidePointsSchema,
-  weatherPayloadSchema,
+  readWeatherPayload,
 } from "./validators";
 import type { WeatherPayload } from "./validators";
 
@@ -907,9 +907,9 @@ export function forDestination(
       async store(input) {
         const source = str(sourceOf(input.source), "source");
         const fetchedAt = int(input.fetchedAt, "fetchedAt", 1, 8.64e15);
-        const parsed = weatherPayloadSchema.safeParse(input.payload);
-        if (!parsed.success) throw new InvalidForecastError("invalid payload");
-        if (input.usable?.(parsed.data) === false) {
+        const payload = readWeatherPayload(input.payload);
+        if (payload === null) throw new InvalidForecastError("invalid payload");
+        if (input.usable?.(payload) === false) {
           throw new InvalidForecastError("unusable payload");
         }
         // The stored forecast is older than this one, or there is none yet: a
@@ -927,7 +927,7 @@ export function forDestination(
             destinationId: owner,
             source,
             fetchedAt: new Date(fetchedAt),
-            payload: parsed.data,
+            payload,
             lastAttemptAt: new Date(fetchedAt),
             status: "ok",
             failureReason: null,

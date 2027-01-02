@@ -2,7 +2,6 @@
 // one request for one fixed point, a strict check of the raw answer, and its
 // reshaping into our hours. No key, and nothing about a visitor or the guide.
 import type { WeatherPayload } from "@guia-la/db";
-import { z } from "zod";
 
 import type {
   WeatherPoint,
@@ -36,85 +35,117 @@ export const HOURLY_UNITS = {
 } as const;
 const DAILY = ["sunrise", "sunset"] as const;
 
+type Variable = keyof typeof HOURLY_UNITS;
+const VARIABLES = Object.keys(HOURLY_UNITS) as Variable[];
+type Values = (number | null)[];
+
+/** The parts of a raw answer that we use, with wall times as UTC instants. */
+interface Answer {
+  hourly: Record<Variable, Values> & { time: number[] };
+  daily: { time: string[]; sunrise: number[]; sunset: number[] };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The instant a UTC text names, or NaN for another notation or no real date. */
+function exactUtc(text: string): number {
+  const at = Date.parse(text);
+  return !Number.isNaN(at) && new Date(at).toISOString() === text ? at : NaN;
+}
+
 /**
- * "2026-12-28T16:00", Belem wall time, as a UTC instant. Converted with the
- * offset the schema below insists on, never with the host's zone.
+ * A list of "2026-12-28T16:00", Belem wall time, as UTC instants, or null.
+ * Converted with the offset that readAnswer insists on, never with the host's
+ * zone.
  */
-const wallTime = z.string().transform((text, ctx) => {
-  const asUtc = Date.parse(`${text}:00.000Z`);
-  // The round trip refuses other notations and dates that do not exist.
-  if (
-    Number.isNaN(asUtc) ||
-    new Date(asUtc).toISOString() !== `${text}:00.000Z`
-  ) {
-    ctx.addIssue({ code: "custom", message: "a local wall time" });
-    return z.NEVER;
+function instants(list: unknown): number[] | null {
+  if (!Array.isArray(list)) return null;
+  const out: number[] = [];
+  for (const text of list as unknown[]) {
+    if (typeof text !== "string") return null;
+    const at = exactUtc(`${text}:00.000Z`);
+    if (Number.isNaN(at)) return null;
+    out.push(at - UTC_OFFSET_SECONDS * 1000);
   }
-  return asUtc - UTC_OFFSET_SECONDS * 1000;
-});
-const values = z.array(z.number().nullable());
+  return out;
+}
 
-const sameLength = (group: Record<string, readonly unknown[]>) =>
-  new Set(Object.values(group).map((list) => list.length)).size === 1;
+const isValues = (list: unknown, length: number): list is Values =>
+  Array.isArray(list) &&
+  list.length === length &&
+  list.every((value) => value === null || Number.isFinite(value));
 
-/** The raw answer. Fields we do not read may come and go. */
-const answerSchema = z.object({
-  utc_offset_seconds: z.literal(UTC_OFFSET_SECONDS),
-  timezone: z.literal(TIME_ZONE),
-  hourly_units: z.object({
-    time: z.literal("iso8601"),
-    temperature_2m: z.literal(HOURLY_UNITS.temperature_2m),
-    apparent_temperature: z.literal(HOURLY_UNITS.apparent_temperature),
-    relative_humidity_2m: z.literal(HOURLY_UNITS.relative_humidity_2m),
-    wind_speed_10m: z.literal(HOURLY_UNITS.wind_speed_10m),
-    wind_direction_10m: z.literal(HOURLY_UNITS.wind_direction_10m),
-    weather_code: z.literal(HOURLY_UNITS.weather_code),
-    precipitation_probability: z.literal(
-      HOURLY_UNITS.precipitation_probability,
-    ),
-    uv_index: z.literal(HOURLY_UNITS.uv_index),
-  }),
-  hourly: z
-    .object({
-      // Hour after hour: the shift below reads an hour's rain from the next
-      // entry, which must be the next hour.
-      time: z
-        .array(wallTime)
-        .refine(
-          (times) =>
-            times.every((at, i) => i === 0 || at - times[i - 1]! === HOUR_MS),
-          "one entry per hour",
-        ),
-      temperature_2m: values,
-      apparent_temperature: values,
-      relative_humidity_2m: values,
-      wind_speed_10m: values,
-      wind_direction_10m: values,
-      weather_code: values,
-      precipitation_probability: values,
-      uv_index: values,
-    })
-    .refine(sameLength, "arrays of one length"),
-  daily_units: z.object({
-    time: z.literal("iso8601"),
-    sunrise: z.literal("iso8601"),
-    sunset: z.literal("iso8601"),
-  }),
-  daily: z
-    .object({
-      time: z.array(z.iso.date()),
-      sunrise: z.array(wallTime),
-      sunset: z.array(wallTime),
-    })
-    .refine(sameLength, "arrays of one length"),
-});
+const isDates = (list: unknown, length: number): list is string[] =>
+  Array.isArray(list) &&
+  list.length === length &&
+  list.every(
+    (date) =>
+      typeof date === "string" &&
+      !Number.isNaN(exactUtc(`${date}T00:00:00.000Z`)),
+  );
 
-/** The hours and days of a raw answer, or null when it is not what was asked for. */
-export function readAnswer(raw: unknown) {
-  const parsed = answerSchema.safeParse(raw);
-  if (!parsed.success) return null;
-  const { hourly, daily } = parsed.data;
-  return { hourly, daily };
+/**
+ * The hours and days of a raw answer, or null when it is not what was asked
+ * for. Fields we do not read may come and go. Written out instead of a schema:
+ * the free plan allows a run 10 ms, and a schema's first use in a fresh Worker
+ * alone takes that long (issue #305). The schema lives on in
+ * test/open-meteo-answer.test-helper.ts, and weather-cpu.test.ts holds the two
+ * to the same verdict.
+ */
+export function readAnswer(raw: unknown): Answer | null {
+  if (
+    !isRecord(raw) ||
+    raw.utc_offset_seconds !== UTC_OFFSET_SECONDS ||
+    raw.timezone !== TIME_ZONE
+  ) {
+    return null;
+  }
+  const { hourly_units, hourly, daily_units, daily } = raw;
+  if (
+    !isRecord(hourly_units) ||
+    !isRecord(hourly) ||
+    !isRecord(daily_units) ||
+    !isRecord(daily) ||
+    hourly_units.time !== "iso8601" ||
+    daily_units.time !== "iso8601" ||
+    DAILY.some((name) => daily_units[name] !== "iso8601")
+  ) {
+    return null;
+  }
+  const time = instants(hourly.time);
+  // Hour after hour: toPayload reads an hour's rain from the next entry, which
+  // must be the next hour.
+  if (
+    time === null ||
+    time.some((at, i) => i > 0 && at - time[i - 1]! !== HOUR_MS)
+  ) {
+    return null;
+  }
+  const lists: Partial<Record<Variable, Values>> = {};
+  for (const name of VARIABLES) {
+    const list = hourly[name];
+    if (
+      hourly_units[name] !== HOURLY_UNITS[name] ||
+      !isValues(list, time.length)
+    ) {
+      return null;
+    }
+    lists[name] = list;
+  }
+  const sunrise = instants(daily.sunrise);
+  const sunset = instants(daily.sunset);
+  if (
+    sunrise === null ||
+    sunset?.length !== sunrise.length ||
+    !isDates(daily.time, sunrise.length)
+  ) {
+    return null;
+  }
+  return {
+    hourly: { time, ...(lists as Record<Variable, Values>) },
+    daily: { time: daily.time, sunrise, sunset },
+  };
 }
 
 /**
@@ -144,9 +175,9 @@ const codeBetween = (start: number, end: number): number =>
 
 /** A raw answer in our shape, or null when it is not what was asked for. */
 function toPayload(raw: unknown): WeatherPayload | null {
-  const parsed = answerSchema.safeParse(raw);
-  if (!parsed.success) return null;
-  const { hourly, daily } = parsed.data;
+  const answer = readAnswer(raw);
+  if (answer === null) return null;
+  const { hourly, daily } = answer;
   const temp = withoutTail(hourly.temperature_2m);
   const feels = withoutTail(hourly.apparent_temperature);
   const humidity = withoutTail(hourly.relative_humidity_2m);
